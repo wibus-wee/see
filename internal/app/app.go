@@ -1233,8 +1233,15 @@ func reserveStandalonePath(a *App, d *doc, path string) bool {
 	return claimStandalonePathForWrite(a, d, path, true)
 }
 
+func (a *App) standaloneKey(path string) string {
+	if a != nil && a.remote != nil {
+		return a.remote.target.WithPath(path).IdentityURI()
+	}
+	return standalonePathKey(path)
+}
+
 func claimStandalonePathForWrite(a *App, d *doc, path string, inFlight bool) bool {
-	key := standalonePathKey(path)
+	key := a.standaloneKey(path)
 	standalonePathRegistry.Lock()
 	defer standalonePathRegistry.Unlock()
 	if owner, ok := standalonePathRegistry.owners[key]; ok {
@@ -1250,7 +1257,7 @@ func claimStandalonePathForWrite(a *App, d *doc, path string, inFlight bool) boo
 // finishStandalonePathWrite turns a completed first-save reservation into the
 // ordinary ownership held by its now-saved document.
 func finishStandalonePathWrite(a *App, d *doc, path string) {
-	key := standalonePathKey(path)
+	key := a.standaloneKey(path)
 	standalonePathRegistry.Lock()
 	defer standalonePathRegistry.Unlock()
 	if owner, ok := standalonePathRegistry.owners[key]; ok && owner.app == a && owner.doc == d {
@@ -1268,7 +1275,7 @@ func releaseStandalonePathIfIdle(a *App, d *doc, path string) {
 }
 
 func releaseStandalonePathWhen(a *App, d *doc, path string, includeInFlight bool) {
-	key := standalonePathKey(path)
+	key := a.standaloneKey(path)
 	standalonePathRegistry.Lock()
 	defer standalonePathRegistry.Unlock()
 	if owner, ok := standalonePathRegistry.owners[key]; ok && owner.app == a && owner.doc == d && (includeInFlight || !owner.inFlight) {
@@ -1287,9 +1294,9 @@ func releaseStandalonePaths(a *App) {
 }
 
 func standaloneDocForPath(a *App, path string) *doc {
-	key := standalonePathKey(path)
+	key := a.standaloneKey(path)
 	for _, d := range a.docs {
-		if !d.untitled && standalonePathKey(d.path) == key {
+		if !d.untitled && a.standaloneKey(d.path) == key {
 			return d
 		}
 	}
@@ -1349,7 +1356,7 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 		}
 	}
 	if d == nil {
-		d = &doc{path: path, uri: a.uriForDocPath(path), name: filepath.Base(path)}
+		d = &doc{path: path, uri: a.uriForDocPath(path), name: a.pathBase(path)}
 		if a.root == "" && !claimStandalonePath(a, d, path) {
 			a.host.RevealOpenFile(path)
 			a.fail(locales.MsgThatFileIsAlreadyOpen())

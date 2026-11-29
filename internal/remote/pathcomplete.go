@@ -9,11 +9,12 @@ import (
 	"see/internal/workspace"
 )
 
-// RemotePathCandidate is a directory completion suggestion for a remote POSIX
-// path in the Open Remote Folder dialog.
+// RemotePathCandidate is a folder or file completion suggestion for a remote
+// POSIX path in the Open Remote dialog.
 type RemotePathCandidate struct {
-	Name string // directory base name (e.g. "see")
-	Path string // completed path with trailing "/" (e.g. "~/code/see/")
+	Name  string // base name (e.g. "see" or "main.go")
+	Path  string // completed path ("~/code/see/" for folders, "~/code/main.go" for files)
+	IsDir bool   // true for folders, false for files
 }
 
 // ParseRemotePathCompletion splits a user-entered remote POSIX path into:
@@ -106,9 +107,9 @@ func cleanRelativeSegments(rel string) string {
 }
 
 // FilterRemotePathCompletions filters directory entries for displayDir and
-// prefix. Only directories are returned. Dot-directories are hidden unless
+// prefix, returning both folders and files. Dot-entries are hidden unless
 // prefix itself starts with ".". Exact-case prefix matches sort ahead of
-// case-insensitive matches.
+// case-insensitive matches, with folders ahead of files within each tier.
 func FilterRemotePathCompletions(entries []workspace.Entry, displayDir, prefix string) []RemotePathCandidate {
 	if len(entries) == 0 {
 		return nil
@@ -117,7 +118,7 @@ func FilterRemotePathCompletions(entries []workspace.Entry, displayDir, prefix s
 	lowerPrefix := strings.ToLower(prefix)
 	var out []RemotePathCandidate
 	for _, e := range entries {
-		if !e.Dir || e.Name == "" {
+		if e.Name == "" {
 			continue
 		}
 		if strings.HasPrefix(e.Name, ".") && !showHidden {
@@ -126,9 +127,14 @@ func FilterRemotePathCompletions(entries []workspace.Entry, displayDir, prefix s
 		if prefix != "" && !strings.HasPrefix(strings.ToLower(e.Name), lowerPrefix) {
 			continue
 		}
+		full := displayDir + e.Name
+		if e.Dir {
+			full += "/"
+		}
 		out = append(out, RemotePathCandidate{
-			Name: e.Name,
-			Path: displayDir + e.Name + "/",
+			Name:  e.Name,
+			Path:  full,
+			IsDir: e.Dir,
 		})
 	}
 	slices.SortFunc(out, func(a, b RemotePathCandidate) int {
@@ -141,6 +147,12 @@ func FilterRemotePathCompletions(entries []workspace.Entry, displayDir, prefix s
 				}
 				return 1
 			}
+		}
+		if a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
 		}
 		al, bl := strings.ToLower(a.Name), strings.ToLower(b.Name)
 		if al != bl {

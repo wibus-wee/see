@@ -176,12 +176,29 @@ over SSH stdio (`internal/remote/`).
   or containing whitespace, control characters, or shell metacharacters are
   rejected before `ssh` is launched (`safeSSHToken` in
   `internal/remote/target.go`); optional remote binary paths and terminal
-  directories are POSIX single-quoted (`ShellQuote`).
-- **Remote workspace trust** is scoped per canonical remote URI
-  (`ssh://[user@]host[:port]/resolved/path`), never by bare remote path
-  (`trustKeyForPath` in `internal/app/remote_ssh.go`), so trusting a folder
-  on one host does not trust the same path locally or on another host.
-  Until trusted, remote language servers and remote Go tasks do not start.
+  directories are POSIX single-quoted (`ShellQuote`). `~/.ssh/config` host
+  discovery (`internal/remote/sshconfig.go`) filters wildcards, negations,
+  and unsafe tokens through `safeSSHToken`, and caps `Include` recursion
+  depth, cycles, and file size.
+- **Local/remote isolation and conditional writes**: all workspace
+  filesystem operations bind through `fsBackend{remote, client}`
+  (`internal/app/remote_ssh.go`), failing closed with `errRemoteDisconnected`
+  when a remote session is disconnected rather than falling back to the local
+  OS filesystem or local OS Trash. Local OS file drops onto remote windows
+  are rejected. Remote `fs.writeChecked` enforces `ExpectMissing`
+  (create-if-absent) and 32-byte content digests via `CommitIf`, rejecting
+  digest-less observations with `fileobs.ErrIncomparableIdentity` instead of
+  silently overwriting. Remote `fs.copy` rejects destination collisions and
+  symlink-resolved ancestor self-copy cycles.
+- **Remote workspace trust and edit confinement**: workspace identity and
+  trust are scoped per canonical `Target.IdentityURI()`
+  (`ssh://[user@]host[:port]/resolved/path`, excluding `?bin=` overrides) in
+  `internal/remote/target.go` and `internal/app/remote_ssh.go`, so trusting a
+  folder on one host does not trust the same path locally or on another host,
+  and changing `?bin=` does not reset trust. Until trusted, remote language
+  servers and remote Go tasks do not start; when trusted, server-initiated
+  `workspace/applyEdit` mutations in remote workspaces are confined to paths
+  within the opened workspace root (`internal/app/codeaction.go`).
 - **Remote executable containment**: the remote server enforces
   `proc.ValidateExecutable` before launching ripgrep, language servers, or
   `go` tasks (`internal/remote/server.go`), and enforces bounded frame
@@ -275,5 +292,6 @@ over SSH stdio (`internal/remote/`).
 | Existing installs cannot be displaced | `TestInstallRipgrepChecksumMismatchCannotReachTheToolDirectory`; refusal-to-overwrite in `TestInstallRipgrepInstallsReleaseBinary` |
 | Hostile input does not crash parsers | fuzz corpus and regression seeds in `internal/search`, `internal/regexplayground`; LSP frame parser fuzzed per lane-e-fuzzing.md (`FuzzReadMessage`, 6.09M execs clean) |
 | Scan failure ≠ empty workspace | `TestQuickOpenRetriesAfterAScanError`, `TestQuickOpenInvalidationRetriesScan`, `TestQuickOpenScanCancellationLeavesNoPartialList` |
-| SSH option/credential injection blocked | `TestParseTargetRejectsInjection`, `TestSSHServerArgsHasSeparatorAndBatchMode` (`internal/remote/target_test.go`), `TestRemoteCLI` (`internal/cli/cli_test.go`) |
-| Remote workspace trust scoped per SSH URI and enforced | `TestRemoteWorkspaceTrustAndEditing` (`internal/app/remote_ssh_test.go`) |
+| SSH option/credential injection blocked | `TestParseTargetRejectsInjection`, `TestSSHServerArgsHasSeparatorAndBatchMode`, `TestRemoteServerCommandDetectsMacAppBundles` (`internal/remote/target_test.go`), `TestLoadSSHConfigHosts` (`internal/remote/sshconfig_test.go`), `TestRemoteCLI` (`internal/cli/cli_test.go`) |
+| Remote workspace trust scoped per SSH identity URI and enforced | `TestRemoteWorkspaceTrustAndEditing`, `TestRemoteDeduplicationAndBinaryOverrideIdentity` (`internal/app/remote_ssh_test.go`), `TestTargetIdentityURIDecouplesBinaryOverride` (`internal/remote/target_test.go`) |
+| Remote/local filesystem isolation, conditional writes, copy safety, and LSP edit confinement | `TestRemoteDisconnectNeverFallsBackToLocalFS`, `TestRemoteDiscardUntrackedDoesNotCallLocalTrash`, `TestRemoteRejectsLocalOSDrops`, `TestRemoteWorkspaceEditRejectsPathsOutsideWorkspace` (`internal/app/remote_ssh_test.go`); `TestRemoteWriteCheckedExpectMissingAndIncomparable`, `TestRemoteCopyRejectsCollisionAndSelfCycle` (`internal/remote/remote_test.go`) |

@@ -617,3 +617,29 @@ func TestRemoteListFilesHonorsExcludeAndIgnoreOptions(t *testing.T) {
 		t.Fatalf("expected generated/** to stay excluded, got %v", files)
 	}
 }
+
+func TestRemoteResolveTargetDirAndFile(t *testing.T) {
+	client, cleanup := startTestPair(t, "")
+	defer cleanup()
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(file, []byte("# notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	resolvedDir, _, isDir, err := client.ResolveTarget(ctx, dir)
+	if err != nil || !isDir || resolvedDir != filepath.Clean(dir) {
+		t.Fatalf("ResolveTarget(dir) = (%q, isDir=%v, err=%v)", resolvedDir, isDir, err)
+	}
+
+	resolvedFile, _, isDir, err := client.ResolveTarget(ctx, file)
+	if err != nil || isDir || resolvedFile != filepath.Clean(file) {
+		t.Fatalf("ResolveTarget(file) = (%q, isDir=%v, err=%v)", resolvedFile, isDir, err)
+	}
+
+	if _, _, _, err := client.ResolveTarget(ctx, filepath.Join(dir, "missing.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ResolveTarget(missing) err = %v, want os.ErrNotExist", err)
+	}
+}

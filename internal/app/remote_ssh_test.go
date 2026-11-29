@@ -674,8 +674,8 @@ func TestRemoteDialogUI(t *testing.T) {
 	tt := ui.NewTester(h.a.welcomeView, welcomeWidth, welcomeHeight)
 	tt.Frame()
 
-	if !tt.HasText("Open Remote Folder") {
-		t.Fatalf("welcome screen missing Open Remote Folder button: %v", tt.Texts())
+	if !tt.HasText("Open Remote") {
+		t.Fatalf("welcome screen missing Open Remote button: %v", tt.Texts())
 	}
 
 	// Open the remote dialog and verify validation error on invalid host.
@@ -910,20 +910,33 @@ func TestRemoteDialogPathCompletion(t *testing.T) {
 	h.a.remoteDialog.path = rootSlash + "/ser"
 	h.a.requestRemotePathCompletion(true)
 	h.settle(func() bool {
-		return !h.a.remoteDialog.pathLoading && len(h.a.remotePathCandidates()) == 2
+		return !h.a.remoteDialog.pathLoading && len(h.a.remotePathCandidates()) == 3
 	})
 	tt.Frame()
 	tt.Frame()
 
-	// Only matching directories appear (plain files and hidden dirs are excluded).
-	if !tt.HasText("service-api/") || !tt.HasText("service-web/") {
-		t.Fatalf("expected matching directory candidates in dialog, texts=%v", tt.Texts())
+	// Both matching directories and files appear (folders first, hidden dirs excluded).
+	if !tt.HasText("service-api/") || !tt.HasText("service-web/") || !tt.HasText("service-file.txt") {
+		t.Fatalf("expected matching folder and file candidates in dialog, texts=%v", tt.Texts())
 	}
-	if tt.HasText("service-file.txt") || tt.HasText(".hidden-dir/") {
-		t.Fatalf("unexpected file or hidden dir in completions: %v", tt.Texts())
+	if tt.HasText(".hidden-dir/") {
+		t.Fatalf("unexpected hidden dir in completions: %v", tt.Texts())
 	}
 
-	// First Tab extends to the longest common prefix (".../service-").
+	// Clicking a file candidate selects it without trailing slash and closes the list (no ReadDir on a file).
+	wantFile := rootSlash + "/service-file.txt"
+	if err := tt.Click(wantFile); err != nil {
+		t.Fatalf("clicking file candidate %q: %v", wantFile, err)
+	}
+	if h.a.remoteDialog.path != wantFile {
+		t.Fatalf("after clicking file candidate path = %q, want %q", h.a.remoteDialog.path, wantFile)
+	}
+	if cands := h.a.remotePathCandidates(); len(cands) != 0 {
+		t.Fatalf("expected completion list to collapse after exact file selection, got %+v", cands)
+	}
+
+	// Reset to prefix "ser" to verify common-prefix Tab + folder drill-down.
+	h.a.remoteDialog.path = rootSlash + "/ser"
 	if !h.a.completeRemotePathWithTab() {
 		t.Fatal("expected first Tab to extend common prefix")
 	}
@@ -983,6 +996,107 @@ func TestRemoteDialogPathCompletion(t *testing.T) {
 	h.a.closeRemoteDialog()
 	if h.a.remoteDialog.open || h.a.remoteDialog.previewClient != nil {
 		t.Fatal("closeRemoteDialog did not close dialog and preview client")
+	}
+}
+
+func TestRemoteSingleFileOpenEditReconnectAndClose(t *testing.T) {
+	dropConn := installInMemoryRemoteDialer(t)
+
+	dir := t.TempDir()
+	fileA := filepath.Join(dir, "notes.md")
+	fileB := filepath.Join(dir, "second.txt")
+	if err := os.WriteFile(fileA, []byte("# Remote Notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileB, []byte("second remote file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, "")
+	h.a.openWorkspace("ssh://alice@devbox" + filepath.ToSlash(fileA))
+	h.settle(func() bool {
+		if !h.a.remoteConnected() || !h.a.remote.singleFile {
+			return false
+		}
+		d := h.a.docs[h.a.remote.target.Path]
+		return d != nil && !d.loading && d.buf != nil
+	})
+
+	// Folderless single-file remote mode: no root, no workspace folders, not added to Recent folders.
+	if h.a.root != "" || len(h.a.workspaceFolders) != 0 {
+		t.Fatalf("expected folderless remote file mode, root=%q folders=%v", h.a.root, h.a.workspaceFolders)
+	}
+	if len(h.a.cfg.Recent) != 0 {
+		t.Fatalf("single remote file should not be added to Recent folders: %v", h.a.cfg.Recent)
+	}
+	if got := h.a.workspaceTitle(); got != "notes.md [alice@devbox]" {
+		t.Fatalf("workspaceTitle = %q, want notes.md [alice@devbox]", got)
+	}
+	remoteA := h.a.remote.target.Path
+	dA := h.a.docs[remoteA]
+	if dA.buf.String() != "# Remote Notes\n" {
+		t.Fatalf("unexpected remote single-file content: %q", dA.buf.String())
+	}
+
+	// Render frames to verify SSH toolbar badge and folderless editor area render cleanly.
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.tt.HasText("SSH") {
+		t.Fatalf("toolbar missing SSH badge for single remote file: %v", h.tt.Texts())
+	}
+
+	// Edit & save single remote file over SSH.
+	dA.buf.Set("# Updated Remote Notes\n")
+	if !h.a.saveDoc(dA, false) {
+		t.Fatal("saveDoc failed on single remote file")
+	}
+	diskA, err := os.ReadFile(fileA)
+	if err != nil || string(diskA) != "# Updated Remote Notes\n" {
+		t.Fatalf("remote single file not saved: (%q, %v)", string(diskA), err)
+	}
+
+	// Capture session must NOT leak remote single-file paths into local standalone Workspaces[""].
+	h.a.captureSession()
+	if ws := h.a.cfg.Workspaces[""]; ws.Layout != nil && len(ws.Layout.Tabs) > 0 {
+		t.Fatalf("remote single file leaked into local standalone session: %+v", ws.Layout.Tabs)
+	}
+
+	// Opening another file on the same host via the unified Open Remote dialog adds a tab in the same folderless window.
+	h.a.openRemoteDialog()
+	h.a.remoteDialog.host = "alice@devbox"
+	h.a.remoteDialog.path = filepath.ToSlash(fileB)
+	h.a.submitRemoteDialog()
+	h.settle(func() bool {
+		for _, d := range h.a.docs {
+			if d.name == "second.txt" && !d.loading && d.buf != nil {
+				return true
+			}
+		}
+		return false
+	})
+	if len(h.a.docs) != 2 {
+		t.Fatalf("expected 2 open remote tabs in folderless window, got %d", len(h.a.docs))
+	}
+
+	// Disconnect and reconnect preserves open tabs in single-file remote mode.
+	dropConn()
+	h.settle(func() bool { return h.a.remote != nil && h.a.remote.status == remoteDisconnected })
+	h.a.reconnectRemote()
+	h.settle(func() bool { return h.a.remoteConnected() })
+	if len(h.a.docs) != 2 {
+		t.Fatalf("lost open remote single-file tabs across reconnect: %d", len(h.a.docs))
+	}
+
+	// Closing all tabs closes the SSH session cleanly (matching local folderless single-file close).
+	var openPaths []string
+	for p := range h.a.docs {
+		openPaths = append(openPaths, p)
+	}
+	for _, p := range openPaths {
+		h.a.closeTab(h.a.focus, p)
+	}
+	if h.a.isRemote() {
+		t.Fatal("closing last tab in single-file remote window did not close SSH session")
 	}
 }
 

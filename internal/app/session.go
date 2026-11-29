@@ -98,6 +98,9 @@ func (a *App) captureSession() {
 	}
 	workspace.Terminals, workspace.ActiveTerminal, workspace.PanelOpen = a.termSession()
 	if a.root == "" {
+		if a.isRemote() {
+			return
+		}
 		a.mergeStandaloneSession(workspace)
 		return
 	}

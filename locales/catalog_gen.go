@@ -12670,11 +12670,11 @@ func (msgs Messages) MsgConfigLoadProblem(detail string) string {
 	return Catalog.Format(msgs.locale, "msgConfigLoadProblem", map[string]any{"detail": detail})
 }
 
-// CommandOpenRemote says "Open Remote Folder…"
+// CommandOpenRemote says "Open Remote…"
 // in the language the app shows.
 func CommandOpenRemote() string { return In(i18n.Locale()).CommandOpenRemote() }
 
-// CommandOpenRemote says "Open Remote Folder…"
+// CommandOpenRemote says "Open Remote…"
 // in the language of msgs.
 func (msgs Messages) CommandOpenRemote() string {
 	return Catalog.Format(msgs.locale, "commandOpenRemote", nil)
@@ -12690,21 +12690,21 @@ func (msgs Messages) CommandReconnectRemote() string {
 	return Catalog.Format(msgs.locale, "commandReconnectRemote", nil)
 }
 
-// RemoteOpenTitle says "Open Remote Folder"
+// RemoteOpenTitle says "Open Remote"
 // in the language the app shows.
 func RemoteOpenTitle() string { return In(i18n.Locale()).RemoteOpenTitle() }
 
-// RemoteOpenTitle says "Open Remote Folder"
+// RemoteOpenTitle says "Open Remote"
 // in the language of msgs.
 func (msgs Messages) RemoteOpenTitle() string {
 	return Catalog.Format(msgs.locale, "remoteOpenTitle", nil)
 }
 
-// RemoteOpenDetail says "Connect to a project over SSH"
+// RemoteOpenDetail says "Open a remote folder or file over SSH"
 // in the language the app shows.
 func RemoteOpenDetail() string { return In(i18n.Locale()).RemoteOpenDetail() }
 
-// RemoteOpenDetail says "Connect to a project over SSH"
+// RemoteOpenDetail says "Open a remote folder or file over SSH"
 // in the language of msgs.
 func (msgs Messages) RemoteOpenDetail() string {
 	return Catalog.Format(msgs.locale, "remoteOpenDetail", nil)
@@ -12730,11 +12730,11 @@ func (msgs Messages) RemoteHostLabel() string {
 	return Catalog.Format(msgs.locale, "remoteHostLabel", nil)
 }
 
-// RemotePathLabel says "Remote Folder"
+// RemotePathLabel says "Remote Path"
 // in the language the app shows.
 func RemotePathLabel() string { return In(i18n.Locale()).RemotePathLabel() }
 
-// RemotePathLabel says "Remote Folder"
+// RemotePathLabel says "Remote Path"
 // in the language of msgs.
 func (msgs Messages) RemotePathLabel() string {
 	return Catalog.Format(msgs.locale, "remotePathLabel", nil)
@@ -12904,11 +12904,11 @@ func (msgs Messages) RemoteSSHConfigsLabel() string {
 	return Catalog.Format(msgs.locale, "remoteSSHConfigsLabel", nil)
 }
 
-// RemotePathLoading says "Loading folders…"
+// RemotePathLoading says "Loading remote paths…"
 // in the language the app shows.
 func RemotePathLoading() string { return In(i18n.Locale()).RemotePathLoading() }
 
-// RemotePathLoading says "Loading folders…"
+// RemotePathLoading says "Loading remote paths…"
 // in the language of msgs.
 func (msgs Messages) RemotePathLoading() string {
 	return Catalog.Format(msgs.locale, "remotePathLoading", nil)

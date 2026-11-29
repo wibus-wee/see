@@ -28,6 +28,7 @@ set. Use the verification script before shipping.
 | Search | Exact file-query result sets, path/name matching and byte highlights; failed/truncated subprocess output does not become a successful file list | [File queries](../internal/search/files_test.go), [process failures](../internal/search/process_test.go), [Quick Open](../internal/app/quick_paths_test.go) |
 | Process lifetime | Fixed argv/cwd, failure reporting, bounded output and cancellation of a child that has explicitly reported readiness | [Tasks](../internal/tasks/tasks_test.go), [Tasks UI](../internal/app/tasks_test.go) |
 | Protocol | Framing, cancellation, crashes, position conversion, symbol result shapes and request-ID-specific responses | [LSP protocol](../internal/lsp/lsp_test.go), [document symbols](../internal/lsp/document_symbols_test.go) |
+| SSH remote | Multiplexed RPC framing/cancellation, folder/file target resolution, `ExpectMissing` and digest conditional writes, copy collision and symlink cycle rejection, fail-closed disconnect isolation, remote Git discard and branch diffs, `~/.ssh/config` and POSIX folder/file path completion, single remote file open/save/reconnect/close, macOS/Linux app-bundle discovery, workspace-confined LSP edits, dialog dropdown/hints and real-binary `--remote-server` subprocess | [Remote RPC](../internal/remote/remote_test.go), [SSH targets](../internal/remote/target_test.go), [SSH config](../internal/remote/sshconfig_test.go), [path completion](../internal/remote/pathcomplete_test.go), [remote app UI/integration](../internal/app/remote_ssh_test.go) |
 | Assets and packaging | Icon precedence, both appearance assets, ZIP/tar extraction, checksum rejection and release-note generation | [Icons](../internal/app/fileicons_test.go), [tool installation](../internal/app/tools_test.go), [release notes](../scripts/changelog/test_changelog.py) |
 | Other contracts | Real temporary Git repos, file classification, URI/path conversion, bounded logs, themes, avatars and dependency direction | Tests in the owning `internal` packages; [architecture policy](../internal/arch/arch_test.go) |
 
@@ -92,3 +93,54 @@ closest public or consumer entry point, and make the test fail for that fault.
 Use controlled completion signals for asynchronous work. Keep a small pure
 boundary test when it catches malformed inputs more directly than a full UI
 scenario; do not repeat the same implementation assertion at several layers.
+
+## SSH remote Docker end-to-end tests
+
+The default `go test ./...` and `./scripts/verify.sh` runs do not require
+Docker: remote unit, UI, and `TestRealBinaryRemoteServerSubprocess` tests run
+directly on the host, while the live SSH container tests
+(`TestDockerSSHRemoteEndToEnd` in
+[docker_ssh_test.go](../internal/remote/docker_ssh_test.go) and
+`TestAppDockerSSHEndToEnd` in
+[remote_ssh_test.go](../internal/app/remote_ssh_test.go)) skip automatically
+unless `SEE_DOCKER_SSH_TARGET` is set.
+
+To verify the full `ssh` + `sshd` + Linux `--remote-server` path against a live
+container:
+
+1. Cross-compile a Linux `see` binary matching the container CPU architecture
+   (for example `arm64` on Apple silicon or `amd64` on x86_64):
+
+   ```sh
+   GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /tmp/see-linux .
+   ```
+
+   Because `purego` links dynamically against glibc even with `CGO_ENABLED=0`,
+   use a glibc-based container image such as `debian:bookworm-slim` rather than
+   Alpine/musl.
+
+2. Build and run a container with `openssh-server`, `git`, and `ripgrep`, copy
+   `/tmp/see-linux` to `/usr/local/bin/see`, install an authorized test public
+   key for a non-root user (for example `tester`), create a sample Git repo at
+   `/workspace/demo`, and publish container port `22` to `127.0.0.1:2222`.
+
+3. Create a temporary `ssh` wrapper script so the test authenticates with the
+   ephemeral key without modifying `~/.ssh/known_hosts`:
+
+   ```sh
+   #!/bin/sh
+   exec ssh -i /tmp/see-test-key -o IdentitiesOnly=yes \
+     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$@"
+   ```
+
+4. Run both live end-to-end suites:
+
+   ```sh
+   SEE_DOCKER_SSH_TARGET=ssh://tester@127.0.0.1:2222/workspace/demo \
+   SEE_DOCKER_SSH_BIN=/tmp/see-ssh-wrapper.sh \
+   go test -v -count=1 ./internal/remote -run TestDockerSSHRemoteEndToEnd
+
+   SEE_DOCKER_SSH_TARGET=ssh://tester@127.0.0.1:2222/workspace/demo \
+   SEE_DOCKER_SSH_BIN=/tmp/see-ssh-wrapper.sh \
+   CGO_ENABLED=0 go test -v -count=1 ./internal/app -run TestAppDockerSSHEndToEnd
+   ```

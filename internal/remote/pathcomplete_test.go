@@ -47,13 +47,14 @@ func TestFilterRemotePathCompletionsAndCommonPrefix(t *testing.T) {
 		{Name: "other", Dir: true},
 	}
 
-	// Empty prefix hides dotfiles and non-directories.
+	// Empty prefix hides dotfiles, includes both folders (first) and files.
 	got := FilterRemotePathCompletions(entries, "~/", "")
 	want := []RemotePathCandidate{
-		{Name: "other", Path: "~/other/"},
-		{Name: "Server", Path: "~/Server/"},
-		{Name: "service-api", Path: "~/service-api/"},
-		{Name: "service-web", Path: "~/service-web/"},
+		{Name: "other", Path: "~/other/", IsDir: true},
+		{Name: "Server", Path: "~/Server/", IsDir: true},
+		{Name: "service-api", Path: "~/service-api/", IsDir: true},
+		{Name: "service-web", Path: "~/service-web/", IsDir: true},
+		{Name: "README.md", Path: "~/README.md", IsDir: false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("empty prefix mismatch:\n got: %+v\nwant: %+v", got, want)
@@ -62,9 +63,9 @@ func TestFilterRemotePathCompletionsAndCommonPrefix(t *testing.T) {
 	// Prefix "ser" puts exact-case matches ahead of "Server".
 	got = FilterRemotePathCompletions(entries, "~/code/", "ser")
 	want = []RemotePathCandidate{
-		{Name: "service-api", Path: "~/code/service-api/"},
-		{Name: "service-web", Path: "~/code/service-web/"},
-		{Name: "Server", Path: "~/code/Server/"},
+		{Name: "service-api", Path: "~/code/service-api/", IsDir: true},
+		{Name: "service-web", Path: "~/code/service-web/", IsDir: true},
+		{Name: "Server", Path: "~/code/Server/", IsDir: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("prefix 'ser' mismatch:\n got: %+v\nwant: %+v", got, want)
@@ -75,11 +76,20 @@ func TestFilterRemotePathCompletionsAndCommonPrefix(t *testing.T) {
 		t.Fatalf("CommonRemotePathPrefix = %q, want ~/code/service-", cp)
 	}
 
-	// Prefix starting with "." reveals hidden directories.
+	// File prefix matches without trailing slash.
+	gotFile := FilterRemotePathCompletions(entries, "~/code/", "READ")
+	wantFile := []RemotePathCandidate{
+		{Name: "README.md", Path: "~/code/README.md", IsDir: false},
+	}
+	if !reflect.DeepEqual(gotFile, wantFile) {
+		t.Fatalf("file prefix mismatch:\n got: %+v\nwant: %+v", gotFile, wantFile)
+	}
+
+	// Prefix starting with "." reveals hidden entries.
 	gotDot := FilterRemotePathCompletions(entries, "~/", ".")
 	wantDot := []RemotePathCandidate{
-		{Name: ".config", Path: "~/.config/"},
-		{Name: ".git", Path: "~/.git/"},
+		{Name: ".config", Path: "~/.config/", IsDir: true},
+		{Name: ".git", Path: "~/.git/", IsDir: true},
 	}
 	if !reflect.DeepEqual(gotDot, wantDot) {
 		t.Fatalf("dot prefix mismatch:\n got: %+v\nwant: %+v", gotDot, wantDot)

@@ -46,7 +46,7 @@ func commandsFor(goos string) []command {
 			a.host.OpenProjectWindow("")
 		}},
 		{"folder.open", "Open Folder", "Cmd+", "O", ui.Cmd, ui.KeyO, func(a *App) { a.openFolderDialog() }},
-		{"remote.open", "Open Remote Folder…", "", "", 0, 0, func(a *App) { a.openRemoteDialog() }},
+		{"remote.open", "Open Remote…", "", "", 0, 0, func(a *App) { a.openRemoteDialog() }},
 		{"remote.reconnect", "Reconnect Remote", "", "", 0, 0, func(a *App) { a.reconnectRemote() }},
 		{"file.openQuickly", "Open Quickly", "Cmd+Shift+", "O", ui.Cmd | ui.Shift, ui.KeyO, func(a *App) { a.openQuickly() }},
 		{"problems.show", "Show Problems", "Cmd+Shift+", "M", ui.Cmd | ui.Shift, ui.KeyM, (*App).showProblems},

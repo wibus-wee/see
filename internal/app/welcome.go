@@ -367,7 +367,7 @@ func (a *App) remotePanel(c *ui.Context) {
 						ui.Text(c, welcomeText("remotePathTabHint")).FontSize(11).TextColor(colors(c).Dim)
 					}
 				})
-				pathField := ui.TextInput(c, &q.path).Label(welcomeText("remotePathLabel")).Placeholder("/path/to/project or ~/project").
+				pathField := ui.TextInput(c, &q.path).Label(welcomeText("remotePathLabel")).Placeholder("/path/to/folder-or-file or ~/project").
 					FontSize(13).FillWidth().Height(28).Padding(0, 8)
 				if pathField.Focused() && q.hostMenuOpen {
 					q.hostMenuOpen = false
@@ -407,8 +407,13 @@ func (a *App) remotePanel(c *ui.Context) {
 										a.applyRemotePathCandidate(item)
 									})
 									row.Children(func() {
-										symbolIcon(rc, folderIcon, 14, colors(rc).Folder)
-										ui.Text(rc, item.Name+"/").FontSize(12).TextColor(colors(rc).Text).SingleLine().Shrink(0)
+										if item.IsDir {
+											symbolIcon(rc, folderIcon, 14, colors(rc).Folder)
+											ui.Text(rc, item.Name+"/").FontSize(12).TextColor(colors(rc).Text).SingleLine().Shrink(0)
+										} else {
+											symbolIcon(rc, documentIcon, 14, colors(rc).Muted)
+											ui.Text(rc, item.Name).FontSize(12).TextColor(colors(rc).Text).SingleLine().Shrink(0)
+										}
 										ui.Box(rc).Grow(1).Shrink(1)
 										ui.Text(rc, item.Path).FontSize(11).TextColor(colors(rc).Dim).SingleLine().Ellipsis("…").TruncateMiddle().Shrink(1)
 									})

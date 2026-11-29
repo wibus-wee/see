@@ -322,6 +322,21 @@ func (c *Client) CanonicalRoot(ctx context.Context, p string) (root, realRoot st
 	return res.Root, res.RealRoot, nil
 }
 
+// ResolveTarget resolves p (including ~/...) on the remote host as either a
+// folder or a file, returning its canonical path, symlink-resolved path, and
+// whether it is a directory.
+func (c *Client) ResolveTarget(ctx context.Context, p string) (resolved, realPath string, isDir bool, err error) {
+	var res resolveTargetResult
+	if err := c.m.Call(ctx, methodResolveTarget, pathParams{Path: p}, &res); err != nil {
+		if strings.Contains(err.Error(), "unknown method") {
+			root, realRoot, cerr := c.CanonicalRoot(ctx, p)
+			return root, realRoot, true, cerr
+		}
+		return "", "", false, err
+	}
+	return res.Path, res.RealPath, res.IsDir, nil
+}
+
 func (c *Client) EvalSymlinks(ctx context.Context, p string) (string, error) {
 	var res pathParams
 	if err := c.m.Call(ctx, methodEvalSymlinks, pathParams{Path: p}, &res); err != nil {

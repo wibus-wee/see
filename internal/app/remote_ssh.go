@@ -39,7 +39,8 @@ const (
 	remoteConnected
 )
 
-// remoteSession holds the active SSH connection and state for a remote workspace.
+// remoteSession holds the active SSH connection and state for a remote workspace
+// or a folderless single-file remote window.
 type remoteSession struct {
 	target          remote.Target
 	requestedTarget remote.Target
@@ -48,6 +49,8 @@ type remoteSession struct {
 	status          remoteStatus
 	err             string
 	connectCancel   context.CancelFunc
+	singleFile      bool
+	realPath        string
 }
 
 // remoteSavePrompt holds the Save Untitled dialog state for remote workspaces.
@@ -202,13 +205,16 @@ func (a *App) trustKeyForPath(folderPath string) string {
 }
 
 // matchesRemoteTarget reports whether this window already holds target,
-// accounting for ?bin= overrides, initial ~/... targets, and symlinked roots.
+// accounting for ?bin= overrides, initial ~/... targets, symlinked roots, and
+// single-file remote windows.
 func (a *App) matchesRemoteTarget(target remote.Target) bool {
 	if a.remote == nil {
 		return false
 	}
 	wantID := target.IdentityURI()
-	if wantID == a.workspaceID || wantID == a.remote.requestedTarget.IdentityURI() {
+	if (a.workspaceID != "" && wantID == a.workspaceID) ||
+		wantID == a.remote.target.IdentityURI() ||
+		wantID == a.remote.requestedTarget.IdentityURI() {
 		return true
 	}
 	if a.remote.target.User != target.User || a.remote.target.Host != target.Host || a.remote.target.Port != target.Port {
@@ -222,7 +228,18 @@ func (a *App) matchesRemoteTarget(target remote.Target) bool {
 			expanded = path.Join(home, strings.TrimPrefix(expanded, "~/"))
 		}
 	}
-	return expanded == a.root || (a.realRoot != "" && expanded == a.realRoot)
+	if a.root != "" {
+		return expanded == a.root || (a.realRoot != "" && expanded == a.realRoot)
+	}
+	if a.remote.singleFile {
+		if expanded == a.remote.target.Path || (a.remote.realPath != "" && expanded == a.remote.realPath) {
+			return true
+		}
+		if a.docs[expanded] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func sameWorkspaceEntry(entry, workspaceID string) bool {
@@ -386,7 +403,11 @@ func (a *App) remotePathCandidates() []remote.RemotePathCandidate {
 	if !ok {
 		return nil
 	}
-	return remote.FilterRemotePathCompletions(entries, displayDir, prefix)
+	cands := remote.FilterRemotePathCompletions(entries, displayDir, prefix)
+	if len(cands) == 1 && !cands[0].IsDir && strings.TrimSpace(d.path) == cands[0].Path {
+		return nil
+	}
+	return cands
 }
 
 func (a *App) requestRemotePathCompletion(immediate bool) {
@@ -518,7 +539,9 @@ func (a *App) applyRemotePathCandidate(cand remote.RemotePathCandidate) {
 	d.path = cand.Path
 	d.err = ""
 	d.pathSel = 0
-	a.requestRemotePathCompletion(true)
+	if cand.IsDir {
+		a.requestRemotePathCompletion(true)
+	}
 }
 
 func (a *App) moveRemotePathSel(delta int) {
@@ -630,15 +653,63 @@ func (a *App) submitRemoteDialog() {
 	}
 	d.err = ""
 	a.closeRemoteDialog()
-	if a.root != "" && a.host != nil {
+	if a.root == "" && a.remoteConnected() && a.remote.singleFile &&
+		a.remote.target.Authority() == target.Authority() && a.remote.target.Binary == target.Binary {
+		a.openRemotePathInSession(target)
+		return
+	}
+	if (a.root != "" || (a.isRemote() && len(a.docs) > 0)) && a.host != nil {
 		a.host.OpenProjectWindow(target.URI())
 		return
 	}
 	a.openRemoteWorkspace(target.URI())
 }
 
-// openRemoteWorkspace connects to an ssh:// target off the UI thread and
-// opens the resolved remote folder as the current workspace.
+// openRemotePathInSession resolves target on an already-connected folderless
+// remote session: a file opens as another tab in the same window (matching
+// local single-file behavior), while a folder opens as a project workspace.
+func (a *App) openRemotePathInSession(target remote.Target) {
+	sess := a.remote
+	if sess == nil || sess.client == nil {
+		a.openRemoteWorkspace(target.URI())
+		return
+	}
+	client := sess.client
+	gen := a.gen
+	post := a.post
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		resolved, realPath, isDir, err := client.ResolveTarget(ctx, target.Path)
+		cancel()
+		post.Post(func() {
+			if a.gen != gen || a.remote != sess {
+				return
+			}
+			if err != nil {
+				msg := locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{
+					"path":   target.Path,
+					"reason": err.Error(),
+				})
+				a.fail(msg)
+				return
+			}
+			if isDir {
+				if a.host != nil && len(a.docs) > 0 {
+					a.host.OpenProjectWindow(target.WithPath(resolved).URI())
+					return
+				}
+				a.openRemoteWorkspace(target.WithPath(resolved).URI())
+				return
+			}
+			_ = realPath
+			a.openFile(resolved, nil)
+		})
+	}()
+}
+
+// openRemoteWorkspace connects to an ssh:// target off the UI thread and opens
+// the resolved remote folder as a workspace or the resolved remote file in a
+// folderless window (matching local single-file behavior).
 func (a *App) openRemoteWorkspace(rawURI string) {
 	target, err := remote.ParseTarget(rawURI)
 	if err != nil {
@@ -690,7 +761,7 @@ func (a *App) openRemoteWorkspace(rawURI string) {
 			})
 			return
 		}
-		root, realRoot, err := client.CanonicalRoot(connectCtx, target.Path)
+		resolved, realPath, isDir, err := client.ResolveTarget(connectCtx, target.Path)
 		connectCancel()
 		if err != nil {
 			_ = client.Close()
@@ -707,9 +778,47 @@ func (a *App) openRemoteWorkspace(rawURI string) {
 				_ = client.Close()
 				return
 			}
-			a.finishRemoteConnect(sess, client, root, realRoot)
+			if isDir {
+				a.finishRemoteConnect(sess, client, resolved, realPath)
+			} else {
+				a.finishRemoteFileConnect(sess, client, resolved, realPath)
+			}
 		})
 	}()
+}
+
+func (a *App) finishRemoteFileConnect(sess *remoteSession, client *remote.Client, filePath, realFilePath string) {
+	resolvedTarget := sess.target.WithPath(filePath)
+	sess.target = resolvedTarget
+	sess.client = client
+	sess.info = client.Info()
+	sess.status = remoteConnected
+	sess.err = ""
+	sess.connectCancel = nil
+	sess.singleFile = true
+	sess.realPath = realFilePath
+
+	a.resolveFeedback("remote:connect")
+	a.resolveFeedback("remote:disconnect")
+	a.workspaceID = ""
+	a.workspaceFolders = nil
+	a.workspaceSettings = normalizedWorkspaceSettings(workspace.Settings{})
+	a.workspaceChanged = false
+	a.workspaceRootsEpoch++
+	a.invalidateQuickFiles()
+	a.root = ""
+	a.realRoot = ""
+	a.welcomeNote = ""
+	a.showWelcome = false
+
+	baseCtx, cancel := context.WithCancel(context.Background())
+	a.wsCtx = git.WithRunner(baseCtx, client.GitRunner())
+	a.wsCancel = cancel
+
+	a.windowWidth, a.windowHeight = config.DefaultWindowWidth, config.DefaultWindowHeight
+	a.host.SetWorkspaceSize(a.windowWidth, a.windowHeight)
+	a.openFile(filePath, nil)
+	a.host.SetTitle(a.workspaceTitle())
 }
 
 func (a *App) handleRemoteConnectError(target remote.Target, err error) {
@@ -858,10 +967,18 @@ func (a *App) reconnectRemote() {
 			baseCtx, cancel := context.WithCancel(context.Background())
 			a.wsCtx = git.WithRunner(baseCtx, client.GitRunner())
 			a.wsCancel = cancel
-			a.initLanguageServers()
-			a.openServerDocuments(nil)
-			a.startWatch()
-			a.refreshAll()
+			if a.root != "" {
+				a.initLanguageServers()
+				a.openServerDocuments(nil)
+				a.startWatch()
+				a.refreshAll()
+			} else {
+				for _, d := range a.docs {
+					if !d.untitled && (d.buf == nil || !d.buf.Modified()) {
+						a.reloadDoc(d)
+					}
+				}
+			}
 			a.host.SetTitle(a.workspaceTitle())
 			a.flash(locales.Catalog.Format(i18n.Locale(), "remoteReconnected", map[string]any{
 				"host": target.Authority(),
@@ -1341,8 +1458,18 @@ func (a *App) submitRemoteSave() {
 		return
 	}
 	rel := strings.TrimSpace(q.relPath)
-	targetPath, err := a.pathJoinRel(a.root, rel)
-	if err != nil || targetPath == a.root {
+	baseDir := a.root
+	if baseDir == "" && a.remote != nil {
+		if a.remote.singleFile && a.remote.target.Path != "" {
+			baseDir = a.pathDir(a.remote.target.Path)
+		} else if a.remote.info.HomeDir != "" {
+			baseDir = a.remote.info.HomeDir
+		} else {
+			baseDir = "/"
+		}
+	}
+	targetPath, err := a.pathJoinRel(baseDir, rel)
+	if err != nil || targetPath == baseDir {
 		q.err = locales.MsgEnterARelativePathWithinThisFolder()
 		return
 	}
@@ -1445,7 +1572,9 @@ func (a *App) submitRemoteSave() {
 					a.trustAsk = true
 				}
 			}
-			a.refreshDir(parentDir)
+			if a.root != "" {
+				a.refreshDir(parentDir)
+			}
 			a.saveConfig()
 			a.flash(locales.MsgSaved() + d.name)
 			if q.done != nil {

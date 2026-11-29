@@ -23,6 +23,7 @@ const (
 	methodPing   = "ping"
 
 	methodCanonicalRoot = "fs.canonicalRoot"
+	methodResolveTarget = "fs.resolveTarget"
 	methodEvalSymlinks  = "fs.evalSymlinks"
 	methodStat          = "fs.stat"
 	methodLstat         = "fs.lstat"
@@ -232,6 +233,12 @@ type pathParams struct {
 type canonicalRootResult struct {
 	Root     string `json:"root"`
 	RealRoot string `json:"realRoot"`
+}
+
+type resolveTargetResult struct {
+	Path     string `json:"path"`
+	RealPath string `json:"realPath"`
+	IsDir    bool   `json:"isDir"`
 }
 
 type readDirResult struct {

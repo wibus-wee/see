@@ -670,6 +670,13 @@ func (a *App) closeTab(g *group, path string) {
 	}
 	a.releaseIfUnused(docPath)
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
+		if a.isRemote() {
+			a.closeRemoteSession()
+			if a.wsCancel != nil {
+				a.wsCancel()
+				a.wsCancel = nil
+			}
+		}
 		a.host.SetTitle("See")
 	}
 	if len(g.order) == 0 && len(a.groups()) > 1 {

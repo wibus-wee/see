@@ -110,6 +110,12 @@ func (s *Server) handleRequest(ctx context.Context, method string, raw json.RawM
 			return nil, err
 		}
 		return s.handleCanonicalRoot(p.Path)
+	case methodResolveTarget:
+		var p pathParams
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.handleResolveTarget(p.Path)
 	case methodEvalSymlinks:
 		var p pathParams
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -376,18 +382,25 @@ func (s *Server) handleHello() (HelloResult, error) {
 	}, nil
 }
 
-func (s *Server) handleCanonicalRoot(rawPath string) (canonicalRootResult, error) {
+func expandRemoteHome(rawPath string) (string, error) {
 	p := rawPath
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return canonicalRootResult{}, err
+			return "", err
 		}
 		if p == "~" {
-			p = home
-		} else {
-			p = filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(p, "~/")))
+			return home, nil
 		}
+		return filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(p, "~/"))), nil
+	}
+	return p, nil
+}
+
+func (s *Server) handleCanonicalRoot(rawPath string) (canonicalRootResult, error) {
+	p, err := expandRemoteHome(rawPath)
+	if err != nil {
+		return canonicalRootResult{}, err
 	}
 	root, err := workspace.CanonicalRoot(p)
 	if err != nil {
@@ -398,6 +411,31 @@ func (s *Server) handleCanonicalRoot(rawPath string) (canonicalRootResult, error
 		realRoot = r
 	}
 	return canonicalRootResult{Root: root, RealRoot: realRoot}, nil
+}
+
+func (s *Server) handleResolveTarget(rawPath string) (resolveTargetResult, error) {
+	p, err := expandRemoteHome(rawPath)
+	if err != nil {
+		return resolveTargetResult{}, err
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return resolveTargetResult{}, err
+	}
+	clean := filepath.Clean(abs)
+	fi, err := os.Stat(clean)
+	if err != nil {
+		return resolveTargetResult{}, err
+	}
+	realPath := clean
+	if r, err := filepath.EvalSymlinks(clean); err == nil {
+		realPath = r
+	}
+	return resolveTargetResult{
+		Path:     clean,
+		RealPath: realPath,
+		IsDir:    fi.IsDir(),
+	}, nil
 }
 
 func statFileInfo(p string, lstat bool) (FileInfo, error) {
