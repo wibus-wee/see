@@ -427,26 +427,31 @@ func drawGraphRow(p *ui.Painter, r ui.Rect, cm git.Commit) {
 	drawGraphRowLanes(p, r, cm, graphMaxLanes)
 }
 
-func drawGraphRowLanes(p *ui.Painter, r ui.Rect, cm git.Commit, laneLimit int) {
+// graphSegment is one piece of a lane in a row: a vertical line when
+// both ends share a lane, a curve when the line moves between lanes.
+// Separating the geometry from the painter makes the topology testable.
+type graphSegment struct {
+	x0, y0, x1, y1 float32
+	color          ui.Color
+}
+
+// graphRowSegments is every line the row draws before its dot: the
+// lanes arriving above, passing through or ending at the dot, and the
+// lanes the commit's parents leave below it.
+func graphRowSegments(r ui.Rect, cm git.Commit, laneLimit int) []graphSegment {
 	mid := r.Y + r.H/2
 	x := func(lane int) float32 { return r.X + graphX(min(lane, laneLimit-1)) }
-	curve := func(x0, y0, x1, y1 float32, color ui.Color) {
-		var path ui.Path
-		if x0 == x1 {
-			path.MoveTo(x0, y0).LineTo(x1, y1)
-		} else {
-			m := (y0 + y1) / 2
-			path.MoveTo(x0, y0).CubeTo(x0, m, x1, m, x1, y1)
-		}
-		p.StrokePath(&path, 1.5, color)
+	var segs []graphSegment
+	add := func(x0, y0, x1, y1 float32, color ui.Color) {
+		segs = append(segs, graphSegment{x0, y0, x1, y1, color})
 	}
 	for i, hash := range cm.Before {
 		switch {
 		case hash == "":
 		case hash != cm.Hash:
-			curve(x(i), r.Y, x(i), r.Y+r.H, laneColor(i)) // passing by
+			add(x(i), r.Y, x(i), r.Y+r.H, laneColor(i)) // passing by
 		default:
-			curve(x(i), r.Y, x(cm.Lane), mid, laneColor(i)) // ending here
+			add(x(i), r.Y, x(cm.Lane), mid, laneColor(i)) // ending here
 		}
 	}
 	for _, parent := range cm.Parents {
@@ -456,10 +461,30 @@ func drawGraphRowLanes(p *ui.Painter, r ui.Rect, cm git.Commit, laneLimit int) {
 				if j == cm.Lane {
 					color = laneColor(cm.Lane)
 				}
-				curve(x(cm.Lane), mid, x(j), r.Y+r.H, color)
+				add(x(cm.Lane), mid, x(j), r.Y+r.H, color)
 				break
 			}
 		}
+	}
+	return segs
+}
+
+func strokeGraphSegment(p *ui.Painter, s graphSegment) {
+	var path ui.Path
+	if s.x0 == s.x1 {
+		path.MoveTo(s.x0, s.y0).LineTo(s.x1, s.y1)
+	} else {
+		m := (s.y0 + s.y1) / 2
+		path.MoveTo(s.x0, s.y0).CubeTo(s.x0, m, s.x1, m, s.x1, s.y1)
+	}
+	p.StrokePath(&path, 1.5, s.color)
+}
+
+func drawGraphRowLanes(p *ui.Painter, r ui.Rect, cm git.Commit, laneLimit int) {
+	mid := r.Y + r.H/2
+	x := func(lane int) float32 { return r.X + graphX(min(lane, laneLimit-1)) }
+	for _, s := range graphRowSegments(r, cm, laneLimit) {
+		strokeGraphSegment(p, s)
 	}
 	color := laneColor(cm.Lane)
 	var dot ui.Path
