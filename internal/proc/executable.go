@@ -21,7 +21,7 @@ func ValidateExecutable(root, executable string) error {
 	if !filepath.IsAbs(executable) {
 		return operr.New(operr.InvalidInput, operr.Permanent, errors.New("expected absolute executable path"))
 	}
-	real, err := filepath.EvalSymlinks(executable)
+	real, err := evalSymlinks(executable)
 	if err != nil {
 		return operr.Classify(err)
 	}
@@ -34,7 +34,7 @@ func ValidateExecutable(root, executable string) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := filepath.EvalSymlinks(root)
+	resolved, err := evalSymlinks(root)
 	if err != nil {
 		return err
 	}
