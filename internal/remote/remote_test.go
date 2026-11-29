@@ -575,6 +575,10 @@ func TestRemoteListFilesHonorsExcludeAndIgnoreOptions(t *testing.T) {
 
 	ctx := context.Background()
 	dir := t.TempDir()
+	// Ripgrep only applies .gitignore inside a Git repository.
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ignored.txt\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

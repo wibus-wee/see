@@ -85,18 +85,18 @@ const welcomeWidth, welcomeHeight = 740, 480
 // welcomeIntro is the left side: the icon, the name, the version and what
 // to do.
 func (a *App) welcomeIntro(c *ui.Context) {
-	ui.Column(c).Grow(1).Shrink(1).FillHeight().Background(colors(c).WelcomeLeft).Padding(16, 28, 18, 28).Children(func() {
-		ui.Box(c).Height(26) // under the window's buttons
+	ui.Column(c).Grow(1).Shrink(1).FillHeight().Background(colors(c).WelcomeLeft).Padding(12, 28, 14, 28).Children(func() {
+		ui.Box(c).Height(18) // under the window's buttons
 		// The center scrolls rather than run into the checkbox below when the
 		// actions and the note outgrow the window.
 		ui.Scroll(c).Grow(1).Shrink(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Image(c, appIcon).Size(96, 96)
-				ui.Text(c, "See").FontSize(28).Bold().TextColor(colors(c).Text).TextAlign(ui.Center)
+			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Image(c, appIcon).Size(80, 80)
+				ui.Text(c, "See").FontSize(26).Bold().TextColor(colors(c).Text).TextAlign(ui.Center)
 				if a.version != "" {
 					ui.Text(c, locales.MsgVersion()+a.version).FontSize(13).TextColor(colors(c).Muted)
 				}
-				ui.Box(c).Height(6)
+				ui.Box(c).Height(4)
 				ui.Column(c).Gap(2).Width(300).Children(func() {
 					a.welcomeAction(c, documentIcon, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
 					a.welcomeAction(c, openIcon, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
@@ -131,7 +131,7 @@ func (a *App) lastFolder() string {
 }
 
 func (a *App) welcomeAction(c *ui.Context, icon *ui.SVG, title, detail, shortcut string, autofocus bool, fn func()) {
-	row := ui.ButtonBase(c).FillWidth().Padding(6, 8).Gap(10).AlignItems(ui.Center).Radius(8).Label(title)
+	row := ui.ButtonBase(c).FillWidth().Padding(5, 8).Gap(10).AlignItems(ui.Center).Radius(8).Label(title)
 	if autofocus {
 		row.AutoFocus()
 	}

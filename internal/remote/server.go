@@ -1030,6 +1030,38 @@ func (s *Server) stopLSP(id uint64) {
 	}
 }
 
+func resolveGoBinary(root string) (string, error) {
+	goName := "go"
+	if runtime.GOOS == "windows" {
+		goName = "go.exe"
+	}
+	var candidates []string
+	if p, err := exec.LookPath("go"); err == nil && p != "" {
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			p = abs
+		}
+		candidates = append(candidates, p)
+	}
+	if goroot := runtime.GOROOT(); goroot != "" {
+		candidates = append(candidates, filepath.Join(goroot, "bin", goName))
+	}
+	var lastErr error
+	for _, cand := range candidates {
+		if err := proc.ValidateExecutable(root, cand); err != nil {
+			if errors.Is(err, proc.ErrUntrustedExecutable) {
+				return "", err
+			}
+			lastErr = err
+			continue
+		}
+		return cand, nil
+	}
+	if lastErr != nil {
+		return "", lastErr
+	}
+	return "", exec.ErrNotFound
+}
+
 func (s *Server) handleTaskRun(ctx context.Context, p taskRunParams) error {
 	var kind tasks.Kind
 	switch p.Kind {
@@ -1040,11 +1072,8 @@ func (s *Server) handleTaskRun(ctx context.Context, p taskRunParams) error {
 	default:
 		return fmt.Errorf("unsupported task kind %q", p.Kind)
 	}
-	goBin, err := exec.LookPath("go")
+	goBin, err := resolveGoBinary(p.Root)
 	if err != nil {
-		return err
-	}
-	if err := proc.ValidateExecutable(p.Root, goBin); err != nil {
 		return err
 	}
 	stream := s.m.registerStream(p.StreamID)

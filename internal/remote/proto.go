@@ -2,8 +2,10 @@ package remote
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"see/internal/atomicfile"
@@ -134,7 +136,11 @@ func encodeRPCError(err error) *RPCError {
 	case errors.Is(err, os.ErrPermission) || errors.Is(err, fs.ErrPermission):
 		code = errCodePermission
 	}
-	return &RPCError{Code: code, Message: err.Error()}
+	msg := err.Error()
+	if cause := errors.Unwrap(err); cause != nil && !strings.Contains(msg, cause.Error()) {
+		msg = fmt.Sprintf("%s: %v", msg, cause)
+	}
+	return &RPCError{Code: code, Message: msg}
 }
 
 func decodeRPCError(e *RPCError) error {
