@@ -96,3 +96,34 @@ func TestLoadSSHConfigHostsMissingFileReturnsNil(t *testing.T) {
 		t.Fatalf("expected empty list for missing config, got %+v", got)
 	}
 }
+
+func TestLoadSSHConfigHostsTildeAndBackslashInclude(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	confD := filepath.Join(home, "conf.d")
+	if err := os.MkdirAll(sshDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(confD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(confD, "unix.conf"), []byte("Host from-tilde-slash\n  HostName 10.1.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "win.conf"), []byte("Host from-tilde-backslash\n  HostName 10.1.0.2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(sshDir, "config")
+	cfg := "Include ~/conf.d/*.conf\nInclude ~\\win.conf\n"
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := loadSSHConfigHosts(cfgPath, sshDir, home)
+	want := []SSHConfigHost{
+		{Alias: "from-tilde-slash", HostName: "10.1.0.1"},
+		{Alias: "from-tilde-backslash", HostName: "10.1.0.2"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("loadSSHConfigHosts tilde/backslash mismatch:\n got: %+v\nwant: %+v", got, want)
+	}
+}

@@ -870,6 +870,89 @@ func TestRemoteDialogHintsWhenUnreachableOrMissingSee(t *testing.T) {
 	h.a.closeRemoteDialog()
 }
 
+// TestRemotePOSIXPathHandlingOnAllPlatforms exercises App's POSIX remote path,
+// URI, Git, and standalone-key helpers without launching remote.Serve, so it
+// runs natively on Windows CI to guard the Windows-client -> POSIX-server path
+// contract.
+func TestRemotePOSIXPathHandlingOnAllPlatforms(t *testing.T) {
+	h := newHarness(t, "")
+	target, err := remote.ParseTarget("ssh://alice@devbox/srv/link/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqTarget, err := remote.ParseTarget("ssh://alice@devbox/~/proj?bin=%2Fopt%2Fsee")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.a.remote = &remoteSession{
+		target:          target,
+		requestedTarget: reqTarget,
+		info:            remote.HelloResult{PathSep: "/", HomeDir: "/srv/link"},
+		status:          remoteConnected,
+	}
+	h.a.root = "/srv/link/proj"
+	h.a.realRoot = "/var/real/proj"
+	h.a.workspaceID = target.IdentityURI()
+	h.a.workspaceFolders = []workspace.Folder{{Path: "/srv/link/proj", Name: "proj"}}
+
+	if !h.a.isRemotePOSIX() {
+		t.Fatal("expected isRemotePOSIX() == true")
+	}
+	if got, err := h.a.pathFromURI("file:///srv/link/proj/my%20dir/main.go"); err != nil || got != "/srv/link/proj/my dir/main.go" {
+		t.Fatalf("pathFromURI = (%q, %v)", got, err)
+	}
+	if !h.a.pathIsAbs("/srv/link/proj/main.go") || h.a.pathIsAbs("sub/main.go") {
+		t.Fatal("pathIsAbs failed for POSIX remote paths")
+	}
+	if got := h.a.pathJoin("/srv/link/proj", "sub/a.go"); got != "/srv/link/proj/sub/a.go" {
+		t.Fatalf("pathJoin = %q", got)
+	}
+	if got, err := h.a.pathJoinRel("/srv/link/proj", `sub\a.go`); err != nil || got != "/srv/link/proj/sub/a.go" {
+		t.Fatalf("pathJoinRel(backslash) = (%q, %v)", got, err)
+	}
+	if _, err := h.a.pathJoinRel("/srv/link/proj", "../escape.go"); err == nil {
+		t.Fatal("pathJoinRel accepted traversal outside root")
+	}
+	if got := h.a.pathDir("/srv/link/proj/sub/a.go"); got != "/srv/link/proj/sub" {
+		t.Fatalf("pathDir = %q", got)
+	}
+	if got := h.a.pathBase("/srv/link/proj/sub/a.go"); got != "a.go" {
+		t.Fatalf("pathBase = %q", got)
+	}
+	if !h.a.pathWithin("/srv/link/proj", "/srv/link/proj/sub/a.go") || h.a.pathWithin("/srv/link/proj", "/etc/passwd") {
+		t.Fatal("pathWithin failed for POSIX remote paths")
+	}
+	if got := h.a.pathRel("/srv/link/proj", "/srv/link/proj/sub/a.go"); got != "sub/a.go" {
+		t.Fatalf("pathRel = %q", got)
+	}
+	if got := h.a.docPath("/var/real/proj/dir/../main.go"); got != "/srv/link/proj/main.go" {
+		t.Fatalf("docPath = %q, want /srv/link/proj/main.go", got)
+	}
+	if got, ok := h.a.gitFilePath("/srv/link/proj", "pkg/util.go"); !ok || got != "/srv/link/proj/pkg/util.go" {
+		t.Fatalf("gitFilePath = (%q, %v)", got, ok)
+	}
+	if got := h.a.uriForDocPath("/srv/link/proj/sub/a.go"); got != "file:///srv/link/proj/sub/a.go" {
+		t.Fatalf("uriForDocPath = %q", got)
+	}
+	if got := h.a.standaloneKey("/srv/link/proj/main.go"); got != "ssh://alice@devbox/srv/link/proj/main.go" {
+		t.Fatalf("standaloneKey = %q", got)
+	}
+	for _, raw := range []string{
+		"ssh://alice@devbox/~/proj",
+		"ssh://alice@devbox/srv/link/proj",
+		"ssh://alice@devbox/var/real/proj",
+		"ssh://alice@devbox/srv/link/proj?bin=%2Fusr%2Fbin%2Fsee",
+	} {
+		cand, err := remote.ParseTarget(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !h.a.matchesRemoteTarget(cand) {
+			t.Errorf("matchesRemoteTarget(%q) = false, want true", raw)
+		}
+	}
+}
+
 func TestRemoteDialogPathCompletion(t *testing.T) {
 	_ = installInMemoryRemoteDialer(t)
 	baseDial := dialRemote
