@@ -33,12 +33,17 @@ import (
 type Server struct {
 	m *mux
 
+	minProtocol int
+	maxProtocol int
+
 	nextWatch atomic.Uint64
 	nextLSP   atomic.Uint64
 
-	mu      sync.Mutex
-	watches map[uint64]context.CancelFunc
-	lsps    map[uint64]*remoteLSPProc
+	mu              sync.Mutex
+	protocolVersion int
+	clientCaps      map[string]bool
+	watches         map[uint64]context.CancelFunc
+	lsps            map[uint64]*remoteLSPProc
 }
 
 type remoteLSPProc struct {
@@ -54,12 +59,20 @@ func ServeStdio(ctx context.Context) error {
 
 // Serve runs the remote server over r and w until the peer closes or ctx ends.
 func Serve(ctx context.Context, r io.Reader, w io.Writer) error {
-	if err := writeHandshake(w); err != nil {
+	return serveWithRange(ctx, r, w, MinProtocolVersion, MaxProtocolVersion)
+}
+
+func serveWithRange(ctx context.Context, r io.Reader, w io.Writer, minVer, maxVer int) error {
+	// Emit the lowest supported wire framing version so older clients within
+	// the supported range can complete the handshake and negotiate via hello.
+	if err := writeHandshakeVersion(w, minVer); err != nil {
 		return err
 	}
 	s := &Server{
-		watches: make(map[uint64]context.CancelFunc),
-		lsps:    make(map[uint64]*remoteLSPProc),
+		minProtocol: minVer,
+		maxProtocol: maxVer,
+		watches:     make(map[uint64]context.CancelFunc),
+		lsps:        make(map[uint64]*remoteLSPProc),
 	}
 	s.m = newMux(r, w, nil, 2, s.handleRequest, nil, func(error) {
 		s.shutdown()
@@ -101,7 +114,13 @@ func (s *Server) shutdown() {
 func (s *Server) handleRequest(ctx context.Context, method string, raw json.RawMessage) (any, error) {
 	switch method {
 	case methodHello:
-		return s.handleHello()
+		var p HelloParams
+		if len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+		}
+		return s.handleHello(p)
 	case methodPing:
 		return struct{}{}, nil
 	case methodCanonicalRoot:
@@ -352,34 +371,64 @@ func (s *Server) handleRequest(ctx context.Context, method string, raw json.RawM
 	}
 }
 
-func (s *Server) handleHello() (HelloResult, error) {
+func (s *Server) handleHello(p HelloParams) (HelloResult, error) {
+	minVer, maxVer := s.minProtocol, s.maxProtocol
+	if minVer == 0 {
+		minVer = MinProtocolVersion
+	}
+	if maxVer == 0 {
+		maxVer = MaxProtocolVersion
+	}
+	negotiated, err := negotiateProtocolVersion(minVer, maxVer, p.MinProtocolVersion, p.MaxProtocolVersion, 0, "client")
+	if err != nil {
+		return HelloResult{}, err
+	}
+	clientCaps := make(map[string]bool, len(p.Capabilities))
+	for _, capName := range p.Capabilities {
+		clientCaps[capName] = true
+	}
+	s.mu.Lock()
+	s.protocolVersion = negotiated
+	s.clientCaps = clientCaps
+	s.mu.Unlock()
+
 	home, _ := os.UserHomeDir()
 	host, _ := os.Hostname()
 	_, gitErr := exec.LookPath("git")
 	_, rgErr := search.FindRipgrep("")
 	_, goErr := exec.LookPath("go")
-	caps := []string{"fs", "watch", "search", "lsp"}
+	caps := []string{CapFS, CapResolveTarget, CapWatch, CapSearch, CapLSP, CapTasks}
 	if gitErr == nil {
-		caps = append(caps, "git")
+		caps = append(caps, CapGit)
 	}
 	if rgErr == nil {
-		caps = append(caps, "ripgrep")
+		caps = append(caps, CapRipgrep)
 	}
 	if goErr == nil {
-		caps = append(caps, "go")
+		caps = append(caps, CapGo)
 	}
 	return HelloResult{
-		ProtocolVersion: ProtocolVersion,
-		GOOS:            runtime.GOOS,
-		GOARCH:          runtime.GOARCH,
-		PathSep:         string(filepath.Separator),
-		HomeDir:         home,
-		Hostname:        host,
-		HasGit:          gitErr == nil,
-		HasRipgrep:      rgErr == nil,
-		HasGo:           goErr == nil,
-		Capabilities:    caps,
+		ProtocolVersion:    negotiated,
+		MinProtocolVersion: minVer,
+		MaxProtocolVersion: maxVer,
+		GOOS:               runtime.GOOS,
+		GOARCH:             runtime.GOARCH,
+		PathSep:            string(filepath.Separator),
+		HomeDir:            home,
+		Hostname:           host,
+		HasGit:             gitErr == nil,
+		HasRipgrep:         rgErr == nil,
+		HasGo:              goErr == nil,
+		Capabilities:       caps,
 	}, nil
+}
+
+// ClientHasCapability reports whether the connected client advertised capName
+// during hello negotiation.
+func (s *Server) ClientHasCapability(capName string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clientCaps[capName]
 }
 
 func expandRemoteHome(rawPath string) (string, error) {

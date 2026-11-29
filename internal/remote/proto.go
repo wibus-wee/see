@@ -66,35 +66,69 @@ const (
 
 // Structured error codes mapped back to local sentinel errors on the client.
 const (
-	errCodeUnsupported        = "unsupported"
-	errCodeNotExist           = "not_exist"
-	errCodeExist              = "exist"
-	errCodePermission         = "permission"
-	errCodeNotDir             = "not_dir"
-	errCodeOutsideRoot        = "outside_root"
-	errCodeConditionMismatch     = "condition_mismatch"
-	errCodeIncomparableIdentity  = "incomparable_identity"
-	errCodeReadOnlyTarget        = "read_only_target"
-	errCodeRangeChanged       = "range_changed"
-	errCodeStaleMatches       = "stale_matches"
-	errCodeNoRipgrep          = "no_ripgrep"
-	errCodeConflictUnsup      = "conflict_unsupported"
-	errCodeConflictMarkers    = "conflict_markers"
-	errCodeConflictStale      = "conflict_stale"
-	errCodeConflictResolved   = "conflict_resolved"
-	errCodeNoGopls            = "no_gopls"
-	errCodeNoTypeScript       = "no_typescript"
-	errCodeNoClangd           = "no_clangd"
-	errCodeNoCMake            = "no_cmake"
-	errCodeUntrustedExec      = "untrusted_executable"
+	errCodeUnsupported          = "unsupported"
+	errCodeProtocolMismatch     = "protocol_mismatch"
+	errCodeNotExist             = "not_exist"
+	errCodeExist                = "exist"
+	errCodePermission           = "permission"
+	errCodeNotDir               = "not_dir"
+	errCodeOutsideRoot          = "outside_root"
+	errCodeConditionMismatch    = "condition_mismatch"
+	errCodeIncomparableIdentity = "incomparable_identity"
+	errCodeReadOnlyTarget       = "read_only_target"
+	errCodeRangeChanged         = "range_changed"
+	errCodeStaleMatches         = "stale_matches"
+	errCodeNoRipgrep            = "no_ripgrep"
+	errCodeConflictUnsup        = "conflict_unsupported"
+	errCodeConflictMarkers      = "conflict_markers"
+	errCodeConflictStale        = "conflict_stale"
+	errCodeConflictResolved     = "conflict_resolved"
+	errCodeNoGopls              = "no_gopls"
+	errCodeNoTypeScript         = "no_typescript"
+	errCodeNoClangd             = "no_clangd"
+	errCodeNoCMake              = "no_cmake"
+	errCodeUntrustedExec        = "untrusted_executable"
 )
+
+// Feature capabilities advertised during the hello handshake so clients and
+// servers can degrade gracefully when one side is older than the other.
+const (
+	CapFS            = "fs"
+	CapResolveTarget = "resolve-target"
+	CapWatch         = "watch"
+	CapSearch        = "search"
+	CapLSP           = "lsp"
+	CapTasks         = "tasks"
+	CapGit           = "git"
+	CapRipgrep       = "ripgrep"
+	CapGo            = "go"
+)
+
+func clientCapabilities() []string {
+	return []string{
+		CapFS,
+		CapResolveTarget,
+		CapWatch,
+		CapSearch,
+		CapLSP,
+		CapTasks,
+	}
+}
 
 func encodeRPCError(err error) *RPCError {
 	if err == nil {
 		return nil
 	}
+	var rpcErr *RPCError
+	if errors.As(err, &rpcErr) && rpcErr != nil && rpcErr.Code != "" {
+		return rpcErr
+	}
 	var code string
 	switch {
+	case errors.Is(err, ErrProtocolMismatch):
+		code = errCodeProtocolMismatch
+	case errors.Is(err, errors.ErrUnsupported):
+		code = errCodeUnsupported
 	case errors.Is(err, fileobs.ErrConditionMismatch):
 		code = errCodeConditionMismatch
 	case errors.Is(err, fileobs.ErrIncomparableIdentity):
@@ -149,6 +183,10 @@ func decodeRPCError(e *RPCError) error {
 	}
 	var sentinel error
 	switch e.Code {
+	case errCodeUnsupported:
+		sentinel = errors.ErrUnsupported
+	case errCodeProtocolMismatch:
+		sentinel = ErrProtocolMismatch
 	case errCodeNotExist:
 		sentinel = os.ErrNotExist
 	case errCodeExist:
@@ -208,18 +246,71 @@ type cancelParams struct {
 	ID uint64 `json:"id"`
 }
 
-// HelloResult describes the remote server's environment and capabilities.
+// HelloParams carries the client's supported protocol version range and
+// capabilities during session negotiation. Older clients that omit params
+// are treated as protocol v1.
+type HelloParams struct {
+	MinProtocolVersion int      `json:"minProtocolVersion,omitempty"`
+	MaxProtocolVersion int      `json:"maxProtocolVersion,omitempty"`
+	Capabilities       []string `json:"capabilities,omitempty"`
+}
+
+// HelloResult describes the remote server's negotiated protocol version,
+// supported range, environment, and capabilities.
 type HelloResult struct {
-	ProtocolVersion int      `json:"protocolVersion"`
-	GOOS            string   `json:"goos"`
-	GOARCH          string   `json:"goarch"`
-	PathSep         string   `json:"pathSep"`
-	HomeDir         string   `json:"homeDir"`
-	Hostname        string   `json:"hostname"`
-	HasGit          bool     `json:"hasGit"`
-	HasRipgrep      bool     `json:"hasRipgrep"`
-	HasGo           bool     `json:"hasGo"`
-	Capabilities    []string `json:"capabilities,omitempty"`
+	ProtocolVersion    int      `json:"protocolVersion"`
+	MinProtocolVersion int      `json:"minProtocolVersion,omitempty"`
+	MaxProtocolVersion int      `json:"maxProtocolVersion,omitempty"`
+	GOOS               string   `json:"goos"`
+	GOARCH             string   `json:"goarch"`
+	PathSep            string   `json:"pathSep"`
+	HomeDir            string   `json:"homeDir"`
+	Hostname           string   `json:"hostname"`
+	HasGit             bool     `json:"hasGit"`
+	HasRipgrep         bool     `json:"hasRipgrep"`
+	HasGo              bool     `json:"hasGo"`
+	Capabilities       []string `json:"capabilities,omitempty"`
+}
+
+// negotiateProtocolVersion selects the highest protocol version supported by
+// both sides. Peers that omit min/max fields (older v1 binaries) are treated
+// as supporting only peerVersion (or v1 when peerVersion is 0).
+func negotiateProtocolVersion(localMin, localMax, peerMin, peerMax, peerVersion int, peerRole string) (int, error) {
+	if peerMin == 0 && peerMax == 0 {
+		if peerVersion > 0 {
+			peerMin, peerMax = peerVersion, peerVersion
+		} else {
+			peerMin, peerMax = 1, 1
+		}
+	} else {
+		if peerMin == 0 {
+			peerMin = peerMax
+		}
+		if peerMax == 0 {
+			peerMax = peerMin
+		}
+	}
+	if peerMin < 1 || peerMax < peerMin {
+		return 0, fmt.Errorf("%w: invalid %s protocol range v%d..v%d", ErrProtocolMismatch, peerRole, peerMin, peerMax)
+	}
+	low := max(localMin, peerMin)
+	high := min(localMax, peerMax)
+	if low > high {
+		if peerMax < localMin {
+			if peerRole == "remote server" {
+				return 0, fmt.Errorf("%w: remote server supports protocol v%d..v%d, local client requires v%d+; update see on the remote host", ErrProtocolMismatch, peerMin, peerMax, localMin)
+			}
+			return 0, fmt.Errorf("%w: client supports protocol v%d..v%d, remote server requires v%d+; update your local See app", ErrProtocolMismatch, peerMin, peerMax, localMin)
+		}
+		if peerRole == "remote server" {
+			return 0, fmt.Errorf("%w: remote server requires protocol v%d+, local client supports v%d..v%d; update your local See app", ErrProtocolMismatch, peerMin, localMin, localMax)
+		}
+		return 0, fmt.Errorf("%w: client requires protocol v%d+, remote server supports v%d..v%d; update see on the remote host", ErrProtocolMismatch, peerMin, localMin, localMax)
+	}
+	if peerVersion > 0 && peerVersion >= low && peerVersion <= high {
+		return peerVersion, nil
+	}
+	return high, nil
 }
 
 // FileInfo is a serializable subset of os.FileInfo.

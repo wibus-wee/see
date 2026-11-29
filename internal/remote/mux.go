@@ -9,17 +9,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
 
 const (
+	// HandshakePrefix identifies the See remote server handshake line on stdout
+	// ("SEE-REMOTE-<wireVersion>"), allowing clients to skip shell MOTD/banner
+	// noise and detect incompatible wire versions immediately.
+	HandshakePrefix = "SEE-REMOTE-"
+
 	// HandshakeMagic is written by the server as its first line on stdout so
 	// the client can skip any shell MOTD/banner lines emitted before exec.
 	HandshakeMagic = "SEE-REMOTE-1"
 
-	// ProtocolVersion is bumped on incompatible wire changes.
-	ProtocolVersion = 1
+	// MinProtocolVersion and MaxProtocolVersion define the inclusive range of
+	// protocol versions this binary can negotiate. Additive methods and JSON
+	// fields stay within the same protocol version and use capabilities.
+	MinProtocolVersion = 1
+	MaxProtocolVersion = 1
+
+	// ProtocolVersion is the highest protocol version supported by this binary.
+	ProtocolVersion = MaxProtocolVersion
 
 	frameRPC         byte = 1
 	frameStreamData  byte = 2
@@ -33,6 +46,10 @@ const (
 var (
 	// ErrClosed is returned when an operation is attempted on a closed session.
 	ErrClosed = errors.New("remote session closed")
+
+	// ErrProtocolMismatch is returned when client and server have no mutually
+	// supported remote protocol version.
+	ErrProtocolMismatch = errors.New("incompatible remote protocol version")
 )
 
 type rpcEnvelope struct {
@@ -100,28 +117,54 @@ func newMux(r io.Reader, w io.Writer, closer io.Closer, streamStart uint32, onRe
 	return m
 }
 
-func writeHandshake(w io.Writer) error {
-	_, err := io.WriteString(w, HandshakeMagic+"\n")
+func writeHandshakeVersion(w io.Writer, wireVersion int) error {
+	_, err := fmt.Fprintf(w, "%s%d\n", HandshakePrefix, wireVersion)
 	return err
 }
 
-func readHandshake(r *bufio.Reader) error {
+func parseHandshakeVersion(line []byte) (int, bool) {
+	s := string(bytes.TrimRight(line, "\r\n"))
+	if !strings.HasPrefix(s, HandshakePrefix) {
+		return 0, false
+	}
+	suffix := s[len(HandshakePrefix):]
+	if suffix == "" {
+		return 0, false
+	}
+	for i := 0; i < len(suffix); i++ {
+		if suffix[i] < '0' || suffix[i] > '9' {
+			return 0, false
+		}
+	}
+	v, err := strconv.Atoi(suffix)
+	if err != nil || v < 1 {
+		return 0, false
+	}
+	return v, true
+}
+
+func readHandshakeRange(r *bufio.Reader, minVer, maxVer int) (int, error) {
 	var readBytes int
 	for readBytes < maxBannerBytes {
 		line, err := r.ReadBytes('\n')
 		readBytes += len(line)
-		trimmed := bytes.TrimRight(line, "\r\n")
-		if string(trimmed) == HandshakeMagic {
-			return nil
+		if ver, ok := parseHandshakeVersion(line); ok {
+			if ver < minVer {
+				return 0, fmt.Errorf("%w: remote server uses wire protocol v%d, local client requires v%d+; update see on the remote host", ErrProtocolMismatch, ver, minVer)
+			}
+			if ver > maxVer {
+				return 0, fmt.Errorf("%w: remote server uses wire protocol v%d, local client supports up to v%d; update your local See app", ErrProtocolMismatch, ver, maxVer)
+			}
+			return ver, nil
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return fmt.Errorf("remote server exited before handshake")
+				return 0, fmt.Errorf("remote server exited before handshake")
 			}
-			return fmt.Errorf("reading remote handshake: %w", err)
+			return 0, fmt.Errorf("reading remote handshake: %w", err)
 		}
 	}
-	return fmt.Errorf("remote handshake %q not seen within %d bytes of stdout", HandshakeMagic, maxBannerBytes)
+	return 0, fmt.Errorf("remote handshake %q not seen within %d bytes of stdout", HandshakeMagic, maxBannerBytes)
 }
 
 func (m *mux) start() {

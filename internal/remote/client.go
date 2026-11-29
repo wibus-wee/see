@@ -33,9 +33,11 @@ type DialOptions struct {
 
 // Client is a connected client to a remote See server over SSH (or any stream).
 type Client struct {
-	target Target
-	info   HelloResult
-	m      *mux
+	target          Target
+	info            HelloResult
+	protocolVersion int
+	caps            map[string]bool
+	m               *mux
 
 	cmd    *exec.Cmd
 	stderr *proc.Tail
@@ -112,6 +114,10 @@ func NewClient(ctx context.Context, target Target, rwc io.ReadWriteCloser, opts 
 }
 
 func newClientStream(ctx context.Context, target Target, rwc io.ReadWriteCloser, onDisconnect func(error), stderr *proc.Tail) (*Client, error) {
+	return newClientStreamWithRange(ctx, target, rwc, onDisconnect, stderr, MinProtocolVersion, MaxProtocolVersion)
+}
+
+func newClientStreamWithRange(ctx context.Context, target Target, rwc io.ReadWriteCloser, onDisconnect func(error), stderr *proc.Tail, minVer, maxVer int) (*Client, error) {
 	c := &Client{
 		target:       target,
 		watches:      make(map[uint64]*Watcher),
@@ -125,7 +131,8 @@ func newClientStream(ctx context.Context, target Target, rwc io.ReadWriteCloser,
 	// Read handshake line honoring ctx cancellation.
 	hsDone := make(chan error, 1)
 	go func() {
-		hsDone <- readHandshake(c.m.r)
+		_, err := readHandshakeRange(c.m.r, minVer, maxVer)
+		hsDone <- err
 	}()
 	select {
 	case err := <-hsDone:
@@ -141,14 +148,27 @@ func newClientStream(ctx context.Context, target Target, rwc io.ReadWriteCloser,
 	c.m.start()
 
 	var hello HelloResult
-	if err := c.m.Call(ctx, methodHello, nil, &hello); err != nil {
+	helloParams := HelloParams{
+		MinProtocolVersion: minVer,
+		MaxProtocolVersion: maxVer,
+		Capabilities:       clientCapabilities(),
+	}
+	if err := c.m.Call(ctx, methodHello, helloParams, &hello); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
-	if hello.ProtocolVersion != ProtocolVersion {
+	negotiated, err := negotiateProtocolVersion(minVer, maxVer, hello.MinProtocolVersion, hello.MaxProtocolVersion, hello.ProtocolVersion, "remote server")
+	if err != nil {
 		_ = c.Close()
-		return nil, fmt.Errorf("incompatible remote protocol version %d (client supports %d)", hello.ProtocolVersion, ProtocolVersion)
+		return nil, err
 	}
+	hello.ProtocolVersion = negotiated
+	caps := make(map[string]bool, len(hello.Capabilities))
+	for _, capName := range hello.Capabilities {
+		caps[capName] = true
+	}
+	c.protocolVersion = negotiated
+	c.caps = caps
 	c.info = hello
 	return c, nil
 }
@@ -164,6 +184,9 @@ var (
 )
 
 func formatSSHError(target Target, err error, stderr string) error {
+	if errors.Is(err, ErrProtocolMismatch) {
+		return err
+	}
 	stderr = strings.TrimSpace(stderr)
 	if stderr == "" {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -221,6 +244,22 @@ func (s *sshStream) Close() error {
 
 func (c *Client) Target() Target    { return c.target }
 func (c *Client) Info() HelloResult { return c.info }
+
+// ProtocolVersion returns the protocol version negotiated during hello.
+func (c *Client) ProtocolVersion() int {
+	if c == nil {
+		return 0
+	}
+	return c.protocolVersion
+}
+
+// HasCapability reports whether the remote server advertised name in hello.
+func (c *Client) HasCapability(name string) bool {
+	if c == nil {
+		return false
+	}
+	return c.caps[name]
+}
 func (c *Client) Done() <-chan struct{} {
 	if c == nil || c.m == nil {
 		ch := make(chan struct{})
@@ -324,17 +363,31 @@ func (c *Client) CanonicalRoot(ctx context.Context, p string) (root, realRoot st
 
 // ResolveTarget resolves p (including ~/...) on the remote host as either a
 // folder or a file, returning its canonical path, symlink-resolved path, and
-// whether it is a directory.
+// whether it is a directory. On older servers without the resolve-target
+// capability, it degrades gracefully to CanonicalRoot for folders.
 func (c *Client) ResolveTarget(ctx context.Context, p string) (resolved, realPath string, isDir bool, err error) {
+	if len(c.info.Capabilities) > 0 && !c.HasCapability(CapResolveTarget) {
+		return c.resolveTargetFallback(ctx, p)
+	}
 	var res resolveTargetResult
 	if err := c.m.Call(ctx, methodResolveTarget, pathParams{Path: p}, &res); err != nil {
-		if strings.Contains(err.Error(), "unknown method") {
-			root, realRoot, cerr := c.CanonicalRoot(ctx, p)
-			return root, realRoot, true, cerr
+		if errors.Is(err, errors.ErrUnsupported) {
+			return c.resolveTargetFallback(ctx, p)
 		}
 		return "", "", false, err
 	}
 	return res.Path, res.RealPath, res.IsDir, nil
+}
+
+func (c *Client) resolveTargetFallback(ctx context.Context, p string) (string, string, bool, error) {
+	root, realRoot, cerr := c.CanonicalRoot(ctx, p)
+	if cerr != nil {
+		if errors.Is(cerr, workspace.ErrNotDir) {
+			return "", "", false, fmt.Errorf("opening a single remote file requires a newer see binary on %s: %w", c.target.Authority(), errors.ErrUnsupported)
+		}
+		return "", "", false, cerr
+	}
+	return root, realRoot, true, nil
 }
 
 func (c *Client) EvalSymlinks(ctx context.Context, p string) (string, error) {
@@ -825,6 +878,9 @@ func (c *Client) RunTask(ctx context.Context, root string, kind tasks.Kind, out 
 	}, nil)
 	_ = stream.Close()
 	<-copyDone
+	if errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("remote host %s does not support remote tasks (update see on the remote host): %w", c.target.Authority(), err)
+	}
 	return err
 }
 
