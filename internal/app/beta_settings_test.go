@@ -59,3 +59,27 @@ func TestBetaSettingsPaneControlsVibrancyFeature(t *testing.T) {
 		t.Fatalf("beta settings did not persist: %+v", loaded.Beta)
 	}
 }
+
+func TestBetaSettingsPaneControlsTerminalPanelFeature(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	h.a.cfg = config.Load(path)
+	h.a.settings.pane = "beta"
+	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings.Frame()
+
+	if !settings.HasText(locales.BetaTerminalPanel()) || !settings.HasText(locales.BetaTerminalPanelDescription()) {
+		t.Fatalf("beta pane missing terminal panel copy: %v", settings.AccessAll())
+	}
+	control, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaTerminalPanel())
+	if !ok {
+		t.Fatalf("no terminal panel switch: %v", settings.AccessAll())
+	}
+	clickAccess(t, settings, control)
+	if !h.a.cfg.BetaEnabled(config.BetaTerminalPanel) {
+		t.Fatalf("terminal panel beta did not opt in: %+v", h.a.cfg.Beta)
+	}
+	if loaded := config.Load(path); !loaded.BetaEnabled(config.BetaTerminalPanel) {
+		t.Fatalf("terminal panel beta did not persist: %+v", loaded.Beta)
+	}
+}
