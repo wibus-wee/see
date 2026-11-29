@@ -29,6 +29,30 @@ func (a *App) navigatorPane(c *ui.Context, vibrant bool) {
 	})
 }
 
+type navigatorSegment struct {
+	icon  *ui.SVG
+	label string
+}
+
+// navigatorViewSpec is a navigator's icon and localized name wherever its
+// view appears: the primary selector, or the right sidebar after a move.
+func navigatorViewSpec(navigator int) (*ui.SVG, string) {
+	switch navigator {
+	case navFind:
+		return icSearch, locales.MsgFindNavigator()
+	case navGit:
+		return icGit, locales.MsgGitNavigator()
+	case navProblems:
+		return icProblems, problemText("problemsList")
+	case navOutline:
+		return icOutline, outlineText("outlineTitle")
+	case navBookmarks:
+		return icBookmark, bookmarkText("bookmarksTitle")
+	default:
+		return icFolder, locales.MsgProjectNavigator()
+	}
+}
+
 // navigatorContent draws one navigator without its selector bar. The right
 // sidebar uses the same views after a user moves one there.
 func (a *App) navigatorContent(c *ui.Context, navigator int) {
@@ -67,6 +91,7 @@ func (a *App) moveNavigatorRight(navigator int) {
 	}
 	a.rightNavigator = navigator
 	a.cfg.QuickHelpInspector = true
+	a.setInspectorTab(inspectorNavigatorTab)
 	if a.navigator == navigator {
 		for next := navFiles; next <= navBookmarks; next++ {
 			if next != a.rightNavigator {
@@ -86,16 +111,10 @@ func (a *App) navigatorBar(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(0, 10, 10, 10).Children(func() {
 		const segW, segGap = 38, 2
-		segments := []struct {
-			icon  *ui.SVG
-			label string
-		}{
-			{icFolder, locales.MsgProjectNavigator()},
-			{icSearch, locales.MsgFindNavigator()},
-			{icGit, locales.MsgGitNavigator()},
-			{icProblems, problemText("problemsList")},
-			{icOutline, outlineText("outlineTitle")},
-			{icBookmark, bookmarkText("bookmarksTitle")},
+		segments := make([]navigatorSegment, 0, navBookmarks+1)
+		for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+			icon, label := navigatorViewSpec(navigator)
+			segments = append(segments, navigatorSegment{icon: icon, label: label})
 		}
 		pill := ui.Row(c).FillWidth().Height(30).Radius(15).Clip().Background(t.Text.Alpha(0.06))
 		if c.Preferences().HighContrast {
@@ -128,6 +147,9 @@ func (a *App) navigatorBar(c *ui.Context) {
 				if parts.Track.Changed() {
 					if a.navigator == a.rightNavigator {
 						a.rightNavigator = navNone
+						if a.cfg.InspectorTab == inspectorNavigatorTab {
+							a.setInspectorTab("quickhelp")
+						}
 					}
 					switch a.navigator {
 					case navGit:

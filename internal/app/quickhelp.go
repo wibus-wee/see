@@ -281,22 +281,20 @@ func (a *App) inspectorView(c *ui.Context) {
 		a.moveNavigatorRight(drag.navigator)
 	}
 	pane.Children(func() {
-		if a.rightNavigator != navNone {
+		a.inspectorTabs(c)
+		switch a.inspectorTab() {
+		case inspectorNavigatorTab:
 			a.navigatorContent(c, a.rightNavigator)
-		} else {
-			a.inspectorTabs(c)
-			switch a.inspectorTab() {
-			case "file":
-				a.inspectorFilePage(c)
-			case "history":
-				a.inspectorHistoryPage(c)
-			default:
-				a.inspectorHeader(c)
-				if in.loading {
-					ui.Box(c).FillWidth().Height(1).Background(c.Theme().Accent).Shrink(0)
-				}
-				a.inspectorBody(c)
+		case "file":
+			a.inspectorFilePage(c)
+		case "history":
+			a.inspectorHistoryPage(c)
+		default:
+			a.inspectorHeader(c)
+			if in.loading {
+				ui.Box(c).FillWidth().Height(1).Background(c.Theme().Accent).Shrink(0)
 			}
+			a.inspectorBody(c)
 		}
 		if over {
 			ui.Box(c).Absolute().Left(3).Right(3).Top(3).Bottom(3).

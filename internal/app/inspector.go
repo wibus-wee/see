@@ -30,12 +30,27 @@ type inspectorFileHistory struct {
 }
 
 const inspectorHistoryPage = 50
+const inspectorNavigatorTab = "navigator"
+
+// inspectorTabIDs are the strip's pages. A moved navigator adds its own
+// page after the three inspectors rather than replacing them.
+func (a *App) inspectorTabIDs() []string {
+	ids := []string{"file", "history", "quickhelp"}
+	if a.rightNavigator != navNone {
+		ids = append(ids, inspectorNavigatorTab)
+	}
+	return ids
+}
 
 // inspectorTab is the page the strip selects, kept over restarts.
 func (a *App) inspectorTab() string {
 	switch a.cfg.InspectorTab {
 	case "file", "history":
 		return a.cfg.InspectorTab
+	case inspectorNavigatorTab:
+		if a.rightNavigator != navNone {
+			return a.cfg.InspectorTab
+		}
 	}
 	return "quickhelp"
 }
@@ -52,25 +67,29 @@ func (a *App) setInspectorTab(tab string) {
 
 // inspectorTabIdx is the strip's index of the page's name.
 func (a *App) inspectorTabIdx() int {
-	switch a.cfg.InspectorTab {
-	case "file":
-		return 0
-	case "history":
-		return 1
+	tab := a.inspectorTab()
+	for i, id := range a.inspectorTabIDs() {
+		if id == tab {
+			return i
+		}
 	}
 	return 2
 }
 
 // setInspectorTabIdx persists the strip's selection as its page's name.
 func (a *App) setInspectorTabIdx(i int) {
-	switch i {
-	case 0:
-		a.setInspectorTab("file")
-	case 1:
-		a.setInspectorTab("history")
-	default:
-		a.setInspectorTab("quickhelp")
+	ids := a.inspectorTabIDs()
+	if i >= 0 && i < len(ids) {
+		a.setInspectorTab(ids[i])
+		return
 	}
+	a.setInspectorTab("quickhelp")
+}
+
+type inspectorSegment struct {
+	icon  *ui.SVG
+	short string
+	label string
 }
 
 // inspectorTabs switches the pane's pages, the same segmented control
@@ -78,27 +97,29 @@ func (a *App) setInspectorTabIdx(i int) {
 func (a *App) inspectorTabs(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(8, 10, 10, 10).Children(func() {
-		// The pane is narrow, so the three segments share the track
-		// equally; the thumb's pitch is the share the layout gives them.
+		// The pane is narrow, so the segments share the track equally; the
+		// thumb's pitch is the share the layout gives them.
 		const segGap = 2
-		// Row padding 10+10, track padding 3+3, two gaps between segments.
-		segW := (a.inspectorW() - 26 - 2*segGap) / 3
+		ids := a.inspectorTabIDs()
+		count := len(ids)
+		// Row padding 10+10, track padding 3+3, and the gaps between segments.
+		segW := (a.inspectorW() - 26 - float32((count-1)*segGap)) / float32(count)
 		in := &a.inspector
 		in.tab = a.inspectorTabIdx()
-		parts := ui.SegmentedBase(c, &in.tab, 3)
+		parts := ui.SegmentedBase(c, &in.tab, count)
 		parts.Track.FillWidth().Height(30).Padding(3).Gap(segGap).Radius(15).
 			Background(t.Text.Alpha(0.06)).Label(inspectorText("inspectorTabs"))
 		if c.Preferences().HighContrast {
 			parts.Track.Border(1, t.Border)
 		}
-		segments := []struct {
-			icon  *ui.SVG
-			short string
-			label string
-		}{
+		segments := []inspectorSegment{
 			{icPage, inspectorText("inspectorFileShort"), inspectorText("inspectorFileTip")},
 			{icClock, inspectorText("inspectorHistoryShort"), inspectorText("inspectorHistoryTip")},
 			{icQuestion, inspectorText("inspectorQuickHelpShort"), inspectorText("inspectorQuickHelpTip")},
+		}
+		if a.rightNavigator != navNone {
+			icon, label := navigatorViewSpec(a.rightNavigator)
+			segments = append(segments, inspectorSegment{icon: icon, short: label, label: label})
 		}
 		at := parts.Track.AnimateTo("thumb", float32(in.tab), thumbSpring)
 		parts.Track.Children(func() {
@@ -112,9 +133,9 @@ func (a *App) inspectorTabs(c *ui.Context) {
 					if i == in.tab {
 						color = colors(c).Text
 					}
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 						symbolIcon(c, s.icon, 13, color)
-						ui.Text(c, s.short).FontSize(10).TextColor(color).SingleLine()
+						ui.Text(c, s.short).FontSize(10).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					})
 				})
 			}
