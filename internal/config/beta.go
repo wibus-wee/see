@@ -65,6 +65,10 @@ const BetaSidebarVibrancy = "sidebar-vibrancy"
 // BetaMultiRootWorkspaces gates opening and editing VS Code workspaces with multiple folders.
 const BetaMultiRootWorkspaces = "multi-root-workspaces"
 
+// BetaTerminalPanel gates the rebuilt bottom panel of terminal tabs and
+// split-pane cards. The legacy right-strip panel remains the default.
+const BetaTerminalPanel = "terminal-panel"
+
 // betaFeatures is the lifecycle registry. New beta features add their settings
 // schema here; callers gate hidden UI with BetaEnabled and read parameters with
 // the typed Beta accessors. A feature whose beta state has shipped must keep a
@@ -72,6 +76,7 @@ const BetaMultiRootWorkspaces = "multi-root-workspaces"
 // discarded instead of accumulating.
 var betaFeatures = map[string]betaFeatureSpec{
 	BetaMultiRootWorkspaces: {},
+	BetaTerminalPanel:       {},
 	BetaSidebarVibrancy: {settings: map[string]betaSettingSpec{
 		"material": {
 			kind:         BetaChoiceSetting,

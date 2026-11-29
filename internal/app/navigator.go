@@ -19,26 +19,57 @@ import (
 	"see/internal/workspace"
 )
 
-// navigatorPane is the sidebar, over the window's material where there
-// is one: the navigator selector bar, then the navigator chosen.
+// navigatorPane is the primary sidebar, over the window's material where
+// there is one: the navigator selector bar, then the navigator chosen.
 func (a *App) navigatorPane(c *ui.Context, vibrant bool) {
 	pane := ui.Column(c).Fill().Background(sidebarColor(c, vibrant))
 	pane.Children(func() {
 		a.navigatorBar(c)
-		if a.navigator == navGit {
-			a.gitNavigator(c)
-		} else if a.navigator == navProblems {
-			a.problemsNavigator(c)
-		} else if a.navigator == navOutline {
-			a.outlineNavigator(c)
-		} else if a.navigator == navBookmarks {
-			a.bookmarksNavigator(c)
-		} else if a.navigator == navFind {
-			a.findNavigator(c)
-		} else {
-			a.projectNavigator(c)
-		}
+		a.navigatorContent(c, a.navigator)
 	})
+}
+
+type navigatorSegment struct {
+	icon  *ui.SVG
+	label string
+}
+
+// navigatorViewSpec is a navigator's icon and localized name wherever its
+// view appears: the primary selector, or the right sidebar after a move.
+func navigatorViewSpec(navigator int) (*ui.SVG, string) {
+	switch navigator {
+	case navFind:
+		return icSearch, locales.MsgFindNavigator()
+	case navGit:
+		return icGit, locales.MsgGitNavigator()
+	case navProblems:
+		return icProblems, problemText("problemsList")
+	case navOutline:
+		return icOutline, outlineText("outlineTitle")
+	case navBookmarks:
+		return icBookmark, bookmarkText("bookmarksTitle")
+	default:
+		return icFolder, locales.MsgProjectNavigator()
+	}
+}
+
+// navigatorContent draws one navigator without its selector bar. The right
+// sidebar uses the same views after a user moves one there.
+func (a *App) navigatorContent(c *ui.Context, navigator int) {
+	switch navigator {
+	case navGit:
+		a.gitNavigator(c)
+	case navProblems:
+		a.problemsNavigator(c)
+	case navOutline:
+		a.outlineNavigator(c)
+	case navBookmarks:
+		a.bookmarksNavigator(c)
+	case navFind:
+		a.findNavigator(c)
+	default:
+		a.projectNavigator(c)
+	}
 }
 
 func sidebarColor(c *ui.Context, vibrant bool) ui.Color {
@@ -46,6 +77,29 @@ func sidebarColor(c *ui.Context, vibrant bool) ui.Color {
 		return colors(c).Sidebar.Alpha(0.78)
 	}
 	return colors(c).Sidebar
+}
+
+// navigatorDrag is a whole sidebar view being moved to the secondary
+// sidebar, rather than a row inside that view.
+type navigatorDrag struct {
+	navigator int
+}
+
+func (a *App) moveNavigatorRight(navigator int) {
+	if navigator < navFiles || navigator > navBookmarks {
+		return
+	}
+	a.rightNavigator = navigator
+	a.cfg.QuickHelpInspector = true
+	a.setInspectorTab(inspectorNavigatorTab)
+	if a.navigator == navigator {
+		for next := navFiles; next <= navBookmarks; next++ {
+			if next != a.rightNavigator {
+				a.navigator = next
+				break
+			}
+		}
+	}
 }
 
 // thumbSpring moves the navigator bar's thumb: quick, with a little
@@ -57,16 +111,10 @@ func (a *App) navigatorBar(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(0, 10, 10, 10).Children(func() {
 		const segW, segGap = 38, 2
-		segments := []struct {
-			icon  *ui.SVG
-			label string
-		}{
-			{icFolder, locales.MsgProjectNavigator()},
-			{icSearch, locales.MsgFindNavigator()},
-			{icGit, locales.MsgGitNavigator()},
-			{icProblems, problemText("problemsList")},
-			{icOutline, outlineText("outlineTitle")},
-			{icBookmark, bookmarkText("bookmarksTitle")},
+		segments := make([]navigatorSegment, 0, navBookmarks+1)
+		for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+			icon, label := navigatorViewSpec(navigator)
+			segments = append(segments, navigatorSegment{icon: icon, label: label})
 		}
 		pill := ui.Row(c).FillWidth().Height(30).Radius(15).Clip().Background(t.Text.Alpha(0.06))
 		if c.Preferences().HighContrast {
@@ -83,6 +131,10 @@ func (a *App) navigatorBar(c *ui.Context) {
 					for i, s := range segments {
 						i, s := i, s
 						seg := parts.Segment(i).Width(segW).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
+						seg.Drag(&navigatorDrag{navigator: i})
+						if seg.Dragging() {
+							a.navigatorDragging = true
+						}
 						seg.Children(func() {
 							color := colors(c).Muted
 							if i == a.navigator {
@@ -93,6 +145,12 @@ func (a *App) navigatorBar(c *ui.Context) {
 					}
 				})
 				if parts.Track.Changed() {
+					if a.navigator == a.rightNavigator {
+						a.rightNavigator = navNone
+						if a.cfg.InspectorTab == inspectorNavigatorTab {
+							a.setInspectorTab("quickhelp")
+						}
+					}
 					switch a.navigator {
 					case navGit:
 						a.refreshGit()

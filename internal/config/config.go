@@ -35,7 +35,7 @@ type Config struct {
 	SidebarWidth         float32              `json:"sidebarWidth,omitempty"`
 	QuickHelpInspector   bool                 `json:"quickHelpInspector,omitempty"` // the inspector beside the editors
 	QuickHelpWidth       float32              `json:"quickHelpWidth,omitempty"`     // its width; 0 is the default
-	InspectorTab         string               `json:"inspectorTab,omitempty"`       // its page: "quickhelp" (default), "file", or "history"
+	InspectorTab         string               `json:"inspectorTab,omitempty"`       // its page: "quickhelp" (default), "file", "history", or "navigator"
 	Appearance           string               `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
 	Language             string               `json:"language,omitempty"`           // "system", or a language tag
 	Trusted              []string             `json:"trustedWorkspaces,omitempty"`
@@ -412,7 +412,7 @@ func validate(key string, v reflect.Value) string {
 	case "appearance":
 		return in("light", "dark")
 	case "inspectorTab":
-		return in("quickhelp", "file", "history")
+		return in("quickhelp", "file", "history", "navigator")
 	case "terminalCursor":
 		return in("block", "bar", "underline")
 	case "terminalRightClick":

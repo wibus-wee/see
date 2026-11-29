@@ -275,9 +275,16 @@ func (a *App) refreshInspector() {
 // navigation.
 func (a *App) inspectorView(c *ui.Context) {
 	in := &a.inspector
-	ui.Column(c).Fill().Background(colors(c).Sidebar).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator).Children(func() {
+	pane := ui.Column(c).Fill().Background(colors(c).Sidebar).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator)
+	_, over := ui.DragOver[*navigatorDrag](pane)
+	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
+		a.moveNavigatorRight(drag.navigator)
+	}
+	pane.Children(func() {
 		a.inspectorTabs(c)
 		switch a.inspectorTab() {
+		case inspectorNavigatorTab:
+			a.navigatorContent(c, a.rightNavigator)
 		case "file":
 			a.inspectorFilePage(c)
 		case "history":
@@ -288,6 +295,10 @@ func (a *App) inspectorView(c *ui.Context) {
 				ui.Box(c).FillWidth().Height(1).Background(c.Theme().Accent).Shrink(0)
 			}
 			a.inspectorBody(c)
+		}
+		if over {
+			ui.Box(c).Absolute().Left(3).Right(3).Top(3).Bottom(3).
+				Background(colors(c).DropZone).Border(2, c.Theme().Accent).Radius(6).PassThrough()
 		}
 	})
 }

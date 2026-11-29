@@ -12382,6 +12382,102 @@ func (msgs Messages) GitTagCreated(tag string) string {
 	return Catalog.Format(msgs.locale, "gitTagCreated", map[string]any{"tag": tag})
 }
 
+// GitDeleteBranchAction says "Delete Branch"
+// in the language the app shows.
+func GitDeleteBranchAction() string { return In(i18n.Locale()).GitDeleteBranchAction() }
+
+// GitDeleteBranchAction says "Delete Branch"
+// in the language of msgs.
+func (msgs Messages) GitDeleteBranchAction() string {
+	return Catalog.Format(msgs.locale, "gitDeleteBranchAction", nil)
+}
+
+// GitDeleteBranchQuestion says "Delete branch “{branch}”? This cannot be undone."
+// in the language the app shows.
+func GitDeleteBranchQuestion(branch string) string {
+	return In(i18n.Locale()).GitDeleteBranchQuestion(branch)
+}
+
+// GitDeleteBranchQuestion says "Delete branch “{branch}”? This cannot be undone."
+// in the language of msgs.
+func (msgs Messages) GitDeleteBranchQuestion(branch string) string {
+	return Catalog.Format(msgs.locale, "gitDeleteBranchQuestion", map[string]any{"branch": branch})
+}
+
+// GitDeletedBranch says "Deleted branch {branch}."
+// in the language the app shows.
+func GitDeletedBranch(branch string) string { return In(i18n.Locale()).GitDeletedBranch(branch) }
+
+// GitDeletedBranch says "Deleted branch {branch}."
+// in the language of msgs.
+func (msgs Messages) GitDeletedBranch(branch string) string {
+	return Catalog.Format(msgs.locale, "gitDeletedBranch", map[string]any{"branch": branch})
+}
+
+// GitDeleteTagAction says "Delete Tag"
+// in the language the app shows.
+func GitDeleteTagAction() string { return In(i18n.Locale()).GitDeleteTagAction() }
+
+// GitDeleteTagAction says "Delete Tag"
+// in the language of msgs.
+func (msgs Messages) GitDeleteTagAction() string {
+	return Catalog.Format(msgs.locale, "gitDeleteTagAction", nil)
+}
+
+// GitDeleteTagQuestion says "Delete tag “{tag}”? This cannot be undone."
+// in the language the app shows.
+func GitDeleteTagQuestion(tag string) string { return In(i18n.Locale()).GitDeleteTagQuestion(tag) }
+
+// GitDeleteTagQuestion says "Delete tag “{tag}”? This cannot be undone."
+// in the language of msgs.
+func (msgs Messages) GitDeleteTagQuestion(tag string) string {
+	return Catalog.Format(msgs.locale, "gitDeleteTagQuestion", map[string]any{"tag": tag})
+}
+
+// GitDeletedTag says "Deleted tag {tag}."
+// in the language the app shows.
+func GitDeletedTag(tag string) string { return In(i18n.Locale()).GitDeletedTag(tag) }
+
+// GitDeletedTag says "Deleted tag {tag}."
+// in the language of msgs.
+func (msgs Messages) GitDeletedTag(tag string) string {
+	return Catalog.Format(msgs.locale, "gitDeletedTag", map[string]any{"tag": tag})
+}
+
+// GitDeleteRemoteBranchAction says "Delete Remote Branch"
+// in the language the app shows.
+func GitDeleteRemoteBranchAction() string { return In(i18n.Locale()).GitDeleteRemoteBranchAction() }
+
+// GitDeleteRemoteBranchAction says "Delete Remote Branch"
+// in the language of msgs.
+func (msgs Messages) GitDeleteRemoteBranchAction() string {
+	return Catalog.Format(msgs.locale, "gitDeleteRemoteBranchAction", nil)
+}
+
+// GitDeleteRemoteBranchQuestion says "Delete branch “{branch}” on {remote}? Everyone using that remote loses it, and this cannot be undone."
+// in the language the app shows.
+func GitDeleteRemoteBranchQuestion(branch string, remote string) string {
+	return In(i18n.Locale()).GitDeleteRemoteBranchQuestion(branch, remote)
+}
+
+// GitDeleteRemoteBranchQuestion says "Delete branch “{branch}” on {remote}? Everyone using that remote loses it, and this cannot be undone."
+// in the language of msgs.
+func (msgs Messages) GitDeleteRemoteBranchQuestion(branch string, remote string) string {
+	return Catalog.Format(msgs.locale, "gitDeleteRemoteBranchQuestion", map[string]any{"branch": branch, "remote": remote})
+}
+
+// GitDeletedRemoteBranch says "Deleted {branch} on {remote}."
+// in the language the app shows.
+func GitDeletedRemoteBranch(branch string, remote string) string {
+	return In(i18n.Locale()).GitDeletedRemoteBranch(branch, remote)
+}
+
+// GitDeletedRemoteBranch says "Deleted {branch} on {remote}."
+// in the language of msgs.
+func (msgs Messages) GitDeletedRemoteBranch(branch string, remote string) string {
+	return Catalog.Format(msgs.locale, "gitDeletedRemoteBranch", map[string]any{"branch": branch, "remote": remote})
+}
+
 // GitCherryPick says "Cherry-pick"
 // in the language the app shows.
 func GitCherryPick() string { return In(i18n.Locale()).GitCherryPick() }
@@ -12546,6 +12642,26 @@ func (msgs Messages) BetaMultiRootWorkspacesDescription() string {
 	return Catalog.Format(msgs.locale, "betaMultiRootWorkspacesDescription", nil)
 }
 
+// BetaTerminalPanel says "New Terminal Panel"
+// in the language the app shows.
+func BetaTerminalPanel() string { return In(i18n.Locale()).BetaTerminalPanel() }
+
+// BetaTerminalPanel says "New Terminal Panel"
+// in the language of msgs.
+func (msgs Messages) BetaTerminalPanel() string {
+	return Catalog.Format(msgs.locale, "betaTerminalPanel", nil)
+}
+
+// BetaTerminalPanelDescription says "Use terminal tabs and split-pane cards in the bottom panel."
+// in the language the app shows.
+func BetaTerminalPanelDescription() string { return In(i18n.Locale()).BetaTerminalPanelDescription() }
+
+// BetaTerminalPanelDescription says "Use terminal tabs and split-pane cards in the bottom panel."
+// in the language of msgs.
+func (msgs Messages) BetaTerminalPanelDescription() string {
+	return Catalog.Format(msgs.locale, "betaTerminalPanelDescription", nil)
+}
+
 // BetaVibrancyMaterial says "Material"
 // in the language the app shows.
 func BetaVibrancyMaterial() string { return In(i18n.Locale()).BetaVibrancyMaterial() }
@@ -12668,6 +12784,178 @@ func MsgConfigLoadProblem(detail string) string {
 // in the language of msgs.
 func (msgs Messages) MsgConfigLoadProblem(detail string) string {
 	return Catalog.Format(msgs.locale, "msgConfigLoadProblem", map[string]any{"detail": detail})
+}
+
+// CommandSplitTerminalRight says "Split Terminal Right"
+// in the language the app shows.
+func CommandSplitTerminalRight() string { return In(i18n.Locale()).CommandSplitTerminalRight() }
+
+// CommandSplitTerminalRight says "Split Terminal Right"
+// in the language of msgs.
+func (msgs Messages) CommandSplitTerminalRight() string {
+	return Catalog.Format(msgs.locale, "commandSplitTerminalRight", nil)
+}
+
+// CommandSplitTerminalDown says "Split Terminal Down"
+// in the language the app shows.
+func CommandSplitTerminalDown() string { return In(i18n.Locale()).CommandSplitTerminalDown() }
+
+// CommandSplitTerminalDown says "Split Terminal Down"
+// in the language of msgs.
+func (msgs Messages) CommandSplitTerminalDown() string {
+	return Catalog.Format(msgs.locale, "commandSplitTerminalDown", nil)
+}
+
+// CommandZoomTerminalPane says "Zoom Terminal Pane"
+// in the language the app shows.
+func CommandZoomTerminalPane() string { return In(i18n.Locale()).CommandZoomTerminalPane() }
+
+// CommandZoomTerminalPane says "Zoom Terminal Pane"
+// in the language of msgs.
+func (msgs Messages) CommandZoomTerminalPane() string {
+	return Catalog.Format(msgs.locale, "commandZoomTerminalPane", nil)
+}
+
+// CommandUnzoomTerminalPane says "Show All Panes"
+// in the language the app shows.
+func CommandUnzoomTerminalPane() string { return In(i18n.Locale()).CommandUnzoomTerminalPane() }
+
+// CommandUnzoomTerminalPane says "Show All Panes"
+// in the language of msgs.
+func (msgs Messages) CommandUnzoomTerminalPane() string {
+	return Catalog.Format(msgs.locale, "commandUnzoomTerminalPane", nil)
+}
+
+// CommandCloseTerminalPane says "Close Terminal Pane"
+// in the language the app shows.
+func CommandCloseTerminalPane() string { return In(i18n.Locale()).CommandCloseTerminalPane() }
+
+// CommandCloseTerminalPane says "Close Terminal Pane"
+// in the language of msgs.
+func (msgs Messages) CommandCloseTerminalPane() string {
+	return Catalog.Format(msgs.locale, "commandCloseTerminalPane", nil)
+}
+
+// CommandCloseTerminalTab says "Close Terminal Tab"
+// in the language the app shows.
+func CommandCloseTerminalTab() string { return In(i18n.Locale()).CommandCloseTerminalTab() }
+
+// CommandCloseTerminalTab says "Close Terminal Tab"
+// in the language of msgs.
+func (msgs Messages) CommandCloseTerminalTab() string {
+	return Catalog.Format(msgs.locale, "commandCloseTerminalTab", nil)
+}
+
+// CommandNextTerminalTab says "Next Terminal Tab"
+// in the language the app shows.
+func CommandNextTerminalTab() string { return In(i18n.Locale()).CommandNextTerminalTab() }
+
+// CommandNextTerminalTab says "Next Terminal Tab"
+// in the language of msgs.
+func (msgs Messages) CommandNextTerminalTab() string {
+	return Catalog.Format(msgs.locale, "commandNextTerminalTab", nil)
+}
+
+// CommandPreviousTerminalTab says "Previous Terminal Tab"
+// in the language the app shows.
+func CommandPreviousTerminalTab() string { return In(i18n.Locale()).CommandPreviousTerminalTab() }
+
+// CommandPreviousTerminalTab says "Previous Terminal Tab"
+// in the language of msgs.
+func (msgs Messages) CommandPreviousTerminalTab() string {
+	return Catalog.Format(msgs.locale, "commandPreviousTerminalTab", nil)
+}
+
+// CommandRenameTerminalTab says "Rename Terminal Tab"
+// in the language the app shows.
+func CommandRenameTerminalTab() string { return In(i18n.Locale()).CommandRenameTerminalTab() }
+
+// CommandRenameTerminalTab says "Rename Terminal Tab"
+// in the language of msgs.
+func (msgs Messages) CommandRenameTerminalTab() string {
+	return Catalog.Format(msgs.locale, "commandRenameTerminalTab", nil)
+}
+
+// CommandClearTerminal says "Clear Terminal"
+// in the language the app shows.
+func CommandClearTerminal() string { return In(i18n.Locale()).CommandClearTerminal() }
+
+// CommandClearTerminal says "Clear Terminal"
+// in the language of msgs.
+func (msgs Messages) CommandClearTerminal() string {
+	return Catalog.Format(msgs.locale, "commandClearTerminal", nil)
+}
+
+// MsgCloseTab says "Close Tab"
+// in the language the app shows.
+func MsgCloseTab() string { return In(i18n.Locale()).MsgCloseTab() }
+
+// MsgCloseTab says "Close Tab"
+// in the language of msgs.
+func (msgs Messages) MsgCloseTab() string {
+	return Catalog.Format(msgs.locale, "msgCloseTab", nil)
+}
+
+// MsgCloseOtherTabs says "Close Other Tabs"
+// in the language the app shows.
+func MsgCloseOtherTabs() string { return In(i18n.Locale()).MsgCloseOtherTabs() }
+
+// MsgCloseOtherTabs says "Close Other Tabs"
+// in the language of msgs.
+func (msgs Messages) MsgCloseOtherTabs() string {
+	return Catalog.Format(msgs.locale, "msgCloseOtherTabs", nil)
+}
+
+// MsgResetName says "Reset Name"
+// in the language the app shows.
+func MsgResetName() string { return In(i18n.Locale()).MsgResetName() }
+
+// MsgResetName says "Reset Name"
+// in the language of msgs.
+func (msgs Messages) MsgResetName() string {
+	return Catalog.Format(msgs.locale, "msgResetName", nil)
+}
+
+// MsgMoveLeft says "Move Left"
+// in the language the app shows.
+func MsgMoveLeft() string { return In(i18n.Locale()).MsgMoveLeft() }
+
+// MsgMoveLeft says "Move Left"
+// in the language of msgs.
+func (msgs Messages) MsgMoveLeft() string {
+	return Catalog.Format(msgs.locale, "msgMoveLeft", nil)
+}
+
+// MsgMoveRight says "Move Right"
+// in the language the app shows.
+func MsgMoveRight() string { return In(i18n.Locale()).MsgMoveRight() }
+
+// MsgMoveRight says "Move Right"
+// in the language of msgs.
+func (msgs Messages) MsgMoveRight() string {
+	return Catalog.Format(msgs.locale, "msgMoveRight", nil)
+}
+
+// MsgTerminalPanesHidden says "{count} hidden"
+// in the language the app shows.
+func MsgTerminalPanesHidden(count string) string {
+	return In(i18n.Locale()).MsgTerminalPanesHidden(count)
+}
+
+// MsgTerminalPanesHidden says "{count} hidden"
+// in the language of msgs.
+func (msgs Messages) MsgTerminalPanesHidden(count string) string {
+	return Catalog.Format(msgs.locale, "msgTerminalPanesHidden", map[string]any{"count": count})
+}
+
+// MsgResizePanes says "Resize Panes"
+// in the language the app shows.
+func MsgResizePanes() string { return In(i18n.Locale()).MsgResizePanes() }
+
+// MsgResizePanes says "Resize Panes"
+// in the language of msgs.
+func (msgs Messages) MsgResizePanes() string {
+	return Catalog.Format(msgs.locale, "msgResizePanes", nil)
 }
 
 // CommandOpenRemote says "Open Remote…"

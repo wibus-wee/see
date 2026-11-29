@@ -449,7 +449,14 @@ func crashHelper() {
 	if _, err := s.Write([]byte("uncommitted write that must never be seen")); err != nil {
 		os.Exit(2)
 	}
-	if err := os.WriteFile(ready, []byte(stagingName(s)), 0o600); err != nil {
+	// Publish the readiness signal atomically. Creating ready directly lets
+	// the parent observe the file between its creation and the payload write,
+	// so it can mistake an empty path for a missing staging file.
+	readyTmp := ready + ".tmp"
+	if err := os.WriteFile(readyTmp, []byte(stagingName(s)), 0o600); err != nil {
+		os.Exit(2)
+	}
+	if err := os.Rename(readyTmp, ready); err != nil {
 		os.Exit(2)
 	}
 	// Wait to be killed mid-session: no Commit, no Abort. The park must

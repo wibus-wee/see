@@ -58,6 +58,170 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 	}
 }
 
+func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	h.a.cfg.Trust(h.a.root)
+	h.open("file.txt")
+	h.a.cfg.QuickHelpInspector = true
+	h.tt.Frame()
+
+	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
+	if !ok {
+		t.Fatal("outline navigator segment is missing")
+	}
+	target, ok := h.tt.Find(inspectorText("inspectorEmpty"))
+	if !ok {
+		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
+	}
+	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
+	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Frame()
+
+	if h.a.rightNavigator != navOutline {
+		t.Fatalf("moved navigator = %d, want outline", h.a.rightNavigator)
+	}
+	if h.a.navigator == navOutline {
+		t.Fatal("moved navigator remained selected in the primary sidebar")
+	}
+	if !h.tt.HasText(outlineText("outlineTitle")) {
+		t.Fatalf("right sidebar does not show Outline: %q", h.tt.Texts())
+	}
+}
+
+func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	h.a.cfg.Trust(h.a.root)
+	h.open("file.txt")
+	h.a.cfg.QuickHelpInspector = true
+	h.tt.Frame()
+
+	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
+	if !ok {
+		t.Fatal("outline navigator segment is missing")
+	}
+	target, ok := h.tt.Find(inspectorText("inspectorEmpty"))
+	if !ok {
+		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
+	}
+	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
+	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Frame()
+
+	if h.a.cfg.InspectorTab != inspectorNavigatorTab {
+		t.Fatalf("dropped navigator did not become the selected inspector tab: %q", h.a.cfg.InspectorTab)
+	}
+	for _, name := range []string{inspectorText("inspectorFileTip"), inspectorText("inspectorHistoryTip"), inspectorText("inspectorQuickHelpTip")} {
+		if _, ok := h.tt.AccessByRole(ui.RoleRadio, name); !ok {
+			t.Fatalf("moved navigator replaced inspector tab %q: %v", name, h.tt.AccessAll())
+		}
+	}
+	outlineSegments := func() (int, ui.AccessInfo, ui.AccessInfo) {
+		count := 0
+		var left, right ui.AccessInfo
+		for _, access := range h.tt.AccessAll() {
+			if access.Role != ui.RoleRadio || access.Name != outlineText("outlineTitle") {
+				continue
+			}
+			count++
+			if count == 1 || access.Bounds.X < left.Bounds.X {
+				left = access
+			}
+			if count == 1 || access.Bounds.X > right.Bounds.X {
+				right = access
+			}
+		}
+		return count, left, right
+	}
+	count, left, right := outlineSegments()
+	if count != 2 {
+		t.Fatalf("Outline is not both a primary navigator and an inspector tab (%d segments): %v", count, h.tt.AccessAll())
+	}
+
+	quick, ok := h.tt.AccessByRole(ui.RoleRadio, inspectorText("inspectorQuickHelpTip"))
+	if !ok {
+		t.Fatal("Quick Help inspector segment is missing")
+	}
+	h.tt.ClickAt(quick.Bounds.X+quick.Bounds.W/2, quick.Bounds.Y+quick.Bounds.H/2)
+	h.tt.Frame()
+	if h.a.cfg.InspectorTab != "quickhelp" {
+		t.Fatalf("clicking Quick Help selected %q", h.a.cfg.InspectorTab)
+	}
+	if h.a.rightNavigator != navOutline {
+		t.Fatal("switching inspector tabs discarded the moved navigator")
+	}
+	if !h.tt.HasText(inspectorText("inspectorEmpty")) {
+		t.Fatalf("Quick Help page did not return: %q", h.tt.Texts())
+	}
+
+	h.tt.ClickAt(right.Bounds.X+right.Bounds.W/2, right.Bounds.Y+right.Bounds.H/2)
+	h.tt.Frame()
+	if h.a.cfg.InspectorTab != inspectorNavigatorTab {
+		t.Fatalf("clicking the moved navigator tab selected %q", h.a.cfg.InspectorTab)
+	}
+	if h.tt.HasText(inspectorText("inspectorEmpty")) {
+		t.Fatal("moved navigator tab still shows the Quick Help page")
+	}
+
+	h.tt.ClickAt(left.Bounds.X+left.Bounds.W/2, left.Bounds.Y+left.Bounds.H/2)
+	h.tt.Frame()
+	if h.a.rightNavigator != navNone {
+		t.Fatal("choosing the moved navigator in the primary sidebar did not move it back")
+	}
+	if h.a.cfg.InspectorTab != "quickhelp" {
+		t.Fatalf("moving the navigator back left the inspector on %q", h.a.cfg.InspectorTab)
+	}
+	if count, _, _ := outlineSegments(); count != 1 {
+		t.Fatalf("moved-back Outline still has %d segments", count)
+	}
+}
+
+func TestMovedNavigatorInspectorTabPersists(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	h.open("file.txt")
+	h.a.moveNavigatorRight(navOutline)
+	h.a.captureSession()
+
+	saved := h.a.cfg.Workspaces[h.a.root]
+	if saved.RightNavigator == nil || *saved.RightNavigator != navOutline {
+		t.Fatalf("session did not save the moved navigator: %+v", saved.RightNavigator)
+	}
+	h.a.rightNavigator = navNone
+	h.a.cfg.QuickHelpInspector = false
+	h.a.restoreSession()
+	if h.a.rightNavigator != navOutline || !h.a.inspectorOpen() {
+		t.Fatalf("session did not restore the moved navigator: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())
+	}
+	if h.a.inspectorTab() != inspectorNavigatorTab {
+		t.Fatalf("restored moved navigator is not its inspector tab: %q", h.a.inspectorTab())
+	}
+}
+
+func TestNavigatorViewCanMoveToClosedRightSidebar(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	h.a.cfg.Trust(h.a.root)
+	h.open("file.txt")
+	h.tt.Frame()
+
+	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
+	if !ok {
+		t.Fatal("outline navigator segment is missing")
+	}
+	target, ok := h.tt.AccessByRole(ui.RoleToggleButton, inspectorText("inspectorPane"))
+	if !ok {
+		t.Fatalf("inspector toolbar button is missing: %v", h.tt.AccessAll())
+	}
+	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
+	h.tt.Move(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+	h.tt.Release(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+	h.tt.Frame()
+
+	if h.a.rightNavigator != navOutline || !h.a.inspectorOpen() {
+		t.Fatalf("closed right sidebar did not accept Outline: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())
+	}
+}
+
 func TestNavigatorKeyboardSelectionScrollsIntoView(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.sidebarW = 210

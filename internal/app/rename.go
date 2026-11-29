@@ -38,10 +38,10 @@ func (a *App) renameField(c *ui.Context, q *renamePrompt) {
 			field.SetTextSelection(0, utf8.RuneCountInString(stem))
 		}
 		if field.Submitted() {
-			a.submitRename(q)
+			a.submitRename(c, q)
 		}
 		if field.Shortcut(0, ui.KeyEscape) {
-			a.renameEntry = nil
+			a.endRename(c)
 		}
 		if q.err != "" {
 			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(11).Wrap()
@@ -49,7 +49,12 @@ func (a *App) renameField(c *ui.Context, q *renamePrompt) {
 	})
 }
 
-func (a *App) submitRename(q *renamePrompt) {
+func (a *App) endRename(c *ui.Context) {
+	a.renameEntry = nil
+	a.tree.List.Handle.Focus(c)
+}
+
+func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
 	if a.renameEntry != q {
 		return
 	}
@@ -60,11 +65,11 @@ func (a *App) submitRename(q *renamePrompt) {
 	}
 	dst := a.pathJoin(a.pathDir(q.path), name)
 	if dst == q.path {
-		a.renameEntry = nil
+		a.endRename(c)
 		return
 	}
 	gen, ctx, client, isRemote := a.gen, a.wsCtx, a.remoteClient(), a.isRemote()
-	a.renameEntry = nil
+	a.endRename(c)
 	go func() {
 		var err error
 		if client != nil {

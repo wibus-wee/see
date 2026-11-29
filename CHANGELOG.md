@@ -2,6 +2,46 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## 0.3.14
+
+### Changed
+
+- Restore the previous bottom terminal panel as the default, with terminal rows and actions in the right strip; the rebuilt tabbed terminal panel remains available after enabling New Terminal Panel in Settings → Beta Features.
+
+### Fixed
+
+- Keep a navigator moved into the right Inspector pane available as its own tab, preserve it across sessions, and move it back when its primary sidebar tab is chosen.
+- Remove the repeated terminal title and extra bordered card around a single terminal in the experimental terminal panel.
+- Return keyboard focus to the project outline after committing or cancelling an inline rename, so arrow keys keep moving file selection.
+
+## 0.3.13
+
+### Added
+
+- Rebuild panel terminals as tabs and split cards, with drag reordering, renaming, context menus, busy and attention indicators, split right/down, zoom, directional focus, numbered tab switching, clear, close, and restored layouts.
+- Drag navigator views such as Outline from the left sidebar into the right Quick Help/Inspector pane, including onto the Inspector button while the pane is closed; moved views persist in the workspace session.
+- Browse large files in hexadecimal through lazily loaded windows, including files too large for the editor, with search and copying of selected bytes.
+- Delete local branches, tags, and remote branches from the Git sidebar, and discard every unstaged change under a folder after confirmation.
+
+### Changed
+
+- Show success and informational events in self-dismissing toasts while errors stay in a persistent banner with counts, dismissal, and recovery actions such as Retry or Review; server and watching states remain in the toolbar.
+- Reorganize Git working-copy sections with consistent typography, independently collapsible staged, unstaged, and conflicted groups, repository grouping, and modal confirmation for destructive actions.
+- Write editor saves, search edits, language-server file edits, and configuration changes through atomic staging so failures do not publish partial files.
+- Open Quickly now says when the file listing reached its cap instead of implying the list is complete.
+
+### Fixed
+
+- Keep the project navigator still when the revealed file is already visible instead of centering it on every file switch.
+- Keep keyboard focus in the project navigator after preview clicks so arrows and Enter renaming keep working, and make rename and new-entry input text readable on selected rows.
+- Canonicalize file identity across case, Unicode spelling, watcher, diagnostic, session-restore, and language-server boundaries so one physical file no longer splits into duplicate tabs; confined workspace paths reject volume escapes and unsafe trailing-dot or trailing-space components.
+- Detect file changes while saving with content-strength conditional publishes, preventing a same-size, same-timestamp replacement from being silently overwritten while still allowing identical rewrites.
+- Preserve broken or newer configuration files with timestamped backups, keep unknown keys on write-back, and surface configuration problems instead of silently resetting them.
+- Redact configured secrets from external tool and language-server stderr before logs are trimmed, classify denied workspace executables, and recover language servers from crash loops with explicit restart affordances.
+- Apply language-server code actions only when the document still matches the version for which the edit was computed.
+- Keep search results fresh when file listings change mid-scan, stop retry loops after scan failures, and verify local-history snapshot digests before their contents can be restored.
+- Prevent hex view refreshes from wedging lazy pages, avoid reading oversized Markdown link targets into memory only to reject them, and keep copy and search consistent when files change mid-read.
+
 ## 0.3.12
 
 ### Added

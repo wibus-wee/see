@@ -111,6 +111,7 @@ func (a *App) view(c *ui.Context) {
 	a.pauseHiddenVideos()
 	a.applyAppearance(c)
 	a.modifiers = c.Modifiers()
+	a.navigatorDragging = false
 	a.settleTabCycles()
 	c.SetTheme(a.theme)
 	a.services = c.Services()
@@ -152,10 +153,6 @@ func (a *App) view(c *ui.Context) {
 		a.toolbar(c, progress, vibrant)
 		if a.confirm != nil && a.confirm.inWindow {
 			q := a.confirm
-			a.banner(c, colors(c).WarnBg, q.message, q.actions)
-		}
-		if a.deleteConfirm != nil {
-			q := a.deleteConfirm
 			a.banner(c, colors(c).WarnBg, q.message, q.actions)
 		}
 		a.errorBanner(c)
@@ -202,6 +199,47 @@ func (a *App) view(c *ui.Context) {
 	if a.remoteSave != nil {
 		a.remoteSavePanel(c)
 	}
+	if a.deleteConfirm != nil {
+		a.deleteConfirmDialog(c)
+	}
+}
+
+// deleteConfirmDialog asks a destructive question as a modal alert, so
+// Trash, discarding changes, and dropping a stash all ask the same way.
+// Escape and a click outside it cancel, as the last action does.
+func (a *App) deleteConfirmDialog(c *ui.Context) {
+	q := a.deleteConfirm
+	if q == nil || len(q.actions) == 0 {
+		return
+	}
+	cancel := q.actions[len(q.actions)-1]
+	ui.Overlay(c, func() {
+		back := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(12).
+			Background(ui.RGBA(0, 0, 0, 0.18)).Modal()
+		if back.OverlayShortcut(0, ui.KeyEscape) {
+			cancel.fn()
+			return
+		}
+		back.OnClick(cancel.fn)
+		back.Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(400).Radius(12).Padding(16).Gap(14).
+				Background(colors(c).Popover).Border(1, colors(c).PopoverEdge).
+				Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.5)).OnClick(func() {}).Children(func() {
+				ui.Text(c, q.message).FontSize(13).Wrap().FillWidth()
+				ui.Row(c).FillWidth().Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+					for i, action := range q.actions {
+						b := ui.Button(c, action.label).Height(26)
+						if i == len(q.actions)-1 {
+							b.AutoFocus()
+						}
+						if b.Clicked() {
+							action.fn()
+						}
+					}
+				})
+			})
+		})
+	})
 }
 
 // shortcuts handles the app's keys wherever the focus is.
@@ -223,12 +261,19 @@ func (a *App) shortcuts(c *ui.Context) {
 		a.toggleTerminal()
 	case c.Shortcut(ui.Cmd, ui.KeyBackslash):
 		if inTerm {
-			a.splitTerminal()
+			a.splitTerminal(false)
 		} else {
 			a.splitActive(sideRight)
 		}
 	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash):
-		a.splitActive(sideBottom)
+		if inTerm {
+			a.splitTerminal(true)
+		} else {
+			a.splitActive(sideBottom)
+		}
+	}
+	if inTerm && a.terminalShortcuts(c) {
+		return
 	}
 	for _, cmd := range commands() {
 		if cmd.shortcutKey == 0 || (inTerm && ((cmd.shortcutMods&ui.Ctrl != 0 && cmd.shortcutKey != ui.KeyBackquote) || cmd.shortcutKey == ui.KeyW)) {
@@ -236,7 +281,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		if c.Shortcut(cmd.shortcutMods, cmd.shortcutKey) {
 			if inTerm && cmd.shortcutKey == ui.KeyD && cmd.shortcutMods == ui.Cmd {
-				a.splitTerminal()
+				a.splitTerminal(false)
 			} else {
 				cmd.run(a)
 			}

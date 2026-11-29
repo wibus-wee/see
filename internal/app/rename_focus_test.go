@@ -3,7 +3,38 @@ package app
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
+
+// Committing a rename returns the keyboard to the tree row that showed the
+// input: the input owns Enter while it exists, then the user keeps walking
+// neighboring files with the arrows instead of the key falling nowhere.
+func TestRenameCommitKeepsKeyboardInTree(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
+	a := h.a
+	pa, pb := filepath.Join(a.root, "a.txt"), filepath.Join(a.root, "b.txt")
+	h.settleFrames(func() bool { return h.treeHas(pa) && h.treeHas(pb) })
+	if err := h.tt.Click("a.txt"); err != nil {
+		t.Fatalf("clicking the file: %v", err)
+	}
+	a.beginRename(pa)
+	h.tt.Frame()
+	h.tt.Type("aa")
+	h.tt.Key(0, ui.KeyEnter)
+	renamed := filepath.Join(a.root, "aa.txt")
+	h.settleFrames(func() bool { return h.treeHas(renamed) })
+
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if a.treeRow < 0 || a.treeRow >= a.tree.Rows() || a.tree.Item(a.treeRow) != pb {
+		got := -1
+		if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
+			got = a.treeRow
+		}
+		t.Fatalf("Down after rename chose row %d, want %q", got, pb)
+	}
+}
 
 // The rename input of a row chosen in the tree reads in the theme's text
 // color: the row's selection paints its text white on the accent, which
