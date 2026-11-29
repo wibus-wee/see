@@ -28,6 +28,17 @@ func TestReaderModeDefaultAndPersistence(t *testing.T) {
 	}
 }
 
+func TestInspectorNavigatorTabPersists(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(`{"inspectorTab":"navigator"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Load(p)
+	if c.InspectorTab != "navigator" || len(c.Issues()) != 0 {
+		t.Fatalf("navigator inspector tab did not load cleanly: tab=%q issues=%+v", c.InspectorTab, c.Issues())
+	}
+}
+
 func TestGitAutoDiscoverDefaultsOffAndPersists(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
 	c := Load(p)
