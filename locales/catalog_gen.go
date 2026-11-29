@@ -12642,6 +12642,26 @@ func (msgs Messages) BetaMultiRootWorkspacesDescription() string {
 	return Catalog.Format(msgs.locale, "betaMultiRootWorkspacesDescription", nil)
 }
 
+// BetaTerminalPanel says "New Terminal Panel"
+// in the language the app shows.
+func BetaTerminalPanel() string { return In(i18n.Locale()).BetaTerminalPanel() }
+
+// BetaTerminalPanel says "New Terminal Panel"
+// in the language of msgs.
+func (msgs Messages) BetaTerminalPanel() string {
+	return Catalog.Format(msgs.locale, "betaTerminalPanel", nil)
+}
+
+// BetaTerminalPanelDescription says "Use terminal tabs and split-pane cards in the bottom panel."
+// in the language the app shows.
+func BetaTerminalPanelDescription() string { return In(i18n.Locale()).BetaTerminalPanelDescription() }
+
+// BetaTerminalPanelDescription says "Use terminal tabs and split-pane cards in the bottom panel."
+// in the language of msgs.
+func (msgs Messages) BetaTerminalPanelDescription() string {
+	return Catalog.Format(msgs.locale, "betaTerminalPanelDescription", nil)
+}
+
 // BetaVibrancyMaterial says "Material"
 // in the language the app shows.
 func BetaVibrancyMaterial() string { return In(i18n.Locale()).BetaVibrancyMaterial() }

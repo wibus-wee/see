@@ -3,12 +3,20 @@ package app
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
+	"see/internal/config"
 	"see/locales"
 )
+
+func enableTerminalPanelBeta(h *harness) {
+	h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, true)
+}
 
 func termTabsHarness(t *testing.T) (*harness, *termTab, *termTab) {
 	t.Helper()
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	enableTerminalPanelBeta(h)
 	h.open("a.txt")
 	p1 := &termPane{id: 1, title: "zsh"}
 	p2 := &termPane{id: 2, title: "zsh"}
@@ -67,6 +75,48 @@ func TestRenameTermTab(t *testing.T) {
 	}
 }
 
+func TestTerminalPanelBetaGateSwitchesLegacyAndRebuiltUI(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, name: "main", root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p}
+	h.tt.Frame()
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgKillTerminal()); !ok {
+		t.Fatalf("legacy panel missing its right-strip actions: %v", h.tt.AccessAll())
+	}
+	if h.tt.HasText("main") {
+		t.Fatal("legacy panel showed the experimental terminal tab strip")
+	}
+
+	enableTerminalPanelBeta(h)
+	h.tt.Frame()
+	if !h.tt.HasText("main") {
+		t.Fatalf("beta panel missing its terminal tab: %v", h.tt.Texts())
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgKillTerminal()); ok {
+		t.Fatal("beta panel kept the legacy right-strip actions")
+	}
+}
+
+// A tab with one terminal does not repeat the tab in a pane header;
+// headers are for choosing among splits.
+func TestSingleTerminalPaneHasNoRepeatedHeader(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, name: "main", root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p}
+	enableTerminalPanelBeta(h)
+	h.tt.Frame()
+	if !h.tt.HasText("main") {
+		t.Fatalf("terminal tab missing: %v", h.tt.Texts())
+	}
+	if h.tt.HasText("zsh") {
+		t.Fatalf("single pane repeated its header: %v", h.tt.Texts())
+	}
+}
+
 func TestZoomTermPaneToggles(t *testing.T) {
 	h, t1, _ := termTabsHarness(t)
 	h.a.toggleTermZoom()
@@ -89,6 +139,7 @@ func TestZoomedPaneShowsHiddenPanesChip(t *testing.T) {
 	root := &termNode{id: 1, first: &termNode{id: 1, pane: a}, second: &termNode{id: 2, pane: b}, ratio: 50}
 	tab := &termTab{id: 1, root: root, active: b, zoom: b}
 	h.a.term = termPanel{open: true, view: panelTerminal, maximized: true, tabs: []*termTab{tab}, active: tab, focus: b}
+	enableTerminalPanelBeta(h)
 	h.tt.Frame()
 	if !h.tt.HasText(locales.MsgTerminalPanesHidden("1")) {
 		t.Fatalf("hidden panes chip missing: %v", h.tt.Texts())

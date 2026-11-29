@@ -66,7 +66,7 @@ Use `see` or `see .` for the current folder, `see /path/to/project` to open a fo
 - **Branch and sync** — switch or create branches from the branch name in the toolbar, and fetch, pull and push, with incoming and outgoing commits counted. Local status refreshes every five seconds. See fetches on opening a repository and every two minutes afterward; fetching updates remote references without changing your files. External pushes, fetches and tags also refresh the history on the next local status check.
 - **Link** — copy a reference to the selected lines, or their link on GitHub, GitLab and similar hosts.
 - **Preview** — Markdown, images, and native video playback, plus hexadecimal bytes for saved files. macOS also offers Quick Look from the file navigator.
-- **Run** — a terminal of tabs and split panes, each pane a card with its program, title and directory, rooted in the open workspace.
+- **Run** — a terminal rooted in the open workspace, with split panes and an experimental tabbed panel available in Beta Features.
 - **Settle in** — system, light, or dark appearance, editor and terminal preferences, recent folders, and a notice when files change on disk.
 
 ## Working with files
