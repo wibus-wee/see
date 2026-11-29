@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -336,6 +337,9 @@ func TestRemoteTaskRunStreamsOutput(t *testing.T) {
 }
 
 func TestDialSSHWithWrapperAndMissingBinaryError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell wrapper requires Unix")
+	}
 	// Verify DialSSH captures redacted stderr and produces an actionable error
 	// when the remote host reports that `see` is not installed.
 	dir := t.TempDir()

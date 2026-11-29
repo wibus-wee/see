@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,9 @@ func (p *testPipeRWC) Close() error {
 
 func installInMemoryRemoteDialer(t *testing.T) (dropCurrent func()) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("in-memory remote.Serve tests require POSIX server paths")
+	}
 	prev := dialRemote
 	var (
 		mu         sync.Mutex
@@ -1100,17 +1104,27 @@ func TestRemoteSingleFileOpenEditReconnectAndClose(t *testing.T) {
 	}
 }
 
-var origTestHome = os.Getenv("HOME")
+var origTestEnv = map[string]string{
+	"HOME":         os.Getenv("HOME"),
+	"USERPROFILE":  os.Getenv("USERPROFILE"),
+	"APPDATA":      os.Getenv("APPDATA"),
+	"LOCALAPPDATA": os.Getenv("LOCALAPPDATA"),
+}
 
 func TestRealBinaryRemoteServerSubprocess(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping binary build in short mode")
 	}
 	binPath := filepath.Join(t.TempDir(), "see-bin")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", binPath, "../..")
 	env := append([]string(nil), os.Environ()...)
-	if origTestHome != "" {
-		env = append(env, "HOME="+origTestHome)
+	for k, v := range origTestEnv {
+		if v != "" {
+			env = append(env, k+"="+v)
+		}
 	}
 	build.Env = append(env, "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {

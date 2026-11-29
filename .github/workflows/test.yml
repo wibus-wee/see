@@ -47,4 +47,4 @@ jobs:
         run: ./scripts/verify.sh
       - name: Check concurrent boundaries
         if: runner.os == 'Linux'
-        run: go test -race -count=1 -timeout=5m ./internal/tasks ./internal/langserver ./internal/lsp ./internal/logs ./internal/avatar
+        run: go test -race -count=1 -timeout=5m ./internal/tasks ./internal/langserver ./internal/lsp ./internal/logs ./internal/avatar ./internal/remote
