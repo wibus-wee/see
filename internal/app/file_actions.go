@@ -33,15 +33,23 @@ func (a *App) requestTrash(path string) {
 		return
 	}
 	q := &confirmation{message: locales.TrashQuestion(filepath.Base(path))}
+	isRemote := a.isRemote()
+	if isRemote {
+		q.message = a.remoteText("remoteDeleteQuestion") + " " + filepath.Base(path) + "?"
+	}
+	confirmLabel := locales.MoveToTrash()
+	if isRemote {
+		confirmLabel = a.remoteText("remoteDelete")
+	}
 	q.actions = []action{
-		{locales.MoveToTrash(), func() {
+		{confirmLabel, func() {
 			if a.deleteConfirm != q {
 				return
 			}
 			a.deleteConfirm = nil
-			gen, trash, post := a.gen, a.host.TrashItem, a.post.Post
+			gen, trash, post, ctx, backend := a.gen, a.host.TrashItem, a.post.Post, a.wsCtx, a.fs()
 			go func() {
-				err := trash(path)
+				err := backend.removeOrTrash(ctx, path, trash)
 				post(func() {
 					if a.gen != gen {
 						return
@@ -139,23 +147,34 @@ func (a *App) submitEntry(q *entryPrompt) {
 	// same confined join the other root-relative inputs use, so nothing
 	// absolute, nothing with a leading .. and nothing NUL-bearing can
 	// create outside the folder it was typed in.
-	path, err := workspace.JoinRel(q.dir, name)
+	path, err := a.pathJoinRel(q.dir, name)
 	if err != nil || path == q.dir {
 		q.err = locales.MsgEnterARelativePathWithinThisFolder()
 		return
 	}
-	gen, post := a.gen, a.post.Post
+	gen, post, ctx, client, isRemote, parentDir := a.gen, a.post.Post, a.wsCtx, a.remoteClient(), a.isRemote(), a.pathDir(path)
 	a.createEntry = nil
 	go func() {
 		var err error
-		err = os.MkdirAll(filepath.Dir(path), 0755)
-		if err == nil && q.folder {
-			err = os.Mkdir(path, 0755)
-		} else if err == nil {
-			var f *os.File
-			f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
-			if err == nil {
-				err = f.Close()
+		if client != nil {
+			err = client.Mkdir(ctx, parentDir, true)
+			if err == nil && q.folder {
+				err = client.Mkdir(ctx, path, false)
+			} else if err == nil {
+				err = client.CreateFile(ctx, path, true)
+			}
+		} else if isRemote {
+			err = errRemoteDisconnected
+		} else {
+			err = os.MkdirAll(parentDir, 0755)
+			if err == nil && q.folder {
+				err = os.Mkdir(path, 0755)
+			} else if err == nil {
+				var f *os.File
+				f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+				if err == nil {
+					err = f.Close()
+				}
 			}
 		}
 		post(func() {
@@ -184,6 +203,10 @@ func (a *App) submitEntry(q *entryPrompt) {
 }
 
 func (a *App) openDropped(g *group, zone side, paths []string) {
+	if a.isRemote() {
+		a.fail(a.remoteText("remoteDropLocalUnsupported"))
+		return
+	}
 	target := g
 	for _, path := range paths {
 		info, err := os.Stat(path)
@@ -200,11 +223,29 @@ func (a *App) openDropped(g *group, zone side, paths []string) {
 	}
 }
 
+func (a *App) dropLocalFilesInto(dir string, paths []string) {
+	if a.isRemote() {
+		a.fail(a.remoteText("remoteDropLocalUnsupported"))
+		return
+	}
+	a.copyInto(dir, paths)
+}
+
 func (a *App) copyInto(dir string, paths []string) {
-	gen, post := a.gen, a.post.Post
+	gen, post, ctx, client, isRemote := a.gen, a.post.Post, a.wsCtx, a.remoteClient(), a.isRemote()
 	go func() {
 		var failures []string
 		for _, src := range paths {
+			if client != nil {
+				if _, err := client.Copy(ctx, src, dir); err != nil {
+					failures = append(failures, fmt.Sprintf("%s: %v", filepath.Base(src), err))
+				}
+				continue
+			}
+			if isRemote {
+				failures = append(failures, fmt.Sprintf("%s: remote host is disconnected", filepath.Base(src)))
+				continue
+			}
 			dst := filepath.Join(dir, filepath.Base(filepath.Clean(src)))
 			if err := copyEntry(src, dst); err != nil {
 				failures = append(failures, fmt.Sprintf("%s: %v", filepath.Base(src), err))

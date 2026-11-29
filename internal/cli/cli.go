@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"see/internal/proc"
+	"see/internal/remote"
 )
 
 // OpenArg is the argument the app process is started with to open a path,
@@ -29,6 +30,18 @@ const OpenStdinArg = "--see-cli-stdin"
 // RunArg selects CLI mode when a shell launcher starts the executable.
 const RunArg = "--see-cli"
 
+// RemoteServerArg runs the same See binary as a headless SSH remote server
+// speaking the remote protocol on stdin/stdout, without initializing any GUI.
+const RemoteServerArg = "--remote-server"
+
+// IsRemoteServer reports whether args invoke the headless SSH remote server.
+func IsRemoteServer(args []string) bool {
+	if len(args) > 0 && args[0] == RunArg {
+		args = args[1:]
+	}
+	return len(args) > 0 && args[0] == RemoteServerArg
+}
+
 // StdinPath is where `see -` writes the standard input for the app
 // process to pick up, in the user's cache; the last invocation wins.
 func StdinPath() (string, error) {
@@ -40,9 +53,12 @@ func StdinPath() (string, error) {
 }
 
 const usage = `Usage: see [file-or-folder]
-       see --diff <a> <b>     show the diff of two files or directories
-       see -                  read the standard input into an untitled document
-       see --new-window <p>   open in a window of its own, even if it is open`
+       see ssh://[user@]host[:port]/path  open a remote folder over SSH
+       see --remote <host:/path>          open a remote folder over SSH
+       see --diff <a> <b>                 show the diff of two files or directories
+       see -                              read the standard input into an untitled document
+       see --new-window <p>               open in a window of its own, even if it is open
+       see --remote-server                run headless remote server on stdio`
 
 var errHelp = fmt.Errorf("help")
 
@@ -89,6 +105,19 @@ func parse(args []string) (Request, error) {
 				return req, fmt.Errorf("usage: see --diff <file-or-dir> <file-or-dir>")
 			}
 			req.Diff = [2]string{a, b}
+		case arg == "--remote":
+			target, ok := take()
+			if !ok {
+				return req, fmt.Errorf("usage: see --remote <[user@]host:/path>")
+			}
+			parsed, err := remote.ParseTarget(target)
+			if err != nil {
+				return req, fmt.Errorf("cannot open %s: %w", target, err)
+			}
+			if req.Path != "" {
+				return req, onePath
+			}
+			req.Path = parsed.URI()
 		case arg == "--new-window":
 			req.NewWindow = true
 		case arg == "--stdin":
@@ -213,8 +242,15 @@ func writeStdin(path string, r io.Reader) error {
 }
 
 // Openable resolves a path the command line names, which must be a file or
-// a folder that exists.
+// a folder that exists, or a valid ssh:// remote workspace URI.
 func Openable(path string) (string, error) {
+	if remote.IsRemoteURI(path) {
+		target, err := remote.ParseTarget(path)
+		if err != nil {
+			return "", fmt.Errorf("cannot open %s: %w", path, err)
+		}
+		return target.URI(), nil
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
@@ -235,7 +271,7 @@ func Invocation(arg0 string, args []string) ([]string, bool) {
 		switch args[0] {
 		case RunArg:
 			return args[1:], true
-		case OpenArg, OpenDiffArg, OpenStdinArg:
+		case OpenArg, OpenDiffArg, OpenStdinArg, RemoteServerArg:
 			return nil, false
 		}
 	}
@@ -283,10 +319,18 @@ func pathArg(args []string) string {
 }
 
 // resolve makes path absolute against wd, the working directory the
-// launch happened in; "" keeps the process's own.
+// launch happened in; "" keeps the process's own. Remote ssh:// URIs are
+// validated and canonicalized without touching the local filesystem.
 func resolve(path, wd string) (string, bool) {
 	if path == "" {
 		return "", false
+	}
+	if remote.IsRemoteURI(path) {
+		t, err := remote.ParseTarget(path)
+		if err != nil {
+			return "", false
+		}
+		return t.URI(), true
 	}
 	if wd != "" && !filepath.IsAbs(path) {
 		path = filepath.Join(wd, path)
@@ -350,8 +394,11 @@ func OpenRequest(args []string, wd string) (Request, bool) {
 }
 
 // Split is the folder to open for path, and the file in it to show, ""
-// when path is a folder itself or is not there.
+// when path is a folder itself, a remote URI, or is not there.
 func Split(path string) (dir, file string) {
+	if remote.IsRemoteURI(path) {
+		return path, ""
+	}
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 		return filepath.Dir(path), path
 	}

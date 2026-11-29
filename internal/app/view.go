@@ -122,7 +122,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	// Cmd held makes hovers links to definitions; letting it go ends one.
 	a.hover.cmd = c.Modifiers()&ui.Cmd != 0
-	if a.root == "" && a.hasWelcome && len(a.docs) == 0 && !a.hasTabs() {
+	if a.root == "" && !a.isRemote() && a.hasWelcome && len(a.docs) == 0 && !a.hasTabs() {
 		// The primary main window hides without a folder; its welcome
 		// window and folderless project windows show these actions.
 		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
@@ -160,6 +160,13 @@ func (a *App) view(c *ui.Context) {
 		}
 		a.errorBanner(c)
 		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
+			if a.remote != nil && a.remote.status == remoteConnecting && a.root == "" {
+				ui.Column(c).Grow(1).FillHeight().Center().Gap(10).Children(func() {
+					ui.Spinner(c)
+					ui.Text(c, a.remoteConnectingText()).FontSize(13).TextColor(colors(c).Muted)
+				})
+				return
+			}
 			if progress == 0 {
 				a.editorArea(c)
 				return
@@ -188,6 +195,12 @@ func (a *App) view(c *ui.Context) {
 	a.codeActionMenu(c)
 	if a.git.repositoryView.tag != nil {
 		a.createTagDialog(c)
+	}
+	if a.remoteDialog.open {
+		a.remotePanel(c)
+	}
+	if a.remoteSave != nil {
+		a.remoteSavePanel(c)
 	}
 }
 

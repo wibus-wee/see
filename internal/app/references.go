@@ -249,7 +249,7 @@ func (a *App) findUsagesPinned() {
 	a.navCancel = cancel
 	a.finding = true
 	a.findingLabel = "Finding references…"
-	seq, gen := a.navSeq, a.gen
+	seq, gen, remotePOSIX := a.navSeq, a.gen, a.isRemotePOSIX()
 	version := snap.Version()
 	go func() {
 		defer cancel()
@@ -270,7 +270,7 @@ func (a *App) findUsagesPinned() {
 				err = errors.New("this language server does not support references")
 			}
 		}
-		targets, _ := targetsOf(locations)
+		targets, _ := targetsOfWith(locations, remotePOSIX)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq {
 				return

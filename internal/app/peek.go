@@ -33,7 +33,7 @@ func (a *App) peekedDefinition(t target) *editor.State {
 	if d := a.docs[path]; d != nil && d.buf != nil {
 		return peekEditor(a, editor.NewBuffer(d.buf.Snapshot().String()), t)
 	}
-	f, err := workspace.ReadFile(t.path)
+	f, _, err := a.fs().readDocument(a.wsCtx, t.path)
 	if err != nil || f.Kind != workspace.Text {
 		return nil
 	}

@@ -109,7 +109,7 @@ func (a *App) projectNavigator(c *ui.Context) {
 	// The tree's folder rows take drops before this root target.
 	container := ui.Column(c).Grow(1).FillWidth()
 	if paths := container.DroppedFiles(); paths != nil {
-		a.copyInto(a.root, paths)
+		a.dropLocalFilesInto(a.root, paths)
 	}
 	if v, ok := ui.Drop[*tabDrag](container); ok && v.from == nil && v.change == nil {
 		a.copyInto(a.root, []string{v.path})
@@ -528,7 +528,7 @@ func (a *App) treeItem(c *ui.Context, p string) {
 	})
 	if e.Dir {
 		if paths := row.DroppedFiles(); paths != nil {
-			a.copyInto(p, paths)
+			a.dropLocalFilesInto(p, paths)
 		}
 		if v, ok := ui.Drop[*tabDrag](row); ok && v.from == nil && v.change == nil {
 			a.copyInto(p, []string{v.path})

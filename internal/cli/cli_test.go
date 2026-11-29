@@ -206,3 +206,38 @@ func TestWriteStdinKeepsThePipe(t *testing.T) {
 		t.Fatalf("stdin file = %q, %v", got, err)
 	}
 }
+
+func TestRemoteCLI(t *testing.T) {
+	if !IsRemoteServer([]string{RemoteServerArg}) {
+		t.Fatal("IsRemoteServer failed for --remote-server")
+	}
+	if !IsRemoteServer([]string{RunArg, RemoteServerArg}) {
+		t.Fatal("IsRemoteServer failed for --see-cli --remote-server")
+	}
+	if IsRemoteServer([]string{"/tmp"}) {
+		t.Fatal("IsRemoteServer matched normal path")
+	}
+	if _, ok := Invocation("see", []string{RemoteServerArg}); ok {
+		t.Fatal("Invocation treated --remote-server as CLI handoff")
+	}
+
+	got, err := parse([]string{"--remote", "alice@devbox:/srv/app"})
+	if err != nil || got.Path != "ssh://alice@devbox/srv/app" {
+		t.Fatalf("parse --remote = (%+v, %v)", got, err)
+	}
+	uri, err := Openable("ssh://alice@devbox:2222/srv/app")
+	if err != nil || uri != "ssh://alice@devbox:2222/srv/app" {
+		t.Fatalf("Openable ssh:// = (%q, %v)", uri, err)
+	}
+	if _, err := Openable("ssh://-oBad/srv/app"); err == nil {
+		t.Fatal("Openable accepted injected SSH host")
+	}
+	req, ok := OpenRequest([]string{OpenArg, "--new-window", "ssh://alice@devbox/srv/app"}, "/ignored")
+	if !ok || !req.NewWindow || req.Path != "ssh://alice@devbox/srv/app" {
+		t.Fatalf("OpenRequest ssh:// = (%+v, %v)", req, ok)
+	}
+	dir, file := Split("ssh://alice@devbox/srv/app")
+	if dir != "ssh://alice@devbox/srv/app" || file != "" {
+		t.Fatalf("Split ssh:// = (%q, %q)", dir, file)
+	}
+}

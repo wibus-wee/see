@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"see/internal/cli"
 	"see/internal/config"
+	"see/internal/remote"
 	"see/locales"
 	"slices"
 	"strings"
@@ -39,6 +41,15 @@ func setGTKUsePortalDefault(portalAvailable func() bool) error {
 }
 
 func Main() {
+	// Headless SSH remote server mode: must run before any GUI or single-instance
+	// lock so the same binary can serve over SSH on headless Linux/macOS hosts.
+	if cli.IsRemoteServer(os.Args[1:]) {
+		if err := remote.ServeStdio(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, "see --remote-server:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if args, command := cli.Invocation(os.Args[0], os.Args[1:]); command {
 		if err := cli.Run(args, os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, "see:", err)
@@ -219,7 +230,17 @@ func Main() {
 			a.showWelcome = false
 			wins.sync(nil)
 			if path != "" && !forceNewWindow {
-				if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
+				if remote.IsRemoteURI(path) {
+					if target, err := remote.ParseTarget(path); err == nil {
+						for _, p := range projects {
+							if p.app.matchesRemoteTarget(target) {
+								p.win.Show()
+								p.win.Focus()
+								return p
+							}
+						}
+					}
+				} else if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
 					if identity, err := filepath.Abs(path); err == nil {
 						for _, p := range projects {
 							if p.app.workspaceID == filepath.Clean(identity) {
@@ -336,6 +357,17 @@ func Main() {
 		// folder in the first window while it has no folder, else a window
 		// of its own. A file opens as a file, not as its folder.
 		openPath := func(path string) {
+			if remote.IsRemoteURI(path) {
+				if a.root == "" && !a.isRemote() {
+					a.openWorkspace(path)
+					wins.sync(nil)
+					win.Show()
+					win.Focus()
+					return
+				}
+				openProject(path)
+				return
+			}
 			if p := projectHolding(projects, path); p != nil {
 				p.app.revealCLIPath(path)
 				wins.sync(nil)
@@ -468,6 +500,32 @@ func Main() {
 					return
 				}
 				path := req.Path
+				if remote.IsRemoteURI(path) {
+					if target, err := remote.ParseTarget(path); err == nil && !req.NewWindow {
+						for _, p := range projects {
+							if p.app.matchesRemoteTarget(target) {
+								wins.sync(nil)
+								p.win.Show()
+								p.win.Focus()
+								return
+							}
+						}
+					}
+					if a.root == "" && !a.isRemote() && !req.NewWindow {
+						a.openWorkspace(path)
+						wins.sync(nil)
+						win.Show()
+						win.Focus()
+						return
+					}
+					forceNewWindow = req.NewWindow
+					p := openProject(path)
+					forceNewWindow = false
+					wins.sync(nil)
+					p.win.Show()
+					p.win.Focus()
+					return
+				}
 				if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
 					forceNewWindow = req.NewWindow
 					p := openProject(path)
@@ -547,6 +605,10 @@ func Main() {
 			}))
 			mygo.App.Dock.SetMenu(mygo.NewMenu(dockRecentItems(cfg.Recent, func(path string) {
 				win.Update(func() {
+					if remote.IsRemoteURI(path) {
+						openPath(path)
+						return
+					}
 					if _, err := workspace.CanonicalRoot(path); err != nil {
 						a.openWorkspace(path)
 						a.showWelcome = true
@@ -584,7 +646,9 @@ func Main() {
 			// own — only an invocation while the app runs needs another.
 			a.openCLIPath(req.Path)
 		case cfg.LastWorkspace != "" && cfg.ReopenLast:
-			if _, err := os.Stat(cfg.LastWorkspace); err != nil {
+			if remote.IsRemoteURI(cfg.LastWorkspace) {
+				a.openWorkspace(cfg.LastWorkspace)
+			} else if _, err := os.Stat(cfg.LastWorkspace); err != nil {
 				a.welcomeNote = "The last folder, " + cfg.LastWorkspace + ", is no longer there."
 				a.restoreSession()
 				if len(a.docs) != 0 {
@@ -619,6 +683,7 @@ func Main() {
 			if p.app.tsLSP != nil {
 				p.app.tsLSP.StopWait(2 * time.Second)
 			}
+			p.app.closeRemoteSession()
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -631,7 +696,7 @@ func Main() {
 func projectHolding(projects []*projectWindow, path string) *projectWindow {
 	path = workspace.DocPath("", "", path)
 	for _, p := range projects {
-		if p.win != nil && p.win.IsDestroyed() {
+		if p.win != nil && p.win.IsDestroyed() || p.app.isRemote() {
 			continue
 		}
 		if p.app.docs[path] != nil || (p.app.root == "" && standaloneDocForPath(p.app, path) != nil) {
@@ -641,6 +706,9 @@ func projectHolding(projects []*projectWindow, path string) *projectWindow {
 	var best *projectWindow
 	var bestRoot string
 	for _, p := range projects {
+		if p.app.isRemote() {
+			continue
+		}
 		root := p.app.workspaceRootForPath(path)
 		if root == "" || (p.win != nil && p.win.IsDestroyed()) {
 			continue

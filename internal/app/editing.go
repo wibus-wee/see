@@ -346,6 +346,10 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 	if d.saving {
 		return
 	}
+	if a.isRemote() {
+		a.beginRemoteSaveUntitled(d, done)
+		return
+	}
 	d.saving = true
 	root, name, gen, pick := a.root, d.name, a.gen, a.host.PickNewFile
 	go func() {
@@ -516,7 +520,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	if !d.buf.Modified() && !overwrite {
 		return true
 	}
-	if !overwrite {
+	if !overwrite && !a.isRemote() {
 		// The cheap pre-check skips staging for the common conflict: it is
 		// a courtesy, never the condition. The condition is evaluated
 		// again inside the publish boundary below, so a file passing here
@@ -537,6 +541,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		out.Write([]byte{0xef, 0xbb, 0xbf})
 	}
 	var err error
+	var savedStamp fileStamp
 	if _, err = d.buf.WriteTo(&out); err == nil {
 		// The publish is conditional: the target is replaced only while
 		// it still holds the bytes this buffer was read from. The
@@ -549,10 +554,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		// with the content-strength expectation, which would be a wiring
 		// bug — ErrIncomparableIdentity surfaces as a save failure, and
 		// must never be "fixed" by weakening the expectation.
-		err = writeFileIfUnchanged(d.path, d.expectation, overwrite, func(w io.Writer) error {
-			_, err := w.Write(out.Bytes())
-			return err
-		})
+		savedStamp, err = a.fs().writeChecked(a.wsCtx, d.path, out.Bytes(), d.expectation, overwrite)
 	}
 	if err != nil {
 		if errors.Is(err, fileobs.ErrConditionMismatch) {
@@ -573,7 +575,9 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		d.diskText = d.diskText[3:]
 	}
 	expectOnDisk(d)
-	if fi, err := os.Stat(d.path); err == nil {
+	if a.isRemote() {
+		d.stamp = savedStamp
+	} else if fi, err := os.Stat(d.path); err == nil {
 		d.stamp = fileStamp{fi.Size(), fi.ModTime()}
 	}
 	d.gone, d.conflict = false, false

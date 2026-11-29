@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"os"
+	posixpath "path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -186,6 +187,82 @@ func ValidRel(rel string) bool {
 	}
 	clean, ok := cleanRel(rel)
 	return ok && clean != "" && clean != "."
+}
+
+// WithinPOSIX reports whether POSIX path p is root or inside it, regardless of
+// the local client OS.
+func WithinPOSIX(root, p string) bool {
+	root = posixpath.Clean(root)
+	p = posixpath.Clean(p)
+	if !strings.HasPrefix(root, "/") || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	if root == p {
+		return true
+	}
+	if root == "/" {
+		return strings.HasPrefix(p, "/")
+	}
+	return strings.HasPrefix(p, root+"/")
+}
+
+// RelPathPOSIX returns p relative to POSIX root, or p itself if outside.
+func RelPathPOSIX(root, p string) string {
+	root = posixpath.Clean(root)
+	p = posixpath.Clean(p)
+	if !WithinPOSIX(root, p) {
+		return p
+	}
+	if root == p {
+		return "."
+	}
+	if root == "/" {
+		return strings.TrimPrefix(p, "/")
+	}
+	return strings.TrimPrefix(p, root+"/")
+}
+
+// DocPathPOSIX normalizes a POSIX remote path back under the logical root when
+// a remote server reports a symlink-resolved path under realRoot.
+func DocPathPOSIX(root, realRoot, p string) string {
+	p = posixpath.Clean(p)
+	if root != "" && realRoot != "" && realRoot != root && WithinPOSIX(realRoot, p) && !WithinPOSIX(root, p) {
+		rel := RelPathPOSIX(realRoot, p)
+		if rel == "." {
+			return posixpath.Clean(root)
+		}
+		return posixpath.Join(root, rel)
+	}
+	return p
+}
+
+// JoinRelPOSIX joins a slash-separated relative path onto a POSIX root,
+// confining it with the same lexical safety rules as JoinRel.
+func JoinRelPOSIX(root, rel string) (string, error) {
+	if strings.ContainsRune(rel, '\x00') || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) {
+		return "", ErrOutsideRoot
+	}
+	rel = strings.ReplaceAll(rel, `\`, "/")
+	var parts []string
+	for part := range strings.SplitSeq(rel, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if len(parts) == 0 {
+				return "", ErrOutsideRoot
+			}
+			parts = parts[:len(parts)-1]
+		default:
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+				return "", ErrOutsideRoot
+			}
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 {
+		return posixpath.Clean(root), nil
+	}
+	return posixpath.Join(append([]string{posixpath.Clean(root)}, parts...)...), nil
 }
 
 // foldKey is the key two spellings of one file share on a

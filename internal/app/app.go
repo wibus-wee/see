@@ -32,6 +32,7 @@ import (
 	"see/internal/nav"
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/internal/remote"
 	"see/internal/uri"
 	"see/internal/workspace"
 
@@ -96,6 +97,9 @@ type App struct {
 	logf func(string, ...any)
 
 	// The workspace.
+	remote              *remoteSession
+	remoteDialog        remoteDialogState
+	remoteSave          *remoteSavePrompt
 	root                string // the first folder root
 	realRoot            string // with symlinks resolved, as servers may report it
 	workspaceID         string // folder or .code-workspace path used for saved state
@@ -688,6 +692,10 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 // level of entries loads in the background, and nothing else is read
 // until the user opens it.
 func (a *App) openWorkspace(dir string) {
+	if remote.IsRemoteURI(dir) {
+		a.openRemoteWorkspace(dir)
+		return
+	}
 	workspaceID, err := filepath.Abs(dir)
 	if err != nil {
 		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
@@ -775,7 +783,13 @@ func (a *App) openWorkspace(dir string) {
 func (a *App) initLanguageServers() {
 	a.serverEpoch++
 	gen, epoch, root := a.gen, a.serverEpoch, a.root
-	folders := lspWorkspaceFolders(a.workspaceFolders)
+	folders := a.lspWorkspaceFolders()
+	if a.isRemote() {
+		if client := a.remoteClient(); client != nil {
+			a.initRemoteLanguageServers(client, gen, epoch, root, folders)
+		}
+		return
+	}
 	a.lsp = langserver.New(langserver.Options{
 		Name:    "gopls",
 		Root:    root,
@@ -842,6 +856,7 @@ func (a *App) initLanguageServers() {
 func (a *App) closeWorkspace() {
 	a.createEntry = nil
 	a.renameEntry = nil
+	a.remoteSave = nil
 	a.cancelRename()
 	a.deleteConfirm = nil
 	// Persist the session before throwing its documents away. In particular,
@@ -870,6 +885,7 @@ func (a *App) closeWorkspace() {
 		}
 	}
 	a.stopLanguageServers()
+	a.closeRemoteSession()
 	a.root, a.realRoot, a.workspaceID = "", "", ""
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
@@ -953,9 +969,9 @@ func (a *App) loadDir(dir string) {
 	}
 	d.loading = true
 	d.seq++
-	seq, gen, ctx := d.seq, a.gen, a.wsCtx
+	seq, gen, ctx, backend := d.seq, a.gen, a.wsCtx, a.fs()
 	go func() {
-		es, err := workspace.ReadDir(ctx, dir)
+		es, err := backend.readDir(ctx, dir)
 		a.post.Post(func() {
 			if a.gen != gen || a.dirs[dir] != d || d.seq != seq {
 				return
@@ -1089,8 +1105,10 @@ func (a *App) hiddenPath(p string) bool {
 	filesRules := workspaceExcludeRules{patterns: a.workspaceSettings.FilesExclude, clauses: a.workspaceSettings.FilesExcludeWhen}
 	excepted := workspace.ExceptedWithSiblings(filesRules.patterns, filesRules.clauses, slashRel, siblingChecker(root))
 	if root != "" && excludedByRules(filesRules, root, slashRel) {
-		if info, err := os.Stat(p); err == nil && info.IsDir() && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
-			return false
+		if !a.isRemote() {
+			if info, err := os.Stat(p); err == nil && info.IsDir() && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
+				return false
+			}
 		}
 		return true
 	}
@@ -1320,7 +1338,9 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	// by a server — its identity is the disk's spelling, so that case and
 	// Unicode variants of one file share one document rather than two
 	// buffers editing the same bytes.
-	path = workspace.DiskSpelling(path)
+	if !a.isRemote() {
+		path = workspace.DiskSpelling(path)
+	}
 	d := a.docs[path]
 	if d == nil && a.root == "" {
 		d = standaloneDocForPath(a, path)
@@ -1329,7 +1349,7 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 		}
 	}
 	if d == nil {
-		d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+		d = &doc{path: path, uri: a.uriForDocPath(path), name: filepath.Base(path)}
 		if a.root == "" && !claimStandalonePath(a, d, path) {
 			a.host.RevealOpenFile(path)
 			a.fail(locales.MsgThatFileIsAlreadyOpen())
@@ -1434,6 +1454,11 @@ func (a *App) loadDoc(d *doc) {
 	lossy, needBuf, stamp, untitled := d.lossy, d.buf == nil, d.stamp, d.untitled
 	checkStamp := !needBuf || d.video
 	path, root, name := d.path, a.root, d.name
+	wsID, ctx, backend := a.workspaceID, a.wsCtx, a.fs()
+	recoveryRoot := root
+	if backend.remote && wsID != "" {
+		recoveryRoot = wsID
+	}
 	var snap editor.Snapshot
 	if !needBuf {
 		snap = d.buf.Snapshot() // cheap: a version of the rope
@@ -1442,7 +1467,7 @@ func (a *App) loadDoc(d *doc) {
 		if checkStamp {
 			// A reload: skip files whose size and time are as they were,
 			// without reading them.
-			if fi, err := os.Stat(path); err == nil && (fileStamp{fi.Size(), fi.ModTime()}) == stamp {
+			if st, _, err := backend.statStamp(ctx, path); err == nil && st == stamp {
 				a.post.Post(func() {
 					if a.gen == gen && a.docs[d.path] == d && d.seq == seq {
 						a.finishDocLoading(d)
@@ -1452,18 +1477,18 @@ func (a *App) loadDoc(d *doc) {
 				return
 			}
 		}
-		f, err := readDocumentFile(path)
+		f, _, err := backend.readDocument(ctx, path)
 		var recovery *recoveryRecord
 		if needBuf && !untitled {
-			recovery = readRecovery(root, path)
+			recovery = readRecovery(recoveryRoot, path)
 		}
 		var picture *ui.Bitmap
 		if err == nil && f.Kind != workspace.TooLarge && isImagePath(path) {
-			picture, err = readImage(path)
+			picture, err = backend.readImage(ctx, path)
 		}
 		var buf *editor.Buffer
 		if err == nil && f.Kind == workspace.BadEncoding && lossy {
-			f = readLossy(path, f)
+			f = backend.readLossy(ctx, path, f)
 		}
 		if err == nil && picture == nil && f.Kind == workspace.Text && needBuf {
 			// Build the buffer here, off the UI thread: it is safe from
@@ -1580,7 +1605,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	d.bom, d.diskText = f.BOM, f.Text
 	expectOnDisk(d)
 	d.kind, d.size, d.plain = f.Kind, f.Size, f.Plain
-	d.video = isVideoPath(d.path) && f.Kind == workspace.Binary
+	d.video = !a.isRemote() && isVideoPath(d.path) && f.Kind == workspace.Binary
 	d.stamp = fileStamp{f.Size, f.ModTime}
 	if f.Kind != workspace.Text {
 		a.finishPendingPreview(d)
@@ -1943,7 +1968,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	pos := snap.Pos(offset)
 	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 	line := snap.Line(pos.Line)
-	seq, gen := a.navSeq, a.gen
+	seq, gen, remotePOSIX := a.navSeq, a.gen, a.isRemotePOSIX()
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true
@@ -1954,7 +1979,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	go func() {
 		defer cancel()
 		locs, enc, err := locationRequest(ctx, m, d.uri, snap, pos, line, kind)
-		targets, skipped := targetsOf(locs)
+		targets, skipped := targetsOfWith(locs, remotePOSIX)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq {
 				return // the user has moved on
@@ -1967,8 +1992,20 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 }
 
 func targetsOf(locs []lsp.Location) (targets []target, skipped int) {
+	return targetsOfWith(locs, false)
+}
+
+func targetsOfWith(locs []lsp.Location, remotePOSIX bool) (targets []target, skipped int) {
 	for _, l := range locs {
-		p, err := uri.ToPath(l.URI)
+		var (
+			p   string
+			err error
+		)
+		if remotePOSIX {
+			p, err = uri.ToPOSIXPath(l.URI)
+		} else {
+			p, err = uri.ToPath(l.URI)
+		}
 		if err != nil {
 			skipped++
 			continue
@@ -1976,7 +2013,10 @@ func targetsOf(locs []lsp.Location) (targets []target, skipped int) {
 		// Where a server answers is spelled as the server spells it;
 		// the disk's spelling is the identity the user lands in, so two
 		// spellings of one file are one target, not two windows into it.
-		targets = append(targets, target{name: l.Name, path: workspace.DiskSpelling(p), pos: l.Range.Start, end: l.Range.End})
+		if !remotePOSIX {
+			p = workspace.DiskSpelling(p)
+		}
+		targets = append(targets, target{name: l.Name, path: p, pos: l.Range.Start, end: l.Range.End})
 	}
 	return targets, skipped
 }
@@ -2093,10 +2133,10 @@ func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
 // trust records that the user trusts the workspace to run language servers in.
 func (a *App) trust() {
 	if len(a.workspaceFolders) == 0 {
-		a.cfg.Trust(a.root)
+		a.cfg.Trust(a.trustKeyForPath(a.root))
 	} else {
 		for _, folder := range a.workspaceFolders {
-			a.cfg.Trust(folder.Path)
+			a.cfg.Trust(a.trustKeyForPath(folder.Path))
 		}
 	}
 	a.saveConfig()
@@ -2392,7 +2432,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 	if callers {
 		a.findingLabel = "Finding callers…"
 	}
-	seq, gen := a.navSeq, a.gen
+	seq, gen, remotePOSIX := a.navSeq, a.gen, a.isRemotePOSIX()
 	go func() {
 		defer cancel()
 		c, err := m.Get(ctx)
@@ -2422,7 +2462,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				}
 			}
 		}
-		targets, skipped := targetsOf(locations)
+		targets, skipped := targetsOfWith(locations, remotePOSIX)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq {
 				return

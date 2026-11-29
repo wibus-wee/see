@@ -91,7 +91,22 @@ func (a *App) findHex(d *doc, s *hexControl, list *ui.ListState) {
 	path, sess, gen, version := d.path, d.hex.sess, a.gen, d.seq
 	go func() {
 		defer cancel()
-		off, err := hexview.Find(ctx, sess, start, pattern)
+		var (
+			off int64
+			err error
+		)
+		switch s := sess.(type) {
+		case *remoteHexReader:
+			var found bool
+			off, found, err = s.sess.Scan(ctx, start, pattern)
+			if err == nil && !found {
+				off, err = -1, hexview.ErrNotFound
+			}
+		case *rangeio.Session:
+			off, err = hexview.Find(ctx, s, start, pattern)
+		default:
+			off, err = -1, hexview.ErrNotFound
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[path] != d || d.seq != version || s.seq != seq {
 				return

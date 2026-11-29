@@ -67,15 +67,22 @@ type termPane struct {
 // pane or the workspace is gone.
 func (a *App) newTerm(p *termPane, dir string) error {
 	gen := a.gen
+	termDir := a.termDir(dir)
+	var termCmd []string
+	if a.remote != nil {
+		remoteDir := dir
+		if remoteDir == "" || !a.withinWorkspace(remoteDir) {
+			remoteDir = a.root
+		}
+		termDir = ""
+		termCmd = a.remote.target.SSHInteractiveCommand(remoteDir)
+	} else if a.cfg.TermShell != "" {
+		termCmd = []string{a.cfg.TermShell}
+	}
 	var t *terminal.Terminal
 	t, err := terminal.New(terminal.Options{
-		Dir: a.termDir(dir),
-		Command: func() []string {
-			if a.cfg.TermShell == "" {
-				return nil
-			}
-			return []string{a.cfg.TermShell}
-		}(),
+		Dir:     termDir,
+		Command: termCmd,
 		Font: a.terminalFont(),
 		Cursor: func() terminal.CursorStyle {
 			switch a.cfg.TermCursor {

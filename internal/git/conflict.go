@@ -118,14 +118,23 @@ func LoadConflict(ctx context.Context, root, path string) (*ConflictFile, error)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	text, mode, err := readConflictText(dir, path)
-	if err != nil {
-		return nil, err
+	var text string
+	var mode os.FileMode
+	if r := runnerFromContext(ctx); r != nil {
+		text, mode, err = r.ReadConflict(ctx, root, path)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		text, mode, err = readConflictText(dir, path)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	width := 7
@@ -309,6 +318,13 @@ func (f *ConflictFile) Resolve(ctx context.Context, choices []ConflictChoice) er
 	if err != nil {
 		return err
 	}
+	if r := runnerFromContext(ctx); r != nil {
+		return r.ResolveConflict(ctx, f.root, f.path, f.index, f.text, f.mode, text)
+	}
+	return f.resolveWithText(ctx, text)
+}
+
+func (f *ConflictFile) resolveWithText(ctx context.Context, text string) error {
 	dir, err := os.OpenRoot(f.root)
 	if err != nil {
 		return err

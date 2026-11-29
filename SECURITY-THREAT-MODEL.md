@@ -160,6 +160,37 @@ escape the text they point into. Enforcement is layered:
   out-of-range coordinates — and have already caught and fixed three such
   defects.
 
+### The SSH remote boundary
+
+See can open a project over SSH (`ssh://[user@]host[:port]/path`), running
+the same `see` binary headless on the remote host (`see --remote-server`)
+over SSH stdio (`internal/remote/`).
+
+- **Authentication and transport** belong to the system `ssh` client and
+  the user's `~/.ssh/config`, keys, and `ssh-agent`. See invokes `ssh`
+  with `-T`, `-o BatchMode=yes`, and `--` before the destination; passwords
+  in `ssh://` URIs are rejected (`internal/remote/target.go`). See never
+  stores or logs SSH credentials, and `ssh` stderr is captured through
+  `proc.Tail` redaction (`internal/remote/client.go`).
+- **Option and shell injection**: hostnames and usernames starting with `-`
+  or containing whitespace, control characters, or shell metacharacters are
+  rejected before `ssh` is launched (`safeSSHToken` in
+  `internal/remote/target.go`); optional remote binary paths and terminal
+  directories are POSIX single-quoted (`ShellQuote`).
+- **Remote workspace trust** is scoped per canonical remote URI
+  (`ssh://[user@]host[:port]/resolved/path`), never by bare remote path
+  (`trustKeyForPath` in `internal/app/remote_ssh.go`), so trusting a folder
+  on one host does not trust the same path locally or on another host.
+  Until trusted, remote language servers and remote Go tasks do not start.
+- **Remote executable containment**: the remote server enforces
+  `proc.ValidateExecutable` before launching ripgrep, language servers, or
+  `go` tasks (`internal/remote/server.go`), and enforces bounded frame
+  (`64 MiB`) and per-stream buffer (`16 MiB`) caps (`internal/remote/mux.go`).
+- **Compromised remote host is out of scope**: the remote server runs with
+  the remote user's account privileges and is treated as part of the user's
+  trusted compute environment once connected, analogous to local host
+  compromise.
+
 ## In scope
 
 1. **A malicious workspace must not achieve code execution without the
@@ -244,3 +275,5 @@ escape the text they point into. Enforcement is layered:
 | Existing installs cannot be displaced | `TestInstallRipgrepChecksumMismatchCannotReachTheToolDirectory`; refusal-to-overwrite in `TestInstallRipgrepInstallsReleaseBinary` |
 | Hostile input does not crash parsers | fuzz corpus and regression seeds in `internal/search`, `internal/regexplayground`; LSP frame parser fuzzed per lane-e-fuzzing.md (`FuzzReadMessage`, 6.09M execs clean) |
 | Scan failure ≠ empty workspace | `TestQuickOpenRetriesAfterAScanError`, `TestQuickOpenInvalidationRetriesScan`, `TestQuickOpenScanCancellationLeavesNoPartialList` |
+| SSH option/credential injection blocked | `TestParseTargetRejectsInjection`, `TestSSHServerArgsHasSeparatorAndBatchMode` (`internal/remote/target_test.go`), `TestRemoteCLI` (`internal/cli/cli_test.go`) |
+| Remote workspace trust scoped per SSH URI and enforced | `TestRemoteWorkspaceTrustAndEditing` (`internal/app/remote_ssh_test.go`) |

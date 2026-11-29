@@ -17,7 +17,6 @@ import (
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/workspace"
-	"see/internal/uri"
 )
 
 // documentLinkClient is a language client that answers document link
@@ -314,7 +313,7 @@ func (a *App) followDocLink(d *doc, target string) {
 	case "file", "":
 		var path string
 		if u.Scheme == "file" {
-			p, err := uri.ToPath(target)
+			p, err := a.pathFromURI(target)
 			if err != nil {
 				a.services.OpenURL(target) // a host of its own, as a remote file
 				return
@@ -373,6 +372,14 @@ func (a *App) followDocLink(d *doc, target string) {
 func (a *App) markdownHeadingLine(path, name string) int {
 	if t := a.docs[path]; t != nil && t.buf != nil {
 		return markdownAnchorLine(t.buf.String(), name)
+	}
+	backend := a.fs()
+	if backend.remote {
+		data, err := backend.readRawBytes(a.wsCtx, path, workspace.MaxSize)
+		if err != nil || len(data) > workspace.MaxSize {
+			return -1
+		}
+		return markdownAnchorLine(string(data), name)
 	}
 	// The size is checked before reading, not after: a file over the
 	// cap must not be held in memory only to be dropped.

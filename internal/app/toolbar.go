@@ -4,10 +4,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"see/internal/languages"
+	"see/internal/remote"
 	"see/locales"
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
@@ -74,6 +76,7 @@ func (a *App) toolbar(c *ui.Context, sidebarProgress float32, vibrant bool) {
 			project.Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(1).Children(func() {
 					a.projectTitle(c)
+					a.remoteBadge(c)
 					a.branchButton(c)
 				})
 				a.activityView(c)
@@ -150,10 +153,44 @@ func (a *App) projectTitle(c *ui.Context) {
 	})
 }
 
+func (a *App) remoteBadge(c *ui.Context) {
+	if a.remote == nil {
+		return
+	}
+	dotColor := a.theme.Accent
+	tipKey := "remoteConnectedTip"
+	switch a.remote.status {
+	case remoteConnecting:
+		dotColor = colors(c).Muted
+		tipKey = "remoteConnecting"
+	case remoteDisconnected:
+		dotColor = colors(c).Err
+		tipKey = "remoteDisconnectedTip"
+	}
+	tip := locales.Catalog.Format(i18n.Locale(), tipKey, map[string]any{
+		"host": a.remote.target.Authority(),
+	})
+	badge := ui.ButtonBase(c).Height(20).Padding(0, 6).Radius(5).Shrink(0).
+		Background(colors(c).Pill).Label("SSH " + a.remote.target.Authority()).Tooltip(tip)
+	badge.OnClick(func() {
+		if a.remote != nil && a.remote.status == remoteDisconnected {
+			a.reconnectRemote()
+			return
+		}
+		a.openRemoteDialog()
+	})
+	badge.Children(func() {
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+			ui.Text(c, "SSH").FontSize(10).Bold().TextColor(colors(c).Muted).SingleLine()
+		})
+	})
+}
+
 func (a *App) projectPopoverMenu(m *ui.Menu) {
 	for _, p := range a.cfg.Recent {
 		p := p
-		if m.Item(projectLabel(a.cfg.Recent, p)).ID(p).Radio(p == a.workspaceID).Tooltip(p).Chosen() {
+		if m.Item(projectLabel(a.cfg.Recent, p)).ID(p).Radio(sameWorkspaceEntry(p, a.workspaceID)).Tooltip(p).Chosen() {
 			a.openRecent(p)
 		}
 	}
@@ -162,6 +199,9 @@ func (a *App) projectPopoverMenu(m *ui.Menu) {
 	}
 	if m.Item(locales.MsgOpenFolder()).Shortcut(ui.Cmd, ui.KeyO).Chosen() {
 		a.openFolderDialog()
+	}
+	if m.Item(a.remoteText("remoteOpenMenu")).Chosen() {
+		a.openRemoteDialog()
 	}
 }
 
@@ -176,7 +216,7 @@ func (a *App) projectMenu(x, y int) {
 			Label:   projectLabel(a.cfg.Recent, p),
 			ToolTip: p,
 			Type:    mygo.MenuItemCheckbox,
-			Checked: p == a.workspaceID,
+			Checked: sameWorkspaceEntry(p, a.workspaceID),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.post.Post(func() { a.openRecent(p) })
 			},
@@ -191,6 +231,11 @@ func (a *App) projectMenu(x, y int) {
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.post.Post(a.openFolderDialog)
 		},
+	}, &mygo.MenuItem{
+		Label: a.remoteText("remoteOpenMenu"),
+		Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.post.Post(a.openRemoteDialog)
+		},
 	})
 	a.host.PopupMenu(x, y, items)
 }
@@ -198,9 +243,12 @@ func (a *App) projectMenu(x, y int) {
 // projectLabel names a recent folder by its last part, and its parent's
 // too where another recent folder has the same name, as Peek does.
 func projectLabel(recent []string, p string) string {
+	if remote.IsRemoteURI(p) {
+		return recentWorkspaceMenuLabel(p)
+	}
 	name := filepath.Base(p)
 	for _, r := range recent {
-		if r != p && filepath.Base(r) == name {
+		if r != p && !remote.IsRemoteURI(r) && filepath.Base(r) == name {
 			return name + " — " + tildePath(filepath.Dir(p))
 		}
 	}

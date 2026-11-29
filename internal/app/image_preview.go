@@ -29,7 +29,11 @@ func readImage(path string) (*ui.Bitmap, error) {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, workspace.MaxSize+1))
+	return decodeImageBytes(file, path)
+}
+
+func decodeImageBytes(r io.Reader, path string) (*ui.Bitmap, error) {
+	data, err := io.ReadAll(io.LimitReader(r, workspace.MaxSize+1))
 	if err != nil {
 		return nil, err
 	}

@@ -21,7 +21,10 @@ type typeHierarchyClient interface {
 type typeHierarchyAdapter struct{ typeHierarchyClient }
 
 func hierarchyTypeName(item lsp.CallItem) string {
-	p, err := uri.ToPath(item.URI)
+	p, err := uri.ToPOSIXPath(item.URI)
+	if err != nil {
+		p, err = uri.ToPath(item.URI)
+	}
 	if err != nil || filepath.Ext(p) != ".go" || strings.Contains(item.Name, ".") {
 		return item.Name
 	}

@@ -3,8 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -210,7 +208,7 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 	results := slices.Clone(a.find.results)
 	v.opts, v.files, v.loading, v.err, v.note, v.noteErr = a.find.ran, nil, true, nil, "", false
 	v.matcher = searchMatcher(v.opts)
-	gen := a.gen
+	gen, ctx, backend := a.gen, a.wsCtx, a.fs()
 	go func() {
 		type read struct {
 			text string
@@ -218,7 +216,7 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 		}
 		texts := make([]read, len(results))
 		for i, r := range results {
-			b, err := os.ReadFile(r.Path)
+			b, err := backend.readRawBytes(ctx, r.Path, 0)
 			texts[i] = read{string(b), err}
 		}
 		a.post.Post(func() {
@@ -364,7 +362,8 @@ func (f *searchEditFile) settle() {
 // writeSearchEdits writes edits to a file no document has open, once
 // its lines are still those read.
 func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
-	before, err := os.ReadFile(path)
+	backend := a.fs()
+	before, err := backend.readRawBytes(a.wsCtx, path, 0)
 	if err != nil {
 		return err
 	}
@@ -377,10 +376,8 @@ func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
 	if bom {
 		after = "\ufeff" + after
 	}
-	return writeFileAtomically(path, func(w io.Writer) error {
-		_, err := io.WriteString(w, after)
-		return err
-	})
+	_, err = backend.writeAtomic(a.wsCtx, path, []byte(after))
+	return err
 }
 
 // revertSearchEdit takes back every unsaved edit of the results.

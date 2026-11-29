@@ -13,7 +13,6 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/lsp"
-	"see/internal/uri"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -465,7 +464,7 @@ func (a *App) callAnchorLabel() string {
 	if cs.types && len(cs.items) == 1 {
 		item := cs.items[0]
 		name = hierarchyTypeName(item)
-		if p, err := uri.ToPath(item.URI); err == nil {
+		if p, err := a.pathFromURI(item.URI); err == nil {
 			base = filepath.Base(p)
 		}
 	}
@@ -493,7 +492,7 @@ func (a *App) callSelection() {
 	if n.item.Name == statusRow || n.item.URI == "" {
 		return
 	}
-	p, err := uri.ToPath(n.item.URI)
+	p, err := a.pathFromURI(n.item.URI)
 	if err != nil {
 		return
 	}
@@ -540,9 +539,9 @@ func (a *App) loadCallBuffer(path string) {
 		cs.buffers[path] = d.buf
 		return
 	}
-	gen, seq := a.gen, cs.seq
+	gen, seq, ctx, backend := a.gen, cs.seq, a.wsCtx, a.fs()
 	go func() {
-		f, err := workspace.ReadFile(path)
+		f, _, err := backend.readDocument(ctx, path)
 		if err != nil || f.Kind != workspace.Text {
 			return
 		}
@@ -666,13 +665,13 @@ func (a *App) callItemPlace(n *callNode) string {
 	if n.item.URI == "" {
 		return ""
 	}
-	p, err := uri.ToPath(n.item.URI)
+	p, err := a.pathFromURI(n.item.URI)
 	if err != nil {
 		return filepath.Base(n.item.URI)
 	}
 	rel := filepath.Base(p)
 	for _, other := range a.calls.nodes {
-		otherPath, err := uri.ToPath(other.item.URI)
+		otherPath, err := a.pathFromURI(other.item.URI)
 		if err == nil && otherPath != p && filepath.Base(otherPath) == rel {
 			rel = filepath.Join(filepath.Base(filepath.Dir(p)), rel)
 			break
@@ -692,7 +691,7 @@ func (a *App) openCallRow(k int) {
 	if n.item.Name == statusRow || n.item.URI == "" {
 		return
 	}
-	p, err := uri.ToPath(n.item.URI)
+	p, err := a.pathFromURI(n.item.URI)
 	if err != nil {
 		return
 	}
@@ -715,7 +714,7 @@ func (a *App) makeCallRoot(k int) {
 	cs.items = []lsp.CallItem{n.item}
 	cs.anchor.name = n.item.Name
 	cs.docVersion = 0 // the new anchor's version is its own question
-	if p, err := uri.ToPath(n.item.URI); err == nil {
+	if p, err := a.pathFromURI(n.item.URI); err == nil {
 		cs.anchor.path = p
 		cs.anchor.uri = n.item.URI
 		if d := a.docs[p]; d != nil && d.buf != nil {
@@ -740,7 +739,7 @@ func (a *App) copyCallLocation(k int) {
 	if n.item.URI == "" {
 		return
 	}
-	p, err := uri.ToPath(n.item.URI)
+	p, err := a.pathFromURI(n.item.URI)
 	if err != nil {
 		return
 	}

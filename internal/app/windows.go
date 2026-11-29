@@ -38,7 +38,7 @@ func (w *windows) sync(from window) {
 	// still shows, as `see --diff` tabs and untitled documents.
 	// Otherwise closing the welcome window leaves the app with no window
 	// up, as Xcode does, rather than an empty one.
-	wantMain := a.root != "" || len(a.docs) > 0 || a.hasTabs()
+	wantMain := a.root != "" || a.isRemote() || len(a.docs) > 0 || a.hasTabs()
 	wantWelcome := a.showWelcome
 	// Show before hiding, so that the app always has a window up while it
 	// switches from one to the other.
@@ -74,7 +74,7 @@ func (w *windows) sync(from window) {
 // state is what of the app the windows show of each other's doing.
 func (w *windows) state() string {
 	a := w.a
-	return fmt.Sprint(a.gen, a.root, a.showWelcome, a.welcomeNote, a.clone.open, a.clone.cloning, a.clone.err, a.clone.dir, a.cfg.ReopenLast, a.cfg.Recent)
+	return fmt.Sprint(a.gen, a.root, a.isRemote(), a.showWelcome, a.welcomeNote, a.clone.open, a.clone.cloning, a.clone.err, a.clone.dir, a.remoteDialog.open, a.remoteDialog.err, a.remoteDialog.host, a.remoteDialog.hostMenuOpen, a.remoteDialog.hostSel, a.remoteDialog.path, a.remoteDialog.pathLoading, a.remoteDialog.pathHint, a.remoteDialog.pathSel, len(a.remoteDialog.dirCache), a.remoteDialog.sshHostsLoaded, len(a.remoteDialog.sshHosts), a.cfg.ReopenLast, a.cfg.Recent)
 }
 
 // closeWelcome is the welcome window's close button: it hides, and the app
@@ -83,7 +83,7 @@ func (w *windows) state() string {
 func (w *windows) closeWelcome(keepRunning bool) (quit bool) {
 	w.a.showWelcome = false
 	w.sync(nil)
-	return w.a.root == "" && !keepRunning
+	return w.a.root == "" && !w.a.isRemote() && !keepRunning
 }
 
 // closeMain is the main window's close button: it closes the folder and

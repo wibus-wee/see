@@ -160,3 +160,22 @@ func TestOpaqueAndMalformedURIsRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestToPOSIXPath(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"file:///home/alice/src/main.go", "/home/alice/src/main.go"},
+		{"file://localhost/home/alice/my%20app/file.go", "/home/alice/my app/file.go"},
+		{"file:///tmp/100%25/x%23y.go", "/tmp/100%/x#y.go"},
+	} {
+		got, err := ToPOSIXPath(tc.raw)
+		if err != nil || got != tc.want {
+			t.Errorf("ToPOSIXPath(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
+	}
+	if _, err := ToPOSIXPath("https://example.com/a.go"); !errors.Is(err, ErrUnsupportedScheme) {
+		t.Errorf("ToPOSIXPath(https) = %v, want ErrUnsupportedScheme", err)
+	}
+}

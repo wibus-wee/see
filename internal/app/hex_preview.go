@@ -33,7 +33,7 @@ func hexViewSize(d *doc) int64 {
 // versions. A file change fails the reads, the state is dropped, and the
 // next frame pins the version then on disk.
 type hexState struct {
-	sess    *rangeio.Session
+	sess    hexRangeReader
 	pages   map[int64]*hexPage
 	pending map[int64]bool
 	clock   uint64
@@ -48,7 +48,7 @@ func (a *App) canViewBytes(path string) bool {
 func (a *App) hexView(c *ui.Context, g *group, d *doc) {
 	if d.hex == nil {
 		h := &hexState{pages: map[int64]*hexPage{}, pending: map[int64]bool{}}
-		sess, err := rangeio.Open(d.path)
+		sess, err := a.openHexRange(d.path)
 		if err != nil {
 			h.err = err
 		} else {

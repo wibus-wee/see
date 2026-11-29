@@ -12,6 +12,9 @@ import (
 // its immediate child folders. Child scans stop at one level, as a folder
 // opened in See should not silently turn into a recursive workspace scan.
 func DiscoverRepositories(ctx context.Context, workspaceRoot string) ([]string, error) {
+	if r := runnerFromContext(ctx); r != nil {
+		return r.DiscoverRepositories(ctx, workspaceRoot)
+	}
 	root, err := filepath.Abs(workspaceRoot)
 	if err != nil {
 		return nil, err

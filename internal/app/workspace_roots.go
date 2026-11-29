@@ -11,6 +11,7 @@ import (
 
 	"see/internal/config"
 	"see/internal/lsp"
+	"see/internal/remote"
 	"see/internal/search"
 	"see/internal/uri"
 	"see/internal/workspace"
@@ -21,6 +22,17 @@ func lspWorkspaceFolders(folders []workspace.Folder) []lsp.WorkspaceFolder {
 	out := make([]lsp.WorkspaceFolder, len(folders))
 	for i, folder := range folders {
 		out[i] = lsp.WorkspaceFolder{URI: uri.FromPath(folder.Path), Name: folder.Name}
+	}
+	return out
+}
+
+func (a *App) lspWorkspaceFolders() []lsp.WorkspaceFolder {
+	if !a.isRemote() {
+		return lspWorkspaceFolders(a.workspaceFolders)
+	}
+	out := make([]lsp.WorkspaceFolder, len(a.workspaceFolders))
+	for i, folder := range a.workspaceFolders {
+		out[i] = lsp.WorkspaceFolder{URI: remote.RemoteFileURI(folder.Path), Name: folder.Name}
 	}
 	return out
 }
@@ -47,12 +59,19 @@ func existingWorkspaceRoots(roots []string) []string {
 	return out
 }
 
+func (a *App) existingWorkspaceRoots() []string {
+	if a.isRemote() {
+		return a.workspaceFolderPaths()
+	}
+	return existingWorkspaceRoots(a.workspaceFolderPaths())
+}
+
 func (a *App) workspaceTrusted() bool {
 	if len(a.workspaceFolders) == 0 {
-		return a.root != "" && a.cfg.IsTrusted(a.root)
+		return a.root != "" && a.cfg.IsTrusted(a.trustKeyForPath(a.root))
 	}
 	for _, folder := range a.workspaceFolders {
-		if !a.cfg.IsTrusted(folder.Path) {
+		if !a.cfg.IsTrusted(a.trustKeyForPath(folder.Path)) {
 			return false
 		}
 	}
@@ -109,11 +128,11 @@ func (a *App) isWorkspaceFolder(path string) bool {
 func (a *App) workspaceRootForPath(path string) string {
 	var root string
 	for _, folder := range a.workspaceFolders {
-		if workspace.Within(folder.Path, path) && len(folder.Path) > len(root) {
+		if a.pathWithin(folder.Path, path) && len(folder.Path) > len(root) {
 			root = folder.Path
 		}
 	}
-	if root == "" && len(a.workspaceFolders) == 0 && a.root != "" && workspace.Within(a.root, path) {
+	if root == "" && len(a.workspaceFolders) == 0 && a.root != "" && a.pathWithin(a.root, path) {
 		return a.root
 	}
 	return root
@@ -128,7 +147,7 @@ func (a *App) workspacePath(path string) string {
 	if root == "" {
 		return path
 	}
-	rel := workspace.RelPath(root, path)
+	rel := a.pathRel(root, path)
 	if len(a.workspaceFolders) <= 1 {
 		return rel
 	}
@@ -140,10 +159,13 @@ func (a *App) workspacePath(path string) string {
 }
 
 func (a *App) workspaceFilePath(path string) string {
-	if filepath.IsAbs(path) {
+	if a.pathIsAbs(path) {
+		if a.isRemotePOSIX() {
+			return workspace.DocPathPOSIX(a.root, a.realRoot, path)
+		}
 		return filepath.Clean(path)
 	}
-	return filepath.Join(a.root, filepath.FromSlash(path))
+	return a.pathJoin(a.root, path)
 }
 
 func (a *App) workspaceFolderLabel(root string) string {
@@ -191,6 +213,12 @@ func workspaceRemoveFolderLabel() string {
 }
 
 func (a *App) docPath(path string) string {
+	if a.isRemotePOSIX() {
+		return workspace.DocPathPOSIX(a.root, a.realRoot, path)
+	}
+	if a.isRemote() {
+		return workspace.DocPath(a.root, a.realRoot, path)
+	}
 	clean := filepath.Clean(path)
 	for _, folder := range a.workspaceFolders {
 		realRoot := folder.Path
@@ -205,20 +233,33 @@ func (a *App) docPath(path string) string {
 }
 
 func (a *App) codeWorkspace() bool {
-	return strings.EqualFold(filepath.Ext(a.workspaceID), ".code-workspace")
+	return !a.isRemote() && strings.EqualFold(filepath.Ext(a.workspaceID), ".code-workspace")
 }
 
 func (a *App) workspaceTitle() string {
-	if a.codeWorkspace() {
-		return strings.TrimSuffix(filepath.Base(a.workspaceID), filepath.Ext(a.workspaceID))
+	var title string
+	switch {
+	case a.codeWorkspace():
+		title = strings.TrimSuffix(filepath.Base(a.workspaceID), filepath.Ext(a.workspaceID))
+	case len(a.workspaceFolders) > 1:
+		title = filepath.Base(a.workspaceID)
+	case len(a.workspaceFolders) == 1:
+		title = a.workspaceFolders[0].Name
+	case a.remote != nil:
+		title = a.remote.target.DisplayName()
+	default:
+		title = filepath.Base(a.root)
 	}
-	if len(a.workspaceFolders) > 1 {
-		return filepath.Base(a.workspaceID)
+	if a.remote != nil {
+		title += " [" + a.remote.target.Authority() + "]"
+		switch a.remote.status {
+		case remoteConnecting:
+			title += " — Connecting…"
+		case remoteDisconnected:
+			title += " — Disconnected"
+		}
 	}
-	if len(a.workspaceFolders) == 1 {
-		return a.workspaceFolders[0].Name
-	}
-	return filepath.Base(a.root)
+	return title
 }
 
 func savedWorkspaceFolders(folders []workspace.Folder) []config.WorkspaceFolder {

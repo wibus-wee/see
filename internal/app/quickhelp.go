@@ -197,7 +197,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 		in.cancel()
 	}
 	in.seq++
-	seq, gen := in.seq, a.gen
+	seq, gen, remotePOSIX := in.seq, a.gen, a.isRemotePOSIX()
 	snap := sub.doc.buf.Snapshot()
 	in.subject = sub
 	in.hasSubject = true
@@ -223,7 +223,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 				definitionCtx, cancelDefinition := context.WithTimeout(ctx, quickHelpDefinitionTimeout)
 				locations, _ := client.Definition(definitionCtx, sub.doc.uri, at)
 				cancelDefinition()
-				targets, _ := targetsOf(locations)
+				targets, _ := targetsOfWith(locations, remotePOSIX)
 				if len(targets) > 0 {
 					declared = &targets[0]
 				}
