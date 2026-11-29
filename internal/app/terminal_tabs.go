@@ -6,11 +6,11 @@ import (
 )
 
 // termTabsBar is the row under the panel's views: a tab for every
-// terminal, as Rex lists them, and the button that opens another.
+// terminal, as Rex lists them, and the split and new-terminal actions.
 func (a *App) termTabsBar(c *ui.Context) {
 	tp := &a.term
 	bar := ui.Row(c).FillWidth().Height(termBarH).Shrink(0).Padding(0, 6).Gap(2).AlignItems(ui.Center).
-		Background(colors(c).TabBar).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
+		Background(colors(c).TabBar)
 	bar.Children(func() {
 		ui.ScrollHorizontal(c.Key("terminal-tabs")).Grow(1).MinWidth(0).FillHeight().Scrollbars(false).Children(func() {
 			ui.Row(c).FillHeight().Gap(3).AlignItems(ui.Center).Children(func() {
@@ -19,7 +19,14 @@ func (a *App) termTabsBar(c *ui.Context) {
 				}
 			})
 		})
-		ui.Box(c).Size(1, 16).Shrink(0).Margin(0, 4).Background(colors(c).Hairline)
+		if tp.active != nil {
+			if termIconButton(c, icSplitH, commandLabel("terminal.splitRight"), 24, 14).Clicked() {
+				a.splitTerminal(false)
+			}
+			if termIconButton(c, icSplitV, commandLabel("terminal.splitDown"), 24, 14).Clicked() {
+				a.splitTerminal(true)
+			}
+		}
 		if termIconButton(c, icPlus, commandLabel("terminal.new"), 24, 14).Clicked() {
 			a.newTerminalTab()
 		}
@@ -40,7 +47,7 @@ func (a *App) termTabItem(c *ui.Context, tab *termTab) {
 		MinWidth(104).MaxWidth(250).AlignItems(ui.Center).Label(name + " " + detail)
 	switch {
 	case active:
-		e.Background(pal.TabActive).Border(1, pal.Hairline)
+		e.Background(pal.TabActive)
 	case e.Hovered():
 		e.Background(pal.TabHover)
 	}
@@ -87,7 +94,7 @@ func (a *App) termTabItem(c *ui.Context, tab *termTab) {
 			}
 		})
 		switch {
-		case hovered && len(tp.tabs) > 1:
+		case hovered:
 			b := ui.ButtonBase(c).Label(locales.MsgCloseTab()).Size(16, 16).Radius(3).Shrink(0).Center().KeepFocus()
 			b.Children(func() { symbolIcon(c, icClose, 10, pal.Muted) })
 			b.OnClick(func() { a.closeTermTab(tab) })

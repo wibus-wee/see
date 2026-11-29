@@ -10,13 +10,11 @@ import (
 	"see/locales"
 )
 
-// The panel's terminals, as Rex draws them: panes as cards in a split
-// tree, each with its program, title and directory over a header of its
-// own buttons. The panel's views, Terminal among them, are tabs in the
-// bar above; the terminals are tabs in the bar below it. A pane's header
-// names its program from the title the terminal reports, and its dot
-// follows the screen's changes: the plugin keeps the foreground process
-// to itself.
+// The panel's views, Terminal among them, are tabs in the bar above;
+// the terminals are tabs below it. A tab's only terminal fills the panel
+// flush, while a split gives every pane a compact header of its own
+// program, title, directory and buttons. A pane's dot follows the
+// screen's changes: the plugin keeps the foreground process to itself.
 
 const (
 	termBarH    = 32 // the terminal tabs' bar
@@ -29,7 +27,10 @@ const (
 func (a *App) termViewBar(c *ui.Context) {
 	tp := &a.term
 	bar := ui.Row(c).FillWidth().Height(30).Shrink(0).Background(colors(c).TabBar).
-		AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
+		AlignItems(ui.Center)
+	if tp.view != panelTerminal {
+		bar.BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
+	}
 	bar.Children(func() {
 		ui.ScrollHorizontal(c.Key("panel-tabs")).Grow(1).MinWidth(0).FillHeight().Scrollbars(false).Children(func() {
 			ui.Row(c).FillHeight().Padding(0, 4).Gap(2).AlignItems(ui.Center).Children(func() {
@@ -109,6 +110,10 @@ func (a *App) termPanes(c *ui.Context) {
 		})
 		return
 	}
+	if tab.root.pane != nil {
+		a.termSinglePane(c, tab, tab.root.pane)
+		return
+	}
 	ui.Box(c).Grow(1).FillWidth().Padding(termGap).Background(colors(c).Editor).Children(func() {
 		if tab.zoom != nil {
 			a.termPaneCard(c, tab, tab.zoom)
@@ -116,6 +121,33 @@ func (a *App) termPanes(c *ui.Context) {
 		}
 		a.termNodeView(c, tab, tab.root)
 	})
+}
+
+// termSinglePane puts a tab's only terminal flush in the panel: with no
+// split to choose among, another header and frame only repeat the tab.
+func (a *App) termSinglePane(c *ui.Context, tab *termTab, p *termPane) {
+	box := ui.Box(c.Key(p.id)).Fill().MinWidth(0).MinHeight(0)
+	box.Children(func() { a.termTerminalView(c, tab, p) })
+	p.bounds = box.Bounds()
+}
+
+// termTerminalView draws a pane's terminal and keeps the tab and focus
+// model pointed at the pane the keyboard is in.
+func (a *App) termTerminalView(c *ui.Context, tab *termTab, p *termPane) {
+	if p.term == nil {
+		return
+	}
+	tp := &a.term
+	v := terminal.View(c, p.term).Fill().Label(locales.MsgTerminal()+p.title).FocusBind(&tp.focus, p)
+	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
+		tp.focus, tp.focusReq = p, nil
+		v.Focus()
+	}
+	if v.FocusWithin() {
+		tab.active = p
+		tp.active = tab
+		p.attention = false
+	}
 }
 
 // termNodeView lays out a node of a tab's split tree. Its divider is a
@@ -181,12 +213,12 @@ func (a *App) termPaneCard(c *ui.Context, tab *termTab, p *termPane) {
 	pal := colors(c)
 	focused := tab.active == p && p != nil
 	card := ui.Column(c.Key(p.id)).Fill().MinWidth(0).MinHeight(0).Radius(9).Clip().
-		Background(pal.Sidebar).Border(1, pal.Hairline)
-	if focused {
-		card.Border(1, c.Theme().Accent.Alpha(0.55))
-	}
+		Background(pal.Sidebar)
 	card.Children(func() {
 		h := ui.Row(c).FillWidth().Height(termHeaderH).Shrink(0).Padding(0, 5, 0, 8).Gap(7).AlignItems(ui.Center)
+		if focused {
+			h.Background(c.Theme().Accent.Alpha(0.08))
+		}
 		h.OnClick(func() {
 			tab.active = p
 			tp.focus, tp.focusReq = p, p
@@ -197,22 +229,8 @@ func (a *App) termPaneCard(c *ui.Context, tab *termTab, p *termPane) {
 		h.Children(func() {
 			a.termPaneHeader(c, tab, p, focused, card.Hovered())
 		})
-		body := ui.Box(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 4, 4, 4)
-		body.Children(func() {
-			if p.term == nil {
-				return
-			}
-			v := terminal.View(c, p.term).Fill().Label(locales.MsgTerminal()+p.title).FocusBind(&tp.focus, p)
-			if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
-				tp.focus, tp.focusReq = p, nil
-				v.Focus()
-			}
-			if v.FocusWithin() {
-				tab.active = p
-				tp.active = tab
-				p.attention = false
-			}
-		})
+		body := ui.Box(c).Grow(1).MinHeight(0).FillWidth()
+		body.Children(func() { a.termTerminalView(c, tab, p) })
 	})
 	p.bounds = card.Bounds()
 }

@@ -16,10 +16,10 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// The bottom panel: a tab for each terminal, its panes split right and
-// down as cards with their program, title and directory, as Rex draws
-// them. The terminals run with MyGo's terminal plugin, Ghostty's
-// emulator.
+// The bottom panel: a tab for each terminal. One terminal fills it
+// flush; split panes carry their program, title and directory in compact
+// headers, as Rex arranges them. The terminals run with MyGo's terminal
+// plugin, Ghostty's emulator.
 
 type panelView uint8
 

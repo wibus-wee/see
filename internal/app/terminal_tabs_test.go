@@ -67,6 +67,23 @@ func TestRenameTermTab(t *testing.T) {
 	}
 }
 
+// A tab with one terminal does not repeat the tab in a pane header;
+// headers are for choosing among splits.
+func TestSingleTerminalPaneHasNoRepeatedHeader(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, name: "main", root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p}
+	h.tt.Frame()
+	if !h.tt.HasText("main") {
+		t.Fatalf("terminal tab missing: %v", h.tt.Texts())
+	}
+	if h.tt.HasText("zsh") {
+		t.Fatalf("single pane repeated its header: %v", h.tt.Texts())
+	}
+}
+
 func TestZoomTermPaneToggles(t *testing.T) {
 	h, t1, _ := termTabsHarness(t)
 	h.a.toggleTermZoom()
