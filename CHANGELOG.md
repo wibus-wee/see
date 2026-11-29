@@ -2,6 +2,18 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## 0.3.14
+
+### Changed
+
+- Restore the previous bottom terminal panel as the default, with terminal rows and actions in the right strip; the rebuilt tabbed terminal panel remains available after enabling New Terminal Panel in Settings → Beta Features.
+
+### Fixed
+
+- Keep a navigator moved into the right Inspector pane available as its own tab, preserve it across sessions, and move it back when its primary sidebar tab is chosen.
+- Remove the repeated terminal title and extra bordered card around a single terminal in the experimental terminal panel.
+- Return keyboard focus to the project outline after committing or cancelling an inline rename, so arrow keys keep moving file selection.
+
 ## 0.3.13
 
 ### Added
