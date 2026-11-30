@@ -12,7 +12,7 @@ import (
 // and terminals in a narrow strip on the right.
 func (a *App) terminalPanelLegacy(c *ui.Context) {
 	tp := &a.term
-	panel := ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline)
+	panel := ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline).Bind(&tp.panelOf)
 	panel.Children(func() {
 		ui.Column(c).Grow(1).FillHeight().Children(func() {
 			switch {

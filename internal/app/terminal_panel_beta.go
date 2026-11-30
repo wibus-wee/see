@@ -9,7 +9,7 @@ import (
 // the top, terminal tabs under them, and terminals as split panes.
 func (a *App) terminalPanelBeta(c *ui.Context) {
 	tp := &a.term
-	panel := ui.Column(c).Fill().Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline)
+	panel := ui.Column(c).Fill().Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline).Bind(&tp.panelOf)
 	panel.Children(func() {
 		a.termViewBar(c)
 		if tp.view == panelTerminal {

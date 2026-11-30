@@ -506,12 +506,9 @@ func (a *App) terminalShortcuts(c *ui.Context) bool {
 		if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
 			tab.active.term.ClearScreen()
 		}
-	case c.Shortcut(0, ui.KeyEscape):
-		if tab := tp.active; tab != nil && tab.zoom != nil {
-			a.toggleTermZoom()
-		} else {
-			return false
-		}
+	// Escape is never the app's while a terminal has the keyboard: it is a
+	// key of the program's own (vim's mode, a pager's quit), and asking for
+	// it here takes it from the program even when this does nothing.
 	default:
 		for i := 0; i < 9; i++ {
 			if c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {

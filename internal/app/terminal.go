@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"see/internal/config"
 	"see/locales"
 	"slices"
@@ -45,6 +46,7 @@ type termPanel struct {
 	focus     *termPane
 	focusReq  *termPane // a terminal to focus once its view is built
 	focused   bool      // a terminal had the keyboard in the last frame
+	panelOf   ui.Handle // the panel's place in the tree, for its focus read live
 	wasMax    bool      // the layout the last frame drew
 	renaming  *termTab
 	rename    string
@@ -143,6 +145,16 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		}(),
 		Env:             a.cfg.TermEnv,
 		MinimumContrast: float32(a.cfg.TermMinContrast),
+		// The macOS editing chords reach the program as the keys it
+		// knows: a terminal's line editor and full-screen programs all
+		// move by Home and End, and no program expects a Command chord.
+		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+			seq, ok := terminalEditSequence(mods, key)
+			if ok {
+				t.Send([]byte(seq))
+			}
+			return ok
+		},
 		OnTitle: func(title string) {
 			a.post.Post(func() {
 				if a.gen == gen {
@@ -180,6 +192,52 @@ func (a *App) newTerm(p *termPane, dir string) error {
 	}
 	p.term = t
 	return nil
+}
+
+// terminalEditSequence returns the bytes a chord sends to the program
+// instead of the chord itself: Command+Left and Command+Right are the
+// line's start and end in the system's text fields, and Command+Delete and
+// Command+Backspace delete to its ends, as other Mac terminals map them.
+// Shift selects. Home and End go as themselves, in the form the terminfo
+// of the terminal's TERM names (SS3 H, xterm-256color's khome), which a
+// shell's line editor binds without turning on application cursor mode:
+// the terminal encodes them in the mode it sees (CSI H in the normal one),
+// which zsh's bindings, made from terminfo, do not know.
+//
+// Modifiers beyond Command and Shift make no editing chord: Command+Option
+// and Command+Control are the app's own (pane focus, history).
+func terminalEditSequence(mods ui.Modifiers, key ui.Key) (string, bool) {
+	if runtime.GOOS != "darwin" {
+		return "", false
+	}
+	if mods == 0 {
+		switch key {
+		case ui.KeyHome:
+			return "\x1bOH", true // Home, as xterm-256color names it
+		case ui.KeyEnd:
+			return "\x1bOF", true // End
+		}
+	}
+	if mods&^(ui.Cmd|ui.Shift) != 0 {
+		return "", false
+	}
+	cmd := mods&ui.Cmd != 0
+	shift := mods&ui.Shift != 0
+	switch {
+	case cmd && !shift && key == ui.KeyLeft:
+		return "\x1bOH", true // Home
+	case cmd && !shift && key == ui.KeyRight:
+		return "\x1bOF", true // End
+	case cmd && shift && key == ui.KeyLeft:
+		return "\x1b[1;2H", true // Shift+Home
+	case cmd && shift && key == ui.KeyRight:
+		return "\x1b[1;2F", true // Shift+End
+	case cmd && !shift && key == ui.KeyBackspace:
+		return "\x15", true // Control+U: to the line's start
+	case cmd && !shift && key == ui.KeyDelete:
+		return "\x0b", true // Control+K: to the line's end
+	}
+	return "", false
 }
 
 // withTerminal runs fn once the emulator's library is loaded, which may
