@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -66,17 +67,31 @@ func TestNotifyTerminalWaiting(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
 	h.a.cfg.NotifyWaiting = true
 
-	// Focused: the bell the user can hear stays quiet.
+	// Focused: no desktop notification, but the terminal's notification
+	// becomes an in-app toast so an agent finishing is not lost.
 	h.a.notifyTerminal("zsh", "")
 	if len(notifySent) != 0 {
 		t.Fatalf("bell notified a focused window: %+v", notifySent)
 	}
+	if !h.feedbackContains("zsh") {
+		t.Fatalf("focused bell left no toast: %v", h.feedbackTexts())
+	}
+	h.clearFeedback()
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 0 || !h.hasFeedback("agent — needs you") {
+		t.Fatalf("focused escape: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
 
-	// Unfocused: the bell carries the terminal's title.
+	// Unfocused: the bell carries the terminal's title, and the toast
+	// stays with the window the user is not looking at.
+	h.clearFeedback()
 	notifyFocusedOn = false
 	h.a.notifyTerminal("zsh", "")
 	if len(notifySent) != 1 || notifySent[0].title != "zsh" {
 		t.Fatalf("bell notification: %+v", notifySent)
+	}
+	if len(h.feedback) != 0 {
+		t.Fatalf("unfocused bell also toasted: %v", h.feedbackTexts())
 	}
 
 	// OSC 9 carries its own title and body.
@@ -85,11 +100,85 @@ func TestNotifyTerminalWaiting(t *testing.T) {
 		t.Fatalf("notification escape: %+v", notifySent[len(notifySent)-1])
 	}
 
-	// The switch off keeps escapes quiet too.
+	// The switch off keeps escapes quiet too, focused or not.
 	h.a.cfg.NotifyWaiting = false
 	h.a.notifyTerminal("agent", "needs you")
-	if len(notifySent) != 2 {
-		t.Fatalf("notified with the switch off: %+v", notifySent)
+	notifyFocusedOn = true
+	h.clearFeedback()
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 2 || len(h.feedback) != 0 {
+		t.Fatalf("notified with the switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
+}
+
+// TestNotifyTerminalNeverSilentlyDrops pins the focus matrix: with the
+// switch on, every bell or escape reaches the user exactly one way —
+// a toast in the window that has the keyboard, or a desktop
+// notification. Reading the focus twice could pick neither when it
+// changed in between.
+func TestNotifyTerminalNeverSilentlyDrops(t *testing.T) {
+	for _, waiting := range []bool{true, false} {
+		for _, focused := range []bool{true, false} {
+			t.Run(fmt.Sprintf("waiting=%v/focused=%v", waiting, focused), func(t *testing.T) {
+				h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
+				h.a.cfg.NotifyWaiting = waiting
+				resetNotify()
+				h.clearFeedback()
+				notifyFocusedOn = focused
+				reads := 0
+				old := notifyFocused
+				t.Cleanup(func() { notifyFocused = old })
+				notifyFocused = func(*App) bool { reads++; return notifyFocusedOn }
+
+				h.a.notifyTerminal("agent", "needs you")
+
+				wantReads := 0
+				if waiting {
+					wantReads = 1 // one read decides the branch
+				}
+				if reads != wantReads {
+					t.Fatalf("read focus %d times, want %d", reads, wantReads)
+				}
+				switch {
+				case !waiting:
+					if len(notifySent) != 0 || len(h.feedback) != 0 {
+						t.Fatalf("switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+					}
+				case focused:
+					if len(notifySent) != 0 || !h.hasFeedback("agent — needs you") {
+						t.Fatalf("focused: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+					}
+				default:
+					if len(notifySent) != 1 || len(h.feedback) != 0 {
+						t.Fatalf("unfocused: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestNotifyTerminalUsesItsOwnWindowFocus: another project window having
+// the keyboard must not turn this app's notification into a toast in a
+// window the user is not looking at.
+func TestNotifyTerminalUsesItsOwnWindowFocus(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
+	// The harness replaces notifyFocused; put the app's own check back.
+	old := notifyFocused
+	notifyFocused = func(a *App) bool { return a.host.Focused() }
+	t.Cleanup(func() { notifyFocused = old })
+	h.a.cfg.NotifyWaiting = true
+
+	h.host.focused = false
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 1 || len(h.feedback) != 0 {
+		t.Fatalf("own window unfocused: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
+
+	h.host.focused = true
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 1 || !h.hasFeedback("agent — needs you") {
+		t.Fatalf("own window focused: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
 }
 

@@ -32,7 +32,7 @@ func init() {
 	}
 	notifyDockBadge = func(text string) { notifyBadges = append(notifyBadges, text) }
 	notifyDockBounce = func() { notifyBounces++ }
-	notifyFocused = func() bool { return notifyFocusedOn }
+	notifyFocused = func(*App) bool { return notifyFocusedOn }
 }
 
 // sentNotification is what notifySend would have shown.
@@ -566,10 +566,13 @@ type fakeHost struct {
 	resize      func(width, height int)
 	appearance  func(string)
 	fontPopover func(anchor ui.Rect, terminal bool)
-	closed      int // CloseWindow calls
+	closed      int  // CloseWindow calls
+	focused     bool // this window has the keyboard
 }
 
 func (f *fakeHost) CloseWindow() { f.closed++ }
+
+func (f *fakeHost) Focused() bool { return f.focused }
 
 func (f *fakeHost) PickNewFile(root, name string) (string, error) {
 	if f.newFile == nil {

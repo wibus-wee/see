@@ -7,6 +7,9 @@ import (
 
 func TestNoDesktopShowsNothingAndAsksNothing(t *testing.T) {
 	var d Desktop = NoDesktop{}
+	if d.Focused() {
+		t.Fatal("a desktop without a window reported focus")
+	}
 	if p, err := d.PickFolder(); p != "" || err != nil {
 		t.Fatalf("PickFolder = %q, %v", p, err)
 	}

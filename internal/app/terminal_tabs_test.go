@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -149,5 +150,158 @@ func TestZoomedPaneShowsHiddenPanesChip(t *testing.T) {
 	}
 	if tab.zoom != nil {
 		t.Fatalf("chip kept the zoom %p", tab.zoom)
+	}
+}
+
+// hasAttentionColorLeftOf reports whether the light-theme attention dot
+// fills a pixel just left of r.
+func hasAttentionColorLeftOf(h *harness, r ui.Rect) bool {
+	want := color.RGBA{R: 0xf5, G: 0x9e, B: 0x0b, A: 0xff}
+	img := h.tt.Image()
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X) - 24; x < int(r.X); x++ {
+			if x < 0 || y < 0 || x >= img.Bounds().Dx() || y >= img.Bounds().Dy() {
+				continue
+			}
+			if img.RGBAAt(x, y) == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// findAttentionDot reports whether the light-theme attention dot sits
+// between the prompt icon and the title, a few pixels left of where the
+// title starts.
+func findAttentionDot(t *testing.T, h *harness, text string) bool {
+	t.Helper()
+	title, ok := h.tt.Find(text)
+	if !ok {
+		t.Fatalf("%q not drawn: %v", text, h.tt.Texts())
+	}
+	return hasAttentionColorLeftOf(h, title)
+}
+
+// A pane whose program asked for the user keeps a dot in the legacy
+// panel too: the tab strip's dot alone left the default panel silent.
+func TestLegacyTerminalRowShowsAttention(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "agent", attention: true}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
+	h.tt.Frame()
+
+	if !findAttentionDot(t, h, "agent") {
+		t.Fatal("no attention dot in the legacy row")
+	}
+}
+
+// The switch governs desktop notifications, not the pane's own state: a
+// bell still leaves its dot while "Notify waiting" is off, and still
+// makes no noise.
+func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.a.cfg.NotifyWaiting = false
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "agent", attention: true}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
+	h.tt.Frame()
+
+	if !findAttentionDot(t, h, "agent") {
+		t.Fatal("the switch off hid the pane's attention dot")
+	}
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 0 || len(h.feedback) != 0 {
+		t.Fatalf("the switch off still spoke: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
+}
+
+// A pane the user closed ignores callbacks queued before the close: its
+// shell's bell must not revive it with a badge or a notification.
+func TestClosedPaneIgnoresLateTerminalEvents(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.a.cfg.NotifyWaiting = true
+	notifyFocusedOn = true
+	p := &termPane{id: 1, title: "agent"}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
+	h.a.closePane(p)
+	if !p.closed || len(h.a.term.tabs) != 0 {
+		t.Fatalf("close did not take: closed=%v tabs=%d", p.closed, len(h.a.term.tabs))
+	}
+
+	h.a.terminalEvent(p, "agent", "needs you")
+	if p.attention || len(h.feedback) != 0 || len(notifySent) != 0 {
+		t.Fatalf("late event revived the pane: attention=%v feedback=%v sent=%+v", p.attention, h.feedbackTexts(), notifySent)
+	}
+
+	// A live pane still reports.
+	live := &termPane{id: 2, title: "agent"}
+	liveTab := &termTab{id: 2, root: &termNode{id: 2, pane: live}, active: live}
+	h.a.term.tabs, h.a.term.active = []*termTab{liveTab}, liveTab
+	h.a.terminalEvent(live, "agent", "needs you")
+	if !live.attention || !h.hasFeedback("agent — needs you") {
+		t.Fatalf("live pane stayed quiet: attention=%v feedback=%v", live.attention, h.feedbackTexts())
+	}
+}
+
+// Two panes that say the same thing get two toasts; the same pane
+// repeating itself refreshes one. The toast id carries the pane, not the
+// text.
+func TestTerminalToastsKeepAPaneIdentity(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.a.cfg.NotifyWaiting = true
+	notifyFocusedOn = true
+	p1 := &termPane{id: 1, title: "agent"}
+	p2 := &termPane{id: 2, title: "agent"}
+	h.a.terminalEvent(p1, "agent", "needs you")
+	h.a.terminalEvent(p2, "agent", "needs you")
+	h.a.terminalEvent(p1, "agent", "needs you")
+
+	ev := h.a.feedback.events
+	if len(ev) != 3 {
+		t.Fatalf("events = %d, want 3", len(ev))
+	}
+	if ev[0].id != "terminal:1" || ev[1].id != "terminal:2" {
+		t.Fatalf("pane ids = %q, %q", ev[0].id, ev[1].id)
+	}
+	if ev[2].id != ev[0].id {
+		t.Fatalf("same pane changed id: %q -> %q", ev[0].id, ev[2].id)
+	}
+	if ev[0].msg != "agent — needs you" || ev[1].msg != ev[0].msg {
+		t.Fatalf("messages = %q, %q", ev[0].msg, ev[1].msg)
+	}
+
+	// Ordinary feedback keeps its text as the toast id, so it still
+	// refreshes rather than stacks.
+	h.a.flash("Saved")
+	if last := h.a.feedback.events[len(h.a.feedback.events)-1]; last.id != "Saved" {
+		t.Fatalf("flash id = %q, want its text", last.id)
+	}
+}
+
+// A program waiting for the user keeps its dot when the pointer hovers
+// the tab: the close button joins the dot instead of replacing it.
+func TestTabAttentionDotSurvivesHover(t *testing.T) {
+	h, t1, _ := termTabsHarness(t)
+	t1.active.attention = true
+	h.tt.Frame()
+
+	title, ok := h.tt.Find("zsh")
+	if !ok {
+		t.Fatalf("tab label missing: %v", h.tt.Texts())
+	}
+	h.tt.Move(title.X+title.W/2, title.Y+title.H/2)
+	h.tt.Frame()
+
+	closeRect, ok := h.tt.Find(locales.MsgCloseTab())
+	if !ok {
+		t.Fatalf("hover showed no close button: %v", h.tt.Texts())
+	}
+	if !hasAttentionColorLeftOf(h, closeRect) {
+		t.Fatal("hover replaced the attention dot with the close button")
 	}
 }

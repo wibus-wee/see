@@ -19,8 +19,15 @@ import (
 // record, and drainFeedback converts the events to toasts in the view
 // pass, the pattern counterpartFeedback uses.
 type feedbackState struct {
-	events []string        // success and information for the next frame's toasts
+	events []feedbackEvent // success and information for the next frame's toasts
 	errors []feedbackError // unacknowledged, newest last
+}
+
+// feedbackEvent is one event for the next frame's toasts. id names the
+// toast: events with the same id refresh one toast, so a repeated action
+// does not stack, while two terminals saying the same thing stay apart.
+type feedbackEvent struct {
+	id, msg string
 }
 
 // feedbackError is an error shown in the window's banner. key names the
@@ -43,9 +50,17 @@ type feedbackEntry struct {
 var feedbackLog *[]feedbackEntry
 
 // flash records a success or information event for the next frame's
-// toasts.
-func (a *App) flash(msg string) {
-	a.feedback.events = append(a.feedback.events, msg)
+// toasts. The text names the toast, so repeating it refreshes one toast.
+func (a *App) flash(msg string) { a.flashKeyed(msg, msg) }
+
+// flashKeyed records an event whose toast id differs from its text, as a
+// terminal's: the same pane's repeated bell refreshes its toast, another
+// pane's does not.
+func (a *App) flashKeyed(id, msg string) {
+	if id == "" {
+		id = msg
+	}
+	a.feedback.events = append(a.feedback.events, feedbackEvent{id: id, msg: msg})
 	if feedbackLog != nil {
 		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: msg})
 	}
@@ -89,12 +104,13 @@ func (a *App) resolveFeedback(key string) {
 }
 
 // drainFeedback moves the events recorded since the last frame into
-// toasts. c.Toast dedups on the message as the toast's ID, so repeating
-// an action refreshes one toast instead of stacking three copies of it.
+// toasts. AddToast dedups on the event's ID, so repeating an action
+// refreshes one toast instead of stacking three copies of it, while
+// two terminals saying the same thing keep their own toasts.
 func (a *App) drainFeedback(c *ui.Context) {
 	f := &a.feedback
-	for _, msg := range f.events {
-		c.Toast(msg)
+	for _, e := range f.events {
+		c.AddToast(ui.Toast{ID: e.id, Title: e.msg})
 	}
 	f.events = nil
 }

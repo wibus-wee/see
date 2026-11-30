@@ -77,6 +77,7 @@ type termPane struct {
 	term      *terminal.Terminal
 	title     string
 	attention bool
+	closed    bool // the user closed it; late callbacks must not revive it
 	lastText  string
 	lastSeen  time.Time // the last time its program printed
 	polled    time.Time
@@ -145,14 +146,14 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		MinimumContrast: float32(a.cfg.TermMinContrast),
 		OnTitle: func(title string) {
 			a.post.Post(func() {
-				if a.gen == gen {
+				if a.gen == gen && !p.closed {
 					p.title = title
 				}
 			})
 		},
 		OnExit: func(int) {
 			a.post.Post(func() {
-				if a.gen == gen {
+				if a.gen == gen && !p.closed {
 					a.closePane(p) // as VS Code closes a terminal whose shell ended
 				}
 			})
@@ -160,16 +161,14 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		OnBell: func() {
 			a.post.Post(func() {
 				if a.gen == gen {
-					p.attention = true
-					a.notifyTerminal(p.title, "")
+					a.terminalEvent(p, p.title, "")
 				}
 			})
 		},
 		OnNotify: func(title, body string) {
 			a.post.Post(func() {
 				if a.gen == gen {
-					p.attention = true
-					a.notifyTerminal(title, body)
+					a.terminalEvent(p, title, body)
 				}
 			})
 		},
@@ -180,6 +179,17 @@ func (a *App) newTerm(p *termPane, dir string) error {
 	}
 	p.term = t
 	return nil
+}
+
+// terminalEvent reports a bell or notification escape of p, unless the
+// user already closed the pane: a callback queued before the close must
+// not revive it, nor tell the user about a terminal that is gone.
+func (a *App) terminalEvent(p *termPane, title, body string) {
+	if p.closed {
+		return
+	}
+	p.attention = true
+	a.notifyPaneTerminal(p, title, body)
 }
 
 // withTerminal runs fn once the emulator's library is loaded, which may
@@ -321,6 +331,7 @@ func (a *App) closePane(p *termPane) {
 		if i < 0 {
 			continue
 		}
+		p.closed = true
 		if p.term != nil {
 			p.term.Close()
 		}

@@ -366,15 +366,19 @@ func (a *App) termPaneStatus(c *ui.Context, p *termPane, prog termProgram) termP
 	return termIdle
 }
 
-func termBusyColor(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
+func termBusyColor(c *ui.Context) ui.Color { return termBusyColorFor(c.Theme().Dark) }
+
+func termBusyColorFor(dark bool) ui.Color {
+	if dark {
 		return ui.Hex("#4ade80")
 	}
 	return ui.Hex("#34a853")
 }
 
-func termAttentionColor(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
+func termAttentionColor(c *ui.Context) ui.Color { return termAttentionColorFor(c.Theme().Dark) }
+
+func termAttentionColorFor(dark bool) ui.Color {
+	if dark {
 		return ui.Hex("#fbbf24")
 	}
 	return ui.Hex("#f59e0b")

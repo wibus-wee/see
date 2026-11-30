@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	"see/locales"
@@ -11,12 +12,13 @@ import (
 
 // Desktop notifications, the Settings → Notifications switches wired up:
 // a terminal asking for attention, a task that finished, and a fetch that
-// found incoming commits. Everything below respects the window's focus:
-// nothing fires while it has the keyboard.
+// found incoming commits. A task and a fetch stay quiet while this app's
+// window has the keyboard; a terminal turns its bell into a toast there,
+// since an agent's finish would otherwise be lost.
 
-// notifyFocused reports whether any of the app's windows has focus. It is
-// mygo.FocusedWindow in the app; tests set the focus they want.
-var notifyFocused = func() bool { return mygo.FocusedWindow() != nil }
+// notifyFocused reports whether this app's window has the keyboard. It is
+// the host's Focused in the app; tests set the focus they want.
+var notifyFocused = func(a *App) bool { return a.host.Focused() }
 
 // notifySend shows a notification; it is mygo.NewNotification + Show in
 // the app, so tests see what would reach the desktop. Show runs off the
@@ -38,9 +40,17 @@ var (
 // notify shows a notification, and bounces the Dock icon when the user
 // asked for it, while the window is unfocused.
 func (a *App) notify(title, body string) {
-	if notifyFocused() {
+	if notifyFocused(a) {
 		return
 	}
+	a.sendNotification(title, body)
+}
+
+// sendNotification shows a notification and bounces the Dock icon when
+// the user asked for it. The caller has already decided the window lacks
+// the keyboard: reading the focus again here could leave the notification
+// with no output at all when it changes in between.
+func (a *App) sendNotification(title, body string) {
 	notifySend(title, body, !a.cfg.NotifySound)
 	if a.cfg.BounceDock {
 		notifyDockBounce()
@@ -62,8 +72,23 @@ func (a *App) notifyTaskDone(run *taskRun) {
 }
 
 // notifyTerminal reports a terminal's bell or notification escape, under
-// NotifyWaiting.
+// NotifyWaiting. A window with the keyboard gets an in-app toast instead
+// of a desktop notification: an agent that finishes while the user reads
+// elsewhere in the window must still say so without interrupting them.
 func (a *App) notifyTerminal(title, body string) {
+	a.notifyTerminalFrom("", title, body)
+}
+
+// notifyPaneTerminal is notifyTerminal for one pane: its toast carries
+// the pane's identity, so two panes saying the same thing stay apart
+// while the same pane's repeated bell refreshes one toast.
+func (a *App) notifyPaneTerminal(p *termPane, title, body string) {
+	a.notifyTerminalFrom("terminal:"+strconv.Itoa(p.id), title, body)
+}
+
+// notifyTerminalFrom does the work; an empty id names the toast by its
+// text, as flash does.
+func (a *App) notifyTerminalFrom(id, title, body string) {
 	if !a.cfg.NotifyWaiting {
 		return
 	}
@@ -73,7 +98,13 @@ func (a *App) notifyTerminal(title, body string) {
 	if body == "" {
 		body = notifyMessage("notifyTerminalBell", nil)
 	}
-	a.notify(title, body)
+	if notifyFocused(a) {
+		a.flashKeyed(id, title+" — "+body)
+		return
+	}
+	// One focus read decides the branch: notify re-reads it and can return
+	// when the window gains the keyboard in between, dropping the event.
+	a.sendNotification(title, body)
 }
 
 // notifyIncoming announces commits a background fetch discovered: a
@@ -86,7 +117,7 @@ func (a *App) notifyIncoming(behind int) {
 		return
 	}
 	a.git.notifiedBehind = behind
-	if notifyFocused() {
+	if notifyFocused(a) {
 		return
 	}
 	if a.cfg.DockBadge {

@@ -199,6 +199,9 @@ func (a *App) legacyTermPaneRow(c *ui.Context, i, j int, tab *termTab, p *termPa
 			ui.Text(c, branch).FontSize(16).TextColor(colors(c).Muted)
 		}
 		symbolIcon(c, icPrompt, 16, colors(c).Muted)
+		if p.attention {
+			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
+		}
 		title := p.title
 		if title == "" {
 			title = a.shellTitle()
