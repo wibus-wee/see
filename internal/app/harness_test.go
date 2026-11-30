@@ -32,6 +32,7 @@ func init() {
 	}
 	notifyDockBadge = func(text string) { notifyBadges = append(notifyBadges, text) }
 	notifyDockBounce = func() { notifyBounces++ }
+	notifyBeep = func() { notifyBeeps++ }
 	notifyFocused = func(*App) bool { return notifyFocusedOn }
 }
 
@@ -47,13 +48,14 @@ var (
 	notifySent      []sentNotification
 	notifyBadges    []string
 	notifyBounces   int
+	notifyBeeps     int
 	notifyFocusedOn bool
 )
 
 // resetNotify clears the fakes and focuses the window; newHarness calls
 // it for every test.
 func resetNotify() {
-	notifySent, notifyBadges, notifyBounces, notifyFocusedOn = nil, nil, 0, true
+	notifySent, notifyBadges, notifyBounces, notifyBeeps, notifyFocusedOn = nil, nil, 0, 0, true
 }
 
 func TestMain(m *testing.M) {

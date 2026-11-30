@@ -280,3 +280,101 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 		t.Fatalf("user fetch announced: badges=%v bounces=%d", notifyBadges, notifyBounces)
 	}
 }
+
+// TestAgentTitleNamesTheProgram pins the titles that count as an agent's:
+// the terminal reports nothing else, so its title is the only sign that the
+// work the user handed off finished.
+func TestAgentTitleNamesTheProgram(t *testing.T) {
+	cases := map[string]bool{
+		"✳ Claude Code":     true,
+		"claude":            true,
+		"codex":             true,
+		"cursor-agent":      true,
+		"Claude Code - see": true,
+		"zsh":               false,
+		"~/code/see":        false,
+		"main.go - nvim":    false,
+		"":                  false,
+	}
+	for title, want := range cases {
+		if got := isAgentTitle(title); got != want {
+			t.Errorf("isAgentTitle(%q) = %v, want %v", title, got, want)
+		}
+	}
+}
+
+// TestAgentCompletionAlwaysRings pins the promise: an agent's completion
+// reaches the user whatever the switches say — a toast and the alert sound
+// while the window has the keyboard, an audible notification when it does
+// not. Reading the focus twice could pick neither.
+func TestAgentCompletionAlwaysRings(t *testing.T) {
+	for _, focused := range []bool{true, false} {
+		for _, waiting := range []bool{true, false} {
+			t.Run(fmt.Sprintf("focused=%v/waiting=%v", focused, waiting), func(t *testing.T) {
+				h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
+				h.a.cfg.NotifyWaiting, h.a.cfg.NotifySound = waiting, false
+				resetNotify()
+				notifyFocusedOn = focused
+
+				p := &termPane{id: 1, title: "✳ Claude Code"}
+				h.a.notifyPaneTerminal(p, "Claude Code", "needs you")
+
+				if focused {
+					if len(notifySent) != 0 {
+						t.Fatalf("focused agent notified: %+v", notifySent)
+					}
+					if notifyBeeps != 1 {
+						t.Fatalf("focused agent did not ring: beeps=%d", notifyBeeps)
+					}
+					if !h.hasFeedback("Claude Code — needs you") {
+						t.Fatalf("focused agent left no toast: %v", h.feedbackTexts())
+					}
+					return
+				}
+				if notifyBeeps != 0 {
+					t.Fatalf("unfocused agent beeped instead of notifying: beeps=%d", notifyBeeps)
+				}
+				if len(notifySent) != 1 || notifySent[0].silent {
+					t.Fatalf("unfocused agent stayed quiet: sent=%+v", notifySent)
+				}
+				if len(h.feedback) != 0 {
+					t.Fatalf("unfocused agent toasted: %v", h.feedbackTexts())
+				}
+			})
+		}
+	}
+}
+
+// A bell names no title of its own: the pane's title still tells the
+// agent, so its completion rings.
+func TestAgentPaneBellRingsFromThePaneTitle(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
+	h.a.cfg.NotifyWaiting, h.a.cfg.NotifySound = false, false
+	p := &termPane{id: 1, title: "codex"}
+
+	h.a.notifyPaneTerminal(p, "", "")
+	if notifyBeeps != 1 || len(notifySent) != 0 {
+		t.Fatalf("agent bell: beeps=%d sent=%+v", notifyBeeps, notifySent)
+	}
+}
+
+// A program that is not an agent keeps the old rules: the switch decides
+// whether an unfocused window notifies, and the sound switch its silence;
+// a focused one toasts without ringing.
+func TestTerminalCompletionKeepsItsSwitches(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
+	h.a.cfg.NotifyWaiting, h.a.cfg.NotifySound = true, false
+
+	notifyFocusedOn = true
+	h.a.notifyTerminal("zsh", "")
+	if notifyBeeps != 0 || !h.feedbackContains("zsh") {
+		t.Fatalf("focused shell bell: beeps=%d feedback=%v", notifyBeeps, h.feedbackTexts())
+	}
+
+	h.clearFeedback()
+	notifyFocusedOn = false
+	h.a.notifyTerminal("zsh", "")
+	if len(notifySent) != 1 || !notifySent[0].silent || len(h.feedback) != 0 {
+		t.Fatalf("unfocused shell bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
+}

@@ -30,6 +30,11 @@ var notifySend = func(title, body string, silent bool) {
 	}()
 }
 
+// notifyBeep plays the system alert sound, mygo.Shell.Beep's in the app:
+// an agent finishing rings even while the window has the keyboard, where
+// there is no notification to carry a sound.
+var notifyBeep = func() { mygo.Shell.Beep() }
+
 // notifyDockBadge and notifyDockBounce are the Dock icon's attention
 // requests, mygo.App.Dock's in the app; tests record them.
 var (
@@ -43,15 +48,15 @@ func (a *App) notify(title, body string) {
 	if notifyFocused(a) {
 		return
 	}
-	a.sendNotification(title, body)
+	a.sendNotification(title, body, !a.cfg.NotifySound)
 }
 
 // sendNotification shows a notification and bounces the Dock icon when
 // the user asked for it. The caller has already decided the window lacks
 // the keyboard: reading the focus again here could leave the notification
 // with no output at all when it changes in between.
-func (a *App) sendNotification(title, body string) {
-	notifySend(title, body, !a.cfg.NotifySound)
+func (a *App) sendNotification(title, body string, silent bool) {
+	notifySend(title, body, silent)
 	if a.cfg.BounceDock {
 		notifyDockBounce()
 	}
@@ -77,25 +82,29 @@ func (a *App) notifyTaskDone(run *taskRun) {
 // the user reads elsewhere in the window must still say so; the switch
 // keeps the system quiet, not the app.
 func (a *App) notifyTerminal(title, body string) {
-	a.notifyTerminalFrom("", title, body)
+	a.notifyTerminalFrom("", title, body, isAgentTitle(title))
 }
 
 // notifyPaneTerminal is notifyTerminal for one pane: its toast carries
 // the pane's identity, so two panes saying the same thing stay apart
-// while the same pane's repeated bell refreshes one toast.
+// while the same pane's repeated bell refreshes one toast. The title the
+// pane reported and the event's own both name an agent, since a program
+// that sets no title still sends its escape's.
 func (a *App) notifyPaneTerminal(p *termPane, title, body string) {
-	a.notifyTerminalFrom("terminal:"+strconv.Itoa(p.id), title, body)
+	a.notifyTerminalFrom("terminal:"+strconv.Itoa(p.id), title, body, isAgentTitle(p.title) || isAgentTitle(title))
 }
 
 // notifyTerminalFrom does the work; an empty id names the toast by its
-// text, as flash does. The switch governs desktop notifications alone: a
-// window with the keyboard keeps its toast even with the switch off, since
-// an agent finishing must not be silent to a user who kept the system quiet.
-func (a *App) notifyTerminalFrom(id, title, body string) {
+// text, as flash does. The switches govern desktop notifications alone: a
+// window with the keyboard keeps its toast even with them off, since an
+// agent finishing must not be silent to a user who kept the system quiet.
+// An agent's completion rings either way: the user asked to hear the work
+// they handed off finish, so it bypasses both switches.
+func (a *App) notifyTerminalFrom(id, title, body string, agent bool) {
 	// One focus read decides the branch: notify re-reads it and can return
 	// when the window gains the keyboard in between, dropping the event.
 	focused := notifyFocused(a)
-	if !focused && !a.cfg.NotifyWaiting {
+	if !focused && !agent && !a.cfg.NotifyWaiting {
 		return
 	}
 	if title == "" {
@@ -106,9 +115,14 @@ func (a *App) notifyTerminalFrom(id, title, body string) {
 	}
 	if focused {
 		a.flashKeyed(id, title+" — "+body)
+		if agent {
+			notifyBeep()
+		}
 		return
 	}
-	a.sendNotification(title, body)
+	// An agent's completion rings under either switch, a terminal's only
+	// when the user asked for notification sounds.
+	a.sendNotification(title, body, !agent && !a.cfg.NotifySound)
 }
 
 // notifyIncoming announces commits a background fetch discovered: a
