@@ -199,8 +199,8 @@ func TestLegacyTerminalRowShowsAttention(t *testing.T) {
 }
 
 // The switch governs desktop notifications, not the pane's own state: a
-// bell still leaves its dot while "Notify waiting" is off, and still
-// makes no noise.
+// bell still leaves its dot while "Notify waiting" is off. An unfocused
+// window stays quiet, while a focused one still gets its toast.
 func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.a.cfg.NotifyWaiting = false
@@ -213,9 +213,15 @@ func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
 	if !findAttentionDot(t, h, "agent") {
 		t.Fatal("the switch off hid the pane's attention dot")
 	}
+	notifyFocusedOn = false
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 0 || len(h.feedback) != 0 {
 		t.Fatalf("the switch off still spoke: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
+	notifyFocusedOn = true
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 0 || !h.hasFeedback("agent — needs you") {
+		t.Fatalf("the switch off silenced a focused bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
 }
 

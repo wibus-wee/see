@@ -100,22 +100,28 @@ func TestNotifyTerminalWaiting(t *testing.T) {
 		t.Fatalf("notification escape: %+v", notifySent[len(notifySent)-1])
 	}
 
-	// The switch off keeps escapes quiet too, focused or not.
+	// The switch governs desktop notifications alone: an unfocused window
+	// stays quiet, while a focused one still gets its toast.
 	h.a.cfg.NotifyWaiting = false
-	h.a.notifyTerminal("agent", "needs you")
-	notifyFocusedOn = true
+	notifyFocusedOn = false
 	h.clearFeedback()
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 2 || len(h.feedback) != 0 {
 		t.Fatalf("notified with the switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
+	notifyFocusedOn = true
+	h.a.notifyTerminal("agent", "needs you")
+	if len(notifySent) != 2 || !h.hasFeedback("agent — needs you") {
+		t.Fatalf("the switch off silenced a focused bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+	}
 }
 
-// TestNotifyTerminalNeverSilentlyDrops pins the focus matrix: with the
-// switch on, every bell or escape reaches the user exactly one way —
-// a toast in the window that has the keyboard, or a desktop
-// notification. Reading the focus twice could pick neither when it
-// changed in between.
+// TestNotifyTerminalNeverSilentlyDrops pins the focus matrix: every bell
+// or escape reaches the user at most one way — a toast in the window that
+// has the keyboard, or a desktop notification when the switch allows it.
+// A focused window always toasts, the switch being about the system rather
+// than the app; and reading the focus twice could pick neither branch when
+// it changed in between.
 func TestNotifyTerminalNeverSilentlyDrops(t *testing.T) {
 	for _, waiting := range []bool{true, false} {
 		for _, focused := range []bool{true, false} {
@@ -132,21 +138,17 @@ func TestNotifyTerminalNeverSilentlyDrops(t *testing.T) {
 
 				h.a.notifyTerminal("agent", "needs you")
 
-				wantReads := 0
-				if waiting {
-					wantReads = 1 // one read decides the branch
-				}
-				if reads != wantReads {
-					t.Fatalf("read focus %d times, want %d", reads, wantReads)
+				if reads != 1 {
+					t.Fatalf("read focus %d times, want 1", reads)
 				}
 				switch {
-				case !waiting:
-					if len(notifySent) != 0 || len(h.feedback) != 0 {
-						t.Fatalf("switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
-					}
 				case focused:
 					if len(notifySent) != 0 || !h.hasFeedback("agent — needs you") {
 						t.Fatalf("focused: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
+					}
+				case !waiting:
+					if len(notifySent) != 0 || len(h.feedback) != 0 {
+						t.Fatalf("switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 					}
 				default:
 					if len(notifySent) != 1 || len(h.feedback) != 0 {

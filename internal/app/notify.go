@@ -71,10 +71,11 @@ func (a *App) notifyTaskDone(run *taskRun) {
 	a.notify("See", body)
 }
 
-// notifyTerminal reports a terminal's bell or notification escape, under
-// NotifyWaiting. A window with the keyboard gets an in-app toast instead
-// of a desktop notification: an agent that finishes while the user reads
-// elsewhere in the window must still say so without interrupting them.
+// notifyTerminal reports a terminal's bell or notification escape: a
+// window with the keyboard gets an in-app toast, and an unfocused one a
+// desktop notification under NotifyWaiting. An agent that finishes while
+// the user reads elsewhere in the window must still say so; the switch
+// keeps the system quiet, not the app.
 func (a *App) notifyTerminal(title, body string) {
 	a.notifyTerminalFrom("", title, body)
 }
@@ -87,9 +88,14 @@ func (a *App) notifyPaneTerminal(p *termPane, title, body string) {
 }
 
 // notifyTerminalFrom does the work; an empty id names the toast by its
-// text, as flash does.
+// text, as flash does. The switch governs desktop notifications alone: a
+// window with the keyboard keeps its toast even with the switch off, since
+// an agent finishing must not be silent to a user who kept the system quiet.
 func (a *App) notifyTerminalFrom(id, title, body string) {
-	if !a.cfg.NotifyWaiting {
+	// One focus read decides the branch: notify re-reads it and can return
+	// when the window gains the keyboard in between, dropping the event.
+	focused := notifyFocused(a)
+	if !focused && !a.cfg.NotifyWaiting {
 		return
 	}
 	if title == "" {
@@ -98,12 +104,10 @@ func (a *App) notifyTerminalFrom(id, title, body string) {
 	if body == "" {
 		body = notifyMessage("notifyTerminalBell", nil)
 	}
-	if notifyFocused(a) {
+	if focused {
 		a.flashKeyed(id, title+" — "+body)
 		return
 	}
-	// One focus read decides the branch: notify re-reads it and can return
-	// when the window gains the keyboard in between, dropping the event.
 	a.sendNotification(title, body)
 }
 
