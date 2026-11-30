@@ -39,9 +39,16 @@ func (a *App) toast(c *ui.Context, t ui.Toast) {
 	// It fades in, and out with the last moments of a toast that closes
 	// itself; one whose time the pointer stopped keeps its opacity.
 	opacity := pill.AnimateTo("fade", 1, ui.Animation{Duration: toastFade, NonMotion: true})
-	if left := p.Left(); left > 0 && left < toastFade {
-		opacity = min(opacity, float32(left)/float32(toastFade))
-		c.AnimationFrame()
+	if left := p.Left(); left > 0 {
+		switch {
+		case left < toastFade:
+			opacity = min(opacity, float32(left)/float32(toastFade))
+			c.AnimationFrame()
+		default:
+			// The theme's look asks for the frame in which the fade out
+			// starts; without it, the fade would begin at its halfway point.
+			c.After(left - toastFade)
+		}
 	}
 	pill.Opacity(opacity)
 	pill.Children(func() {
