@@ -155,7 +155,6 @@ func (a *App) view(c *ui.Context) {
 			q := a.confirm
 			a.banner(c, colors(c).WarnBg, q.message, q.actions)
 		}
-		a.errorBanner(c)
 		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			if progress == 0 {
 				a.editorArea(c)

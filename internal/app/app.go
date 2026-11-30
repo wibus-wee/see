@@ -943,6 +943,7 @@ func (a *App) saveConfig() {
 	}
 	if err := a.cfg.Save(); err != nil {
 		a.logf("saving settings: %v", err)
+		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}
 }
 

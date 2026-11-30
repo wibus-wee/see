@@ -13,6 +13,7 @@ import (
 	"see/internal/langserver"
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/locales"
 )
 
 // shortErr renders the persistent terminal failure of a spent restart
@@ -136,4 +137,58 @@ func TestSettingsRowMarksDeniedServers(t *testing.T) {
 	if !strings.Contains(texts, "never run") {
 		t.Fatalf("denial unexplained: %q", texts)
 	}
+}
+
+// A ready server is a state the status bar shows, not activity the
+// toolbar holds: the toolbar pill must not say it.
+func TestReadyServerShowsInTheStatusBarNotTheToolbar(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.go": "package a\n"})
+	h := newHarness(t, root)
+	h.open("a.go")
+	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.tt.Frame()
+
+	want := locales.MsgReady2() + "gopls"
+	var found []ui.Rect
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == want {
+			found = append(found, info.Bounds)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("the ready status shows %d times: %q", len(found), h.tt.Texts())
+	}
+	if found[0].Y < float32(harnessHeight)/2 {
+		t.Fatalf("the ready status is in the toolbar, not the status bar: %+v", found[0])
+	}
+}
+
+// With nothing in the activity pill, the toolbar title sits in the
+// toolbar's middle: an empty pill must not hold a row of height the title
+// then centers against.
+func TestEmptyActivityPillDoesNotShiftTheTitle(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.go": "package a\n"})
+	h := newHarness(t, root)
+	h.open("a.go")
+	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.tt.Frame()
+	ready := toolbarTitleBounds(t, h.tt)
+	h.a.lspState = langserver.Starting
+	h.tt.Frame()
+	starting := toolbarTitleBounds(t, h.tt)
+
+	if ready.Y <= starting.Y {
+		t.Fatalf("the empty pill still takes height: title at %v with Ready, %v with Starting", ready, starting)
+	}
+}
+
+func toolbarTitleBounds(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	for _, info := range tt.AccessAll() {
+		if info.Name == locales.MsgSwitchProject() {
+			return info.Bounds
+		}
+	}
+	t.Fatalf("no project title in the toolbar: %q", tt.Texts())
+	return ui.Rect{}
 }

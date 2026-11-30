@@ -329,6 +329,7 @@ func (a *App) settingsView(c *ui.Context) {
 		a.host.CloseSettings()
 	}
 	bar := c.TitleBar()
+	a.drainFeedback(c)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		side := ui.Column(c).Width(240).Shrink(0).Padding(max(bar.Height, 40)+4, 10, 12, 10).Gap(1).DragWindow()
 		if !vibrant {
@@ -674,9 +675,13 @@ func (a *App) generalPane(c *ui.Context) {
 			open := mygo.App.OpenAtLogin()
 			if ui.Switch(c, &open).Label(locales.MsgOpenAtLogin()).Changed() {
 				if err := mygo.App.SetOpenAtLogin(open); err != nil {
-					_ = err
+					// Put the switch back where the system still is, and say
+					// why the change did not take.
+					open = mygo.App.OpenAtLogin()
+					a.fail(locales.MsgCouldNotChangeStartAtLogin() + err.Error())
+				} else {
+					a.settingsChanged()
 				}
-				a.settingsChanged()
 			}
 		},
 	)

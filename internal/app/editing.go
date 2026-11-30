@@ -407,14 +407,13 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 							}
 							msg := locales.MsgCouldNotSaveFile() + err.Error()
 							if d.buf != nil {
-								a.failAction("save:"+d.path, msg, action{locales.Retry(), write})
+								a.failAction(msg, action{locales.Retry(), write})
 							} else {
 								a.fail(msg)
 							}
 							done(false)
 							return
 						}
-						a.resolveFeedback("save:" + d.path)
 						if claimed {
 							finishStandalonePathWrite(a, d, path)
 						}
@@ -523,7 +522,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		// still cannot be silently overwritten when it changes mid-write.
 		current, err := os.ReadFile(d.path)
 		if err != nil && !os.IsNotExist(err) {
-			a.failKeyed("save:"+d.path, locales.MsgCouldNotSave()+d.name+": "+err.Error(), nil)
+			a.fail(locales.MsgCouldNotSave() + d.name + ": " + err.Error())
 			return false
 		}
 		if err != nil || !bytes.Equal(current, expectationBytes(d.diskText, d.bom)) {
@@ -560,7 +559,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 			a.reportConflict(d)
 			return false
 		}
-		a.failAction("save:"+d.path, locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDoc(d, overwrite) }})
+		a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDoc(d, overwrite) }})
 		return false
 	}
 	d.seq++ // an older asynchronous read must not replace the saved text
@@ -583,8 +582,6 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		// A clean saved file is no longer crash-recovery state.
 		a.saveConfig()
 	}
-	a.resolveFeedback("save:" + d.path)
-	a.resolveFeedback("conflict:" + d.path)
 	a.flash(locales.MsgSaved() + d.name)
 	return true
 }
@@ -595,14 +592,14 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 // the feedback one reports it only where that one cannot be seen, as a
 // file Save All could not write in another group or behind a tab.
 // Review goes to the file, where the editor banner's Overwrite resolves
-// it. The key is the same however the conflict was found, so a conflict
-// surfacing twice — pre-check, then publish — is one error, and the
-// save that goes through resolves both.
+// it. The message is the toast's ID however the conflict was found, so a
+// conflict surfacing twice — pre-check, then publish — refreshes one
+// toast, not two.
 func (a *App) reportConflict(d *doc) {
 	if a.conflictBannerVisible(d) {
 		return
 	}
-	a.failAction("conflict:"+d.path, locales.MsgTheFileChangedOnDiskReviewItBefore(), action{locales.Review(), func() {
+	a.failAction(locales.MsgTheFileChangedOnDiskReviewItBefore(), action{locales.Review(), func() {
 		a.openFile(d.path, nil)
 	}})
 }

@@ -147,6 +147,7 @@ func (a *App) groupView(c *ui.Context, g *group) {
 			ui.Row(c).FillWidth().Height(24).Padding(0, 10).AlignItems(ui.Center).
 				BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Background(colors(c).Editor).Children(func() {
 				a.blameStatus(c, a.docs[g.active], st)
+				a.serverStatus(c)
 				if d := a.docs[g.active]; d != nil {
 					if _, found := g.regexAtCaret(d, st); found {
 						button := ui.Button(c.Key("regex-context-action"), locales.CommandTestRegex()).FontSize(10).Height(20).Padding(1, 5).Shrink(0).Label(locales.CommandTestRegex())

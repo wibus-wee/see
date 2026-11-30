@@ -853,12 +853,15 @@ func TestGitLogTagAndCherryPickActions(t *testing.T) {
 	var feedback string
 	h.settle(func() bool {
 		for _, e := range h.feedback {
-			feedback = e.msg
+			if strings.HasPrefix(e.msg, "Cherry-picked ") {
+				feedback = e.msg
+			}
 		}
-		return strings.HasPrefix(feedback, "Cherry-picked ") || len(h.a.feedback.errors) != 0
+		_, isErr := h.feedbackError()
+		return feedback != "" || isErr
 	})
 	head := git.Resolve(ctx, root, "HEAD")
-	if len(h.a.feedback.errors) != 0 || head == feature || !strings.HasPrefix(feedback, "Cherry-picked ") {
+	if _, isErr := h.feedbackError(); isErr || head == feature || !strings.HasPrefix(feedback, "Cherry-picked ") {
 		t.Fatalf("cherry-pick: %q (HEAD %q, source %q)", feedback, head, feature)
 	}
 	h.settleFrames(func() bool {
