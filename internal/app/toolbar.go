@@ -91,6 +91,12 @@ func (a *App) toolbar(c *ui.Context, sidebarProgress float32, vibrant bool) {
 					a.splitActive(sideBottom)
 				}
 			})
+			logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
+			logButton := glassToolbarButton(c, icGit, locales.MsgShowLog(),
+				locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
+			if logButton.Clicked() {
+				a.openGitLog()
+			}
 			if glassToolbarButton(c, icPanel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.term.open).Clicked() {
 				a.toggleTerminal()
 			}
