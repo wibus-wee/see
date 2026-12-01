@@ -202,10 +202,11 @@ func pastedReferencePath(s string) (local bool, ref string, ok bool) {
 	return local, ref, ref != ""
 }
 
-// pastedAbsolutePath tells a path a program or a shell would read from a relative
-// one, on this system or Windows.
+// pastedAbsolutePath tells a path a program or a shell would read from a
+// relative one, on this system or Windows. A leading slash is absolute
+// everywhere, including a POSIX path pasted on Windows.
 func pastedAbsolutePath(s string) bool {
-	if filepath.IsAbs(s) || strings.HasPrefix(s, "~/") {
+	if filepath.IsAbs(s) || strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~/") {
 		return true
 	}
 	if len(s) >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {

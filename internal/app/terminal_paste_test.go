@@ -192,6 +192,21 @@ func TestQuotePastedPath(t *testing.T) {
 	}
 }
 
+// A reference is absolute on every system a clipboard may come from: a
+// POSIX path pasted on Windows counts, as does a Windows path on Unix.
+func TestPastedAbsolutePath(t *testing.T) {
+	for _, path := range []string{"/var/tmp/a.png", "~/a.png", `C:\tmp\a.png`, `\\server\share\a.png`} {
+		if !pastedAbsolutePath(path) {
+			t.Errorf("%q is not absolute", path)
+		}
+	}
+	for _, path := range []string{"a.png", "./a.png", "../a.png", ""} {
+		if pastedAbsolutePath(path) {
+			t.Errorf("%q is absolute", path)
+		}
+	}
+}
+
 // PNG is preferred when a clipboard offers several images, as macOS does
 // for the same picture.
 func TestPastedImagePrefersPNG(t *testing.T) {
