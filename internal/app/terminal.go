@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -75,14 +76,15 @@ type termNode struct {
 
 // termPane is one terminal.
 type termPane struct {
-	id        int
-	term      *terminal.Terminal
-	title     string
-	attention bool
-	lastText  string
-	lastSeen  time.Time // the last time its program printed
-	polled    time.Time
-	bounds    ui.Rect // where the last frame drew it, to focus by direction
+	id         int
+	term       *terminal.Terminal
+	title      string
+	attention  bool
+	lastText   string
+	lastSeen   time.Time // the last time its program printed
+	polled     time.Time
+	bounds     ui.Rect // where the last frame drew it, to focus by direction
+	pasteImage bool    // the last paste carried an image, for its status toast
 }
 
 // newTerm makes a terminal running the user's shell in dir, or in the
@@ -92,6 +94,13 @@ type termPane struct {
 func (a *App) newTerm(p *termPane, dir string) error {
 	gen := a.gen
 	var t *terminal.Terminal
+	var keybinds []terminal.Keybind
+	if runtime.GOOS == "windows" {
+		// Agent TUIs read the clipboard themselves with Control+V, as for
+		// pasting an image. Leave it to the program; the default keeps
+		// Control+Shift+V and Shift+Insert as the paste keys.
+		keybinds = append(keybinds, terminal.Keybind{Mods: ui.Ctrl, Key: ui.KeyV, Action: terminal.ActionNone})
+	}
 	t, err := terminal.New(terminal.Options{
 		Dir: a.termDir(dir),
 		Command: func() []string {
@@ -144,6 +153,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 			return v << 20
 		}(),
 		Env:             a.cfg.TermEnv,
+		Keybinds:        keybinds,
 		MinimumContrast: float32(a.cfg.TermMinContrast),
 		// The macOS editing chords reach the program as the keys it
 		// knows: a terminal's line editor and full-screen programs all
@@ -186,6 +196,37 @@ func (a *App) newTerm(p *termPane, dir string) error {
 			})
 		},
 		OpenLink: func(link string) bool { return a.openTermLink(p, link) },
+		OnPaste: func(d transfer.Data) bool {
+			// A clipboard that holds an image and the path of the file it
+			// came from was copied as an image: paste the image, for the
+			// programs that read it themselves, rather than its path.
+			if img := pastedImage(d); len(img.Formats()) > 0 {
+				p.pasteImage = true
+				t.PasteData(img)
+				return true
+			}
+			if files := pastedFiles(d); files != "" {
+				t.Paste(files)
+				return true
+			}
+			return false
+		},
+		OnPasteStatus: func(ps terminal.PasteProgress) {
+			if ps.Status != terminal.PasteSent && ps.Status != terminal.PasteNotTaken {
+				return
+			}
+			a.post.Post(func() {
+				if a.gen != gen || !p.pasteImage {
+					return
+				}
+				p.pasteImage = false
+				if ps.Status == terminal.PasteSent {
+					a.flash(locales.MsgImagePasted())
+				} else {
+					a.fail(locales.MsgImagePasteNotTaken())
+				}
+			})
+		},
 	})
 	if err != nil {
 		return err

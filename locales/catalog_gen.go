@@ -6434,6 +6434,26 @@ func (msgs Messages) MsgPaste() string {
 	return Catalog.Format(msgs.locale, "msgPaste", nil)
 }
 
+// MsgImagePasted says "Pasted image"
+// in the language the app shows.
+func MsgImagePasted() string { return In(i18n.Locale()).MsgImagePasted() }
+
+// MsgImagePasted says "Pasted image"
+// in the language of msgs.
+func (msgs Messages) MsgImagePasted() string {
+	return Catalog.Format(msgs.locale, "msgImagePasted", nil)
+}
+
+// MsgImagePasteNotTaken says "The terminal did not read the pasted image"
+// in the language the app shows.
+func MsgImagePasteNotTaken() string { return In(i18n.Locale()).MsgImagePasteNotTaken() }
+
+// MsgImagePasteNotTaken says "The terminal did not read the pasted image"
+// in the language of msgs.
+func (msgs Messages) MsgImagePasteNotTaken() string {
+	return Catalog.Format(msgs.locale, "msgImagePasteNotTaken", nil)
+}
+
 // MsgCopyPaste says "Copy/Paste"
 // in the language the app shows.
 func MsgCopyPaste() string { return In(i18n.Locale()).MsgCopyPaste() }

@@ -628,6 +628,8 @@
   "msgWhatASecondaryClickDoes": "次要点击的操作。",
   "msgMenu": "菜单",
   "msgPaste": "粘贴",
+  "msgImagePasted": "已粘贴图片",
+  "msgImagePasteNotTaken": "终端未读取粘贴的图片",
   "msgCopyPaste": "复制/粘贴",
   "msgClipboardRead": "读取剪贴板",
   "msgWhetherProgramsMayReadTheClipboard": "是否允许程序读取剪贴板。",
