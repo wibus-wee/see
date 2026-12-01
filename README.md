@@ -193,9 +193,11 @@ These are the macOS shortcuts; on other platforms, use Ctrl in place of Cmd. The
 | Switch terminal tabs | Cmd+1–9, Cmd+Shift+[ / ] |
 | Rename terminal tab | Cmd+Shift+R |
 | Clear terminal | Cmd+K |
+| Move to the line's start / end (terminal focused) | Cmd+← / Cmd+→ |
+| Delete to the line's start / end (terminal focused) | Cmd+Delete / Cmd+Fn+Delete |
 | Settings | Cmd+, |
 
-When a terminal has focus, the keys above act on the terminal: Cmd+D splits it instead of adding an editor, Cmd+W closes a pane instead of a tab, and Cmd+1–9 switch terminal tabs instead of editor tabs. Split panes are resized by dragging the gap between them—the pointer shows the direction—and a double click on the gap puts the split back at half.
+When a terminal has focus, the keys above act on the terminal: Cmd+D splits it instead of adding an editor, Cmd+W closes a pane instead of a tab, and Cmd+1–9 switch terminal tabs instead of editor tabs. The editing chords are the system's text fields': Cmd+←/→ move to the line's start and end, as Home and End do, Cmd+Delete and Cmd+Fn+Delete erase to them, and Shift selects. Split panes are resized by dragging the gap between them—the pointer shows the direction—and a double click on the gap puts the split back at half.
 
 ## Development
 

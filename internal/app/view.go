@@ -233,8 +233,10 @@ func (a *App) deleteConfirmDialog(c *ui.Context) {
 func (a *App) shortcuts(c *ui.Context) {
 	// While a terminal has the keyboard, the shell gets the keys with
 	// Control and Alt: the app asks for none of them, as asking takes
-	// the key (Alt+Left moves by words there, Control+- undoes).
-	inTerm := a.term.open && a.term.focused
+	// the key (Alt+Left moves by words there, Control+- undoes). The
+	// panel's focus is read live too: the frame that takes the click
+	// that moves the keyboard into a terminal still saw the editor.
+	inTerm := a.term.open && (a.term.focused || c.FocusWithin(a.term.panelOf))
 	switch {
 	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
 		a.changeEditorFontSize(1)
