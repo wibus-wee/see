@@ -201,13 +201,15 @@ func TestLogGraphAndShow(t *testing.T) {
 			t.Fatalf("page boundary changed topology for %s: %+v vs %+v", commit.Short, commit, want)
 		}
 	}
-	// The merge opens a second lane, which ends in the first commit.
+	// The merge opens a second lane. Side work's parent waits in it, so
+	// the first commit ends there, with one line per parent and no hash
+	// waiting in two lanes at once.
 	if commits[0].Lane != 0 || len(commits[0].After) != 2 {
 		t.Fatalf("merge: lane %d, after %q", commits[0].Lane, commits[0].After)
 	}
 	last := commits[3]
-	if last.Lane != 0 || len(last.MergeFromLanes) != 1 || len(last.After) != 0 {
-		t.Fatalf("first: lane %d, from %v, after %q", last.Lane, last.MergeFromLanes, last.After)
+	if last.Lane != 1 || len(last.After) != 0 {
+		t.Fatalf("first: lane %d, after %q", last.Lane, last.After)
 	}
 
 	d, err := Show(ctx, root, commits[3].Hash)

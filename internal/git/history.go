@@ -132,17 +132,16 @@ func DeleteRemoteBranch(ctx context.Context, root, remote, branch string) error 
 
 // Commit is a commit of the history, and where the graph draws it.
 type Commit struct {
-	Hash, Short    string
-	Parents        []string
-	Author, Email  string
-	Date           time.Time
-	Refs           []string // branch and tag names pointing at it, HEAD's first
-	Tags           []string // the tag names at it, in Refs too
-	Subject        string
-	CoAuthors      []Person // from its Co-authored-by trailers, each once
-	Lane           int      // the column of its dot
-	Before, After  []string // the lanes' commits above and below its dot, "" for none
-	MergeFromLanes []int    // the lanes that end in it, besides its own
+	Hash, Short   string
+	Parents       []string
+	Author, Email string
+	Date          time.Time
+	Refs          []string // branch and tag names pointing at it, HEAD's first
+	Tags          []string // the tag names at it, in Refs too
+	Subject       string
+	CoAuthors     []Person // from its Co-authored-by trailers, each once
+	Lane          int      // the column of its dot
+	Before, After []string // the lanes' commits above and below its dot, "" for none
 }
 
 // logFormat is the log line Log and ReadCommit read: the fields of a
@@ -294,44 +293,67 @@ func ParseCoAuthors(values []string, author string) []Person {
 // for it, its first parent goes on in that lane, and its other parents in
 // lanes of their own. lanes are those the commits before them left, nil
 // at the start, and the result is what they leave for the commits after.
+//
+// Three invariants the graph draws by, and every row keeps:
+//   - a hash waits in at most one lane, so a line never forks into two
+//     identical strands;
+//   - a lane's hash either ends at this row's dot or is still waiting in
+//     the same lane below it;
+//   - every parent waits in exactly one lane below its child, so the
+//     line leaving the dot has somewhere to land.
 func Graph(commits []Commit, lanes []string) []string {
 	lanes = slices.Clone(lanes)
 	for i := range commits {
 		c := &commits[i]
 		c.Before = slices.Clone(lanes)
-		c.Lane = slices.Index(lanes, c.Hash)
-		if c.Lane < 0 {
-			c.Lane = slices.Index(lanes, "")
-			if c.Lane < 0 {
-				c.Lane = len(lanes)
-				lanes = append(lanes, "")
-			}
-		}
-		c.MergeFromLanes = nil
+		c.Lane = commitLane(lanes, c.Hash)
 		for j, h := range lanes {
 			if h == c.Hash && j != c.Lane {
-				c.MergeFromLanes = append(c.MergeFromLanes, j)
 				lanes[j] = ""
 			}
 		}
+		for len(lanes) <= c.Lane {
+			lanes = append(lanes, "")
+		}
 		lanes[c.Lane] = ""
-		if len(c.Parents) > 0 {
-			lanes[c.Lane] = c.Parents[0]
-		}
-		for _, p := range c.Parents[min(1, len(c.Parents)):] {
-			if slices.Contains(lanes, p) {
-				continue
-			}
-			if j := slices.Index(lanes, ""); j >= 0 {
-				lanes[j] = p
-			} else {
-				lanes = append(lanes, p)
-			}
-		}
-		for len(lanes) > 0 && lanes[len(lanes)-1] == "" {
-			lanes = lanes[:len(lanes)-1]
-		}
+		lanes = placeParents(lanes, c.Lane, c.Parents)
 		c.After = slices.Clone(lanes)
+	}
+	return lanes
+}
+
+// commitLane is where a commit's dot goes: the lane already waiting for
+// it, else the first free lane, else a new one at the end.
+func commitLane(lanes []string, hash string) int {
+	if i := slices.Index(lanes, hash); i >= 0 {
+		return i
+	}
+	if i := slices.Index(lanes, ""); i >= 0 {
+		return i
+	}
+	return len(lanes)
+}
+
+// placeParents leaves the lanes waiting below a row. A parent already
+// waiting in another lane is reused there rather than copied into this
+// commit's lane: a copy would draw a second line into the dot from a
+// lane that has no line above it. The rest take the first free lanes.
+func placeParents(lanes []string, lane int, parents []string) []string {
+	if len(parents) > 0 && !slices.Contains(lanes, parents[0]) {
+		lanes[lane] = parents[0]
+	}
+	for _, p := range parents[min(1, len(parents)):] {
+		if slices.Contains(lanes, p) {
+			continue
+		}
+		if j := slices.Index(lanes, ""); j >= 0 {
+			lanes[j] = p
+		} else {
+			lanes = append(lanes, p)
+		}
+	}
+	for len(lanes) > 0 && lanes[len(lanes)-1] == "" {
+		lanes = lanes[:len(lanes)-1]
 	}
 	return lanes
 }
