@@ -252,33 +252,72 @@ func (a *App) modeSwitch(c *ui.Context) {
 	}
 }
 
-// activityView is the pill in the middle of the toolbar, as Xcode's: what
-// the app is doing, and what went wrong.
-func (a *App) activityView(c *ui.Context) {
-	state, serverErr, name := a.lspState, a.lspErr, "gopls"
-	retry := a.retryLSP
-	if a.focus != nil && languages.TypeScriptLanguage(a.activePath()) != "" {
-		state, serverErr, name = a.tsState, a.tsErr, "tsrs"
-		retry = a.retryTypeScriptLSP
+// activeServer is the language server of the focused file: its state, the
+// error it failed with, its name, and how to retry it.
+// serverStatus shows the active file's language server once it is ready,
+// in the editor's status bar beside the line's commit. The toolbar keeps
+// only what is happening or what went wrong; being ready is a state to
+// look up, not activity.
+func (a *App) serverStatus(c *ui.Context) {
+	state, _, name, _ := a.activeServer()
+	if state != langserver.Ready {
+		return
 	}
-	if a.focus != nil && languages.ClangLanguage(a.activePath()) != "" {
-		state, serverErr, name = a.clangState, a.clangErr, "clangd"
-		retry = a.retryClangd
+	ui.Box(c).Size(6, 1)
+	ui.Text(c, locales.MsgReady2()+name).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+}
+
+func (a *App) activeServer() (state langserver.State, serverErr error, name string, retry func()) {
+	state, serverErr, name, retry = a.lspState, a.lspErr, "gopls", a.retryLSP
+	if a.focus == nil {
+		return
 	}
-	if a.focus != nil && languages.CMakeLanguage(a.activePath()) != "" {
-		state, serverErr, name = a.cmakeState, a.cmakeErr, "cmake-language-server"
-		retry = a.retryCMake
+	path := a.activePath()
+	switch {
+	case languages.TypeScriptLanguage(path) != "":
+		state, serverErr, name, retry = a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
+	case languages.ClangLanguage(path) != "":
+		state, serverErr, name, retry = a.clangState, a.clangErr, "clangd", a.retryClangd
+	case languages.CMakeLanguage(path) != "":
+		state, serverErr, name, retry = a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
 	}
-	if a.focus != nil {
-		if m := a.customServerFor(a.activePath()); m != nil {
-			idx := a.customIndex(m)
-			if st, ok := a.customStates[idx]; ok {
-				state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
-			}
-			if idx >= 0 {
-				retry = func() { a.retryCustomLSP(idx) }
-			}
+	if m := a.customServerFor(path); m != nil {
+		idx := a.customIndex(m)
+		if st, ok := a.customStates[idx]; ok {
+			state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
 		}
+		if idx >= 0 {
+			retry = func() { a.retryCustomLSP(idx) }
+		}
+	}
+	return
+}
+
+// activityView is the pill in the middle of the toolbar, as Xcode's: what
+// the app is doing, and what went wrong. A server that is ready says so in
+// the editor's status bar instead: being ready is a state to look up, not
+// activity.
+// activityPending reports whether the toolbar's activity pill has
+// something to say: work in progress, or a state that went wrong. Ready,
+// and a server that is off, say nothing here.
+func (a *App) activityPending(state langserver.State) bool {
+	switch {
+	case a.finding, a.task != nil && a.task.status == "taskRunning", a.find.running:
+		return true
+	case state == langserver.Failed, state == langserver.Starting, state == langserver.Degraded:
+		return true
+	case a.watchErr != nil:
+		return true
+	}
+	return false
+}
+
+func (a *App) activityView(c *ui.Context) {
+	state, serverErr, name, retry := a.activeServer()
+	// Nothing to report, nothing to build: an empty pill would still take
+	// its height, pushing the title above the toolbar's middle.
+	if !a.activityPending(state) {
+		return
 	}
 	pill := ui.Row(c).Height(16).MaxWidth(260).Shrink(1).Gap(5).AlignItems(ui.Center)
 	pill.Children(func() {
@@ -342,10 +381,6 @@ func (a *App) activityView(c *ui.Context) {
 			ui.Text(c, locales.MsgNotWatchingForChanges()).FontSize(12).TextColor(colors(c).Muted).Tooltip(a.watchErr.Error())
 		case state == langserver.Degraded:
 			ui.Text(c, locales.MsgDegraded()+name).FontSize(12).TextColor(ui.RGB(0xff, 0x95, 0x00)).Tooltip(locales.MsgDegradedExplanation())
-		case state == langserver.Ready:
-			ui.Text(c, locales.MsgReady2()+name).FontSize(12).TextColor(colors(c).Muted)
-		default:
-			ui.Text(c, locales.MsgReady()).FontSize(12).TextColor(colors(c).Muted)
 		}
 	})
 }

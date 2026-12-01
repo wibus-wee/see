@@ -5,13 +5,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/locales"
 )
 
-// The attention semantics the feedback layer guarantees: events erase
-// themselves, errors stay until they are no longer true, and neither
-// masks the other. The tests drive saveDoc, the one flow that produces
-// both, plus the state itself where no flow is needed.
+// The feedback layer shows every outcome as a toast that erases itself:
+// successes and failures alike, neither masking the other, and a failure
+// with a recovery carries it as the toast's action. The tests drive
+// saveDoc, the one flow that produces both, plus the state itself where
+// no flow is needed.
 
 func TestSuccessFeedbackDrainsToAToast(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
@@ -44,7 +47,7 @@ func TestSuccessFeedbackDrainsToAToast(t *testing.T) {
 	}
 }
 
-func TestErrorSurvivesSuccessEvents(t *testing.T) {
+func TestErrorAndSuccessToastsCoexist(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
 	d := h.open("a.txt")
 	d.buf.Set("changed\n")
@@ -61,11 +64,11 @@ func TestErrorSurvivesSuccessEvents(t *testing.T) {
 	}
 	h.tt.Frame()
 	if !h.tt.HasText(errmsg) {
-		t.Fatalf("the error banner does not show: %q", h.tt.Texts())
+		t.Fatalf("the error toast does not show: %q", h.tt.Texts())
 	}
 
 	// A success after it, of another file's save, neither overwrites nor
-	// erases it: the banner carries both pieces of feedback apart.
+	// erases it: each outcome has its own toast.
 	e := h.open("b.txt")
 	e.buf.Set("changed b\n")
 	if !h.a.saveDoc(e, false) {
@@ -78,52 +81,29 @@ func TestErrorSurvivesSuccessEvents(t *testing.T) {
 	if !h.tt.HasText(locales.MsgSaved() + e.name) {
 		t.Fatal("the success did not toast")
 	}
-	if len(h.a.feedback.errors) != 1 || h.a.feedback.errors[0].msg != errmsg {
-		t.Fatalf("the error state changed: %+v", h.a.feedback.errors)
-	}
 }
 
-func TestErrorBannerStaysUntilAcknowledged(t *testing.T) {
+func TestErrorToastErasesItself(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
 	h.a.fail("first error")
 	h.a.fail("second error")
 	h.tt.Frame()
-	if !h.tt.HasText("second error") {
-		t.Fatal("the newest error does not show")
-	}
-	// The older one is not lost: the banner says errors wait behind it.
-	if !h.tt.HasText("+1 more") {
-		t.Fatalf("the count of errors waiting does not show: %q", h.tt.Texts())
+	if !h.tt.HasText("first error") || !h.tt.HasText("second error") {
+		t.Fatalf("the errors do not show: %q", h.tt.Texts())
 	}
 
-	// No time passes an error: it stays, where a toast would have gone.
-	h.tt.Advance(10 * time.Second)
+	// An error is a toast: its time runs out like a success's.
+	h.tt.Advance(5 * time.Second)
 	h.tt.Frame()
-	if !h.tt.HasText("second error") {
-		t.Fatal("time dismissed the error")
+	if h.tt.HasText("first error") || h.tt.HasText("second error") {
+		t.Fatalf("time did not dismiss the errors: %q", h.tt.Texts())
 	}
-
-	// Dismissing the newest reveals the one it hid.
-	if err := h.tt.Click(locales.Close()); err != nil {
-		t.Fatal(err)
-	}
-	h.tt.Frame()
-	if !h.tt.HasText("first error") {
-		t.Fatalf("dismiss did not reveal the error behind: %q", h.tt.Texts())
-	}
-	if err := h.tt.Click(locales.Close()); err != nil {
-		t.Fatal(err)
-	}
-	h.tt.Frame()
-	if h.tt.HasText("first error") {
-		t.Fatal("the dismissed error still shows")
-	}
-	if len(h.a.feedback.errors) != 0 {
-		t.Fatalf("errors left: %+v", h.a.feedback.errors)
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("events left: %+v", h.a.feedback.events)
 	}
 }
 
-func TestSaveErrorBannerRetriesAndResolves(t *testing.T) {
+func TestSaveErrorToastOffersRetry(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
 	d := h.open("a.txt")
 	d.buf.Set("changed\n")
@@ -134,24 +114,34 @@ func TestSaveErrorBannerRetriesAndResolves(t *testing.T) {
 	if h.a.saveDoc(d, false) {
 		t.Fatal("saved a read-only file")
 	}
-	latest := h.a.feedback.errors[len(h.a.feedback.errors)-1]
+	errmsg, isErr := h.feedbackError()
+	if !isErr {
+		t.Fatalf("the failed save reported no error: %v", h.feedbackTexts())
+	}
+	latest := h.a.feedback.events[0]
 	if latest.action == nil || latest.action.label != locales.Retry() {
-		t.Fatalf("the save error carries no Retry: %+v", latest)
+		t.Fatalf("the save failure carries no Retry: %+v", latest)
 	}
 	h.tt.Frame()
+	if !h.tt.HasText(errmsg) || !h.tt.HasText(locales.Retry()) {
+		t.Fatalf("the error toast does not offer Retry: %q", h.tt.Texts())
+	}
 
 	// Retry while the file is still read-only: the failure reports anew,
-	// one error still, not a second copy.
+	// one toast still, refreshed not stacked.
 	if err := h.tt.Click(locales.Retry()); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if len(h.a.feedback.errors) != 1 {
-		t.Fatalf("the retried failure stacked: %+v", h.a.feedback.errors)
+	if n := len(h.a.feedback.events); n != 0 {
+		t.Fatalf("the retried failure left events undrained: %d", n)
+	}
+	if !h.tt.HasText(errmsg) {
+		t.Fatalf("the retried failure does not show: %q", h.tt.Texts())
 	}
 
-	// The file writable again, the banner's Retry saves it, and the
-	// success resolves the error without a dismissal.
+	// The file writable again, the toast's Retry saves it: the success
+	// toasts and the failure's toast closes.
 	if err := os.Chmod(d.path, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +149,11 @@ func TestSaveErrorBannerRetriesAndResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if len(h.a.feedback.errors) != 0 {
-		t.Fatalf("the successful retry did not resolve the error: %+v", h.a.feedback.errors)
+	if !h.tt.HasText(locales.MsgSaved() + d.name) {
+		t.Fatalf("the retried save did not toast its success: %q", h.tt.Texts())
+	}
+	if h.tt.HasText(errmsg) {
+		t.Fatalf("the resolved failure still shows: %q", h.tt.Texts())
 	}
 	on, err := os.ReadFile(d.path)
 	if err != nil || string(on) != "changed\n" {
@@ -169,41 +162,38 @@ func TestSaveErrorBannerRetriesAndResolves(t *testing.T) {
 	if d.buf.Modified() {
 		t.Fatal("the retried save left the document dirty")
 	}
-	if !h.tt.HasText(locales.MsgSaved() + d.name) {
-		t.Fatal("the retried save did not toast its success")
-	}
 }
 
-func TestSaveConflictFeedbackYieldsToTheEditorBanner(t *testing.T) {
+func TestHiddenConflictReportsAReviewToast(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
 	d := h.open("a.txt")
 	d.buf.Set("changed\n")
 	writeFile(t, h.a.root, "a.txt", "external\n")
 
 	// The file shows: its editor banner already carries the conflict, so
-	// the feedback one does not repeat it.
+	// no toast repeats it.
 	if h.a.saveDoc(d, false) {
 		t.Fatal("saved over the change on disk")
 	}
-	if len(h.a.feedback.errors) != 0 {
-		t.Fatalf("the conflict double-reported: %+v", h.a.feedback.errors)
+	if _, isErr := h.feedbackError(); isErr {
+		t.Fatalf("the conflict double-reported: %v", h.feedbackTexts())
 	}
 
 	// Another file active, the conflicted one hidden behind a tab: the
-	// user cannot see its banner, so feedback reports it with a Review
+	// user cannot see its banner, so a toast reports it with a Review
 	// that goes to the file.
 	h.open("b.txt")
 	if h.a.saveDoc(d, false) {
 		t.Fatal("saved over the change on disk")
 	}
-	if len(h.a.feedback.errors) != 1 {
-		t.Fatalf("the hidden conflict did not report: %+v", h.a.feedback.errors)
-	}
-	latest := h.a.feedback.errors[0]
-	if latest.action == nil || latest.action.label != locales.Review() {
-		t.Fatalf("the conflict error carries no Review: %+v", latest)
+	errmsg, isErr := h.feedbackError()
+	if !isErr {
+		t.Fatalf("the hidden conflict did not report: %v", h.feedbackTexts())
 	}
 	h.tt.Frame()
+	if !h.tt.HasText(errmsg) || !h.tt.HasText(locales.Review()) {
+		t.Fatalf("the conflict toast does not offer Review: %q", h.tt.Texts())
+	}
 	if err := h.tt.Click(locales.Review()); err != nil {
 		t.Fatal(err)
 	}
@@ -212,12 +202,42 @@ func TestSaveConflictFeedbackYieldsToTheEditorBanner(t *testing.T) {
 		t.Fatalf("Review did not go to the conflicted file: %q", h.a.activePath())
 	}
 
-	// Overwriting resolves it: the banner is gone without a dismissal.
+	// Overwriting saves it, and the failure's toast is gone.
 	if !h.a.saveDoc(d, true) {
 		t.Fatal("overwrite refused")
 	}
-	if len(h.a.feedback.errors) != 0 {
-		t.Fatalf("the overwrite did not resolve the conflict feedback: %+v", h.a.feedback.errors)
+	h.tt.Frame()
+	if h.tt.HasText(errmsg) {
+		t.Fatalf("the resolved conflict still shows: %q", h.tt.Texts())
+	}
+	if !h.tt.HasText(locales.MsgSaved() + d.name) {
+		t.Fatal("the overwrite did not toast its success")
+	}
+}
+
+func TestSettingsWindowShowsFeedbackItsActionsProduce(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.a.settings.pane = "beta"
+	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings.Frame()
+
+	// A failure from an action in this window must show here: the window
+	// it belongs to is the one up front, not the workspace behind it.
+	h.a.fail("settings error")
+	settings.Frame()
+	if !settings.HasText("settings error") {
+		t.Fatalf("the settings window does not show its error: %v", settings.Texts())
+	}
+
+	// Its successes drain into toasts here too, not into a workspace
+	// window the user is not looking at.
+	h.a.flash("settings saved")
+	settings.Frame()
+	if !settings.HasText("settings saved") {
+		t.Fatalf("the settings window does not show its toast: %v", settings.Texts())
+	}
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("the settings view did not drain the events: %+v", h.a.feedback)
 	}
 }
 
@@ -227,7 +247,7 @@ func TestEventsDoNotLeakAcrossWorkspaces(t *testing.T) {
 	h.a.fail("an error")
 	other := writeTree(t, map[string]string{"b.txt": "b\n"})
 	h.a.openWorkspace(other)
-	if len(h.a.feedback.events) != 0 || len(h.a.feedback.errors) != 0 {
+	if len(h.a.feedback.events) != 0 {
 		t.Fatalf("feedback crossed the workspace switch: %+v", h.a.feedback)
 	}
 }

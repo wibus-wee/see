@@ -4572,6 +4572,16 @@ func (msgs Messages) MsgCouldNotSave() string {
 	return Catalog.Format(msgs.locale, "msgCouldNotSave", nil)
 }
 
+// MsgCouldNotSaveSettings says "Could not save settings: "
+// in the language the app shows.
+func MsgCouldNotSaveSettings() string { return In(i18n.Locale()).MsgCouldNotSaveSettings() }
+
+// MsgCouldNotSaveSettings says "Could not save settings: "
+// in the language of msgs.
+func (msgs Messages) MsgCouldNotSaveSettings() string {
+	return Catalog.Format(msgs.locale, "msgCouldNotSaveSettings", nil)
+}
+
 // MsgTheFileChangedOnDiskReviewItBefore says "The file changed on disk. Review it before choosing Overwrite."
 // in the language the app shows.
 func MsgTheFileChangedOnDiskReviewItBefore() string {
@@ -9088,6 +9098,16 @@ func MsgCouldNotChooseTerminalApp() string { return In(i18n.Locale()).MsgCouldNo
 // in the language of msgs.
 func (msgs Messages) MsgCouldNotChooseTerminalApp() string {
 	return Catalog.Format(msgs.locale, "msgCouldNotChooseTerminalApp", nil)
+}
+
+// MsgCouldNotChangeStartAtLogin says "Could not change start at login: "
+// in the language the app shows.
+func MsgCouldNotChangeStartAtLogin() string { return In(i18n.Locale()).MsgCouldNotChangeStartAtLogin() }
+
+// MsgCouldNotChangeStartAtLogin says "Could not change start at login: "
+// in the language of msgs.
+func (msgs Messages) MsgCouldNotChangeStartAtLogin() string {
+	return Catalog.Format(msgs.locale, "msgCouldNotChangeStartAtLogin", nil)
 }
 
 // MsgOpen says "Open"

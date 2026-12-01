@@ -559,7 +559,9 @@ func (a *App) treeItem(c *ui.Context, p string) {
 			mygo.Shell.ShowItemInFolder(p)
 		}
 		if !e.Dir && m.Item(locales.MsgOpenWithExternalEditor()).Chosen() {
-			_ = mygo.Shell.OpenPath(p)
+			if err := mygo.Shell.OpenPath(p); err != nil {
+				a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
+			}
 		}
 		if !e.Dir {
 			if m.Item(commandLabel("history.file")).Chosen() {

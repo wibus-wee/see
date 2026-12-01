@@ -1203,8 +1203,8 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	if len(h.feedback) != 0 {
 		t.Fatalf("background fetch produced feedback: %v", h.feedbackTexts())
 	}
-	if len(h.a.feedback.errors) != 1 {
-		t.Fatalf("background fetch erased the error: %+v", h.a.feedback.errors)
+	if !h.tt.HasText("an unacknowledged error") {
+		t.Fatalf("background fetch erased the error: %q", h.tt.Texts())
 	}
 	if _, err := os.Stat(filepath.Join(root, "incoming.go")); !os.IsNotExist(err) {
 		t.Fatalf("auto-fetch changed the checkout: %v", err)
@@ -1297,8 +1297,8 @@ func TestGitAutoFetchFailureRetriesAndDiscoversRemotes(t *testing.T) {
 	if firstAttempt.IsZero() || len(h.feedback) != 0 || h.a.git.busy {
 		t.Fatalf("failed fetch did not settle quietly: %v", h.feedbackTexts())
 	}
-	if len(h.a.feedback.errors) != 1 {
-		t.Fatalf("failed fetch erased the error: %+v", h.a.feedback.errors)
+	if !h.tt.HasText("an unacknowledged error") {
+		t.Fatalf("failed fetch erased the error: %q", h.tt.Texts())
 	}
 	writeFile(t, root, "a.go", "package changed\n")
 	h.readGit()
