@@ -117,6 +117,7 @@ func (a *App) view(c *ui.Context) {
 	a.services = c.Services()
 	a.showCounterpartFeedback(c)
 	a.drainFeedback(c)
+	a.toastViewport(c)
 	vibrant := c.Vibrancy()
 	if vibrant {
 		c.Root().Background(ui.Transparent)
