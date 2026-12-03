@@ -628,6 +628,8 @@
   "msgWhatASecondaryClickDoes": "What a secondary click does.",
   "msgMenu": "Menu",
   "msgPaste": "Paste",
+  "msgImagePasted": "Pasted image",
+  "msgImagePasteNotTaken": "The terminal did not read the pasted image",
   "msgCopyPaste": "Copy/Paste",
   "msgClipboardRead": "Clipboard Read",
   "msgWhetherProgramsMayReadTheClipboard": "Whether programs may read the clipboard.",
