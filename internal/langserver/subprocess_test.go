@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,7 +51,9 @@ func TestLifecyclePeer(t *testing.T) {
 			result = map[string]any{"capabilities": map[string]any{"hoverProvider": true, "definitionProvider": true, "textDocumentSync": 1}}
 		case "textDocument/didOpen":
 			text, version = m.Params.TextDocument.Text, m.Params.TextDocument.Version
-			if os.WriteFile("opened", []byte(m.Params.TextDocument.Text), 0600) != nil {
+			// Stamp the marker with this process id so the test can tell one
+			// session's replay from the next one's without deleting the file.
+			if os.WriteFile("opened", fmt.Appendf(nil, "%d:%s", os.Getpid(), text), 0600) != nil {
 				os.Exit(4)
 			}
 			continue
@@ -121,6 +124,7 @@ func TestCrashReplaysCurrentDocumentAndExhaustsBudget(t *testing.T) {
 	if err = s.Sync(ctx, c, uri, buf.Snapshot()); err != nil {
 		t.Fatal(err)
 	}
+	seen := make(map[string]bool)
 	for i := 0; i <= maxRestarts; i++ {
 		_, err = c.Definition(ctx, uri, lsp.Position{})
 		if err == nil || ctx.Err() != nil {
@@ -131,10 +135,19 @@ func TestCrashReplaysCurrentDocumentAndExhaustsBudget(t *testing.T) {
 		}
 		prev := c
 		waitFor(t, func() bool { c = s.Current(); return c != nil && c != prev })
-		waitFor(t, func() bool { b, _ := os.ReadFile(root + "/opened"); return string(b) == "latest" })
-		if err = os.Remove(root + "/opened"); err != nil {
-			t.Fatal(err)
-		}
+		// Each restarted session must replay the current document. The marker
+		// carries the writer's process id, so a write left by an earlier
+		// session never satisfies the wait: no delete needed, which Windows
+		// refuses while the peer still holds the file.
+		waitFor(t, func() bool {
+			b, _ := os.ReadFile(root + "/opened")
+			pid, text, ok := strings.Cut(string(b), ":")
+			if !ok || text != "latest" || seen[pid] {
+				return false
+			}
+			seen[pid] = true
+			return true
+		})
 	}
 	waitFor(t, func() bool { return serverState(s) == Failed })
 	time.Sleep(3 * restartDelays[0])
