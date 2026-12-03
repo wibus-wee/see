@@ -36,7 +36,7 @@ func (a *App) termViewBar(c *ui.Context) {
 			ui.Row(c).FillHeight().Padding(0, 4).Gap(2).AlignItems(ui.Center).Children(func() {
 				a.termViewTab(c, panelTerminal, "terminal", locales.Terminal(), icPrompt)
 				a.termViewTab(c, panelOutput, "output", locales.MsgOutput(), icLines)
-				a.termViewTab(c, panelTasks, "tasks", taskMessage("tasksTitle"), nil)
+				a.termViewTab(c, panelTasks, "tasks", taskMessage("tasksTitle"), icHammer)
 				a.termViewTab(c, panelReferences, "references", locales.MsgReferences(), icPin)
 				a.termViewTab(c, panelCalls, "calls", a.hierarchyText(""), icRelated)
 			})
