@@ -130,7 +130,7 @@ func (a *App) legacyTermList(c *ui.Context) {
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 4, 4, 4).Gap(1).Children(func() {
 				a.legacyPanelRow(c, "output", panelOutput, locales.MsgOutput(), icLines)
-				a.legacyPanelRow(c, "tasks", panelTasks, taskMessage("tasksTitle"), nil)
+				a.legacyPanelRow(c, "tasks", panelTasks, taskMessage("tasksTitle"), icHammer)
 				a.legacyPanelRow(c, "references", panelReferences, locales.MsgReferences(), icPin)
 				a.legacyPanelRow(c, "calls", panelCalls, a.hierarchyText(""), icRelated)
 				for i, tab := range tp.tabs {
