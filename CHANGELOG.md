@@ -2,6 +2,13 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## Unreleased
+
+### Added
+
+- List the selected repository's Git worktrees under **Worktrees** on the Repositories page, with each checkout's branch, detached commit, lock, and missing state; open one in a window of its own, copy its path, reveal the folder, or remove it while keeping its branch.
+- Show each worktree's changes in **Working Copy → Changes** beside the repository's own, folded until opened, with its own staging, commit and discard, instead of opening the worktree as another project.
+
 ## 0.3.14
 
 ### Changed

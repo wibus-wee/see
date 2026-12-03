@@ -33,6 +33,7 @@ type gitState struct {
 	refs                   string
 	repository             git.RepositoryRefs
 	repositoryView         repositoryNavigator
+	worktrees              gitWorktrees
 	changes                []git.Change
 	changesFlat            bool            // list changes flat instead of as a tree
 	foldedChanges          map[string]bool // folders folded in the changes tree, keyed by section:root:path
@@ -357,6 +358,11 @@ func (a *App) refreshGit() {
 			if s.RefsErr == nil {
 				a.git.refs = s.Refs
 				a.git.repository = s.Repository
+			}
+			if a.git.root != s.Root {
+				// The selected repository changed under the group list:
+				// its checkouts are read again with it.
+				a.resetGitWorktrees()
 			}
 			a.git.root, a.git.branch, a.git.changes, a.git.head = s.Root, s.Branch, s.Changes, s.Head
 			a.git.merging = s.Merging
@@ -1114,7 +1120,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 				return
 			}
 			if workingCopy != nil {
-				if a.git.workingCopies[root] != workingCopy || workingCopy.diffSeq != seq {
+				if a.workingCopyAt(root) != workingCopy || workingCopy.diffSeq != seq {
 					return
 				}
 			} else if a.git.diffSeq != seq || a.git.root != root {
@@ -1158,6 +1164,12 @@ func (a *App) gitNavigator(c *ui.Context) {
 	if a.git.repositoryView.page == 1 {
 		a.gitRepositories(c)
 		return
+	}
+	// The checkouts decide whether Changes groups them; they are read
+	// here too, off the UI thread, so a repository with worktrees shows
+	// them without the Repositories page being opened first.
+	if a.git.root != "" {
+		a.syncGitWorktrees()
 	}
 	if a.showsRepositoryChanges() {
 		a.gitWorkingCopiesNavigator(c)
