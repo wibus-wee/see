@@ -620,6 +620,9 @@ func Main() {
 			if p.app.clangLSP != nil {
 				p.app.clangLSP.StopWait(2 * time.Second)
 			}
+			if p.app.swiftLSP != nil {
+				p.app.swiftLSP.StopWait(2 * time.Second)
+			}
 			if p.app.tsLSP != nil {
 				p.app.tsLSP.StopWait(2 * time.Second)
 			}

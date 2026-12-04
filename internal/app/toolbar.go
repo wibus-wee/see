@@ -278,17 +278,16 @@ func (a *App) activeServer() (state langserver.State, serverErr error, name stri
 		state, serverErr, name, retry = a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
 	case languages.ClangLanguage(path) != "":
 		state, serverErr, name, retry = a.clangState, a.clangErr, "clangd", a.retryClangd
+	case languages.SwiftLanguage(path) != "":
+		state, serverErr, name, retry = a.swiftState, a.swiftErr, "sourcekit-lsp", a.retrySwiftLSP
 	case languages.CMakeLanguage(path) != "":
 		state, serverErr, name, retry = a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
 	}
 	if m := a.customServerFor(path); m != nil {
 		idx := a.customIndex(m)
-		if st, ok := a.customStates[idx]; ok {
-			state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
-		}
-		if idx >= 0 {
-			retry = func() { a.retryCustomLSP(idx) }
-		}
+		st := a.customStates[idx]
+		state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
+		retry = func() { a.retryCustomLSP(idx) }
 	}
 	return
 }

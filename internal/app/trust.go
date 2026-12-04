@@ -39,7 +39,7 @@ func (a *App) enforceTrust() {
 func (a *App) stopLanguageServers() {
 	a.serverEpoch++
 	a.tsEpoch++
-	for _, m := range []*langserver.Server{a.lsp, a.tsLSP, a.clangLSP, a.cmakeLSP} {
+	for _, m := range []*langserver.Server{a.lsp, a.tsLSP, a.clangLSP, a.swiftLSP, a.cmakeLSP} {
 		if m != nil {
 			m.Stop()
 		}
@@ -47,9 +47,10 @@ func (a *App) stopLanguageServers() {
 	for _, m := range a.customLSPs {
 		m.Stop()
 	}
-	a.lsp, a.tsLSP, a.clangLSP, a.cmakeLSP = nil, nil, nil, nil
+	a.lsp, a.tsLSP, a.clangLSP, a.swiftLSP, a.cmakeLSP = nil, nil, nil, nil, nil
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.tsState, a.tsErr = langserver.Off, nil
+	a.swiftState, a.swiftErr = langserver.Off, nil
 	a.clangState, a.clangErr = langserver.Off, nil
 	a.cmakeState, a.cmakeErr = langserver.Off, nil
 	a.customLSPs, a.customLSPSpecs, a.customCovers, a.customStates = nil, nil, nil, nil

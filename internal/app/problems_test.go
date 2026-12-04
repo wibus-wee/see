@@ -233,3 +233,14 @@ func TestProblemsOutsideWorkspaceAndClosedDocuments(t *testing.T) {
 		t.Fatal("included closed document")
 	}
 }
+
+func TestProjectProblemsStartSwiftForUnopenedFile(t *testing.T) {
+	t.Setenv("SEE_SOURCEKIT_LSP", filepath.Join(t.TempDir(), "missing"))
+	h := newHarness(t, writeTree(t, map[string]string{"Sources/Main.swift": ""}))
+	h.a.showProblems()
+	if state, _ := h.a.swiftLSP.Status(); state != langserver.Off || h.a.problems.started {
+		t.Fatal("Problems scanned an untrusted Swift workspace")
+	}
+	h.a.trust()
+	h.settle(func() bool { return h.a.swiftErr != nil })
+}

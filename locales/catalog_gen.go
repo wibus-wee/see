@@ -7426,6 +7426,16 @@ func (msgs Messages) MsgInstallCmakeLanguageServerAndMakeItAvailable() string {
 	return Catalog.Format(msgs.locale, "msgInstallCmakeLanguageServerAndMakeItAvailable", nil)
 }
 
+// MsgInstallSwiftToolchain says "Install the Swift toolchain and make sourcekit-lsp available on PATH, then retry."
+// in the language the app shows.
+func MsgInstallSwiftToolchain() string { return In(i18n.Locale()).MsgInstallSwiftToolchain() }
+
+// MsgInstallSwiftToolchain says "Install the Swift toolchain and make sourcekit-lsp available on PATH, then retry."
+// in the language of msgs.
+func (msgs Messages) MsgInstallSwiftToolchain() string {
+	return Catalog.Format(msgs.locale, "msgInstallSwiftToolchain", nil)
+}
+
 // MsgInstallClangdAndMakeItAvailableOnPATH says "Install clangd and make it available on PATH, then retry."
 // in the language the app shows.
 func MsgInstallClangdAndMakeItAvailableOnPATH() string {

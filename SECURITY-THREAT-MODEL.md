@@ -63,7 +63,7 @@ installer:
 
 - language server binaries and the search tool are never executed from
   inside the workspace. Every resolver — the built-in
-  TypeScript/gopls/clangd/cmake finders, the user-configured server
+  TypeScript/gopls/clangd/cmake/SourceKit-LSP finders, the user-configured server
   finder, and `search.FindRipgrep` — rejects any executable resolving
   inside the workspace root (`internal/languages/languages.go`,
   `internal/languages/configured.go`, `internal/search/search.go`;

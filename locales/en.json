@@ -728,6 +728,7 @@
   "msgNoDefinitionFound": "No definition found.",
   "msgGoToDefinitionNeedsGoplsInstallItWith": "Go to Definition needs gopls: install it with “go install golang.org/x/tools/gopls@latest”, then Retry.",
   "msgInstallCmakeLanguageServerAndMakeItAvailable": "Install cmake-language-server and make it available on PATH, then retry.",
+  "msgInstallSwiftToolchain": "Install the Swift toolchain and make sourcekit-lsp available on PATH, then retry.",
   "msgInstallClangdAndMakeItAvailableOnPATH": "Install clangd and make it available on PATH, then retry.",
   "msgInstallTheTypeScriptLanguageServerInSettingsThen": "Install the TypeScript language server in Settings, then retry.",
   "msgTheLanguageServerTookTooLongToAnswer": "The language server took too long to answer. It may still be loading the workspace; try again.",
