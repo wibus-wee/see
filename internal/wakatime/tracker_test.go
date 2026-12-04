@@ -83,3 +83,46 @@ func TestHeartbeats(t *testing.T) {
 		time.Sleep(time.Millisecond * 5)
 	}
 }
+
+func TestPrivacyConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("WAKATIME_HOME", home)
+	entity := filepath.Join(home, "code.go")
+	shared := filepath.Join(home, ".wakatime.cfg")
+	if err := os.WriteFile(shared, []byte("[settings]\napi_key = other\nhide_file_names = true\nexclude =\n  .*generated.*\napi_url = https://example.invalid\n[project_api_key]\n.* = other\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := privacyConfig(home, entity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	if strings.Contains(s, "other") || !strings.Contains(s, ".*generated.*") || !strings.Contains(s, "hide_file_names = true") || !strings.Contains(s, "https://example.invalid") {
+		t.Fatal("privacy settings or credential isolation lost")
+	}
+	if err = os.WriteFile(filepath.Join(home, ".wakatime"), []byte("[settings]\napi_key = other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = privacyConfig(home, entity); err == nil {
+		t.Fatal("project override accepted")
+	}
+}
+
+func TestSelectionCannotFillSaveQueue(t *testing.T) {
+	tr := &Tracker{events: make(chan event, 64), slots: make(chan struct{}, 32)}
+	for i := 0; i < 200; i++ {
+		tr.Record("/select", false, false)
+	}
+	tr.Record("/saved", false, true)
+	close(tr.events)
+	for e := range tr.events {
+		if e.write && e.path == "/saved" {
+			return
+		}
+	}
+	t.Fatal("lost save")
+}

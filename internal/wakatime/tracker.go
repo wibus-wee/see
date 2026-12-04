@@ -29,6 +29,7 @@ type Tracker struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	events chan event
+	slots  chan struct{}
 	mu     sync.Mutex
 	err    error
 }
@@ -49,40 +50,64 @@ func New(apiKey string) *Tracker {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &Tracker{cancel: cancel, done: make(chan struct{}), events: make(chan event, 32)}
+	t := &Tracker{cancel: cancel, done: make(chan struct{}), events: make(chan event, 64), slots: make(chan struct{}, 32)}
 	go func() {
 		defer close(t.done)
-		bin, err := install(ctx)
-		if err != nil {
+		var bin string
+		var err error
+		for delay := time.Second; ; delay = min(delay*2, time.Minute) {
+			bin, err = install(ctx)
+			if err == nil {
+				break
+			}
 			t.set(errors.New("WakaTime CLI installation failed"))
-			return
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
 		}
+		delay := time.Second
 		var last event
 		for ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
 				return
 			case e := <-t.events:
+				if !e.write {
+					<-t.slots
+				}
 				if !e.write && e.path == last.path && e.review == last.review && e.at.Sub(last.at) < 2*time.Minute {
 					continue
 				}
-				cat := "coding"
+				args := []string{"--entity", e.path, "--plugin", "See/1.0.0 see-wakatime/1.0.0", "--time", fmt.Sprintf("%.3f", float64(e.at.UnixMilli())/1000)}
 				if e.review {
-					cat = "code reviewing"
+					args = append(args, "--category", "code reviewing")
 				}
-				args := []string{"--config", os.DevNull, "--entity", e.path, "--category", cat, "--plugin", "see/1", "--time", fmt.Sprintf("%.3f", float64(e.at.UnixMilli())/1000)}
 				if e.write {
 					args = append(args, "--write")
 				}
 				run, stop := context.WithTimeout(ctx, 30*time.Second)
-				cmd := proc.CommandContext(run, bin, args...)
-				cmd.Dir = filepath.Dir(bin)
-				cmd.Env = append(os.Environ(), "WAKATIME_API_KEY="+key)
-				err = cmd.Run()
+				cfg, err := privacyConfig(filepath.Dir(bin), e.path)
+				if err == nil {
+					args = append(args, "--config", cfg, "--internal-config", filepath.Join(filepath.Dir(bin), "internal.cfg"), "--offline-queue-file", filepath.Join(filepath.Dir(bin), "offline.db"))
+					cmd := proc.CommandContext(run, bin, args...)
+					cmd.Dir = filepath.Dir(bin)
+					cmd.Env = append(os.Environ(), "WAKATIME_API_KEY="+key)
+					err = cmd.Run()
+					os.Remove(cfg)
+				}
 				stop()
 				if err != nil {
-					t.set(errors.New("WakaTime heartbeat failed"))
+					t.set(errors.New("WakaTime heartbeat or privacy configuration failed"))
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(delay):
+					}
+					delay = min(delay*2, time.Minute)
 				} else {
+					delay = time.Second
 					last = e
 					t.set(nil)
 				}
@@ -97,9 +122,19 @@ func (t *Tracker) Record(path string, review, write bool) {
 	if t == nil || path == "" {
 		return
 	}
+	if !write {
+		select {
+		case t.slots <- struct{}{}:
+		default:
+			return
+		}
+	}
 	select {
 	case t.events <- event{path, review, write, time.Now()}:
 	default:
+		if !write {
+			<-t.slots
+		}
 	}
 }
 func (t *Tracker) Close() {
