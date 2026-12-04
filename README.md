@@ -69,6 +69,14 @@ Use `see` or `see .` for the current folder, `see /path/to/project` to open a fo
 - **Run** — a terminal rooted in the open workspace, with split panes and an experimental tabbed panel available in Beta Features.
 - **Settle in** — system, light, or dark appearance, editor and terminal preferences, recent folders, and a notice when files change on disk.
 
+## Review a GitHub pull request
+
+Install [GitHub CLI](https://cli.github.com/) on `PATH` and sign in with `gh auth login`. In a trusted repository, choose **Git: Review Pull Request** from the command palette or use the pull-request button beside **Changes** in the Git navigator. See opens the current branch’s PR. If the branch has none, enter a PR number for the repository; opening a review does not check out the branch.
+
+Return reviewers start at **Since last review** when their previous reviewed commit is available. Choose **Full pull request** to see the complete diff. Select a file to scroll to its patch, or expand an inline discussion. An outdated thread keeps the original diff context instead of attaching to a line in the new version. Select a new-side line and choose **Open corresponding source** to continue reading in the editor when the checkout matches the PR. Switch back to the review tab to resume.
+
+**Viewed** and saved line-comment drafts are local. **Submit review…** lets you review the decision and summary before **Publish on GitHub** sends your pending comments. Drafts from an older head are not moved to new lines automatically. Resolving or reopening a thread is a separate GitHub action with its own confirmation; it does not mark the file viewed or approve the PR.
+
 ## Working with files
 
 ### Windows, tabs, and previews

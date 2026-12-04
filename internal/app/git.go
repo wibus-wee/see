@@ -116,6 +116,7 @@ type gitDiffTab struct {
 	rev                  string      // the commit's short hash, for a file of a commit
 	commit               *commitView // a commit, which shows in place of a diff
 	log                  *gitLogView // the log, which shows in place of a diff
+	review               *pullRequestReview
 	branch               *branchDiffView
 	localHistory         *localHistoryView
 	conflict             *gitConflictView
@@ -157,7 +158,7 @@ func (v *gitDiffTab) label() string {
 // page reports whether the tab shows a commit or the log, not a file's
 // diff.
 func (v *gitDiffTab) page() bool {
-	return v.commit != nil || v.log != nil || v.branch != nil || v.search != nil
+	return v.commit != nil || v.log != nil || v.branch != nil || v.search != nil || v.review != nil
 }
 
 // diffStates are the diffs the tab shows: its own, or the log's of the

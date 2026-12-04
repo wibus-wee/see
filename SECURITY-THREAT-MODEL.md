@@ -53,6 +53,7 @@ content the user asked to read:
   handed to a server only when `IsTrusted` holds);
 - tasks (`go build`, `go test`, …) do not run; invoking one raises the
   trust prompt instead (`internal/app/tasks.go`);
+- GitHub pull-request review: opening the review explicitly runs the user's authenticated `gh` in the trusted repository. `internal/prreview` validates the executable, passes arguments without a shell and sends review bodies on stdin. Reading does not publish drafts. Resolving a discussion or publishing a review requires a separate user action; submission checks the remote head and includes the reviewed commit ID. GitHub credentials and permissions remain those of `gh`;
 - workspace-aware tooling that would execute workspace-controlled input.
 
 **Never workspace-controlled, regardless of trust** — because no trust

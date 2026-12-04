@@ -611,7 +611,7 @@ func (a *App) rankCommands(query string) ([]command, []search.Scored) {
 			if !a.canShowFileHistory() {
 				continue
 			}
-		case "git.revealHead", "git.jumpToDate", "git.showLog", "git.showHistory":
+		case "git.reviewPullRequest", "git.revealHead", "git.jumpToDate", "git.showLog", "git.showHistory":
 			if a.git.root == "" {
 				continue
 			}

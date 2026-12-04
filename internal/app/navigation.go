@@ -142,7 +142,7 @@ func (a *App) commandEnabled(id string) bool {
 	case "navigator.reveal":
 		return a.canRevealInProjectNavigator(a.activeProjectFile())
 	// Commands that only read or act on the repository.
-	case "git.show", "git.showHistory", "git.showLog", "change.next",
+	case "git.reviewPullRequest", "git.show", "git.showHistory", "git.showLog", "change.next",
 		"change.previous", "diff.toggleInline", "git.toggleBlame":
 		return a.git.root != ""
 	case "git.fetch", "git.pull", "git.push", "git.switchBranch":
