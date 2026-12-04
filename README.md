@@ -12,7 +12,7 @@ See is a desktop app for reading source code. Open a folder and you get its tree
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/shots/hero-dark.webp">
-  <img width="1634" height="1054" alt="See showing a Go project with the file navigator, a hex view, a Markdown preview and a terminal" src="resources/screenshot.webp">
+  <img alt="See showing a Go project with the file navigator, a hex view, a Markdown preview and a terminal" src="resources/screenshot.webp">
 </picture>
 
 
