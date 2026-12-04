@@ -76,15 +76,16 @@ type termNode struct {
 
 // termPane is one terminal.
 type termPane struct {
-	id         int
-	term       *terminal.Terminal
-	title      string
-	attention  bool
-	lastText   string
-	lastSeen   time.Time // the last time its program printed
-	polled     time.Time
-	bounds     ui.Rect // where the last frame drew it, to focus by direction
-	pasteImage bool    // the last paste carried an image, for its status toast
+	id               int
+	term             *terminal.Terminal
+	scrollMultiplier terminal.ScrollMultiplier
+	title            string
+	attention        bool
+	lastText         string
+	lastSeen         time.Time // the last time its program printed
+	polled           time.Time
+	bounds           ui.Rect // where the last frame drew it, to focus by direction
+	pasteImage       bool    // the last paste carried an image, for its status toast
 }
 
 // newTerm makes a terminal running the user's shell in dir, or in the
