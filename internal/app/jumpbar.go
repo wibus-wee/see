@@ -417,6 +417,7 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group, maxHeight float32) {
 				row.Background(colors(c).Pill)
 			}
 			row.OnClick(func() { a.chooseJumpSymbol(g, i) })
+			row.OnShortcut(0, ui.KeyEnter, func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) })
 			row.Children(func() {
 				ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(16, 16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {

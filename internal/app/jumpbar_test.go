@@ -297,6 +297,41 @@ func TestJumpBarOutsideDismissPreservesSearchFocus(t *testing.T) {
 	}
 }
 
+func TestJumpBarEnterUsesHighlightedSymbolAfterTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	g := h.a.focus
+	first := outlineSymbols()[0]
+	firstLabel := fmt.Sprintf("%s, line %d", first.Name, first.Position.Line+1)
+	h.tt.Key(0, ui.KeyTab)
+	if !h.tt.Focused(firstLabel) {
+		t.Fatalf("Tab did not focus first result %q", firstLabel)
+	}
+	h.tt.Key(0, ui.KeyDown)
+	selected := g.jumpSymbolSelection
+	if selected != 1 {
+		t.Fatalf("Down selected symbol %d, want symbol 1", selected)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	wantLine := outlineSymbols()[selected].Position.Line
+	if got := h.a.activeEditor().CursorPos().Line; got != wantLine {
+		t.Fatalf("Enter after Tab and Down jumped to line %d, want selected symbol line %d", got, wantLine)
+	}
+	if g.jumpSymbols {
+		t.Fatal("Enter left the picker open")
+	}
+	if d.buf.String() != outlineSource {
+		t.Fatal("choosing a symbol changed the document")
+	}
+}
+
 func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	const fillerCount = 381
 	names := make([]string, 0, fillerCount+5)
