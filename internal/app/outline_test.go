@@ -252,6 +252,66 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	}
 }
 
+func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
+	const source = "package a\ntype Server struct {\n\tName string\n}\nfunc (g *Ghost) Match() {}\n"
+	symbols := []lsp.DocumentSymbol{
+		{Name: "Server", Detail: "struct{...}", Kind: 23, Position: lsp.Position{Line: 1, Character: 5}, Range: lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 3, Character: 1}}},
+		{Name: "Name", Detail: "string", Kind: 8, Depth: 1, Position: lsp.Position{Line: 2, Character: 1}, Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 1}, End: lsp.Position{Line: 2, Character: 12}}},
+		{Name: "(*Ghost).Match", Detail: "func()", Kind: 6, Position: lsp.Position{Line: 4, Character: 17}, Range: lsp.Range{Start: lsp.Position{Line: 4}, End: lsp.Position{Line: 4, Character: 32}}},
+	}
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	view := h.a.outline.files[d.path]
+	serverKey := buildOutlineTree(symbols, false).symbolKeys[0]
+	server, ok := h.tt.Find("Server — struct, line 2")
+	if !ok {
+		t.Fatal("missing Server row before filtering")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 3"); ok || view.tree.Open.Has(serverKey) {
+		t.Fatalf("could not establish collapsed unfiltered Server state: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Filter Symbols"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("Match")
+	h.tt.Frame()
+	if _, ok := h.tt.Find("(*Ghost).Match — method, line 5"); !ok {
+		t.Fatalf("filter omitted ungrouped match: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Outline options"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if err := h.tt.Click("Group by type"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	receiverKey := "receiver:Ghost"
+	if !h.a.outline.groupByType || !view.filteredTree.Open.Has(receiverKey) {
+		t.Fatalf("grouping did not open the synthetic receiver under the filter: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Match — method, line 5"); !ok {
+		t.Fatalf("grouping hid the filtered match: %q", h.tt.Texts())
+	}
+	h.a.outline.query = ""
+	h.tt.Frame()
+	if view.tree.Open.Has(serverKey) || view.filteredTree.Open.Has(receiverKey) {
+		t.Fatalf("clearing the filter did not restore unfiltered disclosure state: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Name — field, line 3"); ok {
+		t.Fatalf("clearing the filter expanded the previously collapsed Server: %q", h.tt.Texts())
+	}
+}
+
 func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	var source strings.Builder
 	source.WriteString("package a\n")

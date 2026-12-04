@@ -50,6 +50,7 @@ type outlineFileState struct {
 	filterActive       bool
 	filterVersion      uint64
 	filterQuery        string
+	filterGroupByType  bool
 	suppressFollow     bool
 	visited            bool
 }
@@ -244,9 +245,11 @@ func (a *App) outlineNavigator(c *ui.Context) {
 				view.filterActive = true
 				view.filterVersion = o.shown.version
 				view.filterQuery = filteredQuery
+				view.filterGroupByType = o.groupByType
 				expandFiltered = true
-			} else if view.filterQuery != filteredQuery {
+			} else if view.filterQuery != filteredQuery || view.filterGroupByType != o.groupByType {
 				view.filterQuery = filteredQuery
+				view.filterGroupByType = o.groupByType
 				expandFiltered = true
 			}
 		} else if view.filterActive {
