@@ -41,3 +41,30 @@ func TestDownloadPublishesOnlyVerifiedExecutable(t *testing.T) {
 		t.Fatalf("published binary: %q, %v", b, err)
 	}
 }
+
+func TestCheckingDisabledCLILeavesCacheAlone(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(key, home)
+	}
+	dst, err := cliPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !CLIMissing() {
+		t.Fatal("fresh CLI unexpectedly present")
+	}
+	dir := filepath.Dir(dst)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("checking CLI created a cache directory: %v", err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if CLIMissing() {
+		t.Fatal("disabling tracking must not report a cached CLI as missing")
+	}
+}

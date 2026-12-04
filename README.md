@@ -114,7 +114,7 @@ Use **Next Counterpart** or **Previous Counterpart** to cycle through related fi
 
 ### WakaTime
 
-In **Settings → Integrations → WakaTime**, paste your [WakaTime API key](https://wakatime.com/settings/api-key) and choose **Save**. On first use, See downloads and verifies the official WakaTime CLI in your user cache. Leave the key blank and See never downloads or starts the CLI, even if you already use WakaTime in another editor. Clear the field and save to stop tracking across all See windows.
+In **Settings → WakaTime**, paste your [WakaTime API key](https://wakatime.com/settings/api-key) and choose **Save**. On first use, See downloads and verifies the official WakaTime CLI in your user cache. Leave the key blank and See never downloads or starts the CLI, even if you already use WakaTime in another editor. Clear the field and save to stop tracking across all See windows.
 
 In trusted workspaces, reading and editing source count as coding; saving a changed file marks a write. Reading a file diff counts as code reviewing. Activity on the same file and in the same category is limited to one heartbeat every two minutes, except for writes. An idle window sends no periodic heartbeats.
 

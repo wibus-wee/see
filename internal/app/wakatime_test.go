@@ -2,8 +2,12 @@ package app
 
 import (
 	"path/filepath"
-	"see/internal/config"
 	"testing"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	"see/internal/config"
 )
 
 type capturedActivity struct {
@@ -41,3 +45,29 @@ func TestWakaTimeTrustAndDisableAcrossWindows(t *testing.T) {
 }
 
 func (s *wakaTimeSpy) Err() error { return nil }
+
+func TestWakaTimeStatusFollowsSavedSettingNotDraft(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(k, home)
+	}
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	h := newHarness(t, t.TempDir())
+	a := h.a
+	a.wakaTime = &wakaTimeIntegration{}
+	a.settings.pane = "wakatime"
+	view := ui.NewTester(a.settingsView, 900, 680)
+	view.Frame()
+	a.settings.wakaDraft = "unsaved"
+	view.Frame()
+	if !view.HasText("未启用 · 尚未下载 CLI") {
+		t.Fatal("an unsaved draft should still show the inactive, not downloaded state")
+	}
+	a.wakaTime.tracker = new(wakaTimeSpy)
+	a.wakaTime.revision++
+	view.Frame()
+	if !view.HasText("已启用") || view.HasText("未启用 · 尚未下载 CLI") {
+		t.Fatal("status did not follow another window enabling the integration")
+	}
+}

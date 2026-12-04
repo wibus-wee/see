@@ -71,6 +71,8 @@ func symbolName(icon *ui.SVG) string {
 		return "gearshape"
 	case icLines:
 		return "text.alignleft"
+	case icFlask:
+		return "flask"
 	case icSparkle:
 		return "sparkles"
 	case icCommand:

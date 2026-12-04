@@ -12,28 +12,47 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
-func install(ctx context.Context) (string, error) {
-	name := "wakatime-cli-" + runtime.GOOS + "-" + runtime.GOARCH
-	asset := name + ".zip"
-	digest, ok := digests[asset]
-	if !ok {
-		return "", errors.New("unsupported WakaTime platform")
+// CLIMissing checks the pinned executable without installing it or creating
+// the cache directory. An inaccessible cache does not establish absence.
+func CLIMissing() bool {
+	dst, err := cliPath()
+	if err != nil {
+		return false
 	}
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
+	_, err = os.Lstat(dst)
+	return os.IsNotExist(err)
+}
+
+func cliPath() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(dir, "see", "wakatime", version)
-	dst := filepath.Join(dir, name)
-	if !filepath.IsAbs(dst) {
+	if !filepath.IsAbs(dir) {
 		return "", errors.New("expected absolute cache directory")
 	}
+	name := "wakatime-cli-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(dir, "see", "wakatime", version, name), nil
+}
+
+func install(ctx context.Context) (string, error) {
+	dst, err := cliPath()
+	if err != nil {
+		return "", err
+	}
+	asset := strings.TrimSuffix(filepath.Base(dst), ".exe") + ".zip"
+	digest, ok := digests[asset]
+	if !ok {
+		return "", errors.New("unsupported WakaTime platform")
+	}
+	dir := filepath.Dir(dst)
 	if st, err := os.Lstat(dst); err == nil && st.Mode().IsRegular() {
 		return dst, nil
 	}

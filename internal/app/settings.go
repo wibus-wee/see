@@ -20,6 +20,7 @@ import (
 	"see/internal/config"
 	"see/internal/proc"
 	"see/internal/search"
+	"see/internal/wakatime"
 	"see/internal/workspace"
 
 	"see/internal/langserver"
@@ -36,6 +37,7 @@ import (
 var (
 	icGear    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`))
 	icLines   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg>`))
+	icFlask   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v6l-6 10a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7 15h10"/></svg>`))
 	icSparkle = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5z"/><path d="M18.5 15c.3 2 1.2 2.9 3.2 3.2-2 .3-2.9 1.2-3.2 3.2-.3-2-1.2-2.9-3.2-3.2 2-.3 2.9-1.2 3.2-3.2z"/></svg>`))
 	icCommand = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6M9 9v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0v2.5a2.5 2.5 0 1 0 2.5-2.5H15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z"/></svg>`))
 )
@@ -67,7 +69,7 @@ var settingsSections = []struct {
 		{"wakatime", func() string { return "WakaTime" }, icClock, ui.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
 	}},
 	{locales.SettingsMaintenance, []settingsPane{
-		{"beta", locales.BetaFeatures, icSparkle, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+		{"beta", locales.BetaFeatures, icFlask, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
 		{"advanced", locales.Advanced, icGear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
 	}},
 }
@@ -98,6 +100,7 @@ func visibleSettings(query string) iter.Seq2[string, settingsPane] {
 type settingsState struct {
 	wakaRevision               uint64
 	wakaDraft                  string
+	wakaCLIMissing             bool
 	wakaLoaded, wakaSaveFailed bool
 
 	shellCommandMessage string
@@ -405,7 +408,9 @@ func (a *App) settingsSidebar(c *ui.Context) {
 			last := ""
 			for section, p := range visibleSettings(q) {
 				if section != last {
-					ui.Text(c, section).FontSize(11).Bold().TextColor(theme.Of(c).Muted).Padding(10, 8, 3, 8)
+					if last != "" || q == "" {
+						ui.Box(c).Height(10)
+					}
 					last = section
 				}
 				chosen := s.pane == p.id
@@ -610,22 +615,32 @@ func statusCard(c *ui.Context, icon *ui.SVG, tile ui.Color, name, status string,
 
 func (a *App) wakaTimePane(c *ui.Context) {
 	s := &a.settings
-	card(c, func() {
-		if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
-			if a.wakaTime != nil {
-				s.wakaRevision = a.wakaTime.revision
-			}
-			s.wakaSaveFailed = false
-			s.wakaDraft = a.cfg.WakaTimeKey()
-			s.wakaLoaded = true
+	if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
+		if a.wakaTime != nil {
+			s.wakaRevision = a.wakaTime.revision
 		}
-		hint := locales.WakaTimeHint()
+		s.wakaSaveFailed = false
+		s.wakaDraft = a.cfg.WakaTimeKey()
+		s.wakaLoaded = true
+		s.wakaCLIMissing = !a.activityEnabled() && wakatime.CLIMissing()
+	}
+	status, hint := locales.WakaTimeDisabled(), locales.WakaTimeHint()
+	if a.activityEnabled() {
+		status, hint = locales.WakaTimeEnabled(), locales.WakaTimeEnabledHint()
+	} else if s.wakaCLIMissing {
+		status = locales.WakaTimeNotDownloaded()
+	}
+	card(c, func() {
 		if s.wakaSaveFailed {
 			hint = locales.WakaTimeSaveFailed()
 		} else if a.wakaTime.err() != nil {
 			hint = locales.WakaTimeRetry()
 		}
-		labeled(c, locales.WakaTimeKey(), hint)
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+			ui.Text(c, locales.WakaTimeKey())
+			ui.Text(c, status).FontSize(12).TextColor(theme.Of(c).Muted)
+			ui.Text(c, hint).FontSize(12).TextColor(theme.Of(c).Muted)
+		})
 		ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)
 		ui.Button(c.Key("save-wakatime"), locales.MsgSave()).OnClick(func() {
 			key := strings.TrimSpace(s.wakaDraft)

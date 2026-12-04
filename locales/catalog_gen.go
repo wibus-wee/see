@@ -94,11 +94,51 @@ func (msgs Messages) WakaTimeKey() string {
 	return Catalog.Format(msgs.locale, "wakaTimeKey", nil)
 }
 
-// WakaTimeHint says "Save a key to download the CLI and report file activity in trusted workspaces. Clear and save to stop."
+// WakaTimeDisabled says "Disabled"
+// in the language the app shows.
+func WakaTimeDisabled() string { return In(i18n.Locale()).WakaTimeDisabled() }
+
+// WakaTimeDisabled says "Disabled"
+// in the language of msgs.
+func (msgs Messages) WakaTimeDisabled() string {
+	return Catalog.Format(msgs.locale, "wakaTimeDisabled", nil)
+}
+
+// WakaTimeNotDownloaded says "Disabled · CLI not downloaded"
+// in the language the app shows.
+func WakaTimeNotDownloaded() string { return In(i18n.Locale()).WakaTimeNotDownloaded() }
+
+// WakaTimeNotDownloaded says "Disabled · CLI not downloaded"
+// in the language of msgs.
+func (msgs Messages) WakaTimeNotDownloaded() string {
+	return Catalog.Format(msgs.locale, "wakaTimeNotDownloaded", nil)
+}
+
+// WakaTimeEnabled says "Enabled"
+// in the language the app shows.
+func WakaTimeEnabled() string { return In(i18n.Locale()).WakaTimeEnabled() }
+
+// WakaTimeEnabled says "Enabled"
+// in the language of msgs.
+func (msgs Messages) WakaTimeEnabled() string {
+	return Catalog.Format(msgs.locale, "wakaTimeEnabled", nil)
+}
+
+// WakaTimeEnabledHint says "Activity is reported only in trusted workspaces. Clear the key and save to stop."
+// in the language the app shows.
+func WakaTimeEnabledHint() string { return In(i18n.Locale()).WakaTimeEnabledHint() }
+
+// WakaTimeEnabledHint says "Activity is reported only in trusted workspaces. Clear the key and save to stop."
+// in the language of msgs.
+func (msgs Messages) WakaTimeEnabledHint() string {
+	return Catalog.Format(msgs.locale, "wakaTimeEnabledHint", nil)
+}
+
+// WakaTimeHint says "Save an API key to start tracking file activity in trusted workspaces. See downloads the CLI if needed."
 // in the language the app shows.
 func WakaTimeHint() string { return In(i18n.Locale()).WakaTimeHint() }
 
-// WakaTimeHint says "Save a key to download the CLI and report file activity in trusted workspaces. Clear and save to stop."
+// WakaTimeHint says "Save an API key to start tracking file activity in trusted workspaces. See downloads the CLI if needed."
 // in the language of msgs.
 func (msgs Messages) WakaTimeHint() string {
 	return Catalog.Format(msgs.locale, "wakaTimeHint", nil)
