@@ -297,6 +297,80 @@ func TestJumpBarOutsideDismissPreservesSearchFocus(t *testing.T) {
 	}
 }
 
+func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
+	const fillerCount = 381
+	names := make([]string, 0, fillerCount+5)
+	for i := range fillerCount {
+		names = append(names, fmt.Sprintf("symbol%03d", i))
+	}
+	names = append(names, "retryDir", "releaseStandalonePath", "releaseStandalonePathIfIdle", "releaseStandalonePathWhen", "releaseStandalonePathAlias")
+	source := "package a\n" + strings.Repeat("\n", len(names)+2)
+	symbols := make([]lsp.DocumentSymbol, len(names))
+	for i, name := range names {
+		line := i + 1
+		symbols[i] = lsp.DocumentSymbol{
+			Name: name, Kind: 12, Position: lsp.Position{Line: line},
+			Range: lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line + 1}},
+		}
+	}
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.tt.SetSize(800, 600)
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	st := h.a.activeEditor()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	if h.a.navigator != navFiles {
+		t.Fatalf("navigator=%v, want the file tree", h.a.navigator)
+	}
+	current := symbols[fillerCount]
+	at := st.Buffer.Offset(editor.Pos{Line: current.Position.Line, Col: 0})
+	st.Select(at, at)
+	h.tt.Frame()
+	if err := h.tt.Click(current.Name); err != nil {
+		t.Fatalf("open picker from current symbol crumb: %v", err)
+	}
+	g := h.a.focus
+	if !g.jumpSymbols {
+		t.Fatal("clicking the current symbol crumb did not open the picker")
+	}
+	if !h.tt.Focused(outlineText("filterSymbols")) {
+		t.Fatal("picker input did not take focus when opened from the crumb")
+	}
+	filterLabel := commandLabel("files.filter")
+	filterBounds, found := h.tt.Find(filterLabel)
+	if !found || filterBounds.W <= 0 || filterBounds.H <= 0 {
+		t.Fatalf("file-tree Search field has no visible bounds: %+v found=%v", filterBounds, found)
+	}
+	x, y := filterBounds.X+filterBounds.W/2, filterBounds.Y+filterBounds.H/2
+	h.tt.Move(x, y)
+	h.tt.Press(x, y)
+	if g.jumpSymbols {
+		t.Fatal("outside pointer press did not dismiss the picker")
+	}
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("outside pointer press did not focus the file-tree Search field")
+	}
+	h.tt.Release(x, y)
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("releasing the outside pointer press lost file-tree Search focus")
+	}
+	h.tt.Advance(50 * time.Millisecond)
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("file-tree Search lost focus before typing")
+	}
+	original := d.buf.String()
+	h.tt.Type("jumpbar")
+	if h.a.filter.query != "jumpbar" {
+		t.Fatalf("file-tree Search query=%q, want jumpbar", h.a.filter.query)
+	}
+	if d.buf.String() != original {
+		t.Fatal("typing after outside pointer dismissal changed the document")
+	}
+}
+
 func TestJumpBarEnterUsesHighlightedSymbolAfterTab(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
