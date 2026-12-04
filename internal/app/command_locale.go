@@ -82,6 +82,7 @@ var commandMessages = map[string]string{
 	"search.replaceWorkspace":          "commandReplaceInWorkspace",
 	"git.show":                         "commandShowGit",
 	"git.showHistory":                  "commandGitShowHistory",
+	"git.reviewPullRequest":            "commandGitReviewPullRequest",
 	"git.showLog":                      "commandGitShowLog",
 	"git.stash":                        "commandGitStashChanges",
 	"search.editResults":               "commandEditSearchResults",

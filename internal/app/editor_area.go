@@ -289,6 +289,9 @@ func (a *App) groupContent(c *ui.Context, g *group) {
 	} else if v != nil && v.branch != nil {
 		a.branchDiffContent(c, g, v.branch)
 		return
+	} else if v != nil && v.review != nil {
+		a.pullRequestReviewContent(c, g, v.review)
+		return
 	} else if v != nil && v.log != nil {
 		a.gitLogContent(c, g, v.log)
 		return

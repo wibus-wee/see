@@ -619,6 +619,14 @@ func (a *App) closeTab(g *group, path string) {
 		return
 	}
 	if isDiffTab(path) {
+		if d := g.diffs[path]; d != nil && d.review != nil {
+			if d.review.mutating {
+				return
+			}
+			if d.review.cancel != nil {
+				d.review.cancel()
+			}
+		}
 		delete(g.diffs, path)
 	}
 	if d := a.docs[docPath]; d != nil && d.buf != nil && d.buf.Modified() {
@@ -921,7 +929,7 @@ func (a *App) splitActive(s side) {
 			clone := &gitDiffTab{name: v.name, revision: &r}
 			ng.diffs = map[string]*gitDiffTab{path: clone}
 			a.loadRevision(clone, "")
-		} else if v != nil && v.search != nil {
+		} else if v != nil && (v.search != nil || v.review != nil) {
 			ng.diffs = map[string]*gitDiffTab{path: v}
 			delete(g.diffs, path)
 			g.order = slices.DeleteFunc(g.order, func(p string) bool { return p == path })

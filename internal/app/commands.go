@@ -83,6 +83,7 @@ func commandsFor(goos string) []command {
 			a.refreshGit()
 		}},
 		{"search.editResults", "Edit Search Results", "", "", 0, 0, func(a *App) { a.openSearchEdit() }},
+		{"git.reviewPullRequest", "Git: Review Pull Request", "", "", 0, 0, (*App).openPullRequestReview},
 		{"git.showLog", "Git: Show Log", "Cmd+Shift+", "L", ui.Cmd | ui.Shift, ui.KeyL, func(a *App) { a.openGitLog() }},
 		{"git.stash", "Git: Stash Changes…", "", "", 0, 0, func(a *App) { a.beginStash() }},
 		{"history.file", "Show File History", "", "", 0, 0, func(a *App) { a.showActiveFileHistory() }},

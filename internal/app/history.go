@@ -143,6 +143,9 @@ func (a *App) gitChangesHeader(c *ui.Context) {
 		}
 	}
 	a.gitSectionHeader(c, locales.MsgChanges(), count, &a.git.changesClosed, func() {
+		if glyphButton(c, icReviewPR, commandLabel("git.reviewPullRequest"), commandLabel("git.reviewPullRequest"), false, a.git.root == "").Clicked() {
+			a.openPullRequestReview()
+		}
 		a.branchDiffModePicker(c)
 		if a.git.branchDiffMode == compareBaseMode {
 			return

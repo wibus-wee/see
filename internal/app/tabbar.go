@@ -217,7 +217,7 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 
 func (a *App) diffJumpBar(c *ui.Context, g *group) {
 	v := g.diffs[g.active]
-	if v == nil {
+	if v == nil || v.review != nil {
 		return
 	}
 	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(5).AlignItems(ui.Center).Background(colors(c).Editor).
