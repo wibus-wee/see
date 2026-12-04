@@ -143,6 +143,7 @@ type settingsState struct {
 	languageChoiceSet   bool
 	terminalIcons       map[string]*ui.Bitmap
 	betaDrafts          map[string]*string
+	motionDir           settingsNavigationDirection
 }
 
 func (s *settingsState) sectionPane() string {
@@ -155,7 +156,9 @@ func (s *settingsState) goBack() {
 		return
 	}
 	s.forward = append(s.forward, s.pane)
-	s.pane, s.back = s.back[len(s.back)-1], s.back[:len(s.back)-1]
+	target := s.back[len(s.back)-1]
+	s.motionDir = -settingsEnterForward
+	s.pane, s.back = target, s.back[:len(s.back)-1]
 	s.fontOpen = false
 }
 
@@ -165,6 +168,7 @@ func (a *App) settingsGo(pane string) {
 		return
 	}
 	s.fontOpen = false
+	s.motionDir = a.settingsDirectionFor(s.pane, pane, false)
 	s.back = append(s.back, s.pane)
 	s.forward = nil
 	s.pane = pane
@@ -470,17 +474,49 @@ func (a *App) settingsStep(q string, up bool) {
 	a.settingsGo(ids[i])
 }
 
+// sidebarPillIdent is the one identity the settings sidebar's selection
+// pill carries from row to row, so that the element appearing in the row
+// chosen now comes from where the pill was rather than growing out of
+// nothing, as SwiftUI's matchedGeometryEffect and System Settings' sliding
+// selection do.
+type sidebarPillIdent struct{}
+
+// sidebarPillTransition moves the pill, its size included, with a spring
+// that goes a little past where it lands, and fades the copy it leaves
+// behind so that a quick change of rows shows one pill moving rather than
+// two. Colors animate no part of it: the row's hover and press tints
+// follow the pointer at once, and the pill keeps one color, so nothing of
+// the sidebar shows the color-crossfade look a transitioned row background
+// has. Reduced motion shows the pill where it goes at once.
+var sidebarPillTransition = ui.ElementTransition{
+	Animation: &ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.08}},
+	Match:     sidebarPillIdent{},
+	Exit:      &ui.Motion{Opacity: 0},
+}
+
+// sidebarPill is the one rounded pill standing for the sidebar's
+// selection: absolute in its row so that it takes no room, behind the
+// row's content as the first child, and deaf to the pointer so that the
+// row keeps its clicks.
+func sidebarPill(c *ui.Context) {
+	ui.Box(c).Absolute().Fill().Radius(7).Background(theme.Of(c).SelectedRow).IgnoreInput(true).Transition(sidebarPillTransition)
+}
+
 func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element {
-	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Selected(chosen).
-		Transition(ui.ElementTransition{Colors: true, Duration: 90 * time.Millisecond})
+	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Role(ui.RoleRow).AccessSelected(chosen)
 	switch {
 	case chosen:
-		row.Background(theme.Of(c).SelectedRow)
+		// The selection is the pill's: the row itself stays untinted.
 	case row.Pressed():
 		row.Background(theme.Of(c).Pill.Mix(theme.Of(c).Text, 0.08))
 	case row.Hovered():
 		row.Background(theme.Of(c).Pill)
 	}
+	row.Children(func() {
+		if chosen {
+			sidebarPill(c)
+		}
+	})
 	row.OnClick(fn)
 	return row
 }
@@ -526,22 +562,19 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 			title = locales.MsgWhatIsSearched()
 		}
 		ui.Text(c, title).FontSize(16).Bold().SingleLine().Grow(1).Shrink(1).Ellipsis("…")
-		if len(s.back)+len(s.forward) > 0 {
-			back := iconButtonWithState(c, icBack, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
-			back.OnClick(s.goBack)
-			fwd := iconButtonWithState(c, icForward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
-			fwd.OnClick(func() {
-				s.back = append(s.back, s.pane)
-				s.pane, s.forward = s.forward[len(s.forward)-1], s.forward[:len(s.forward)-1]
-				s.fontOpen = false
-			})
-		}
+		back := iconButtonWithState(c, icBack, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
+		back.OnClick(s.goBack)
+		fwd := iconButtonWithState(c, icForward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
+		fwd.OnClick(func() {
+			s.back = append(s.back, s.pane)
+			target := s.forward[len(s.forward)-1]
+			s.motionDir = a.settingsDirectionFor(s.pane, target, false)
+			s.pane, s.forward = target, s.forward[:len(s.forward)-1]
+			s.fontOpen = false
+		})
 	})
-	enter := ui.Motion{Opacity: 0.5}
-	if s.pane == "search/scope" {
-		enter.X = 18
-	}
-	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Transition(ui.ElementTransition{Colors: true, Enter: &enter, Duration: 150 * time.Millisecond}).Children(func() {
+	enter := ui.Motion{Opacity: 0.5, X: 24 * float32(s.motionDir)}
+	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Transition(ui.ElementTransition{Colors: true, Enter: &enter, Duration: 180 * time.Millisecond}).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, 16, 20, 16).Gap(10).Children(func() {
 			switch s.pane {
 			case "wakatime":
