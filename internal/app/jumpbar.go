@@ -270,11 +270,25 @@ func (a *App) jumpSymbolPickerCrumb(c *ui.Context, g *group, key any, label stri
 		}
 	}
 	if g.jumpSymbols {
-		popover := ui.Popover(c, anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(c, g) })
+		viewport := c.Root().Bounds()
+		popoverRoom := jumpSymbolPopoverRoom(viewport, anchor.Bounds())
+		popover := ui.Popover(c, anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(c, g, popoverRoom) })
 		if popover.Dismissed() {
 			a.closeJumpSymbolPicker(g, true)
 		}
 	}
+}
+
+func jumpSymbolPopoverRoom(viewport, anchor ui.Rect) float32 {
+	if viewport.H <= 0 {
+		return 0
+	}
+	if anchor.H <= 0 {
+		return max(0, viewport.H/2-4)
+	}
+	above := max(0, anchor.Y-viewport.Y)
+	below := max(0, viewport.Y+viewport.H-anchor.Y-anchor.H)
+	return max(0, max(above, below)-4)
 }
 
 func (a *App) openJumpSymbolPicker(g *group) {
@@ -351,7 +365,7 @@ func (a *App) chooseJumpSymbol(g *group, index int) {
 	}
 }
 
-func (a *App) jumpSymbolPicker(c *ui.Context, g *group) {
+func (a *App) jumpSymbolPicker(c *ui.Context, g *group, maxHeight float32) {
 	matches := a.jumpSymbolMatches(g.jumpSymbolFilter)
 	if g.jumpSymbolListQuery != g.jumpSymbolFilter {
 		g.jumpSymbolList = ui.ListState{}
@@ -375,21 +389,21 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group) {
 		g.jumpSymbolList.ScrollIntoView(selected)
 		g.jumpSymbolListSelection = g.jumpSymbolSelection
 	}
-	ui.Column(c).Width(460).Padding(8).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Width(460).MaxHeight(maxHeight).Padding(8).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
 			ui.Text(c, filepath.Base(a.outline.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
 			ui.Box(c).Grow(1)
 			ui.Text(c, fmt.Sprint(len(a.outline.symbols))).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
 		})
-		ui.TextInput(c, &g.jumpSymbolFilter).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth().AutoFocus().
+		ui.TextInput(c, &g.jumpSymbolFilter).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth().Shrink(0).AutoFocus().
 			OnSubmit(func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) })
 		if len(matches) == 0 {
 			ui.Text(c, outlineText("noMatchingSymbols")).TextColor(colors(c).Muted).FontSize(12).Padding(6, 10).FillWidth()
 			return
 		}
 		listHeight := min(float32(len(matches))*36, 440)
-		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).FillWidth().Height(listHeight).MaxHeight(440).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
+		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).FillWidth().Height(listHeight).MaxHeight(440).Shrink(1).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
 			c := item.Context
 			i := matches[item.Index]
 			s := a.outline.symbols[i]

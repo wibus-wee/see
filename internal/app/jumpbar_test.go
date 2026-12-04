@@ -280,19 +280,25 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	if lateIndex < fillerCount {
 		t.Fatalf("retryDir index=%d, want at least %d", lateIndex, fillerCount)
 	}
-	h.a.moveJumpSymbolSelection(g, lateIndex)
-	h.tt.Frame()
-	first, last := g.jumpSymbolList.Visible()
+	for _, target := range []int{1, len(symbols) / 2, lateIndex} {
+		for g.jumpSymbolSelection < target {
+			h.tt.Key(0, ui.KeyDown)
+		}
+		h.tt.Frame()
+		first, last := g.jumpSymbolList.Visible()
+		symbol := h.a.outline.symbols[target]
+		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
+		rect := assertRowBounds(label)
+		if target < first || target > last {
+			t.Fatalf("selected row %d is outside visible range %d..%d: rect=%+v", target, first, last, rect)
+		}
+	}
 	late := h.a.outline.symbols[lateIndex]
 	lateLabel := fmt.Sprintf("%s, line %d", late.Name, late.Position.Line+1)
-	lateRect, found := h.tt.Find(lateLabel)
-	if first == 0 || last < lateIndex || !found || lateRect.W <= 0 || lateRect.H <= 0 {
-		t.Fatalf("late row did not scroll into view: visible=%d..%d rect=%+v", first, last, lateRect)
-	}
 	h.tt.Type("retryDir")
 	h.tt.Frame()
-	first, last = g.jumpSymbolList.Visible()
-	lateRect = assertRowBounds(lateLabel)
+	first, last := g.jumpSymbolList.Visible()
+	lateRect := assertRowBounds(lateLabel)
 	if first != 0 || last != 0 {
 		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v", first, last, lateRect)
 	}
