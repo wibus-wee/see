@@ -1,4 +1,5 @@
 {
+  "wakaTimeRetry": "时间统计失败。请检查 API 密钥和网络连接，然后保存以重试。",
   "wakaTimeKey": "WakaTime API 密钥",
   "wakaTimeHint": "仅统计受信任工作区的时间。清空密钥并保存即可停用。",
   "wakaTimeSaveFailed": "无法保存 API 密钥。请检查配置目录的权限。",

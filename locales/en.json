@@ -1,4 +1,5 @@
 {
+  "wakaTimeRetry": "Tracking failed. Check the API key and network connection, then save to retry.",
   "wakaTimeKey": "WakaTime API key",
   "wakaTimeHint": "Tracks time in trusted workspaces. Save an empty key to disable.",
   "wakaTimeSaveFailed": "Could not save the API key. Check your configuration directory permissions.",

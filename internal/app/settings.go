@@ -640,6 +640,8 @@ func (a *App) generalPane(c *ui.Context) {
 			hint := locales.WakaTimeHint()
 			if s.wakaSaveFailed {
 				hint = locales.WakaTimeSaveFailed()
+			} else if a.wakaTime.err() != nil {
+				hint = locales.WakaTimeRetry()
 			}
 			labeled(c, locales.WakaTimeKey(), hint)
 			ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)

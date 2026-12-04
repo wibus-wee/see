@@ -34,6 +34,16 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
+// in the language the app shows.
+func WakaTimeRetry() string { return In(i18n.Locale()).WakaTimeRetry() }
+
+// WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
+// in the language of msgs.
+func (msgs Messages) WakaTimeRetry() string {
+	return Catalog.Format(msgs.locale, "wakaTimeRetry", nil)
+}
+
 // WakaTimeKey says "WakaTime API key"
 // in the language the app shows.
 func WakaTimeKey() string { return In(i18n.Locale()).WakaTimeKey() }
