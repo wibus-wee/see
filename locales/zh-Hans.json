@@ -487,6 +487,7 @@
   "copy": "复制",
   "installHint": "也可以自行安装，然后重试。",
   "editor": "编辑器",
+  "toolbarMoreActions": "更多工具栏操作",
   "terminal": "终端",
   "shortcuts": "快捷键",
   "advanced": "高级",

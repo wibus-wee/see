@@ -150,8 +150,11 @@ func (a *App) view(c *ui.Context) {
 		target = 0
 	}
 	progress := min(max(root.AnimateTo("sidebar", target, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}}), 0), 1)
+	windowWidth, _ := c.Size()
+	sidebarLimit := max(0, windowWidth-c.TitleBar().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
+	shownWidth := min(a.visibleSidebarWidth(), sidebarLimit) * progress
 	root.Children(func() {
-		a.toolbar(c, progress, vibrant)
+		a.toolbar(c, shownWidth, vibrant)
 		if a.confirm != nil && a.confirm.inWindow {
 			q := a.confirm
 			a.banner(c, colors(c).WarnBg, q.message, q.actions)
@@ -161,13 +164,14 @@ func (a *App) view(c *ui.Context) {
 				a.editorArea(c)
 				return
 			}
-			shownWidth := a.visibleSidebarWidth() * progress
-			if ui.Split(c, &shownWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
+			resizedWidth := shownWidth
+			if ui.Split(c, &resizedWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
+				resizedWidth = min(resizedWidth, sidebarLimit)
 				if a.navigator == navGit {
-					shownWidth = max(shownWidth, gitSidebarMinimumWidth)
+					resizedWidth = max(resizedWidth, gitSidebarMinimumWidth)
 				}
 				// Changed holds for every frame of a drag: save once it stops.
-				a.sidebarW = shownWidth
+				a.sidebarW = resizedWidth
 				a.cfg.SidebarWidth = a.sidebarW
 				a.saveConfigSoon()
 			}
