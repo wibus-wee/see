@@ -20,12 +20,15 @@ func (c *Config) WakaTimeKey() string {
 }
 
 func (c *Config) SetWakaTimeKey(key string) error {
+	key = strings.TrimSpace(key)
 	if c.path == "" {
+		if key == "" {
+			return nil
+		}
 		return errors.New("no user configuration path")
 	}
 	dir := filepath.Dir(c.path)
 	path := filepath.Join(dir, "wakatime.key")
-	key = strings.TrimSpace(key)
 	if key == "" {
 		err := os.Remove(path)
 		if os.IsNotExist(err) {

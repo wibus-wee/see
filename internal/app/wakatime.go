@@ -10,6 +10,7 @@ import (
 // All project windows share one integration. Settings changes and activity are
 // delivered on the UI thread; the tracker owns its asynchronous CLI work.
 type wakaTimeIntegration struct {
+	revision      uint64
 	editorVersion string
 	tracker       interface {
 		Record(path string, review, write bool)
@@ -22,6 +23,7 @@ func (w *wakaTimeIntegration) configure(key string) {
 	if w == nil {
 		return
 	}
+	w.revision++
 	if w.tracker != nil {
 		w.tracker.Close()
 		w.tracker = nil

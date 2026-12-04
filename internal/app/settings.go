@@ -62,6 +62,7 @@ var settingsPanes = []settingsPane{
 
 // settingsState is the settings window's own state.
 type settingsState struct {
+	wakaRevision               uint64
 	wakaDraft                  string
 	wakaLoaded, wakaSaveFailed bool
 
@@ -633,7 +634,11 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 		},
 		func() {
-			if !s.wakaLoaded {
+			if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
+				if a.wakaTime != nil {
+					s.wakaRevision = a.wakaTime.revision
+				}
+				s.wakaSaveFailed = false
 				s.wakaDraft = a.cfg.WakaTimeKey()
 				s.wakaLoaded = true
 			}
@@ -1501,7 +1506,12 @@ func (a *App) advancedPane(c *ui.Context) {
 		func() {
 			labeled(c, locales.MsgResetSettings(), locales.MsgResetAllSettingsToTheirDefaults())
 			if ui.Button(c, locales.MsgReset()).Clicked() {
-				// reset fields
+				if err := a.cfg.SetWakaTimeKey(""); err != nil {
+					a.fail(locales.WakaTimeSaveFailed())
+					return
+				}
+				a.wakaTime.configure("")
+				a.settings.wakaLoaded = false
 				def := config.Load("")
 				def.SetPath(a.cfg.Path())
 				def.SavedFindQueries = a.cfg.SavedFindQueries

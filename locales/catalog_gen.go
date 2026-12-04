@@ -54,11 +54,11 @@ func (msgs Messages) WakaTimeKey() string {
 	return Catalog.Format(msgs.locale, "wakaTimeKey", nil)
 }
 
-// WakaTimeHint says "Tracks time in trusted workspaces. Save an empty key to disable."
+// WakaTimeHint says "Save a key to download the CLI and report file activity in trusted workspaces. Clear and save to stop."
 // in the language the app shows.
 func WakaTimeHint() string { return In(i18n.Locale()).WakaTimeHint() }
 
-// WakaTimeHint says "Tracks time in trusted workspaces. Save an empty key to disable."
+// WakaTimeHint says "Save a key to download the CLI and report file activity in trusted workspaces. Clear and save to stop."
 // in the language of msgs.
 func (msgs Messages) WakaTimeHint() string {
 	return Catalog.Format(msgs.locale, "wakaTimeHint", nil)
