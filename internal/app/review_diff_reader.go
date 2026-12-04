@@ -59,11 +59,15 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 	if edTheme == nil {
 		edTheme = editor.DefaultTheme(c.Theme())
 	}
+	font := a.cfg.FontFamily
+	if font == "" {
+		font = "monospace"
+	}
 	for _, f := range files[start:end] {
 		lang := editor.LanguageFor(f.path)
 		folded := "\x00fold:" + f.path
-		ui.Column(c.Key(f.path)).FillWidth().Children(func() {
-			ui.Row(c).FillWidth().Background(colors(c).Toolbar).Border(1, colors(c).Hairline).AlignItems(ui.Center).Padding(5, 8).Gap(8).Children(func() {
+		ui.Column(c.Key(f.path)).FillWidth().Border(1, colors(c).Hairline).Children(func() {
+			ui.Row(c).FillWidth().Background(colors(c).Toolbar).AlignItems(ui.Center).Padding(9, 12).Gap(8).Children(func() {
 				disclosure := "▾"
 				if v.expanded[folded] {
 					disclosure = "▸"
@@ -78,7 +82,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				if f.OldName != "" && f.NewName != "" && f.OldName != f.NewName {
 					name = f.OldName + " → " + f.NewName
 				}
-				title := ui.Text(c, name).Bold().Grow(1)
+				title := ui.Text(c, name).Font(font).FontSize(14).Bold().Grow(1).MinWidth(0).Tooltip(name)
 				adds, dels := 0, 0
 				for _, h := range f.Hunks {
 					for _, line := range h.Lines {
@@ -124,7 +128,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				if shown >= limit {
 					break
 				}
-				ui.Text(c, fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Font("monospace").FontSize(11).TextColor(colors(c).Muted)
+				ui.Text(c, fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Font(font).FontSize(12).FillWidth().Padding(7, 12).Background(colors(c).Card).TextColor(colors(c).Muted)
 				old, newLine := h.OldStart, h.NewStart
 				for _, s := range h.Lines {
 					if s == "" || s[0] == '\\' {
@@ -145,7 +149,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 					if s[0] != '-' {
 						newLine++
 					}
-					row := ui.Row(c).FillWidth().Gap(7).Tooltip(s)
+					row := ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Padding(0, 6).Tooltip(s)
 					switch s[0] {
 					case '-':
 						row.Background(colors(c).Err.Alpha(.10))
@@ -163,12 +167,13 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 						v.selected = f.path
 						v.anchor = k
 					}).Children(func() {
-						ui.Text(c, fmt.Sprintf("%5d %c", k.Line, s[0])).Font("monospace").FontSize(11).TextColor(colors(c).Muted)
+						ui.Text(c, fmt.Sprintf("%5d", k.Line)).Font(font).Width(44).Shrink(0).FontSize(12).TextColor(colors(c).Muted)
+						ui.Text(c, string(s[0])).Width(18).Shrink(0).Font(font).FontSize(13).TextColor(colors(c).Muted)
 						source := strings.ReplaceAll(s[1:], "\t", "    ")
 						if len(source) > 4096 {
-							ui.Text(c, source).Font("monospace").FontSize(12).SingleLine().Ellipsis("…").Grow(1)
+							ui.Text(c, source).Font(font).FontSize(13).SingleLine().Ellipsis("…").Grow(1)
 						} else {
-							ui.RichText(c, stickySpans(source, lang, edTheme)...).Font("monospace").FontSize(12).Grow(1).SingleLine().Ellipsis("…")
+							ui.RichText(c, stickySpans(source, lang, edTheme)...).Font(font).FontSize(13).Grow(1).SingleLine().Ellipsis("…")
 						}
 					})
 					for _, t := range threads[k] {
@@ -176,7 +181,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 						matched[t.ID] = true
 					}
 					for _, body := range drafts[k] {
-						ui.Text(c, prText("prDiffDraft")+" · "+body).Padding(4, 12)
+						ui.Text(c, prText("prDiffDraft")+" · "+body).Padding(6, 12, 6, 68)
 					}
 				}
 			}
@@ -202,7 +207,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 	}
 }
 func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Thread) {
-	ui.Column(c.Key(t.ID)).FillWidth().Padding(5, 12).Background(colors(c).Card).Children(func() {
+	ui.Column(c.Key(t.ID)).FillWidth().Padding(9, 14, 9, 68).Gap(6).Background(colors(c).Card).Children(func() {
 		label := prText("prDiffThread")
 		if t.IsOutdated {
 			label += " · " + prText("prDiffOutdated")
@@ -210,13 +215,13 @@ func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Threa
 		if t.IsResolved {
 			label += " · " + prText("prDiffResolved")
 		}
-		header := ui.ButtonBase(c).FillWidth().Height(26).Gap(6).Padding(0, 5).AlignItems(ui.Center).Border(1, colors(c).Hairline).Radius(4).Label(label).Children(func() {
+		header := ui.ButtonBase(c).FillWidth().MaxWidth(700).Height(30).Gap(8).Padding(0, 5).AlignItems(ui.Center).Border(1, colors(c).Hairline).Radius(4).Label(label).Children(func() {
 			glyph := "▸"
 			if v.expanded[t.ID] {
 				glyph = "▾"
 			}
 			ui.Text(c, glyph).FontSize(11).TextColor(colors(c).Muted)
-			if len(t.Comments) > 0 {
+			if len(t.Comments) > 0 && !v.expanded[t.ID] {
 				m := t.Comments[0]
 				a.personAvatar(c, m.Author.Login, "", 16)
 				ui.Text(c, m.Author.Login).FontSize(12).Bold()
@@ -252,8 +257,8 @@ func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Threa
 			ui.Text(c, strings.Join(lines[max(0, len(lines)-8):], "\n")).Font("monospace").FontSize(12)
 		}
 		for _, m := range t.Comments {
-			ui.Row(c).Gap(5).Children(func() { a.personAvatar(c, m.Author.Login, "", 16); ui.Text(c, m.Author.Login).Bold() })
-			ui.Text(c, m.Body)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.personAvatar(c, m.Author.Login, "", 16); ui.Text(c, m.Author.Login).Bold() })
+			ui.Text(c, m.Body).FontSize(14).MaxWidth(680).Padding(0, 0, 6, 24)
 		}
 		act := "prDiffResolve"
 		if t.IsResolved {

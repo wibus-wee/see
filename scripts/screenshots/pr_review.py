@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Capture a native PR review with a local-only GitHub fixture. Run from repo root:
-python3 scripts/screenshots/pr_review.py /tmp/pr-review-shots
+python3 scripts/screenshots/pr_review.py /tmp/pr-review-shots [window-width]
 """
 import json
 import os
@@ -56,7 +56,18 @@ def fixture(args):
     raise SystemExit(1)
 
 
-def capture(out):
+def wait_for_node(client, label):
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        nodes = client.rpc('tree')['nodes']
+        matches = [node for node in nodes if node.get('label') == label]
+        if len(matches) == 1:
+            return matches[0]
+        time.sleep(.15)
+    raise RuntimeError(f'Expected one accessibility node named {label!r}')
+
+
+def capture(out, width=1200):
     from shots import Automation, config_dir, git, palette, write_config
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
@@ -77,7 +88,7 @@ def capture(out):
             path.write_text(prefix + '\n' * padding + declaration + '\n' + '\n'.join(lines) + '\n}\n')
         git(root, 'add', '.')
         git(root, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Stop pipeline workers on cancellation')
-        write_config(tmp, root, dict(appearance='dark', session=dict(windowWidth=1200,windowHeight=760)))
+        write_config(tmp, root, dict(appearance='dark', session=dict(windowWidth=width,windowHeight=760)))
         cfg = Path(config_dir(tmp))/'config.json'
         cfg.write_text(json.dumps(dict(json.loads(cfg.read_text()), language='en')))
         shutil.copy2(__file__, home/'bin/gh')
@@ -86,14 +97,22 @@ def capture(out):
         try:
             c=Automation(tmp+'/sock'); deadline=time.monotonic()+20
             while not c.windows() and time.monotonic()<deadline: time.sleep(.2)
-            time.sleep(1);c.key('CmdOrCtrl+B');c.idle();palette(c,'Git: Review Pull Request');time.sleep(2);c.idle();c.capture(str(out/'main.png'))
-            c.click(*THREAD_CENTER);c.idle();c.capture(str(out/'detail.png'))
+            c.idle()
+            c.key('CmdOrCtrl+B')
+            c.idle()
+            palette(c, 'Git: Review Pull Request')
+            discussion = wait_for_node(c, 'Discussion')
+            c.idle()
+            c.capture(str(out/'main.png'))
+            c.rpc('act', {'id': discussion['id'], 'action': 'press'})
+            wait_for_node(c, 'Resolve')
+            c.idle()
+            c.capture(str(out/'detail.png'))
         finally:
             p.terminate();p.wait()
 
 
-THREAD_CENTER = (934, 353)
 if __name__ == '__main__':
     if Path(sys.argv[0]).name=='gh':
         result=fixture(sys.argv[1:]); print(result if isinstance(result,str) else json.dumps(result))
-    else: capture(Path(sys.argv[1]))
+    else: capture(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 1200)

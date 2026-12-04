@@ -217,7 +217,7 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 
 func (a *App) diffJumpBar(c *ui.Context, g *group) {
 	v := g.diffs[g.active]
-	if v == nil {
+	if v == nil || v.review != nil {
 		return
 	}
 	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(5).AlignItems(ui.Center).Background(colors(c).Editor).
@@ -239,7 +239,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			symbolIcon(c, icGit, 12, colors(c).Muted)
 			ui.Text(c, branchDiffText("gitSince")+" "+v.branch.baseName).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			label = ""
-		} else if v.log != nil || v.review != nil {
+		} else if v.log != nil {
 			symbolIcon(c, icGit, 12, colors(c).Muted)
 			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			label = ""
@@ -256,7 +256,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			ui.Text(c, label).FontSize(12).TextColor(colors(c).Muted).SingleLine()
 		}
 		ui.Box(c).Grow(1)
-		if v.review == nil && (v.commit == nil || len(v.commit.files) > 0) {
+		if v.commit == nil || len(v.commit.files) > 0 {
 			label, tip := diffWhitespaceText("msgWhitespaceChanges"), diffWhitespaceText("msgHideWhitespaceChanges")
 			if a.cfg.HideWhitespaceChanges {
 				tip = diffWhitespaceText("msgShowWhitespaceChanges")
