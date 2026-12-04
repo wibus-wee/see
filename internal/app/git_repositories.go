@@ -17,11 +17,14 @@ var (
 	icGitTag     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="0.8"/></svg>`))
 	icGitRemote  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>`))
 	icGitCurrent = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg>`))
+	// icWorktree is stacked checkouts, as git worktree add makes them.
+	icWorktree = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="7" rx="2"/><path d="M6 14h12M6 17.5h9"/><path d="M10.5 21h3"/></svg>`))
 )
 
 type repositoryNavigator struct {
 	page                                                  int
 	rootClosed, branchesClosed, tagsClosed, remotesClosed bool
+	worktreesClosed                                       bool
 	closedRemotes                                         map[string]bool
 	tag                                                   *gitTagDialog
 }
@@ -127,6 +130,7 @@ func (a *App) gitRepositories(c *ui.Context) {
 					repoEmpty(c.Key("no-tags"), 2, locales.GitNoTags())
 				}
 			}
+			a.gitWorktreesNavigator(c)
 			repoDisclosure(c.Key("remotes"), 1, locales.GitRepositoryRemotes(), icGitRemote, v.remotesClosed,
 				func() { v.remotesClosed = !v.remotesClosed }, nil)
 			if !v.remotesClosed {
@@ -247,6 +251,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
 	a.git.resolvingPath, a.jumpDate = "", jumpToDate{}
 	a.git.root = root
+	a.resetGitWorktrees()
 	for _, d := range a.docs {
 		if d != nil {
 			a.clearGitBase(d)
@@ -269,6 +274,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.repositoryView.tag = nil
 	a.deleteConfirm = nil
 	a.git.history = gitHistory{all: history.all, seq: history.seq + 1, list: history.list, stale: true}
+	a.reconcileGitWorkingCopies()
 	if root != "" {
 		a.refreshGit()
 	}

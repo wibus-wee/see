@@ -12942,6 +12942,16 @@ func (msgs Messages) GitRepositoryTags() string {
 	return Catalog.Format(msgs.locale, "gitRepositoryTags", nil)
 }
 
+// GitRepositoryWorktrees says "Worktrees"
+// in the language the app shows.
+func GitRepositoryWorktrees() string { return In(i18n.Locale()).GitRepositoryWorktrees() }
+
+// GitRepositoryWorktrees says "Worktrees"
+// in the language of msgs.
+func (msgs Messages) GitRepositoryWorktrees() string {
+	return Catalog.Format(msgs.locale, "gitRepositoryWorktrees", nil)
+}
+
 // GitRepositoryRemotes says "Remotes"
 // in the language the app shows.
 func GitRepositoryRemotes() string { return In(i18n.Locale()).GitRepositoryRemotes() }
@@ -12970,6 +12980,146 @@ func GitNoTags() string { return In(i18n.Locale()).GitNoTags() }
 // in the language of msgs.
 func (msgs Messages) GitNoTags() string {
 	return Catalog.Format(msgs.locale, "gitNoTags", nil)
+}
+
+// GitNoWorktrees says "No worktrees"
+// in the language the app shows.
+func GitNoWorktrees() string { return In(i18n.Locale()).GitNoWorktrees() }
+
+// GitNoWorktrees says "No worktrees"
+// in the language of msgs.
+func (msgs Messages) GitNoWorktrees() string {
+	return Catalog.Format(msgs.locale, "gitNoWorktrees", nil)
+}
+
+// GitScanningWorktrees says "Reading worktrees…"
+// in the language the app shows.
+func GitScanningWorktrees() string { return In(i18n.Locale()).GitScanningWorktrees() }
+
+// GitScanningWorktrees says "Reading worktrees…"
+// in the language of msgs.
+func (msgs Messages) GitScanningWorktrees() string {
+	return Catalog.Format(msgs.locale, "gitScanningWorktrees", nil)
+}
+
+// GitWorktreeLocked says "Locked"
+// in the language the app shows.
+func GitWorktreeLocked() string { return In(i18n.Locale()).GitWorktreeLocked() }
+
+// GitWorktreeLocked says "Locked"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeLocked() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeLocked", nil)
+}
+
+// GitWorktreePrunable says "Missing"
+// in the language the app shows.
+func GitWorktreePrunable() string { return In(i18n.Locale()).GitWorktreePrunable() }
+
+// GitWorktreePrunable says "Missing"
+// in the language of msgs.
+func (msgs Messages) GitWorktreePrunable() string {
+	return Catalog.Format(msgs.locale, "gitWorktreePrunable", nil)
+}
+
+// GitWorktreeOpen says "Open Worktree"
+// in the language the app shows.
+func GitWorktreeOpen() string { return In(i18n.Locale()).GitWorktreeOpen() }
+
+// GitWorktreeOpen says "Open Worktree"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeOpen() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeOpen", nil)
+}
+
+// GitRefreshingChanges says "Reading changes…"
+// in the language the app shows.
+func GitRefreshingChanges() string { return In(i18n.Locale()).GitRefreshingChanges() }
+
+// GitRefreshingChanges says "Reading changes…"
+// in the language of msgs.
+func (msgs Messages) GitRefreshingChanges() string {
+	return Catalog.Format(msgs.locale, "gitRefreshingChanges", nil)
+}
+
+// GitWorktreeRemove says "Remove Worktree"
+// in the language the app shows.
+func GitWorktreeRemove() string { return In(i18n.Locale()).GitWorktreeRemove() }
+
+// GitWorktreeRemove says "Remove Worktree"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemove() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemove", nil)
+}
+
+// GitWorktreeRemoveQuestion says "Remove worktree “{worktree}”? Its folder is deleted; its branch stays."
+// in the language the app shows.
+func GitWorktreeRemoveQuestion(worktree string) string {
+	return In(i18n.Locale()).GitWorktreeRemoveQuestion(worktree)
+}
+
+// GitWorktreeRemoveQuestion says "Remove worktree “{worktree}”? Its folder is deleted; its branch stays."
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoveQuestion(worktree string) string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoveQuestion", map[string]any{"worktree": worktree})
+}
+
+// GitWorktreeRemoveMissingQuestion says "Forget worktree “{worktree}”? Its folder is already gone; its branch stays."
+// in the language the app shows.
+func GitWorktreeRemoveMissingQuestion(worktree string) string {
+	return In(i18n.Locale()).GitWorktreeRemoveMissingQuestion(worktree)
+}
+
+// GitWorktreeRemoveMissingQuestion says "Forget worktree “{worktree}”? Its folder is already gone; its branch stays."
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoveMissingQuestion(worktree string) string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoveMissingQuestion", map[string]any{"worktree": worktree})
+}
+
+// GitWorktreeRemoveDirtyQuestion says "“{worktree}” has modified or untracked files. Remove it and delete those files? Its branch stays."
+// in the language the app shows.
+func GitWorktreeRemoveDirtyQuestion(worktree string) string {
+	return In(i18n.Locale()).GitWorktreeRemoveDirtyQuestion(worktree)
+}
+
+// GitWorktreeRemoveDirtyQuestion says "“{worktree}” has modified or untracked files. Remove it and delete those files? Its branch stays."
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoveDirtyQuestion(worktree string) string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoveDirtyQuestion", map[string]any{"worktree": worktree})
+}
+
+// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Its branch stays."
+// in the language the app shows.
+func GitWorktreeRemoveLockedQuestion(worktree string) string {
+	return In(i18n.Locale()).GitWorktreeRemoveLockedQuestion(worktree)
+}
+
+// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Its branch stays."
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoveLockedQuestion(worktree string) string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoveLockedQuestion", map[string]any{"worktree": worktree})
+}
+
+// GitWorktreeRemoveAnyway says "Remove Anyway"
+// in the language the app shows.
+func GitWorktreeRemoveAnyway() string { return In(i18n.Locale()).GitWorktreeRemoveAnyway() }
+
+// GitWorktreeRemoveAnyway says "Remove Anyway"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoveAnyway() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoveAnyway", nil)
+}
+
+// GitWorktreeRemoved says "Removed worktree {worktree}."
+// in the language the app shows.
+func GitWorktreeRemoved(worktree string) string {
+	return In(i18n.Locale()).GitWorktreeRemoved(worktree)
+}
+
+// GitWorktreeRemoved says "Removed worktree {worktree}."
+// in the language of msgs.
+func (msgs Messages) GitWorktreeRemoved(worktree string) string {
+	return Catalog.Format(msgs.locale, "gitWorktreeRemoved", map[string]any{"worktree": worktree})
 }
 
 // GitNoRemotes says "No remotes"

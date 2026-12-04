@@ -8,6 +8,8 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 - Review GitHub pull requests in See: navigate changed files, read conversations next to the code, and draft and submit reviews. — by [@wibus-wee](https://github.com/wibus-wee) in [#201](https://github.com/wibus-wee/see/pull/201), [#202](https://github.com/wibus-wee/see/pull/202), and [#205](https://github.com/wibus-wee/see/pull/205)
 - Opt in to time tracking for coding and code review from Settings → WakaTime. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208)
+- List the selected repository's Git worktrees under **Worktrees** on the Repositories page, with each checkout's branch, detached commit, lock, and missing state; open one in a window of its own, copy its path, reveal the folder, or remove it while keeping its branch. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#197](https://github.com/wibus-wee/see/pull/197)
+- Show each worktree's changes in **Working Copy → Changes** beside the repository's own, folded until opened, with its own staging, commit and discard, instead of opening the worktree as another project. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#197](https://github.com/wibus-wee/see/pull/197)
 
 ### Changed
 

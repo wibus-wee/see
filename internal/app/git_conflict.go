@@ -33,7 +33,7 @@ func gitConflictText(key string) string {
 func conflictTab(path string) string { return diffTabPrefix + "conflict:" + path }
 
 func (a *App) gitConflictTabKey(root, path string) string {
-	if a.cfg.GitAutoDiscover && a.git.workingCopies[root] != nil && root != a.git.root {
+	if a.workingCopyAt(root) != nil && !sameDirectory(root, a.git.root) {
 		return conflictTab(root + "\x00" + path)
 	}
 	return conflictTab(path)
@@ -106,13 +106,13 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 		return
 	}
 	*m = gitConflictView{loading: true}
-	workingCopy := a.git.workingCopies[root]
+	workingCopy := a.workingCopyAt(root)
 	ctx, gen, scopeSeq, name := a.wsCtx, a.gen, a.git.scopeSeq, v.name
 	go func() {
 		file, err := git.LoadConflict(ctx, root, name)
 		a.post.Post(func() {
 			if a.gen != gen || root == a.git.root && a.git.scopeSeq != scopeSeq ||
-				root != a.git.root && (workingCopy == nil || a.git.workingCopies[root] != workingCopy) {
+				root != a.git.root && (workingCopy == nil || a.workingCopyAt(root) != workingCopy) {
 				return
 			}
 			m.loading, m.file, m.err = false, file, err
@@ -172,7 +172,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 	if root == "" {
 		root = a.git.root
 	}
-	workingCopy := a.git.workingCopies[root]
+	workingCopy := a.workingCopyAt(root)
 	groupScoped := workingCopy != nil
 	busy := a.git.busy
 	if groupScoped {
@@ -205,7 +205,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 	go func() {
 		err := file.Resolve(ctx, choices)
 		a.post.Post(func() {
-			if a.gen != gen || groupScoped && a.git.workingCopies[root] != workingCopy ||
+			if a.gen != gen || groupScoped && a.workingCopyAt(root) != workingCopy ||
 				!groupScoped && (a.git.scopeSeq != scopeSeq || a.git.root != root) {
 				return
 			}
@@ -313,7 +313,7 @@ func (a *App) gitConflictToolbar(c *ui.Context, v *gitDiffTab, openFile func()) 
 	m := v.conflict
 	root := a.gitDiffRoot(v)
 	busy := a.git.busy
-	if workingCopy := a.git.workingCopies[root]; workingCopy != nil {
+	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
 		busy = workingCopy.busy || root == a.git.root && a.git.busy
 	}
 	ui.Row(c).FillWidth().Height(34).Shrink(0).Padding(0, 8).Gap(5).AlignItems(ui.Center).

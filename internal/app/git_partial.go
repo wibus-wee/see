@@ -186,7 +186,7 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 	if root == "" {
 		root = a.git.root
 	}
-	workingCopy := a.git.workingCopies[root]
+	workingCopy := a.workingCopyAt(root)
 	groupScoped := workingCopy != nil
 	busy := a.git.busy
 	if groupScoped {
@@ -223,7 +223,7 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || groupScoped && a.git.workingCopies[root] != workingCopy ||
+			if a.gen != gen || groupScoped && a.workingCopyAt(root) != workingCopy ||
 				!groupScoped && (a.git.scopeSeq != scopeSeq || a.git.root != root) {
 				return
 			}
@@ -297,7 +297,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 		byPath[change.Path] = change
 	}
 	ctx, gen := a.wsCtx, a.gen
-	workingCopy := a.git.workingCopies[root]
+	workingCopy := a.workingCopyAt(root)
 	for _, g := range a.groups() {
 		for key, view := range g.diffs {
 			if view == nil || !view.change || view.state == nil || a.gitDiffRoot(view) != root {
@@ -314,7 +314,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 				updated, err := readGitChangeView(ctx, root, change, staged)
 				a.post.Post(func() {
 					if a.gen != gen || g.diffs[key] != view || view.changeRefreshSeq != seq ||
-						a.gitDiffRoot(view) != root || workingCopy != nil && a.git.workingCopies[root] != workingCopy {
+						a.gitDiffRoot(view) != root || workingCopy != nil && a.workingCopyAt(root) != workingCopy {
 						return
 					}
 					if err != nil {
