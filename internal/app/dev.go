@@ -70,18 +70,23 @@ func (a *App) devSettingRow(c *ui.Context) {
 }
 
 // devPane fires each kind of feedback the app reports, and switches the
-// appearance, so the toast's look can be compared in light and dark.
+// appearance, so the toast's look can be compared in light and dark. A
+// live preview draws every type at once, in the window's own colors: a
+// toast's time shows three at most, so the buttons alone would never let
+// all of them be compared.
 func (a *App) devPane(c *ui.Context) {
 	heading(c, "Toast")
+	a.devToastPreviews(c)
+	heading(c, "触发")
 	card(c,
 		func() {
-			labeled(c, "成功提示", "自己消失，没有动作")
+			labeled(c, "成功提示", "实心圆徽章挖出对勾，自己消失")
 			if ui.Button(c.Key("dev-toast-success"), "成功").Clicked() {
 				a.flash("已保存 main.go")
 			}
 		},
 		func() {
-			labeled(c, "失败提示", "错误色的描边和警告图标")
+			labeled(c, "失败提示", "错误色徽章挖出感叹号，边框仍是中性的")
 			if ui.Button(c.Key("dev-toast-error"), "失败").Clicked() {
 				a.fail("无法保存 main.go：文件只读")
 			}
@@ -136,5 +141,43 @@ func (a *App) devPane(c *ui.Context) {
 				}
 			}
 		})
+	})
+}
+
+// devToastPreviews draws every kind of toast at once, as the toast
+// viewport would but standing still, so their badges, widths and spacing
+// can be compared without waiting for one to close and another to show.
+// The previews are not live toasts: they take no pointer, and nothing
+// closes them. Each sizes to its content, as a toast does in the
+// viewport's centred column, and a long one still stops at the toast's
+// widest.
+func (a *App) devToastPreviews(c *ui.Context) {
+	pal := colors(c)
+	w, _ := c.Size()
+	width := min(toastMaxWidth, w-32)
+	previews := []struct {
+		name, title, description, action string
+		badge                            toastBadge
+	}{
+		{name: "success", title: "已保存 main.go", badge: badgeSuccess},
+		{name: "error", title: "无法保存 main.go：文件只读", badge: badgeError},
+		{name: "description", title: "已复制 3 个文件", description: "可以在编辑器里直接粘贴", badge: badgeSuccess},
+		{name: "action", title: "无法保存 main.go", action: "重试", badge: badgeError},
+		{name: "long", title: strings.Repeat("一条很长的提示，用来看着色与换行。", 4), badge: badgeSuccess},
+	}
+	ui.Column(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+		for _, pv := range previews {
+			preview := ui.Box(c).Shrink(1)
+			preview.Children(func() {
+				toastHead(c, pal, pv.badge, pv.title, pv.description)
+				if pv.action != "" {
+					toastActionLook(ui.Box(c), c.Theme().Accent).Children(func() {
+						ui.Text(c, pv.action).FontSize(12).FontWeight(600).TextColor(c.Theme().Accent)
+					})
+				}
+				toastCloseLook(ui.Box(c), pal).Children(func() { symbolIcon(c, icClose, 9, pal.Muted) })
+			})
+			toastPillLook(preview, pal, width)
+		}
 	})
 }

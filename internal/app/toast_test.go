@@ -71,20 +71,25 @@ func TestEveryWindowShowsTheAppsToasts(t *testing.T) {
 // A failure tells itself apart from a success at a glance, and not by
 // color alone: its badge carries the warning mark in the error color,
 // where a success's carries a checkmark. Every toast carries a badge, so
-// a success reads as an outcome rather than as a bare line of text, and
-// both keep the popover's rim: the color belongs to the badge.
+// a success reads as an outcome rather than as a bare line of text.
 func TestFailureToastReadsAsOne(t *testing.T) {
 	for _, pal := range []*theme.Palette{&theme.Dark, &theme.Light} {
-		rim, badge := toastLook(ui.Toast{Type: "error"}, pal)
-		if badge != badgeError {
+		if badge := toastBadgeOf(ui.Toast{Type: "error"}, pal); badge != badgeError {
 			t.Fatalf("a failure does not read as one: badge=%v", badge)
 		}
-		if rim != pal.PopoverEdge {
-			t.Fatalf("a failure's rim is not the popover's: %v", rim)
+		if badge := toastBadgeOf(ui.Toast{Title: "Saved"}, pal); badge != badgeSuccess {
+			t.Fatalf("a success does not read as one: badge=%v", badge)
 		}
-		rim, badge = toastLook(ui.Toast{Title: "Saved"}, pal)
-		if badge != badgeSuccess || rim != pal.PopoverEdge {
-			t.Fatalf("a success does not read as one: rim=%v badge=%v", rim, badge)
+	}
+}
+
+// The pill keeps the popover's rim whatever the outcome: the color of a
+// failure belongs to its badge, and a colored pill edge reads as a warning
+// banner rather than as the quiet mark a toast is.
+func TestToastPillKeepsANeutralRim(t *testing.T) {
+	for _, pal := range []*theme.Palette{&theme.Dark, &theme.Light} {
+		if rim := toastRim(pal); rim != pal.PopoverEdge {
+			t.Fatalf("the pill's rim is not the popover's: %v", rim)
 		}
 	}
 }

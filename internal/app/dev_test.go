@@ -3,6 +3,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +95,36 @@ func TestDevPaneFiresToasts(t *testing.T) {
 		if !tt.HasText(want.toast) {
 			t.Fatalf("%s did not toast %q: %q", want.button, want.toast, tt.Texts())
 		}
+	}
+}
+
+// The pane previews every kind of toast at once, so a missed kind would
+// hide a look from the very pane that exists to show it. The previews are
+// not live toasts, and a long one stops at the toast's widest.
+func TestDevPanePreviewsEveryToast(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	t.Setenv(devEnv, "")
+	tt := devSettings(t, h, "dev")
+	for _, want := range []string{
+		"已保存 main.go",
+		"无法保存 main.go：文件只读",
+		"已复制 3 个文件",
+		"可以在编辑器里直接粘贴",
+		"重试",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the pane does not preview %q: %q", want, tt.Texts())
+		}
+	}
+	long := strings.Repeat("一条很长的提示，用来看着色与换行。", 4)
+	r, ok := tt.Find(long)
+	if !ok {
+		t.Fatalf("the pane does not preview the long text: %q", tt.Texts())
+	}
+	// The previews size to their content, so a long one grows to the
+	// toast's widest and no further.
+	if r.W > toastMaxWidth {
+		t.Fatalf("a preview runs past the toast's widest: %v > %v", r.W, toastMaxWidth)
 	}
 }
 

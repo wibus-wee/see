@@ -44,19 +44,18 @@ func (a *App) toastViewport(c *ui.Context) {
 	})
 }
 
-// toastLook is how a toast of t's kind reads: the badge it carries, and
-// the rim it takes. Every toast carries a badge, so a success reads as an
-// outcome rather than as a bare line of text, and a failure tells itself
-// apart from a success at a glance, and not by color alone. The rim stays
-// the popover's for both: an outcome's color belongs to the badge, and a
-// colored pill edge would read as a warning banner rather than as the
-// quiet mark macOS 27 puts on one.
-func toastLook(t ui.Toast, pal *theme.Palette) (rim ui.Color, badge toastBadge) {
+// toastBadgeOf is the badge a toast of t's kind wears.
+func toastBadgeOf(t ui.Toast, pal *theme.Palette) toastBadge {
 	if t.Type == "error" {
-		return pal.PopoverEdge, badgeError
+		return badgeError
 	}
-	return pal.PopoverEdge, badgeSuccess
+	return badgeSuccess
 }
+
+// toastRim is the pill's rim whatever the outcome: the color of a failure
+// belongs to its badge, and a colored pill edge reads as a warning banner
+// rather than as the quiet mark macOS 27 puts on a toast.
+func toastRim(pal *theme.Palette) ui.Color { return pal.PopoverEdge }
 
 // toastBadge is the mark at a toast's leading edge.
 type toastBadge int
@@ -152,6 +151,42 @@ func offsetPolyline(pts [][2]float32, h float32) [][2]float32 {
 	return out
 }
 
+// toastPillLook styles a toast's pill: the app's glass, the popover's rim
+// and the shadow, so a live toast and the Dev pane's previews read the
+// same. e is the pill's root, a ToastBase root or a plain box.
+func toastPillLook(e ui.Element, pal *theme.Palette, maxWidth float32) ui.Element {
+	return e.Row().AlignItems(ui.Center).Gap(8).Padding(8, 13).Radius(17).
+		MaxWidth(maxWidth).Material(glass.Glass{}).Border(1, toastRim(pal)).
+		Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, 0.35))
+}
+
+// toastHead builds a toast's leading parts: the badge, then the title, and
+// the description under it when it has one.
+func toastHead(c *ui.Context, pal *theme.Palette, badge toastBadge, title, description string) {
+	ui.Box(c).Size(toastBadgeSize, toastBadgeSize).Shrink(0).
+		Draw(func(p *ui.Painter, r ui.Rect) { drawToastBadge(p, r, badge, pal) })
+	if description == "" {
+		ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(pal.Text).Shrink(1)
+		return
+	}
+	ui.Column(c).Gap(2).Shrink(1).Children(func() {
+		ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(pal.Text)
+		ui.Text(c, description).FontSize(11).TextColor(pal.Muted)
+	})
+}
+
+// toastActionLook styles a toast's action: its button on a live toast, a
+// plain box in the Dev pane's previews.
+func toastActionLook(e ui.Element, accent ui.Color) ui.Element {
+	return e.Padding(3, 8).Radius(9).Shrink(0).FontSize(12).FontWeight(600).TextColor(accent)
+}
+
+// toastCloseLook styles a toast's close mark, as its button on a live
+// toast or a plain box in the Dev pane's previews.
+func toastCloseLook(e ui.Element, pal *theme.Palette) ui.Element {
+	return e.Size(20, 20).Radius(10).Shrink(0).Center().Background(pal.Pill)
+}
+
 // toast builds one toast as ToastViewportBase's look: a glass pill of
 // the title, and the description under it when it has one, which the
 // close button ends early. Escape does too, while the keyboard focus is
@@ -159,10 +194,8 @@ func offsetPolyline(pts [][2]float32, h float32) [][2]float32 {
 func (a *App) toast(c *ui.Context, t ui.Toast, maxWidth float32) {
 	p := ui.ToastBase(c, t)
 	pal := colors(c)
-	rim, badge := toastLook(t, pal)
-	pill := p.Root.Row().AlignItems(ui.Center).Gap(8).Padding(8, 13).Radius(17).
-		MaxWidth(maxWidth).Material(glass.Glass{}).Border(1, rim).
-		Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, 0.35))
+	badge := toastBadgeOf(t, pal)
+	pill := toastPillLook(p.Root, pal, maxWidth)
 	// It fades in, and out with the last moments of a toast that closes
 	// itself; one whose time the pointer stopped keeps its opacity.
 	opacity := pill.AnimateTo("fade", 1, ui.Animation{Duration: toastFade, NonMotion: true})
@@ -179,25 +212,15 @@ func (a *App) toast(c *ui.Context, t ui.Toast, maxWidth float32) {
 	}
 	pill.Opacity(opacity)
 	pill.Children(func() {
-		ui.Box(c).Size(toastBadgeSize, toastBadgeSize).Shrink(0).
-			Draw(func(p *ui.Painter, r ui.Rect) { drawToastBadge(p, r, badge, pal) })
-		if t.Description == "" {
-			ui.Text(c, t.Title).FontSize(12).FontWeight(500).TextColor(pal.Text).Shrink(1)
-		} else {
-			ui.Column(c).Gap(2).Shrink(1).Children(func() {
-				ui.Text(c, t.Title).FontSize(12).FontWeight(600).TextColor(pal.Text)
-				ui.Text(c, t.Description).FontSize(11).TextColor(pal.Muted)
-			})
-		}
+		toastHead(c, pal, badge, t.Title, t.Description)
 		if t.Action != "" {
-			b := p.ActionButton().Label(t.Action).Padding(3, 8).Radius(9).Shrink(0).
-				FontSize(12).FontWeight(600).TextColor(c.Theme().Accent)
+			b := toastActionLook(p.ActionButton().Label(t.Action), c.Theme().Accent)
 			if b.Hovered() {
 				b.Background(pal.Pill)
 			}
 			b.Children(func() { ui.Text(c, t.Action) })
 		}
-		close := p.CloseButton().Label(locales.Close()).Size(20, 20).Radius(10).Shrink(0).Center().Background(pal.Pill)
+		close := toastCloseLook(p.CloseButton().Label(locales.Close()), pal)
 		if close.Hovered() {
 			close.Background(pal.SelectedRow)
 		}
