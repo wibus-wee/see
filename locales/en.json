@@ -13,6 +13,7 @@
   "prNumber": "PR number",
   "prOpen": "Open pull request",
   "prFinish": "Submit review…",
+  "prChangedFiles": "Changed files",
   "prScope": "Review scope",
   "prViewed": "Viewed files",
   "prFull": "Full pull request",

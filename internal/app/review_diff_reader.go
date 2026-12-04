@@ -207,70 +207,93 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 	}
 }
 func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Thread) {
-	ui.Column(c.Key(t.ID)).FillWidth().Padding(9, 14, 9, 68).Gap(6).Background(colors(c).Card).Children(func() {
-		label := prText("prDiffThread")
-		if t.IsOutdated {
-			label += " · " + prText("prDiffOutdated")
-		}
-		if t.IsResolved {
-			label += " · " + prText("prDiffResolved")
-		}
-		header := ui.ButtonBase(c).FillWidth().MaxWidth(700).Height(30).Gap(8).Padding(0, 5).AlignItems(ui.Center).Border(1, colors(c).Hairline).Radius(4).Label(label).Children(func() {
-			glyph := "▸"
-			if v.expanded[t.ID] {
-				glyph = "▾"
-			}
-			ui.Text(c, glyph).FontSize(11).TextColor(colors(c).Muted)
-			if len(t.Comments) > 0 && !v.expanded[t.ID] {
-				m := t.Comments[0]
-				a.personAvatar(c, m.Author.Login, "", 16)
-				ui.Text(c, m.Author.Login).FontSize(12).Bold()
-				ui.Text(c, strings.Join(strings.Fields(m.Body), " ")).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
-				if n := len(t.Comments) - 1; n > 0 {
-					ui.Text(c, prText("prDiffReplies")+fmt.Sprintf(" · %d", n)).FontSize(11).TextColor(colors(c).Muted)
+	p := colors(c)
+	open := v.expanded[t.ID]
+	label := prText("prDiffThread")
+	if t.IsOutdated {
+		label += " · " + prText("prDiffOutdated")
+	}
+	if t.IsResolved {
+		label += " · " + prText("prDiffResolved")
+	}
+	ui.Column(c.Key(t.ID)).FillWidth().Padding(6, 16, 6, 34).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(760).Radius(6).Border(1, p.Separator).Background(p.Editor).Children(func() {
+			ui.Row(c).FillWidth().Padding(0, 8).AlignItems(ui.Center).Children(func() {
+				h := ui.ButtonBase(c.Key("discussion")).Row().Grow(1).MinWidth(0).Height(31).Gap(7).Padding(0, 4).AlignItems(ui.Center).Justify(ui.Start).Label(label).Tooltip(label)
+				h.Children(func() {
+					turn := float32(0)
+					if open {
+						turn = 90
+					}
+					symbolIcon(c, icChevron, 9, p.Muted).Rotate(turn)
+					if len(t.Comments) > 0 {
+						m := t.Comments[0]
+						a.personAvatar(c, m.Author.Login, "", 16)
+						ui.Text(c, m.Author.Login).FontSize(12).FontWeight(600).SingleLine()
+						if !open {
+							ui.Text(c, strings.Join(strings.Fields(m.Body), " ")).FontSize(12).TextColor(p.Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+						}
+					} else {
+						ui.Text(c, label).FontSize(12)
+					}
+					if t.IsOutdated {
+						prCaption(c, prText("prDiffOutdated"))
+					}
+					if t.IsResolved {
+						prCaption(c, prText("prDiffResolved"))
+					}
+					if !open && len(t.Comments) > 1 {
+						ui.Box(c).Grow(1)
+						ui.Text(c, fmt.Sprintf("%s · %d", prText("prDiffReplies"), len(t.Comments)-1)).FontSize(11).TextColor(p.Muted).SingleLine()
+					}
+				})
+				if v.jumpThread == t.ID {
+					h.ScrollIntoView()
+					v.jumpThread = ""
 				}
-			} else {
-				ui.Text(c, prText("prDiffThread")).Grow(1)
+				h.OnClick(func() { v.expanded[t.ID] = !open; v.confirmThread = "" })
+				if open {
+					a.prThreadAction(c, v, t)
+				}
+			})
+			if !open {
+				return
 			}
-			if t.IsOutdated {
-				prCaption(c, prText("prDiffOutdated"))
+			if t.IsOutdated && len(t.Comments) > 0 {
+				lines := strings.Split(t.Comments[0].OriginalDiffHunk, "\n")
+				ui.Text(c, strings.Join(lines[max(0, len(lines)-8):], "\n")).Font("monospace").FontSize(12).Padding(6, 14).Background(p.Card)
 			}
-			if t.IsResolved {
-				prCaption(c, prText("prDiffResolved"))
-			}
-		})
-		if v.jumpThread == t.ID {
-			header.ScrollIntoView()
-			v.jumpThread = ""
-		}
-		header.OnClick(func() {
-			if v.expanded == nil {
-				v.expanded = map[string]bool{}
-			}
-			v.expanded[t.ID] = !v.expanded[t.ID]
-		})
-		if !v.expanded[t.ID] {
-			return
-		}
-		if t.IsOutdated && len(t.Comments) > 0 {
-			lines := strings.Split(t.Comments[0].OriginalDiffHunk, "\n")
-			ui.Text(c, strings.Join(lines[max(0, len(lines)-8):], "\n")).Font("monospace").FontSize(12)
-		}
-		for _, m := range t.Comments {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() { a.personAvatar(c, m.Author.Login, "", 16); ui.Text(c, m.Author.Login).Bold() })
-			ui.Text(c, m.Body).FontSize(14).MaxWidth(680).Padding(0, 0, 6, 24)
-		}
-		act := "prDiffResolve"
-		if t.IsResolved {
-			act = "prDiffReopen"
-		}
-		ui.Row(c).Gap(6).Children(func() {
-			if v.confirmThread == t.ID {
-				ui.Button(c, prText("prDiffConfirm")+" · "+prText(act)).OnClick(func() { v.confirmThread = ""; a.setPRResolved(v, t) })
-				ui.Button(c, prText("prDiffCancel")).OnClick(func() { v.confirmThread = "" })
-			} else {
-				ui.Button(c, prText(act)).OnClick(func() { v.confirmThread = t.ID })
+			for i, m := range t.Comments {
+				if i > 0 {
+					ui.Row(c).Padding(8, 12, 3, 28).AlignItems(ui.Center).Gap(7).Children(func() {
+						a.personAvatar(c, m.Author.Login, "", 16)
+						ui.Text(c, m.Author.Login).FontSize(12).FontWeight(600)
+					})
+				}
+				ui.Text(c, m.Body).FillWidth().FontSize(13).Padding(0, 14, 9, 51)
 			}
 		})
 	})
+}
+func (a *App) prThreadAction(c *ui.Context, v *pullRequestReview, t prreview.Thread) {
+	act := prText("prDiffResolve")
+	if t.IsResolved {
+		act = prText("prDiffReopen")
+	}
+	if v.confirmThread == t.ID {
+		ui.Button(c, prText("prDiffConfirm")+" · "+act).FontSize(11).OnClick(func() { v.confirmThread = ""; a.setPRResolved(v, t) })
+		ui.Button(c, prText("prDiffCancel")).FontSize(11).OnClick(func() { v.confirmThread = "" })
+		return
+	}
+	btn := ui.ButtonBase(c).Row().Height(24).Gap(4).AlignItems(ui.Center).Padding(0, 6).Radius(4).Label(act)
+	if btn.Hovered() {
+		btn.Background(colors(c).Pill)
+	}
+	btn.Children(func() {
+		if !t.IsResolved {
+			symbolIcon(c, icCheck, 11, colors(c).Muted)
+		}
+		ui.Text(c, act).FontSize(11).TextColor(colors(c).Muted)
+	})
+	btn.OnClick(func() { v.confirmThread = t.ID })
 }
