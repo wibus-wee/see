@@ -109,6 +109,8 @@ func symbolName(icon *ui.SVG) string {
 		return "chevron.down"
 	case icBranches:
 		return "point.3.connected.trianglepath.dotted"
+	case icWorktree:
+		return "square.stack.3d.up"
 	case icCommitArrow:
 		return "arrow.up"
 	case icKey:

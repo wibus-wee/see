@@ -1,0 +1,416 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"see/internal/git"
+	"see/locales"
+)
+
+// worktreeRepo is a repository with a linked worktree and one detached,
+// as git worktree add leaves them.
+func worktreeRepo(t *testing.T) (root, linked, detached string) {
+	t.Helper()
+	root = gitRepo(t, map[string]string{"a.txt": "base\n"})
+	base := t.TempDir()
+	linked = filepath.Join(base, "linked worktree")
+	detached = filepath.Join(base, "detached")
+	gitRun(t, root, "worktree", "add", "-q", linked, "-b", "topic")
+	gitRun(t, root, "worktree", "add", "-q", "--detach", detached)
+	return root, linked, detached
+}
+
+func (h *harness) showRepositories() {
+	h.t.Helper()
+	h.a.navigator = navGit
+	h.a.git.repositoryView.page = 1
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	h.tt.Frame()
+}
+
+func TestGitWorktreesNavigatorListsCheckouts(t *testing.T) {
+	root, linked, detached := worktreeRepo(t)
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+
+	for _, label := range []string{locales.GitRepositoryWorktrees(), filepath.Base(root), filepath.Base(linked), "topic"} {
+		if !h.tt.HasText(label) {
+			t.Fatalf("worktree tree is missing %q: %q", label, h.tt.Texts())
+		}
+	}
+	for _, worktree := range h.a.git.worktrees.list {
+		if worktree.Path == detached && worktree.ShortHead() == "" {
+			t.Fatalf("detached worktree shows no commit: %+v", worktree)
+		}
+	}
+
+	// Folding the section folds its rows.
+	if err := h.tt.Click(locales.GitRepositoryWorktrees()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.tt.HasText("linked worktree") {
+		t.Fatal("worktree rows remain after folding their section")
+	}
+}
+
+// Choosing a worktree row shows its changes in the Working Copy page
+// rather than opening it as another project, and the repository's own
+// checkout stays the one opened.
+func TestGitWorktreeRowShowsItsChanges(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	opened := ""
+	h.host.openProject = func(path string) bool {
+		opened = path
+		return true
+	}
+	h.a.showWorktreesForTest()
+	h.tt.Frame()
+
+	if err := h.tt.Click(filepath.Base(linked) + " topic"); err != nil {
+		t.Fatalf("click worktree row: %v; text=%q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	if opened != "" {
+		t.Fatalf("choosing a worktree opened the project %q", opened)
+	}
+	if h.a.git.repositoryView.page != 0 {
+		t.Fatalf("choosing a worktree did not show the Working Copy page: %d", h.a.git.repositoryView.page)
+	}
+	if !h.tt.HasText("Unstaged diff: a.txt") {
+		t.Fatalf("choosing a worktree did not unfold its changes: %q", h.tt.Texts())
+	}
+
+	// The checkout this window shows opens nothing: it is here already.
+	if err := h.tt.Click(filepath.Base(root)); err != nil {
+		t.Fatalf("click main row: %v", err)
+	}
+	if opened != "" {
+		t.Fatalf("clicking the current checkout opened %q", opened)
+	}
+}
+
+func TestGitWorktreeMenuCopiesItsPath(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+
+	if err := h.tt.RightClick(filepath.Base(linked)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tt.ChooseMenuItem(locales.MsgCopyPath()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.tt.Clipboard(); !sameDirectory(got, linked) {
+		t.Fatalf("copied %q, want %q", got, linked)
+	}
+}
+
+func TestGitWorktreesReloadAfterRepositoryRefresh(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+	before := len(h.a.git.worktrees.list)
+
+	second := filepath.Join(t.TempDir(), "second")
+	gitRun(t, root, "worktree", "add", "-q", second, "-b", "second")
+	h.a.markGitWorktreesStale()
+	h.a.refreshGit()
+	h.settle(func() bool { return !h.a.git.loading })
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) == before+1 })
+	h.tt.Frame()
+	if !h.tt.HasText("second") {
+		t.Fatalf("new worktree not shown: %q", h.tt.Texts())
+	}
+}
+
+func TestGitWorktreesMarkAMissingCheckout(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	if err := os.RemoveAll(linked); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+	if !h.tt.HasText(locales.GitWorktreePrunable()) {
+		t.Fatalf("missing checkout is not marked: %q", h.tt.Texts())
+	}
+}
+
+func TestGitWorktreeRowIsAButton(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+	button, ok := h.tt.AccessByRole(ui.RoleButton, filepath.Base(linked)+" topic")
+	if !ok || button.Disabled {
+		t.Fatalf("worktree row is not an enabled button: %+v (%v)", button, ok)
+	}
+}
+
+// worktreeChangesHarness shows a repository whose worktree has a change,
+// as a worker's checkout usually does.
+func worktreeChangesHarness(t *testing.T) (h *harness, root, linked string) {
+	t.Helper()
+	root, linked, _ = worktreeRepo(t)
+	writeFile(t, linked, "a.txt", "worktree change\n")
+	h = newHarness(t, root)
+	h.readGit()
+	h.a.navigator = navGit
+	// The Changes view reads the checkouts itself; its first frame starts
+	// that read.
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(linked)
+		return workingCopy != nil && !workingCopy.loading && len(workingCopy.changes) == 1
+	})
+	h.tt.Frame()
+	return h, root, linked
+}
+
+// A worktree's changes show under Working Copy's Changes, next to the
+// repository's own, rather than as a project of their own.
+func TestGitWorktreeChangesShowUnderChanges(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	if !h.a.showsRepositoryChanges() {
+		t.Fatalf("worktrees did not bring the grouped changes: %+v", h.a.git.worktrees.list)
+	}
+	// The worktree's group starts folded, so the repository's own changes
+	// stay the ones in the way; unfolding it shows its file.
+	texts := h.tt.Texts()
+	for _, want := range []string{filepath.Base(linked) + " topic", "detached"} {
+		found := false
+		for _, text := range texts {
+			if strings.Contains(text, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("Changes is missing %q: %q", want, texts)
+		}
+	}
+	workingCopy := h.a.workingCopyAt(linked)
+	if !workingCopy.closed {
+		t.Fatal("a worktree's changes group does not start folded")
+	}
+	if err := h.tt.Click(filepath.Base(linked) + " topic"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText("Unstaged diff: a.txt") {
+		t.Fatalf("unfolding the worktree shows no change: %q", h.tt.Texts())
+	}
+	if !h.a.sameDirectoryGroup(root) {
+		t.Fatalf("the repository's own changes are not grouped beside the worktree's: %v", h.a.workingCopyRoots())
+	}
+}
+
+func (a *App) sameDirectoryGroup(root string) bool {
+	for _, candidate := range a.workingCopyRoots() {
+		if sameDirectory(candidate, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// worktreeMenu opens the Repositories page and the worktree row's menu.
+func worktreeMenu(t *testing.T, h *harness, linked string) {
+	t.Helper()
+	h.a.showWorktreesForTest()
+	h.tt.Frame()
+	if err := h.tt.RightClick(filepath.Base(linked)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tt.ChooseMenuItem(locales.GitWorktreeRemove()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Removing a clean worktree from the Repositories page asks once,
+// removes the checkout, and leaves its branch and changes group behind.
+func TestGitWorktreeRemoveAsksAndRemoves(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	gitRun(t, linked, "restore", "--worktree", "--", "a.txt")
+	h.a.markGitWorktreesStale()
+	worktreeMenu(t, h, linked)
+
+	if want := locales.GitWorktreeRemoveQuestion(filepath.Base(linked) + " topic"); h.a.deleteConfirm == nil || h.a.deleteConfirm.message != want {
+		t.Fatalf("removing a worktree did not ask plainly: %+v", h.a.deleteConfirm)
+	}
+	h.a.deleteConfirm.actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy })
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	if _, err := os.Stat(linked); !os.IsNotExist(err) {
+		t.Fatalf("worktree stayed at %q: %v", linked, err)
+	}
+	if git.Resolve(context.Background(), root, "refs/heads/topic") == "" {
+		t.Fatal("removing the worktree deleted its branch")
+	}
+	if h.a.workingCopyAt(linked) != nil {
+		t.Fatalf("removed worktree still groups changes: %v", h.a.workingCopyRoots())
+	}
+}
+
+// A checkout with changes is git's to refuse: the refusal asks again,
+// saying what force deletes, and force removes it.
+func TestGitWorktreeRemoveDirtyAsksAgain(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	worktreeMenu(t, h, linked)
+
+	h.a.deleteConfirm.actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm != nil })
+	want := locales.GitWorktreeRemoveDirtyQuestion(filepath.Base(linked) + " topic")
+	if h.a.deleteConfirm.message != want {
+		t.Fatalf("a dirty worktree asked %q, want %q", h.a.deleteConfirm.message, want)
+	}
+	h.a.deleteConfirm.actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy })
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	if _, err := os.Stat(linked); !os.IsNotExist(err) {
+		t.Fatalf("forced removal left %q: %v", linked, err)
+	}
+	if git.Resolve(context.Background(), root, "refs/heads/topic") == "" {
+		t.Fatal("forced removal deleted the branch")
+	}
+}
+
+// A locked checkout needs force twice as git asks, and removing it
+// unlocks it rather than leaving a lock that names nothing.
+func TestGitWorktreeRemoveLockedAsksAgain(t *testing.T) {
+	h, _, linked := worktreeChangesHarness(t)
+	gitRun(t, linked, "restore", "--worktree", "--", "a.txt")
+	gitRun(t, h.a.git.root, "worktree", "lock", linked)
+	h.a.markGitWorktreesStale()
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	worktreeMenu(t, h, linked)
+
+	h.a.deleteConfirm.actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm != nil })
+	want := locales.GitWorktreeRemoveLockedQuestion(filepath.Base(linked) + " topic")
+	if h.a.deleteConfirm.message != want {
+		t.Fatalf("a locked worktree asked %q, want %q", h.a.deleteConfirm.message, want)
+	}
+	h.a.deleteConfirm.actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy })
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	if _, err := os.Stat(linked); !os.IsNotExist(err) {
+		t.Fatalf("locked removal left %q: %v", linked, err)
+	}
+}
+
+// The current checkout and a bare repository are no rows to remove.
+func TestGitWorktreeRemoveSkipsTheMainCheckout(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+	if h.a.deleteConfirm != nil {
+		t.Fatal("asking to remove the repository's own checkout")
+	}
+	h.a.confirmRemoveGitWorktree(git.Worktree{Path: root, Main: true})
+	if h.a.deleteConfirm != nil {
+		t.Fatal("removing the repository's own checkout asked instead of refusing")
+	}
+}
+
+func (a *App) showWorktreesForTest() {
+	a.navigator = navGit
+	a.git.repositoryView.page = 1
+}
+
+// The same relative path changed in two checkouts is two diffs: each tab
+// key names its checkout, so opening one does not replace the other.
+func TestGitWorktreeDiffsKeepTheirCheckout(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	writeFile(t, root, "a.txt", "repository change\n")
+	h.a.refreshGit()
+	h.settle(func() bool { return !h.a.git.loading })
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(linked)
+		return workingCopy != nil && !workingCopy.loading && len(workingCopy.changes) == 1
+	})
+
+	repositoryChange := git.Change{Path: "a.txt", Index: ' ', Work: 'M'}
+	worktreeChange := git.Change{Path: "a.txt", Index: ' ', Work: 'M'}
+	repositoryKey := h.a.gitChangeTabKey(root, repositoryChange, false)
+	worktreeKey := h.a.gitChangeTabKey(linked, worktreeChange, false)
+	if repositoryKey == worktreeKey {
+		t.Fatalf("two checkouts share the tab key %q", repositoryKey)
+	}
+	if !strings.Contains(worktreeKey, linked) {
+		t.Fatalf("worktree tab key %q does not name its checkout", worktreeKey)
+	}
+
+	h.a.showGitWorkingCopyDiff(root, repositoryChange, false, h.a.focus, sideNone, len(h.a.focus.order), h.a.workingCopyAt(root))
+	h.a.showGitWorkingCopyDiff(linked, worktreeChange, false, h.a.focus, sideNone, len(h.a.focus.order), h.a.workingCopyAt(linked))
+	h.settle(func() bool {
+		return h.a.focus.diffs[repositoryKey] != nil && h.a.focus.diffs[worktreeKey] != nil
+	})
+	if h.a.focus.diffs[repositoryKey].root != "" && !sameDirectory(h.a.focus.diffs[repositoryKey].root, root) {
+		t.Fatalf("the repository's diff is rooted at %q", h.a.focus.diffs[repositoryKey].root)
+	}
+	if !sameDirectory(h.a.focus.diffs[worktreeKey].root, linked) {
+		t.Fatalf("the worktree's diff is rooted at %q", h.a.focus.diffs[worktreeKey].root)
+	}
+}
+
+// A checkout holding the workspace, or one the window shows, is never
+// deleted from under the user.
+func TestGitWorktreeRemoveRefusesTheWorkspaceCheckout(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "repo")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "init", "-q", "-b", "main")
+	writeFile(t, root, "a.txt", "base\n")
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-qm", "first")
+	linked := filepath.Join(root, "inside", "checkout")
+	os.MkdirAll(filepath.Join(root, "inside"), 0o700)
+	gitRun(t, root, "worktree", "add", "-q", linked, "-b", "topic")
+	h := newHarness(t, filepath.Join(root, "inside"))
+	h.readGit()
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	if h.a.canRemoveGitWorktree(root) {
+		t.Fatal("the repository's own checkout is removable")
+	}
+	if h.a.canRemoveGitWorktree(filepath.Join(root, "inside")) {
+		t.Fatal("the workspace's checkout is removable")
+	}
+}
+
+// Staging from a worktree's group stages in that checkout's index, not
+// the repository's.
+func TestGitWorktreeStagesInItsOwnIndex(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	h.a.stageGitWorkingCopyChanges(linked, false, h.a.workingCopyAt(linked).changes)
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(linked)
+		return workingCopy != nil && !workingCopy.busy && len(workingCopy.changes) == 1 && workingCopy.changes[0].Index != ' '
+	})
+	if got := h.a.workingCopyAt(linked).changes[0]; got.Index != 'M' || got.Work != ' ' {
+		t.Fatalf("worktree staged state = %+v", got)
+	}
+	h.a.refreshGit()
+	h.settle(func() bool { return !h.a.git.loading })
+	if len(h.a.git.changes) != 0 {
+		t.Fatalf("staging in the worktree changed the repository's index: %+v", h.a.git.changes)
+	}
+	if status := git.Resolve(context.Background(), root, "HEAD"); status == "" {
+		t.Fatal("repository lost HEAD")
+	}
+}

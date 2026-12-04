@@ -257,7 +257,7 @@ func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
 		if root == "" {
 			root = a.git.root
 		}
-		if workingCopy := a.git.workingCopies[root]; a.cfg.GitAutoDiscover && workingCopy != nil {
+		if workingCopy := a.workingCopyAt(root); workingCopy != nil {
 			a.showGitWorkingCopyDiff(root, *v.change, v.staged, g, s, at, workingCopy)
 		} else {
 			a.showGitDiffInRepository(root, *v.change, v.staged, g, s, at, nil)
