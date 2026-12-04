@@ -762,6 +762,17 @@ func (a *App) searchSymbols(query string) {
 	q.symbolCancel, q.symbolLoading = cancel, true
 	gen, ranked, request := a.gen, q.ranked, q.gen
 	servers := []*langserver.Server{a.lsp, a.tsLSP, a.clangLSP, a.cmakeLSP}
+	var active []langserver.Client
+	for _, m := range a.customLSPs {
+		if c := m.Current(); c != nil {
+			active = append(active, c)
+		}
+	}
+	if a.swiftLSP != nil {
+		if c := a.swiftLSP.Current(); c != nil {
+			active = append(active, c)
+		}
+	}
 	go func() {
 		defer cancel()
 		select {
@@ -773,31 +784,34 @@ func (a *App) searchSymbols(query string) {
 			symbols []quickSymbol
 			err     error
 		}
-		answers := make(chan answer, len(servers))
-		count := 0
+		answers := make(chan answer, len(servers)+len(active))
+		queryClient := func(c langserver.Client, err error) {
+			var out []quickSymbol
+			if err == nil {
+				if client, ok := c.(interface {
+					WorkspaceSymbols(context.Context, string) ([]lsp.WorkspaceSymbol, error)
+				}); ok {
+					var symbols []lsp.WorkspaceSymbol
+					symbols, err = client.WorkspaceSymbols(ctx, query)
+					for _, s := range symbols {
+						if path, e := uriutil.ToPath(s.Location.URI); e == nil {
+							out = append(out, quickSymbol{target: target{path: path, pos: s.Location.Range.Start}, enc: c.Encoding(), name: s.Name})
+						}
+					}
+				}
+			}
+			answers <- answer{out, err}
+		}
+		count := len(active)
+		for _, c := range active {
+			go queryClient(c, nil)
+		}
 		for _, m := range servers {
 			if m == nil {
 				continue
 			}
 			count++
-			go func(m *langserver.Server) {
-				c, err := m.Get(ctx)
-				var out []quickSymbol
-				if err == nil {
-					if client, ok := c.(interface {
-						WorkspaceSymbols(context.Context, string) ([]lsp.WorkspaceSymbol, error)
-					}); ok {
-						var symbols []lsp.WorkspaceSymbol
-						symbols, err = client.WorkspaceSymbols(ctx, query)
-						for _, s := range symbols {
-							if path, e := uriutil.ToPath(s.Location.URI); e == nil {
-								out = append(out, quickSymbol{target: target{path: path, pos: s.Location.Range.Start}, enc: c.Encoding(), name: s.Name})
-							}
-						}
-					}
-				}
-				answers <- answer{out, err}
-			}(m)
+			go func() { queryClient(m.Get(ctx)) }()
 		}
 		var symbols []quickSymbol
 		var firstErr error

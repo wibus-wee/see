@@ -176,6 +176,7 @@ func (a *App) startProjectDiagnostics() {
 	for i := range a.customLSPSpecs {
 		lanes = append(lanes, lane{a.customLSPs[i], a.customCovers[i]})
 	}
+	lanes = append(lanes, lane{a.swiftLSP, func(path string) bool { return languages.SwiftLanguage(path) != "" }})
 	go func() {
 		found := map[*langserver.Server]string{}
 		var scanErr error

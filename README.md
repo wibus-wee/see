@@ -61,7 +61,7 @@ Use `see` or `see .` for the current folder, `see /path/to/project` to open a fo
 - **Read** — open several folders in separate windows, keep files in tabs, and arrange editors side by side or one below another.
 - **Search and replace** — find and replace text in the current file or across the workspace. Workspace search supports case, whole-word, regular expression, and path filters.
 - **Jump** — reach files by fuzzy name, search workspace symbols, and step back and forward through your reading history.
-- **Understand** — definitions, references, callers, diagnostics, and hover help for Go, TypeScript, and JavaScript, through language servers.
+- **Understand** — definitions, references, callers, diagnostics, and hover help for Go, TypeScript, JavaScript, and Swift, through language servers.
 - **Review** — stage, unstage, commit, and discard changes, open a change as a diff tab, and see each file's status and line counts beside it in the navigator.
 - **Resolve merge conflicts** — open a file under **Conflicted Files** in the Git navigator. Compare **Current** and **Incoming**, then keep either side or both (current first) for each conflict. **Save & Stage** stages the resolved file without committing. Resolve binary conflicts and file deletions with Git; to keep a manually edited text file, review it before staging it in See.
 - **Compare branches** — choose a local or remote base in the Git navigator to review files changed since the branches diverged, including current working-tree changes.
@@ -150,6 +150,7 @@ Language support comes from external servers. See installs and manages the ones 
 | --- | --- | --- |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) | workspace text search | **Settings → Search**, `SEE_RG`, or `PATH` |
 | [gopls](https://go.dev/gopls/) | Go definitions and hover help | **Settings → Code Intelligence**, `SEE_GOPLS`, `PATH`, or Go's bin directories |
+| [SourceKit-LSP](https://github.com/swiftlang/sourcekit-lsp) | Swift code navigation and diagnostics | Xcode or a Swift toolchain with `sourcekit-lsp` on `PATH`; set `SEE_SOURCEKIT_LSP` to an absolute path to choose another copy |
 | **tsrs** | TypeScript and JavaScript support | **Settings → Code Intelligence**, `SEE_TYPESCRIPT_LANGUAGE_SERVER`, or `PATH` |
 
 Tools you install from Settings live in See's application data folder (`~/Library/Application Support/See` on macOS) and are never written into the workspace. See downloads ripgrep's release for your platform and checks it against the published SHA-256, builds gopls with your Go toolchain — so Go must be installed and on `PATH` first — and installs tsrs with Bun, or npm if Bun is unavailable. A copy See installed is used before one on `PATH`; remove it in Settings to go back to your own. Quick Open lists files without ripgrep.
@@ -239,7 +240,7 @@ Settings and recent folders are stored in `See/config.json` under the operating 
 
 #### Language servers
 
-See wires in gopls, tsrs, clangd and cmake-language-server for the files they cover. Point it at another server with the `lsp` array of the configuration file:
+See wires in gopls, tsrs, clangd, cmake-language-server and SourceKit-LSP for the files they cover. Point it at another server with the `lsp` array of the configuration file:
 
 ```json
 "lsp": [
@@ -253,7 +254,7 @@ See wires in gopls, tsrs, clangd and cmake-language-server for the files they co
 
 `name` is what Settings, the toolbar and the logs call the server. `extensions` are the file extensions it covers, `command` the executable and its arguments. `languages`, the LSP language IDs the server reports for them, default to the first; `"env"` adds environment variables and `"initializationOptions"` is sent verbatim when the server starts.
 
-A configured server claims only a file no built-in server covers, and like the built-in ones it runs only in a folder the user trusts — See asks before starting any of them.
+A configured server claims files no built-in server covers. An existing `.swift` configuration takes precedence over the built-in SourceKit-LSP support. Like the built-in servers, it runs only in a folder the user trusts — See asks before starting any of them.
 
 Prepare user-facing notes from the commits since the last release. Run `python3 scripts/changelog/changelog.py context` to collect commit messages, authors, PR links where available, and changed files; use `--from <tag> --to <ref>` for another range. The [AI drafting prompt](./scripts/changelog/AI-PROMPT.md) explains how to format the credits in an Unreleased draft and verify it against the code. Fetch tags first if the checkout is shallow or missing tags.
 

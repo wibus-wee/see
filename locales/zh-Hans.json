@@ -728,6 +728,7 @@
   "msgNoDefinitionFound": "未找到定义。",
   "msgGoToDefinitionNeedsGoplsInstallItWith": "跳转到定义需要 gopls：请使用 “go install golang.org/x/tools/gopls@latest” 安装，然后重试。",
   "msgInstallCmakeLanguageServerAndMakeItAvailable": "请安装 cmake-language-server 并将其加入 PATH，然后重试。",
+  "msgInstallSwiftToolchain": "请安装 Swift 工具链并将 sourcekit-lsp 加入 PATH，然后重试。",
   "msgInstallClangdAndMakeItAvailableOnPATH": "请安装 clangd 并将其加入 PATH，然后重试。",
   "msgInstallTheTypeScriptLanguageServerInSettingsThen": "请在设置中安装 TypeScript 语言服务器，然后重试。",
   "msgTheLanguageServerTookTooLongToAnswer": "语言服务器响应超时。它可能仍在加载工作区；请重试。",

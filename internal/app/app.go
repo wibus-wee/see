@@ -185,6 +185,9 @@ type App struct {
 	clangLSP    *langserver.Server
 	clangState  langserver.State
 	clangErr    error
+	swiftLSP    *langserver.Server
+	swiftState  langserver.State
+	swiftErr    error
 	tsLSP       *langserver.Server
 	tsState     langserver.State
 	tsErr       error
@@ -809,6 +812,14 @@ func (a *App) initLanguageServers() {
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("clangd"))
+	a.swiftLSP = languages.NewSwiftServer(root, folders, func(s langserver.State, err error) {
+		a.post.Post(func() {
+			if a.gen == gen && a.serverEpoch == epoch {
+				a.swiftState, a.swiftErr = s, err
+				a.serverStateLog("sourcekit-lsp", s, err)
+			}
+		})
+	}, a.diagnosticsHandler(gen), a.serverLog("sourcekit-lsp"))
 	a.cmakeLSP = languages.NewCMakeServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
@@ -818,6 +829,7 @@ func (a *App) initLanguageServers() {
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("cmake-language-server"))
 	a.wireApplyEdit(a.clangLSP)
+	a.wireApplyEdit(a.swiftLSP)
 	a.wireApplyEdit(a.cmakeLSP)
 	a.customLSPSpecs = languages.ConfiguredSpecs(a.cfg.LSP)
 	a.customLSPs = map[int]*langserver.Server{}
@@ -2089,6 +2101,8 @@ func (a *App) lspFailure(err error) {
 		a.fail(locales.MsgGoToDefinitionNeedsGoplsInstallItWith())
 	case errors.Is(err, languages.ErrNoCMakeServer):
 		a.fail(locales.MsgInstallCmakeLanguageServerAndMakeItAvailable())
+	case errors.Is(err, languages.ErrNoSourceKitLSP):
+		a.fail(locales.MsgInstallSwiftToolchain())
 	case errors.Is(err, languages.ErrNoClangd):
 		a.fail(locales.MsgInstallClangdAndMakeItAvailableOnPATH())
 	case errors.Is(err, languages.ErrNoTypeScriptServer):
@@ -2177,11 +2191,11 @@ func (a *App) serverFor(path string) *langserver.Server {
 	if languages.ClangLanguage(path) != "" {
 		return a.clangLSP
 	}
-	// A configured server handles what no built-in server claims.
-	for i := range a.customLSPSpecs {
-		if m := a.customLSPs[i]; m != nil && a.customCovers[i](path) {
-			return m
-		}
+	if m := a.configuredServerFor(path); m != nil {
+		return m
+	}
+	if languages.SwiftLanguage(path) != "" {
+		return a.swiftLSP
 	}
 	return nil
 }
@@ -2198,6 +2212,10 @@ func (a *App) customServerFor(path string) *langserver.Server {
 		languages.ClangLanguage(path) != "" {
 		return nil
 	}
+	return a.configuredServerFor(path)
+}
+
+func (a *App) configuredServerFor(path string) *langserver.Server {
 	for i := range a.customLSPSpecs {
 		if m := a.customLSPs[i]; m != nil && a.customCovers[i](path) {
 			return m
@@ -2585,6 +2603,14 @@ func (a *App) retryClangd() {
 		a.clangLSP.Retry()
 		a.clangState, a.clangErr = a.clangLSP.Status()
 		a.openServerDocuments(a.clangLSP)
+	}
+}
+func (a *App) retrySwiftLSP() {
+	if a.swiftLSP != nil {
+		a.invalidateHover()
+		a.swiftLSP.Retry()
+		a.swiftState, a.swiftErr = a.swiftLSP.Status()
+		a.openServerDocuments(a.swiftLSP)
 	}
 }
 

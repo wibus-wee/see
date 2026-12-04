@@ -15,7 +15,8 @@ branch protection must separately require the workflow if merges must be blocked
 
 For quick local feedback, `CGO_ENABLED=0 go test ./...` still works. It may skip
 ripgrep tests if rg is missing and skips real-gopls tests unless `SEE_GOPLS` is
-set. Use the verification script before shipping.
+set. Set `SEE_SOURCEKIT_LSP` to the absolute path of `sourcekit-lsp` to also test
+Go to Definition and diagnostics against the real Swift server. Use the verification script before shipping.
 
 ## What the checks establish
 

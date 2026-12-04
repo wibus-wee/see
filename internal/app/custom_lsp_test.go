@@ -115,3 +115,56 @@ var errNoServer = errorString("custom-lsp is not installed")
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
+
+func TestSwiftServerRouting(t *testing.T) {
+	root := writeTree(t, map[string]string{"Package.swift": ""})
+	h := newHarness(t, "")
+	h.a.openWorkspace(root)
+	if m := h.a.serverFor("Package.swift"); m == nil || m != h.a.swiftLSP {
+		t.Fatal("Package.swift did not resolve to SourceKit-LSP")
+	}
+	h.a.cfg.LSP = []config.LSPConfig{{Name: "custom-swift", Extensions: []string{".swift"}, Languages: []string{"swift"}, Command: []string{"custom-swift"}}}
+	h.a.openWorkspace(root)
+	if m := h.a.serverFor("Package.swift"); m == nil || m == h.a.swiftLSP || m != h.a.customServerFor("Package.swift") {
+		t.Fatal("configured Swift server did not take precedence")
+	}
+}
+
+type symbolQueryClient struct {
+	*fakeClient
+	queried chan string
+}
+
+func (c *symbolQueryClient) WorkspaceSymbols(_ context.Context, query string) ([]lsp.WorkspaceSymbol, error) {
+	c.queried <- query
+	return nil, nil
+}
+
+func TestWorkspaceSymbolsQueryActiveCustomServerWithoutStartingSwift(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"readme.txt": ""}))
+	h.a.cfg.Trust(h.a.root)
+	h.a.lsp, h.a.clangLSP, h.a.cmakeLSP, h.a.tsLSP = nil, nil, nil, nil
+	client := &symbolQueryClient{h.fc, make(chan string, 1)}
+	m := langserver.New(langserver.Options{Root: h.a.root, Start: func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
+		return client, nil
+	}})
+	h.a.customLSPs = map[int]*langserver.Server{0: m}
+	if _, err := m.Get(h.a.wsCtx); err != nil {
+		t.Fatal(err)
+	}
+	h.a.quick.open = true
+	h.a.quick.query = "#needle"
+	h.a.rankQuick()
+	h.settle(func() bool { return !h.a.quick.symbolLoading })
+	select {
+	case q := <-client.queried:
+		if q != "needle" {
+			t.Fatal(q)
+		}
+	default:
+		t.Fatal("active configured server not queried")
+	}
+	if state, _ := h.a.swiftLSP.Status(); state != langserver.Off {
+		t.Fatalf("symbol lookup started Swift: %v", state)
+	}
+}

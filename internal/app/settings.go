@@ -1152,6 +1152,7 @@ func (a *App) intelligencePane(c *ui.Context) {
 	goPath, goErr := findGopls(a.root)
 	tsPath, tsErr := languages.FindTypeScript(a.root)
 	clangPath, clangErr := languages.FindClangd(a.root)
+	swiftPath, swiftErr := languages.FindSourceKitLSP(a.root)
 	cmakePath, cmakeErr := languages.FindCMakeServer(a.root)
 	ui.Column(c).FillWidth().Radius(12).Background(theme.Of(c).Card).Padding(0, 14).Children(func() {
 		a.toolRow(c.Key("go"), toolRow{
@@ -1170,6 +1171,8 @@ func (a *App) intelligencePane(c *ui.Context) {
 		})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
 		a.toolRow(c.Key("clangd"), toolRow{id: "clangd", language: "C / C++ / Objective-C", server: "clangd", path: clangPath, findErr: clangErr, state: a.clangState, serverErr: a.clangErr, retry: a.retryClangd, hint: "https://clangd.llvm.org/installation"})
+		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
+		a.toolRow(c.Key("swift"), toolRow{id: "sourcekit-lsp", language: "Swift", server: "sourcekit-lsp", path: swiftPath, findErr: swiftErr, state: a.swiftState, serverErr: a.swiftErr, retry: a.retrySwiftLSP, hint: "https://www.swift.org/install/"})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
 		a.toolRow(c.Key("cmake"), toolRow{id: "cmake", language: "CMake", server: "cmake-language-server", path: cmakePath, findErr: cmakeErr, state: a.cmakeState, serverErr: a.cmakeErr, retry: a.retryCMake, hint: "pip install cmake-language-server"})
 		for i, spec := range a.customLSPSpecs {
