@@ -383,6 +383,9 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 				a.reloadDoc(d)
 			})
 	case st != nil:
+		if st.Theme == nil {
+			st.Theme = a.edTheme
+		}
 		if v := d.buf.Version(); v != d.lspVersion {
 			a.invalidateHover()
 			d.lspVersion = v

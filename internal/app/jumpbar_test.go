@@ -238,6 +238,35 @@ func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
 	}
 }
 
+func TestJumpBarImmediateFilterWithNilEditorThemeAndDiagnostics(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	st := h.a.activeEditor()
+	d.diagnosticVersion = d.buf.Version()
+	d.diagnostics = []editor.Diagnostic{{Start: 0, Severity: editor.SeverityError, Message: "diagnostic"}}
+	st.Theme = nil
+	h.a.theme, h.a.edTheme = nil, nil
+	original := d.buf.String()
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Type("Helper")
+	g := h.a.focus
+	if !g.jumpSymbols || g.jumpSymbolFilter != "Helper" {
+		t.Fatalf("immediate input was not filtered: open=%v filter=%q", g.jumpSymbols, g.jumpSymbolFilter)
+	}
+	if d.buf.String() != original {
+		t.Fatal("immediate picker input changed the document")
+	}
+	if st.Theme != h.a.edTheme {
+		t.Fatalf("editor theme = %p, want app editor theme %p", st.Theme, h.a.edTheme)
+	}
+}
+
 func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	const fillerCount = 381
 	names := make([]string, 0, fillerCount+5)
