@@ -149,6 +149,7 @@ func TestCommandShortcutsAllPlatforms(t *testing.T) {
 				key  ui.Key
 			}
 			seen := map[shortcut]string{}
+			var documentItems, selectTabSix shortcut
 			cmd := ui.Ctrl
 			back := ui.Ctrl | ui.Alt
 			if goos == "darwin" {
@@ -163,6 +164,23 @@ func TestCommandShortcutsAllPlatforms(t *testing.T) {
 					t.Errorf("%s and %s share %+v", other, c.name, binding)
 				}
 				seen[binding] = c.name
+				switch c.id {
+				case "jumpbar.documentItems":
+					documentItems = binding
+				case "tab.select6":
+					selectTabSix = binding
+				}
+			}
+			wantDocumentItems := shortcut{mods: ui.Ctrl, key: ui.Key6}
+			if documentItems != wantDocumentItems {
+				t.Errorf("Show Document Items shortcut = %+v, want %+v", documentItems, wantDocumentItems)
+			}
+			wantTabSix := shortcut{mods: cmd, key: ui.Key6}
+			if goos != "darwin" {
+				wantTabSix.mods |= ui.Alt
+			}
+			if selectTabSix != wantTabSix {
+				t.Errorf("Select Tab 6 shortcut = %+v, want %+v", selectTabSix, wantTabSix)
 			}
 			for binding, name := range map[shortcut]string{
 				{cmd, ui.KeyEqual}: "Bigger", {cmd, ui.KeyMinus}: "Smaller",
