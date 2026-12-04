@@ -323,7 +323,7 @@ func (a *App) outlineOptions(c *ui.Context) {
 		button.Background(colors(c).Pill)
 	}
 	button.Children(func() {
-		ui.Text(c, "…").FontSize(15).TextColor(colors(c).Muted).SingleLine()
+		symbolIcon(c, icEllipsis, 14, colors(c).Muted)
 	})
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		label := outlineText("outlineGroupByType")
