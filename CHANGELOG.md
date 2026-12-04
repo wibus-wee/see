@@ -2,6 +2,24 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## 0.3.15
+
+### Added
+
+- Open Git Log from the toolbar or with Cmd+Shift+L.
+
+### Changed
+
+- Render toasts as glass pills with a circular close button, fading in and out.
+- Show errors as self-dismissing toasts that stay longer when they carry a recovery action such as Retry or Review, instead of a persistent banner.
+
+### Fixed
+
+- Deliver Escape, Home, End, and the macOS editing chords (Cmd+←/→, Cmd+Delete, Shift selection) to the program running in the terminal.
+- Paste clipboard images and copied files into agent CLIs: an image pasted alone attaches as the image rather than a stale path, and copied files paste as quoted paths.
+- Keep one lane per hash in the Git history graph.
+- Show the hammer icon on the Tasks panel tab.
+
 ## 0.3.14
 
 ### Changed
