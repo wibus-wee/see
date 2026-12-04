@@ -1,4 +1,8 @@
 {
+  "settingsApplication": "Application",
+  "settingsWorkspace": "Workspace",
+  "settingsIntegrations": "Integrations",
+  "settingsMaintenance": "Maintenance",
   "wakaTimeRetry": "Tracking failed. Check the API key and network connection, then save to retry.",
   "wakaTimeKey": "WakaTime API key",
   "wakaTimeHint": "Save a key to download the CLI and report file activity in trusted workspaces. Clear and save to stop.",

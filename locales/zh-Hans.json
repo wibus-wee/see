@@ -1,4 +1,8 @@
 {
+  "settingsApplication": "应用",
+  "settingsWorkspace": "工作区",
+  "settingsIntegrations": "集成",
+  "settingsMaintenance": "维护",
   "wakaTimeRetry": "时间统计失败。请检查 API 密钥和网络连接，然后保存以重试。",
   "wakaTimeKey": "WakaTime API 密钥",
   "wakaTimeHint": "保存密钥后会下载 CLI，上报受信任工作区内的文件活动。清空并保存即可停用。",

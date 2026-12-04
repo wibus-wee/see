@@ -34,6 +34,46 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// SettingsApplication says "Application"
+// in the language the app shows.
+func SettingsApplication() string { return In(i18n.Locale()).SettingsApplication() }
+
+// SettingsApplication says "Application"
+// in the language of msgs.
+func (msgs Messages) SettingsApplication() string {
+	return Catalog.Format(msgs.locale, "settingsApplication", nil)
+}
+
+// SettingsWorkspace says "Workspace"
+// in the language the app shows.
+func SettingsWorkspace() string { return In(i18n.Locale()).SettingsWorkspace() }
+
+// SettingsWorkspace says "Workspace"
+// in the language of msgs.
+func (msgs Messages) SettingsWorkspace() string {
+	return Catalog.Format(msgs.locale, "settingsWorkspace", nil)
+}
+
+// SettingsIntegrations says "Integrations"
+// in the language the app shows.
+func SettingsIntegrations() string { return In(i18n.Locale()).SettingsIntegrations() }
+
+// SettingsIntegrations says "Integrations"
+// in the language of msgs.
+func (msgs Messages) SettingsIntegrations() string {
+	return Catalog.Format(msgs.locale, "settingsIntegrations", nil)
+}
+
+// SettingsMaintenance says "Maintenance"
+// in the language the app shows.
+func SettingsMaintenance() string { return In(i18n.Locale()).SettingsMaintenance() }
+
+// SettingsMaintenance says "Maintenance"
+// in the language of msgs.
+func (msgs Messages) SettingsMaintenance() string {
+	return Catalog.Format(msgs.locale, "settingsMaintenance", nil)
+}
+
 // WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
 // in the language the app shows.
 func WakaTimeRetry() string { return In(i18n.Locale()).WakaTimeRetry() }

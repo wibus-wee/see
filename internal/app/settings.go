@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -39,25 +40,58 @@ var (
 	icCommand = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6M9 9v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0v2.5a2.5 2.5 0 1 0 2.5-2.5H15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z"/></svg>`))
 )
 
-// settingsPane is a pane of the settings window.
 type settingsPane struct {
-	id, title string
-	icon      *ui.SVG
-	tile      ui.Color // the icon's tile
-	group     int      // panes of a group stand together in the sidebar
-	keywords  string   // what finding settings matches, besides the title
+	id       string
+	title    func() string
+	icon     *ui.SVG
+	tile     ui.Color
+	keywords string
 }
 
-var settingsPanes = []settingsPane{
-	{"general", "General", icGear, ui.RGB(0x8e, 0x8e, 0x93), 0, "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli wakatime api key time tracking"},
-	{"editor", "Editor", icLines, ui.RGB(0x0a, 0x84, 0xff), 0, "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
-	{"terminal", "Terminal", icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), 0, "shell font size copy on select panel external ghostty rex seedmux"},
-	{"notifications", "Notifications", icPrompt, ui.RGB(0xff, 0x95, 0x00), 1, "notify waiting done failed sound dock badge bounce"},
-	{"intelligence", "Code Intelligence", icSparkle, ui.RGB(0xaf, 0x52, 0xde), 1, "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
-	{"beta", "Beta Features", icSparkle, ui.RGB(0xff, 0x2d, 0x92), 2, "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
-	{"advanced", "Advanced", icGear, ui.RGB(0x8e, 0x8e, 0x93), 2, "config reset data folder"},
-	{"search", "Search", icSearch, ui.RGB(0xff, 0x95, 0x00), 1, "ripgrep rg find open quickly files"},
-	{"shortcuts", "Shortcuts", icCommand, ui.RGB(0x63, 0x63, 0x66), 2, "keys keyboard"},
+var settingsSections = []struct {
+	title func() string
+	panes []settingsPane
+}{
+	{locales.SettingsApplication, []settingsPane{
+		{"general", locales.General, icGear, ui.RGB(0x8e, 0x8e, 0x93), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+		{"notifications", locales.Notifications, icPrompt, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
+		{"shortcuts", locales.Shortcuts, icCommand, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
+	}},
+	{locales.SettingsWorkspace, []settingsPane{
+		{"editor", locales.Editor, icLines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
+		{"intelligence", locales.CodeIntelligence, icSparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+		{"search", locales.Search, icSearch, ui.RGB(0xff, 0x95, 0x00), "ripgrep rg find open quickly files"},
+		{"terminal", locales.Terminal, icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
+	}},
+	{locales.SettingsIntegrations, []settingsPane{
+		{"wakatime", func() string { return "WakaTime" }, icClock, ui.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
+	}},
+	{locales.SettingsMaintenance, []settingsPane{
+		{"beta", locales.BetaFeatures, icSparkle, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+		{"advanced", locales.Advanced, icGear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
+	}},
+}
+
+// visibleSettings drives both the sidebar and keyboard navigation. Matching a
+// section title exposes the panes in that section, but not hidden beta features.
+func visibleSettings(query string) iter.Seq2[string, settingsPane] {
+	q := strings.ToLower(strings.TrimSpace(query))
+	return func(yield func(string, settingsPane) bool) {
+		for _, section := range settingsSections {
+			title := section.title()
+			for _, p := range section.panes {
+				if p.id == "beta" && len(config.ActiveBetaFeatures()) == 0 {
+					continue
+				}
+				if q != "" && !strings.Contains(strings.ToLower(title+" "+p.title()+" "+p.keywords), q) {
+					continue
+				}
+				if !yield(title, p) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // settingsState is the settings window's own state.
@@ -352,7 +386,7 @@ func (a *App) settingsView(c *ui.Context) {
 func (a *App) settingsSidebar(c *ui.Context) {
 	s := &a.settings
 	ui.SearchField(c, &s.query).Label(locales.MsgSearchSettings()).Placeholder(locales.Search()).FillWidth().Height(28).Radius(14).Margin(0, 0, 10, 0)
-	q := strings.ToLower(strings.TrimSpace(s.query))
+	q := strings.TrimSpace(s.query)
 	// The app's own row, as System Settings shows the account's.
 	if q == "" {
 		chosen := s.pane == "about"
@@ -364,35 +398,36 @@ func (a *App) settingsSidebar(c *ui.Context) {
 			})
 		})
 	}
-	group := -1
-	shown := 0
-	for _, p := range settingsPanes {
-		if p.id == "beta" && len(config.ActiveBetaFeatures()) == 0 {
-			continue
-		}
-		p.title = settingsPaneTitle(p.id)
-		if q != "" && !strings.Contains(strings.ToLower(p.title+" "+p.keywords), q) {
-			continue
-		}
-		shown++
-		if p.group != group {
-			if group >= 0 || q == "" {
-				ui.Box(c).Height(10)
+	ui.Scroll(c.Key("settings-sections")).Grow(1).FillWidth().Children(func() {
+		list := ui.Column(c).FillWidth().Gap(1)
+		previousPane := ui.Local(list, "sidebar-selection", func() string { return "" })
+		list.Children(func() {
+			last := ""
+			for section, p := range visibleSettings(q) {
+				if section != last {
+					ui.Text(c, section).FontSize(11).Bold().TextColor(theme.Of(c).Muted).Padding(10, 8, 3, 8)
+					last = section
+				}
+				chosen := s.pane == p.id
+				title := p.title()
+				row := sidebarRow(c.Key(p.id), chosen, title, func() { a.settingsGo(p.id) })
+				if chosen && *previousPane != s.pane {
+					row.ScrollIntoView()
+				}
+				row.Children(func() {
+					iconTile(c, p.icon, p.tile, 20)
+					ui.Text(c, title).FontSize(13).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextColor(rowText(chosen, theme.Of(c).Text))
+				})
 			}
-			group = p.group
-		}
-		chosen := s.pane == p.id
-		sidebarRow(c.Key(p.id), chosen, p.title, func() { a.settingsGo(p.id) }).Children(func() {
-			iconTile(c, p.icon, p.tile, 20)
-			ui.Text(c, p.title).FontSize(13).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextColor(rowText(chosen, theme.Of(c).Text))
+			*previousPane = s.pane
+			if last == "" {
+				ui.Column(c).FillWidth().Padding(24, 8).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, locales.MsgNoResults()).Bold().TextColor(theme.Of(c).Muted)
+					ui.Text(c, locales.MsgFor()+strings.TrimSpace(s.query)+"”").FontSize(11).TextColor(theme.Of(c).Dim).SingleLine().Ellipsis("…")
+				})
+			}
 		})
-	}
-	if shown == 0 {
-		ui.Column(c).FillWidth().Padding(24, 8).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.MsgNoResults()).Bold().TextColor(theme.Of(c).Muted)
-			ui.Text(c, locales.MsgFor()+strings.TrimSpace(s.query)+"”").FontSize(11).TextColor(theme.Of(c).Dim).SingleLine().Ellipsis("…")
-		})
-	}
+	})
 	// Up and Down go from pane to pane, as in System Settings, unless
 	// something else takes them, as a field being typed in.
 	if up, down := c.Shortcut(0, ui.KeyUp), c.Shortcut(0, ui.KeyDown); up || down {
@@ -407,14 +442,8 @@ func (a *App) settingsStep(q string, up bool) {
 	if q == "" {
 		ids = append(ids, "about")
 	}
-	for _, p := range settingsPanes {
-		if p.id == "beta" && len(config.ActiveBetaFeatures()) == 0 {
-			continue
-		}
-		p.title = settingsPaneTitle(p.id)
-		if q == "" || strings.Contains(strings.ToLower(p.title+" "+p.keywords), q) {
-			ids = append(ids, p.id)
-		}
+	for _, p := range visibleSettings(q) {
+		ids = append(ids, p.id)
 	}
 	i := slices.Index(ids, a.settings.pane)
 	switch {
@@ -479,9 +508,10 @@ func (a *App) versionLabel() string {
 func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 	s := &a.settings
 	title := "See"
-	for _, p := range settingsPanes {
+	for _, p := range visibleSettings("") {
 		if p.id == s.pane {
-			title = settingsPaneTitle(p.id)
+			title = p.title()
+			break
 		}
 	}
 	// The title bar: back and forward on a pill of glass, then the title.
@@ -501,9 +531,11 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 		})
 		ui.Text(c, title).FontSize(17).Bold().SingleLine()
 	})
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(4, 20, 24, 20).Gap(8).Children(func() {
 			switch s.pane {
+			case "wakatime":
+				a.wakaTimePane(c)
 			case "general":
 				a.generalPane(c)
 			case "editor":
@@ -576,6 +608,36 @@ func statusCard(c *ui.Context, icon *ui.SVG, tile ui.Color, name, status string,
 
 // ----- Panes -----
 
+func (a *App) wakaTimePane(c *ui.Context) {
+	s := &a.settings
+	card(c, func() {
+		if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
+			if a.wakaTime != nil {
+				s.wakaRevision = a.wakaTime.revision
+			}
+			s.wakaSaveFailed = false
+			s.wakaDraft = a.cfg.WakaTimeKey()
+			s.wakaLoaded = true
+		}
+		hint := locales.WakaTimeHint()
+		if s.wakaSaveFailed {
+			hint = locales.WakaTimeSaveFailed()
+		} else if a.wakaTime.err() != nil {
+			hint = locales.WakaTimeRetry()
+		}
+		labeled(c, locales.WakaTimeKey(), hint)
+		ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)
+		ui.Button(c.Key("save-wakatime"), locales.MsgSave()).OnClick(func() {
+			key := strings.TrimSpace(s.wakaDraft)
+			s.wakaSaveFailed = a.cfg.SetWakaTimeKey(key) != nil
+			if !s.wakaSaveFailed {
+				s.wakaDraft = key
+				a.wakaTime.configure(key)
+			}
+		})
+	})
+}
+
 func (a *App) generalPane(c *ui.Context) {
 	s := &a.settings
 	switch a.cfg.Appearance {
@@ -635,32 +697,7 @@ func (a *App) generalPane(c *ui.Context) {
 				a.gitAutoDiscoverSettingChanged()
 			}
 		},
-		func() {
-			if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
-				if a.wakaTime != nil {
-					s.wakaRevision = a.wakaTime.revision
-				}
-				s.wakaSaveFailed = false
-				s.wakaDraft = a.cfg.WakaTimeKey()
-				s.wakaLoaded = true
-			}
-			hint := locales.WakaTimeHint()
-			if s.wakaSaveFailed {
-				hint = locales.WakaTimeSaveFailed()
-			} else if a.wakaTime.err() != nil {
-				hint = locales.WakaTimeRetry()
-			}
-			labeled(c, locales.WakaTimeKey(), hint)
-			ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)
-			ui.Button(c.Key("save-wakatime"), locales.MsgSave()).OnClick(func() {
-				key := strings.TrimSpace(s.wakaDraft)
-				s.wakaSaveFailed = a.cfg.SetWakaTimeKey(key) != nil
-				if !s.wakaSaveFailed {
-					s.wakaDraft = key
-					a.wakaTime.configure(key)
-				}
-			})
-		},
+
 		func() {
 			labeled(c, locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())
 			if ui.TextInput(c, &a.cfg.HiddenNames).Label(locales.MsgHiddenNames()).Placeholder(".DS_Store").Width(200).Changed() {
@@ -1828,30 +1865,4 @@ func (a *App) externalTerminalPicker(c *ui.Context) {
 			item.Children(func() { label(name) })
 		}
 	})
-}
-
-func settingsPaneTitle(id string) string {
-	switch id {
-	case "general":
-		return locales.General()
-	case "editor":
-		return locales.Editor()
-	case "terminal":
-		return locales.Terminal()
-	case "notifications":
-		return locales.Notifications()
-	case "intelligence":
-		return locales.CodeIntelligence()
-	case "beta":
-		return locales.BetaFeatures()
-	case "advanced":
-		return locales.Advanced()
-	case "search":
-		return locales.Search()
-	case "shortcuts":
-		return locales.Shortcuts()
-	case "about":
-		return locales.About()
-	}
-	return id
 }
