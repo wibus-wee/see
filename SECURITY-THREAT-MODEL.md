@@ -54,6 +54,7 @@ content the user asked to read:
 - tasks (`go build`, `go test`, …) do not run; invoking one raises the
   trust prompt instead (`internal/app/tasks.go`);
 - GitHub pull-request review: opening the review explicitly runs the user's authenticated `gh` in the trusted repository. `internal/prreview` validates the executable, passes arguments without a shell and sends review bodies on stdin. Reading does not publish drafts. Resolving a discussion or publishing a review requires a separate user action; submission checks the remote head and includes the reviewed commit ID. GitHub credentials and permissions remain those of `gh`;
+- WakaTime heartbeats are limited to files inside a trusted workspace. Standalone files and untrusted workspaces are not submitted; the global API key is a separate opt-in.
 - workspace-aware tooling that would execute workspace-controlled input.
 
 **Never workspace-controlled, regardless of trust** — because no trust
@@ -104,6 +105,7 @@ application data directory — never into the workspace.
   nothing is installed, nothing is left behind, an existing installation
   cannot be overwritten by anything the mirror serves
   (`internal/app/tools_test.go`, REQ-CHK-020/030 evidence).
+- WakaTime: `internal/wakatime` installs a pinned official CLI in the user cache after the user saves a nonempty key. It verifies the release archive against the platform digest shipped with See before publishing the executable. It does not search the workspace or `PATH` for the CLI.
 - gopls: built by the user's own Go toolchain via `go install`, which
   performs the Go module checksum database verification as part of the
   module fetch. See relies on that chain rather than re-implementing it;
@@ -112,7 +114,9 @@ application data directory — never into the workspace.
 
 ### The credential boundary
 
-See itself holds no credentials. What flows through it:
+See stores the optional WakaTime API key separately from `config.json` in its user configuration directory. On Unix the key file is owner-readable and owner-writable only. Clearing the key removes that file. The key is not a workspace setting.
+
+Other credentials can pass through See:
 
 - **Configured server environment variables** (`LSPConfig.Env`) may carry
   tokens. See passes them to the server process verbatim. See does not

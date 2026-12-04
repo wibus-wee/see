@@ -80,6 +80,7 @@ func (p *poster) load() platform.Scheduler {
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
+	wakaTime            *wakaTimeIntegration
 	post                *poster // runs fn on the UI thread, then redraws
 	trustChanged        func()
 	editorPrefsChanged  func()

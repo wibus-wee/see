@@ -127,6 +127,8 @@ func Main() {
 	mygo.Theme.SetSource(themeSource(cfg.Appearance))
 	mygo.App.WhenReady(func() {
 		a.version = mygo.App.Version()
+		a.wakaTime = &wakaTimeIntegration{editorVersion: a.version}
+		a.wakaTime.configure(cfg.WakaTimeKey())
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Page:      mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 			Title:     "See",
@@ -240,6 +242,7 @@ func Main() {
 				}
 			}
 			child := newApp(cfg)
+			child.wakaTime = a.wakaTime
 			child.trustChanged = a.trustChanged
 			child.editorPrefsChanged = refreshEditorPrefs
 			child.gitDiscoveryChanged = refreshGitDiscovery
@@ -601,6 +604,7 @@ func Main() {
 		}
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.wakaTime.configure("")
 		for _, p := range projects {
 			p.app.saveConfig()
 			if p.app.wsCancel != nil {
