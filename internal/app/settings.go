@@ -374,7 +374,7 @@ func (a *App) settingsView(c *ui.Context) {
 		a.host.CloseSettings()
 	}
 	bar := c.TitleBar()
-	a.drainFeedback(c)
+	a.feedbackView(c)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		side := ui.Column(c).Width(240).Shrink(0).Padding(max(bar.Height, 40)+4, 10, 12, 10).Gap(1).DragWindow()
 		if !vibrant {

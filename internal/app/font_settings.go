@@ -49,6 +49,9 @@ func (a *App) fontPopover(c *ui.Context, terminal bool) {
 	a.applyAppearance(c)
 	c.SetTheme(a.theme)
 	s := &a.settings
+	// The popover is a window of its own: a setting that fails to save
+	// while it is up reports here, as it would in the settings window.
+	a.feedbackView(c)
 	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent)
 	} else {

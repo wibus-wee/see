@@ -111,16 +111,18 @@ type counterpartFeedback struct {
 }
 
 func (a *App) showCounterpartFeedback(c *ui.Context) {
-	const toastID = "counterparts-not-found"
 	f := &a.counterpartMiss
 	if f.path == "" {
 		return
 	}
+	// The message is the toast's ID, as drainFeedback makes it for every
+	// other event, so closing it takes the message too.
+	msg := locales.MsgNoCounterpartsFound()
 	if f.path != a.activePath() {
-		c.CloseToast(toastID)
+		c.CloseToast(msg)
 		*f = counterpartFeedback{}
 	} else if f.pending {
-		c.AddToast(ui.Toast{ID: toastID, Title: locales.MsgNoCounterpartsFound()})
+		a.flash(msg)
 		f.pending = false
 	}
 }
