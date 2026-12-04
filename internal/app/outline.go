@@ -49,6 +49,7 @@ type outlineFileState struct {
 	knownBranches      map[string]bool
 	filterActive       bool
 	filterVersion      uint64
+	filterQuery        string
 	suppressFollow     bool
 	visited            bool
 }
@@ -85,6 +86,7 @@ func (state *outlineFileState) resetFiltered() {
 	state.filteredTree.Indent = 14
 	state.filteredRow = -1
 	state.filteredTree.List.Selected = &state.filteredRow
+	state.filterQuery = ""
 }
 
 func (state *outlineFileState) openNewBranches(tree outlineTree) {
@@ -230,13 +232,20 @@ func (a *App) outlineNavigator(c *ui.Context) {
 		o.viewPath = path
 		o.followed = -1
 	}
-	filtering := strings.TrimSpace(o.query) != ""
+	filteredQuery := strings.ToLower(strings.TrimSpace(o.query))
+	filtering := filteredQuery != ""
+	expandFiltered := false
 	if view != nil {
 		if filtering {
 			if !view.filterActive || view.filterVersion != o.shown.version {
 				view.resetFiltered()
 				view.filterActive = true
 				view.filterVersion = o.shown.version
+				view.filterQuery = filteredQuery
+				expandFiltered = true
+			} else if view.filterQuery != filteredQuery {
+				view.filterQuery = filteredQuery
+				expandFiltered = true
 			}
 		} else if view.filterActive {
 			view.resetFiltered()
@@ -275,9 +284,11 @@ func (a *App) outlineNavigator(c *ui.Context) {
 	selected := &view.row
 	if filtering {
 		display = tree.filtered(o.query)
-		for _, key := range display.open {
-			if !view.filteredTree.Open.Has(key) {
-				view.filteredTree.Open.Add(key)
+		if expandFiltered {
+			for _, key := range display.open {
+				if !view.filteredTree.Open.Has(key) {
+					view.filteredTree.Open.Add(key)
+				}
 			}
 		}
 		state = &view.filteredTree

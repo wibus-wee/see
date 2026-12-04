@@ -315,6 +315,40 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	if _, ok := h.tt.Find("Name — field, line 53"); !ok {
 		t.Fatalf("filter did not temporarily reveal its matching path: %q", h.tt.Texts())
 	}
+	server, ok = h.tt.Find("Server — struct, line 52")
+	if !ok {
+		t.Fatal("missing Server row in filtered outline")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+		t.Fatalf("filtered Server disclosure did not collapse: %q", h.tt.Texts())
+	}
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+		t.Fatalf("unchanged filter reopened collapsed Server: %q", h.tt.Texts())
+	}
+	h.a.outline.query = "Na"
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredTree.Open.Has(serverKey) {
+		t.Fatalf("query change did not expand matching path: %q", h.tt.Texts())
+	}
+	server, ok = h.tt.Find("Server — struct, line 52")
+	if !ok {
+		t.Fatal("missing Server row after filter query change")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+		t.Fatalf("filtered Server disclosure did not collapse before results change: %q", h.tt.Texts())
+	}
+	resultVersion := h.a.outline.shown.version
+	d.buf.Set(d.buf.Snapshot().String() + "\n")
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && h.a.outline.shown.version != resultVersion })
+	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredTree.Open.Has(serverKey) {
+		t.Fatalf("results change did not expand matching path: %q", h.tt.Texts())
+	}
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
