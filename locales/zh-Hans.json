@@ -13,6 +13,7 @@
   "prNumber": "PR 编号",
   "prOpen": "打开拉取请求",
   "prFinish": "提交审阅…",
+  "prChangedFiles": "更改的文件",
   "prScope": "审阅范围",
   "prViewed": "已审阅文件",
   "prFull": "完整 PR",

@@ -58,6 +58,10 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	g.addTab(key, len(g.order))
 	h.a.activateIn(g, key)
 	h.tt.Frame()
+	if err := h.tt.Click(prText("prScope")); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
 	if err := h.tt.Click(prText("prFull")); err != nil {
 		t.Fatal(err)
 	}

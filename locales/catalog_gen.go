@@ -174,6 +174,16 @@ func (msgs Messages) PrFinish() string {
 	return Catalog.Format(msgs.locale, "prFinish", nil)
 }
 
+// PrChangedFiles says "Changed files"
+// in the language the app shows.
+func PrChangedFiles() string { return In(i18n.Locale()).PrChangedFiles() }
+
+// PrChangedFiles says "Changed files"
+// in the language of msgs.
+func (msgs Messages) PrChangedFiles() string {
+	return Catalog.Format(msgs.locale, "prChangedFiles", nil)
+}
+
 // PrScope says "Review scope"
 // in the language the app shows.
 func PrScope() string { return In(i18n.Locale()).PrScope() }
