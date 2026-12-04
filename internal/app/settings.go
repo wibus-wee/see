@@ -76,6 +76,8 @@ type settingsState struct {
 	fontFamilies        []ui.FontFamily
 	fontLoading         chan []ui.FontFamily
 	fontValuesSet       bool
+	termWheelRows       float64
+	termTrackpadScale   float64
 	termWeight          float64
 	termHeight          float64
 	fontSize            float64
@@ -1685,25 +1687,29 @@ func (a *App) terminalPane(c *ui.Context) {
 	card(c,
 		func() {
 			labeled(c, locales.MsgWheelScroll(), locales.MsgRowsAMouseWheelNotchScrolls())
-			v := a.cfg.TermScrollDiscrete
-			if v == 0 {
-				v = 3
+			if s.termWheelRows == 0 {
+				s.termWheelRows = a.cfg.TermScrollDiscrete
+				if s.termWheelRows == 0 {
+					s.termWheelRows = 3
+				}
 			}
-			ui.Text(c, fmt.Sprintf("%g", v)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &v, 1, 10, 1).Label(locales.MsgWheelScroll()).Changed() {
-				a.cfg.TermScrollDiscrete = v
+			ui.Text(c, fmt.Sprintf("%g", s.termWheelRows)).TextColor(theme.Of(c).Muted)
+			if ui.Stepper(c, &s.termWheelRows, 1, 10, 1).Label(locales.MsgWheelScroll()).Changed() {
+				a.cfg.TermScrollDiscrete = s.termWheelRows
 				a.settingsChanged()
 			}
 		},
 		func() {
 			labeled(c, locales.MsgTrackpadScroll(), locales.MsgMultiplierForTrackpadScrolling())
-			v := a.cfg.TermScrollPrecision
-			if v == 0 {
-				v = 1
+			if s.termTrackpadScale == 0 {
+				s.termTrackpadScale = a.cfg.TermScrollPrecision
+				if s.termTrackpadScale == 0 {
+					s.termTrackpadScale = 1
+				}
 			}
-			ui.Text(c, fmt.Sprintf("%g", v)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &v, 0.25, 3, 0.25).Label(locales.MsgTrackpadScroll()).Changed() {
-				a.cfg.TermScrollPrecision = v
+			ui.Text(c, fmt.Sprintf("%g", s.termTrackpadScale)).TextColor(theme.Of(c).Muted)
+			if ui.Stepper(c, &s.termTrackpadScale, 0.25, 3, 0.25).Label(locales.MsgTrackpadScroll()).Changed() {
+				a.cfg.TermScrollPrecision = s.termTrackpadScale
 				a.settingsChanged()
 			}
 		},
