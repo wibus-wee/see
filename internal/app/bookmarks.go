@@ -85,7 +85,7 @@ func (a *App) openBookmark(bm nav.Bookmark) {
 		a.hist.Push(here)
 	}
 	a.cancelNav()
-	a.openFile(bm.Path, &editor.Pos{Line: bm.Line})
+	a.recordSourceOpen(a.openFile(bm.Path, &editor.Pos{Line: bm.Line}))
 }
 
 // bookmarksNavigator is the navigator's pane: a filter and the marks.

@@ -1142,6 +1142,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 			target.diffs[key] = v
 			target.addTab(key, at)
 			a.activateIn(target, key)
+			a.recordWakaTime(a.tabFile(target, key), true, false)
 		})
 	}()
 }

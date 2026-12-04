@@ -156,6 +156,13 @@ func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
 		Label(locales.MinimapLabel()).Role(ui.RoleSlider)
 	_, _, m.hover = box.PointerPosition()
 	box.HandleInput(func(ev ui.InputEvent) bool {
+		scrollTo := func(y float64) {
+			before := st.ScrollY()
+			st.SetScrollY(y)
+			if before != st.ScrollY() && !d.untitled {
+				a.recordWakaTime(d.path, false, false)
+			}
+		}
 		l := m.lastLayout
 		switch ev.Kind {
 		case ui.InputPointerDown:
@@ -167,14 +174,14 @@ func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
 				m.grab = ev.Y - l.boxY
 			} else {
 				m.grab = l.boxH / 2
-				st.SetScrollY(l.scrollFor(ev.Y - m.grab))
+				scrollTo(l.scrollFor(ev.Y - m.grab))
 			}
 			return true
 		case ui.InputPointerMove:
 			if !m.drag {
 				return false
 			}
-			st.SetScrollY(l.scrollFor(ev.Y - m.grab))
+			scrollTo(l.scrollFor(ev.Y - m.grab))
 			return true
 		case ui.InputPointerUp:
 			if !m.drag {
@@ -183,7 +190,7 @@ func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
 			m.drag = false
 			return true
 		case ui.InputScroll:
-			st.SetScrollY(min(max(st.ScrollY()+float64(ev.DY), 0), l.maxScroll))
+			scrollTo(min(max(st.ScrollY()+float64(ev.DY), 0), l.maxScroll))
 			return true
 		}
 		return false

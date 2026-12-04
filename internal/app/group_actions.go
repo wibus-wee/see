@@ -35,7 +35,11 @@ func (a *App) requestGroupFocus(g *group) {
 	if a.maximized != g {
 		a.maximized = nil
 	}
+	changed := a.focus != g
 	a.setFocusedGroup(g)
+	if changed {
+		a.recordActiveTab(g)
+	}
 	a.focusGroupTarget = g
 	a.focusEditor = nil
 	a.focusImage = ""

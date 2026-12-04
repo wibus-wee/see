@@ -126,7 +126,7 @@ func (a *App) jumpToFile(g *group, p string) {
 		a.hist.Push(here)
 	}
 	a.cancelNav()
-	a.openIn(g, p, goTo{})
+	a.recordSourceOpen(a.openIn(g, p, goTo{}))
 	if st := a.activeEditor(); st != nil {
 		a.focusEditor = st
 	}

@@ -60,7 +60,7 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 				a.loaded(d, file, buf, false, nil)
 			}
 			v.msg = ""
-			a.openIn(g, p, goTo{pos: &editor.Pos{Line: line - 1}})
+			a.recordSourceOpen(a.openIn(g, p, goTo{pos: &editor.Pos{Line: line - 1}}))
 		})
 	}()
 }

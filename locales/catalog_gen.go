@@ -34,6 +34,126 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// SettingsApplication says "Application"
+// in the language the app shows.
+func SettingsApplication() string { return In(i18n.Locale()).SettingsApplication() }
+
+// SettingsApplication says "Application"
+// in the language of msgs.
+func (msgs Messages) SettingsApplication() string {
+	return Catalog.Format(msgs.locale, "settingsApplication", nil)
+}
+
+// SettingsWorkspace says "Workspace"
+// in the language the app shows.
+func SettingsWorkspace() string { return In(i18n.Locale()).SettingsWorkspace() }
+
+// SettingsWorkspace says "Workspace"
+// in the language of msgs.
+func (msgs Messages) SettingsWorkspace() string {
+	return Catalog.Format(msgs.locale, "settingsWorkspace", nil)
+}
+
+// SettingsIntegrations says "Integrations"
+// in the language the app shows.
+func SettingsIntegrations() string { return In(i18n.Locale()).SettingsIntegrations() }
+
+// SettingsIntegrations says "Integrations"
+// in the language of msgs.
+func (msgs Messages) SettingsIntegrations() string {
+	return Catalog.Format(msgs.locale, "settingsIntegrations", nil)
+}
+
+// SettingsMaintenance says "Maintenance"
+// in the language the app shows.
+func SettingsMaintenance() string { return In(i18n.Locale()).SettingsMaintenance() }
+
+// SettingsMaintenance says "Maintenance"
+// in the language of msgs.
+func (msgs Messages) SettingsMaintenance() string {
+	return Catalog.Format(msgs.locale, "settingsMaintenance", nil)
+}
+
+// WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
+// in the language the app shows.
+func WakaTimeRetry() string { return In(i18n.Locale()).WakaTimeRetry() }
+
+// WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
+// in the language of msgs.
+func (msgs Messages) WakaTimeRetry() string {
+	return Catalog.Format(msgs.locale, "wakaTimeRetry", nil)
+}
+
+// WakaTimeKey says "WakaTime API key"
+// in the language the app shows.
+func WakaTimeKey() string { return In(i18n.Locale()).WakaTimeKey() }
+
+// WakaTimeKey says "WakaTime API key"
+// in the language of msgs.
+func (msgs Messages) WakaTimeKey() string {
+	return Catalog.Format(msgs.locale, "wakaTimeKey", nil)
+}
+
+// WakaTimeDisabled says "Disabled"
+// in the language the app shows.
+func WakaTimeDisabled() string { return In(i18n.Locale()).WakaTimeDisabled() }
+
+// WakaTimeDisabled says "Disabled"
+// in the language of msgs.
+func (msgs Messages) WakaTimeDisabled() string {
+	return Catalog.Format(msgs.locale, "wakaTimeDisabled", nil)
+}
+
+// WakaTimeNotDownloaded says "Disabled · CLI not downloaded"
+// in the language the app shows.
+func WakaTimeNotDownloaded() string { return In(i18n.Locale()).WakaTimeNotDownloaded() }
+
+// WakaTimeNotDownloaded says "Disabled · CLI not downloaded"
+// in the language of msgs.
+func (msgs Messages) WakaTimeNotDownloaded() string {
+	return Catalog.Format(msgs.locale, "wakaTimeNotDownloaded", nil)
+}
+
+// WakaTimeEnabled says "Enabled"
+// in the language the app shows.
+func WakaTimeEnabled() string { return In(i18n.Locale()).WakaTimeEnabled() }
+
+// WakaTimeEnabled says "Enabled"
+// in the language of msgs.
+func (msgs Messages) WakaTimeEnabled() string {
+	return Catalog.Format(msgs.locale, "wakaTimeEnabled", nil)
+}
+
+// WakaTimeEnabledHint says "Activity is reported only in trusted workspaces. Clear the key and save to stop."
+// in the language the app shows.
+func WakaTimeEnabledHint() string { return In(i18n.Locale()).WakaTimeEnabledHint() }
+
+// WakaTimeEnabledHint says "Activity is reported only in trusted workspaces. Clear the key and save to stop."
+// in the language of msgs.
+func (msgs Messages) WakaTimeEnabledHint() string {
+	return Catalog.Format(msgs.locale, "wakaTimeEnabledHint", nil)
+}
+
+// WakaTimeHint says "Save an API key to start tracking file activity in trusted workspaces. See downloads the CLI if needed."
+// in the language the app shows.
+func WakaTimeHint() string { return In(i18n.Locale()).WakaTimeHint() }
+
+// WakaTimeHint says "Save an API key to start tracking file activity in trusted workspaces. See downloads the CLI if needed."
+// in the language of msgs.
+func (msgs Messages) WakaTimeHint() string {
+	return Catalog.Format(msgs.locale, "wakaTimeHint", nil)
+}
+
+// WakaTimeSaveFailed says "Could not save the API key. Check your configuration directory permissions."
+// in the language the app shows.
+func WakaTimeSaveFailed() string { return In(i18n.Locale()).WakaTimeSaveFailed() }
+
+// WakaTimeSaveFailed says "Could not save the API key. Check your configuration directory permissions."
+// in the language of msgs.
+func (msgs Messages) WakaTimeSaveFailed() string {
+	return Catalog.Format(msgs.locale, "wakaTimeSaveFailed", nil)
+}
+
 // PrDiffReplies says "Replies"
 // in the language the app shows.
 func PrDiffReplies() string { return In(i18n.Locale()).PrDiffReplies() }

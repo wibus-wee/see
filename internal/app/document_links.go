@@ -16,8 +16,8 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/lsp"
-	"see/internal/workspace"
 	"see/internal/uri"
+	"see/internal/workspace"
 )
 
 // documentLinkClient is a language client that answers document link
@@ -356,7 +356,7 @@ func (a *App) followDocLink(d *doc, target string) {
 		if line > 0 {
 			pos = &editor.Pos{Line: line - 1, Col: col}
 		}
-		a.openFile(path, pos)
+		a.recordSourceOpen(a.openFile(path, pos))
 	default:
 		// mailto goes to the system; anything else, as javascript:, does
 		// not, the schemes SafeToOpen allows.

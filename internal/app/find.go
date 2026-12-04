@@ -335,7 +335,7 @@ func (a *App) openMatch(k findKey) {
 	m := file.Matches[k.match]
 	a.cancelNav()
 	pos := editor.Pos{Line: m.Line, Col: m.Col}
-	a.openIn(a.focus, k.path, goTo{pos: &pos, selLen: m.End - m.Col})
+	a.recordSourceOpen(a.openIn(a.focus, k.path, goTo{pos: &pos, selLen: m.End - m.Col}))
 }
 
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
@@ -857,6 +857,7 @@ func (a *App) chooseQuick(i int) {
 		a.cancelNav()
 		offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
 		st.Select(offset, offset)
+		a.recordActiveTab(a.focus)
 		a.focusEditor = st
 		q.open = false
 		return
@@ -873,7 +874,7 @@ func (a *App) chooseQuick(i int) {
 			}
 			a.cancelNav()
 			pos := s.target.pos
-			a.openIn(a.focus, s.target.path, goTo{lsp: &pos, enc: s.enc})
+			a.recordSourceOpen(a.openIn(a.focus, s.target.path, goTo{lsp: &pos, enc: s.enc}))
 		}
 		return
 	}
@@ -892,7 +893,7 @@ func (a *App) chooseQuick(i int) {
 		if q.col > 0 {
 			pos.Col = q.col - 1
 		}
-		a.openFile(path, &pos)
+		a.recordSourceOpen(a.openFile(path, &pos))
 	} else {
 		a.previewOpen(a.workspaceFilePath(p), true)
 	}

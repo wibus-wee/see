@@ -128,7 +128,7 @@ func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
 			return
 		}
 		folded, stat := v.collapsed[f.path], stats[i]
-		ui.Column(c.Key(f.path)).FillWidth().Radius(6).BorderWidth(1).BorderColor(colors(c).Separator).Children(func() {
+		a.activityRegion(ui.Column(c.Key(f.path)), filepath.Join(v.root, f.path), true).FillWidth().Radius(6).BorderWidth(1).BorderColor(colors(c).Separator).Children(func() {
 			head := ui.Row(c).FillWidth().Height(30).Padding(0, 10).Gap(8).AlignItems(ui.Center).Background(colors(c).Pill).
 				Cursor(ui.CursorPointer).Label(f.path).Tooltip(commitFileHint(folded))
 			head.OnClick(func() { v.collapsed[f.path] = !v.collapsed[f.path] })

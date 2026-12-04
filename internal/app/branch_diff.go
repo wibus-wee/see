@@ -32,6 +32,7 @@ type branchDiffFile struct {
 }
 
 type branchDiffView struct {
+	root              string
 	baseRef, baseName string
 	result            *git.BranchDiffResult
 	files             []branchDiffFile
@@ -335,6 +336,7 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 		v.fingerprint = fingerprint
 		return
 	}
+	v.root = root
 	if v.result != nil && bytes.Equal(v.patch, result.Patch) {
 		v.result, v.fingerprint = &result, fingerprint
 		v.reveal(v.jumpPath)
@@ -402,7 +404,7 @@ func (a *App) branchDiffContent(c *ui.Context, g *group, v *branchDiffView) {
 					if i > 0 {
 						ui.Box(c).FillWidth().Height(1).Background(colors(c).Separator)
 					}
-					ui.Column(c.Key(f.Path)).FillWidth().Children(func() {
+					a.activityRegion(ui.Column(c.Key(f.Path)), filepath.Join(v.root, f.Path), true).FillWidth().Children(func() {
 						header := ui.Row(c).FillWidth().Height(28).Padding(0, 8).Gap(8).AlignItems(ui.Center).
 							Cursor(ui.CursorPointer).Label(f.Path)
 						if header.Hovered() {

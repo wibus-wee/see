@@ -331,6 +331,8 @@ func (a *App) saveSearchEdit(v *searchEditView) {
 		} else if err := a.writeSearchEdits(f.path, edits); err != nil {
 			issue(f.path, err)
 			continue
+		} else {
+			a.recordWakaTime(f.path, false, true)
 		}
 		f.settle()
 		saved++
@@ -459,7 +461,7 @@ func (a *App) searchEditHeader(c *ui.Context, g *group, v *searchEditView, f *se
 		if len(f.excerpts) > 0 {
 			pos = &editor.Pos{Line: f.excerpts[0].first}
 		}
-		a.openIn(g, f.path, goTo{pos: pos})
+		a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: pos}))
 	})
 	header.Children(func() {
 		fileIcon(c, filepath.Base(f.path), 14)
@@ -521,7 +523,7 @@ func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *s
 					Tooltip(searchEditText("searchEditOpenLine"))
 				n.OnClick(func() {
 					a.observeFocusedGroup(g)
-					a.openIn(g, f.path, goTo{pos: &editor.Pos{Line: line}})
+					a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: &editor.Pos{Line: line}}))
 				})
 				n.Children(func() {
 					ui.Text(c, fmt.Sprint(line+1)).FontSize(11).TextColor(colors(c).Dim).SingleLine()

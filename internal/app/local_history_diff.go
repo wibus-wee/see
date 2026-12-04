@@ -419,6 +419,7 @@ func (a *App) localHistoryContent(c *ui.Context, g *group, v *gitDiffTab) {
 				a.hiddenWhitespaceDiff(c)
 			} else if lh.state != nil {
 				view := editor.DiffView(c, lh.state).Grow(1).FillWidth()
+				a.diffActivity(view, lh.state, lh.path)
 				if a.focusGroupTarget == g {
 					view.Focus()
 				}

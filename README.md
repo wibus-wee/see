@@ -112,6 +112,14 @@ Use **Ctrl+G** or **Go to Line** in the command palette, then enter `:42` or `:4
 
 Use **Next Counterpart** or **Previous Counterpart** to cycle through related files in the same folder, such as `server.go` and `server_test.go` or `Widget.h` and `Widget.mm`. The shortcuts are **Ctrl+Cmd+↓/↑** on macOS and **Ctrl+Shift+↓/↑** on Windows and Linux. To choose a file directly, open **Related Items → Counterparts** in the jump bar.
 
+### WakaTime
+
+In **Settings → WakaTime**, paste your [WakaTime API key](https://wakatime.com/settings/api-key) and choose **Save**. On first use, See downloads and verifies the official WakaTime CLI in your user cache. Leave the key blank and See never downloads or starts the CLI, even if you already use WakaTime in another editor. Clear the field and save to stop tracking across all See windows.
+
+In trusted workspaces, reading and editing source count as coding; saving a changed file marks a write. Reading a file diff counts as code reviewing. Activity on the same file and in the same category is limited to one heartbeat every two minutes, except for writes. An idle window sends no periodic heartbeats.
+
+See honors exclusion and name-hiding rules in the user’s `[settings]` section of `.wakatime.cfg`. To avoid using the wrong account or destination, it skips files under project-level `.wakatime` configurations and does not report when the user configuration uses `import_cfg`.
+
 ### Markdown preview
 
 For a Markdown file, use the preview button in the editor bar or **Cmd+Shift+V** to open a preview tab, and drag that tab to an editor edge to read it beside the source. The preview uses the current buffer, so unsaved edits show up in it.
