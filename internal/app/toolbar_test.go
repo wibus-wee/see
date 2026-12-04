@@ -16,7 +16,7 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	h.open("main.go")
 	h.a.git.branch = "b1c4a82"
 	h.tt.SetDark(false)
-	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 150, Bottom: 48})
+	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 207, Bottom: 48})
 	h.tt.SetSize(800, 600)
 
 	if divider := alignedWindowToolbarDivider(t, h); divider != 260 {
@@ -27,6 +27,14 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	quick, _ := h.tt.Find(locales.MsgOpenQuickly())
 	if project.W < 32 || branch.W < 48 || quick.W != 32 || quick.X < branch.X+branch.W {
 		t.Errorf("project, branch, and compact Open Quickly should have separate room: project=%+v branch=%+v quick=%+v", project, branch, quick)
+	}
+
+	h.tt.SetSize(1000, 600)
+	wideProject, _ := h.tt.Find(locales.MsgSwitchProject())
+	wideBranch, _ := h.tt.Find(locales.MsgSwitchBranch())
+	wideQuick, _ := h.tt.Find(locales.MsgOpenQuickly())
+	if wideProject.W < project.W || wideBranch.W < branch.W || wideQuick.W < 32 || wideQuick.X < wideBranch.X+wideBranch.W {
+		t.Errorf("wider layout must not compress the project or branch: project=%+v branch=%+v quick=%+v; narrow project=%+v branch=%+v", wideProject, wideBranch, wideQuick, project, branch)
 	}
 }
 

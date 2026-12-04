@@ -25,7 +25,6 @@ const (
 	toolbarLeftPad     = 6
 	toolbarRightPad    = 8
 	toolbarQuickWidth  = 132
-	toolbarProjectRoom = 112
 	toolbarActionsRoom = toolbarPairWidth + 3*(toolbarButtonWidth+toolbarGap)
 	toolbarMinRoom     = 3*toolbarButtonWidth + 2*toolbarGap
 )
@@ -50,12 +49,13 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 	width := max(closedWidth, sidebarWidth+1)
 	windowWidth, _ := c.Size()
 	room := windowWidth - width - bar.Right - toolbarLeftPad - toolbarRightPad
-	allActions := room >= toolbarPairWidth+toolbarProjectRoom+toolbarButtonWidth+toolbarActionsRoom+3*toolbarGap
-	directToggles := room >= toolbarPairWidth+toolbarProjectRoom+4*toolbarButtonWidth+5*toolbarGap
-	projectIcon := room < toolbarProjectRoom+2*toolbarButtonWidth+2*toolbarGap
-	quickLabel := room >= toolbarPairWidth+toolbarProjectRoom+toolbarQuickWidth+toolbarActionsRoom+3*toolbarGap
+	projectRoom := a.toolbarProjectWidth(c)
+	allActions := room >= toolbarPairWidth+projectRoom+toolbarButtonWidth+toolbarActionsRoom+3*toolbarGap
+	directToggles := room >= toolbarPairWidth+projectRoom+4*toolbarButtonWidth+5*toolbarGap
+	projectIcon := room < projectRoom+2*toolbarButtonWidth+2*toolbarGap
+	quickLabel := room >= toolbarPairWidth+projectRoom+toolbarQuickWidth+toolbarActionsRoom+3*toolbarGap
 	quickLeft := (room - toolbarQuickWidth) / 2
-	centerQuick := quickLeft >= max(toolbarActionsRoom+toolbarGap, toolbarPairWidth+toolbarProjectRoom+2*toolbarGap)
+	centerQuick := quickLeft >= max(toolbarActionsRoom+toolbarGap, toolbarPairWidth+projectRoom+2*toolbarGap)
 	// The sidebar runs up to the window's top edge, as macOS 27's: the
 	// toolbar's hairline is under the content alone, and the sidebar's
 	// header joins the navigator bar below it without a line.
@@ -146,6 +146,20 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 			a.quickButton(c, true).Absolute().Left(width + toolbarLeftPad + quickLeft).Top((max(bar.Height, toolbarHeight) - toolbarButtonWidth) / 2)
 		}
 	})
+}
+
+func (a *App) toolbarProjectWidth(c *ui.Context) float32 {
+	title, _ := c.MeasureText(0, ui.Span{Text: a.workspaceTitle(), Weight: 700})
+	width := title + 5 + 4 + 9 // project button padding, gap and chevron
+	if a.git.branch != "" {
+		branch, _ := c.MeasureText(0, ui.Span{Text: a.git.branch, Size: 11})
+		width += 4 + branch + 6 + 11 + 8 + 8 // between-button gap, padding, icons and inner gaps
+		if count := aheadBehind(a.git.ahead, a.git.behind); count != "" {
+			counter, _ := c.MeasureText(0, ui.Span{Text: count, Size: 10})
+			width += 4 + counter
+		}
+	}
+	return min(max(112, width+2), 200)
 }
 
 func (a *App) quickButton(c *ui.Context, showLabel bool) ui.Element {
