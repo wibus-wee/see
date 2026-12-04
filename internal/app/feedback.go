@@ -35,8 +35,11 @@ const (
 )
 
 // feedbackEvent is one piece of feedback as reported: a success, a note,
-// or a failure with the recovery the call site offers.
+// or a failure with the recovery the call site offers. id names the
+// toast: events with the same id refresh one toast, so a repeated action
+// does not stack, while two terminals saying the same thing stay apart.
 type feedbackEvent struct {
+	id     string
 	msg    string
 	kind   feedbackKind
 	action *action
@@ -57,9 +60,15 @@ var feedbackLog *[]feedbackEntry
 // time enough for the user to reach the button.
 const feedbackActionTime = 8 * time.Second
 
-// flash records a success for the next frame's toasts.
-func (a *App) flash(msg string) {
-	a.record(feedbackEvent{msg: msg, kind: feedbackSuccess})
+// flash records a success for the next frame's toasts. The text names the
+// toast, so repeating it refreshes one toast.
+func (a *App) flash(msg string) { a.flashKeyed(msg, msg) }
+
+// flashKeyed records a success whose toast id differs from its text, as a
+// terminal's: the same pane's repeated bell refreshes its toast, another
+// pane's does not.
+func (a *App) flashKeyed(id, msg string) {
+	a.record(feedbackEvent{id: id, msg: msg, kind: feedbackSuccess})
 }
 
 // note records a neutral piece of information for the next frame's
@@ -85,6 +94,9 @@ func (a *App) failAction(msg string, recovery action) {
 }
 
 func (a *App) record(e feedbackEvent) {
+	if e.id == "" {
+		e.id = e.msg
+	}
 	a.feedback.events = append(a.feedback.events, e)
 	if feedbackLog != nil {
 		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: e.msg, kind: e.kind})
@@ -92,13 +104,13 @@ func (a *App) record(e feedbackEvent) {
 }
 
 // drainFeedback moves the events recorded since the last frame into
-// toasts. c.Toast and AddToast dedup on the message as the toast's ID, so
-// repeating an action refreshes one toast instead of stacking copies of
-// it.
+// toasts. AddToast dedups on the event's ID, so repeating an action
+// refreshes one toast instead of stacking copies of it, while two
+// terminals saying the same thing keep their own toasts.
 func (a *App) drainFeedback(c *ui.Context) {
 	f := &a.feedback
 	for _, e := range f.events {
-		t := ui.Toast{ID: e.msg, Title: e.msg}
+		t := ui.Toast{ID: e.id, Title: e.msg}
 		switch e.kind {
 		case feedbackSuccess:
 			// The default look is the success's.

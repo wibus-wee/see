@@ -82,10 +82,7 @@ var (
 // termProgramFor tells how a terminal's program shows, by the title the
 // terminal reported and the shell a tab starts with.
 func termProgramFor(title, shell string) termProgram {
-	l := strings.ToLower(title)
-	fields := strings.FieldsFunc(l, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-	})
+	fields := titleFields(title)
 	// The program a title ends with names it, as "file.go - NVIM" does;
 	// earlier words may be the file's name, as "main.go".
 	for i := len(fields) - 1; i >= 0; i-- {
@@ -105,6 +102,42 @@ func termProgramFor(title, shell string) termProgram {
 		return p
 	}
 	return termProgram{Name: strings.ToValidUTF8(name, ""), Glyph: tpTerminal, TileBg: termHashColor(name), TileFg: ui.Hex("#ffffff")}
+}
+
+// titleFields splits a title into the lowercase words a program may name:
+// letters, digits and the dashes inside a name, as "cursor-agent" keeps.
+func titleFields(title string) []string {
+	return strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	})
+}
+
+// agentTokens name the agent CLIs whose completion rings even with the
+// notification switches off. A title that holds one of these words is an
+// agent's, as "✳ Claude Code" and "codex" are; the terminal reports no
+// other sign of one.
+var agentTokens = map[string]bool{
+	"claude":       true,
+	"codex":        true,
+	"gemini":       true,
+	"aider":        true,
+	"opencode":     true,
+	"cursor-agent": true,
+	"copilot":      true,
+	"goose":        true,
+	"crush":        true,
+	"qwen":         true,
+	"droid":        true,
+}
+
+// isAgentTitle reports whether a terminal title names an agent CLI.
+func isAgentTitle(title string) bool {
+	for _, f := range titleFields(title) {
+		if agentTokens[f] {
+			return true
+		}
+	}
+	return false
 }
 
 // titleLooksLikeShell tells a title a shell prints — the user and host,

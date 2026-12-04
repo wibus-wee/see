@@ -37,6 +37,11 @@ type Desktop interface {
 	SetWorkspaceSize(width, height int)
 	PopupMenu(x, y int, items []*mygo.MenuItem)
 
+	// Focused reports whether a window of this desktop has the keyboard.
+	// A notification for a window without it goes to the desktop; a toast
+	// shown in a window the user is not looking at is not a notification.
+	Focused() bool
+
 	PickFolder() (string, error)                   // "" when canceled
 	PickFile() (string, error)                     // "" when canceled
 	PickNewFile(root, name string) (string, error) // "" when canceled
@@ -82,6 +87,7 @@ type NoDesktop struct{}
 func (NoDesktop) SetTitle(string)                            {}
 func (NoDesktop) SetWorkspaceSize(int, int)                  {}
 func (NoDesktop) PopupMenu(int, int, []*mygo.MenuItem)       {}
+func (NoDesktop) Focused() bool                              { return false }
 func (NoDesktop) PickFolder() (string, error)                { return "", nil }
 func (NoDesktop) PickFile() (string, error)                  { return "", nil }
 func (NoDesktop) PickNewFile(string, string) (string, error) { return "", nil }

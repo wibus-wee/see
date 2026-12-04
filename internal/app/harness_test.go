@@ -32,7 +32,8 @@ func init() {
 	}
 	notifyDockBadge = func(text string) { notifyBadges = append(notifyBadges, text) }
 	notifyDockBounce = func() { notifyBounces++ }
-	notifyFocused = func() bool { return notifyFocusedOn }
+	notifyBeep = func() { notifyBeeps++ }
+	notifyFocused = func(*App) bool { return notifyFocusedOn }
 }
 
 // sentNotification is what notifySend would have shown.
@@ -47,13 +48,14 @@ var (
 	notifySent      []sentNotification
 	notifyBadges    []string
 	notifyBounces   int
+	notifyBeeps     int
 	notifyFocusedOn bool
 )
 
 // resetNotify clears the fakes and focuses the window; newHarness calls
 // it for every test.
 func resetNotify() {
-	notifySent, notifyBadges, notifyBounces, notifyFocusedOn = nil, nil, 0, true
+	notifySent, notifyBadges, notifyBounces, notifyBeeps, notifyFocusedOn = nil, nil, 0, 0, true
 }
 
 func TestMain(m *testing.M) {
@@ -576,10 +578,13 @@ type fakeHost struct {
 	resize      func(width, height int)
 	appearance  func(string)
 	fontPopover func(anchor ui.Rect, terminal bool)
-	closed      int // CloseWindow calls
+	closed      int  // CloseWindow calls
+	focused     bool // this window has the keyboard
 }
 
 func (f *fakeHost) CloseWindow() { f.closed++ }
+
+func (f *fakeHost) Focused() bool { return f.focused }
 
 func (f *fakeHost) PickNewFile(root, name string) (string, error) {
 	if f.newFile == nil {

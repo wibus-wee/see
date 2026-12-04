@@ -93,13 +93,21 @@ func (a *App) termTabItem(c *ui.Context, tab *termTab) {
 				ui.Text(c, detail).FontSize(11).TextColor(pal.Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
-		switch {
-		case hovered:
+		closeButton := func() {
 			b := ui.ButtonBase(c).Label(locales.MsgCloseTab()).Size(16, 16).Radius(3).Shrink(0).Center().KeepFocus()
 			b.Children(func() { symbolIcon(c, icClose, 10, pal.Muted) })
 			b.OnClick(func() { a.closeTermTab(tab) })
+		}
+		switch {
 		case termTabAttention(tab):
+			// The dot survives the hover: a program waiting for the user
+			// must not look quiet just because the pointer is over its tab.
 			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
+			if hovered {
+				closeButton()
+			}
+		case hovered:
+			closeButton()
 		case a.termTabBusy(c, tab):
 			ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(termBusyColor(c))
 		}
