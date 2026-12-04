@@ -67,6 +67,11 @@ func New(apiKey string) *Tracker {
 			case <-time.After(delay):
 			}
 		}
+		account := filepath.Join(filepath.Dir(bin), fmt.Sprintf("account-%x", sha256.Sum256([]byte(key))))
+		if err := os.MkdirAll(account, 0700); err != nil {
+			t.set(errors.New("WakaTime account cache unavailable"))
+			return
+		}
 		delay := time.Second
 		var last event
 		for ctx.Err() == nil {
@@ -88,9 +93,9 @@ func New(apiKey string) *Tracker {
 					args = append(args, "--write")
 				}
 				run, stop := context.WithTimeout(ctx, 30*time.Second)
-				cfg, err := privacyConfig(filepath.Dir(bin), e.path)
+				cfg, err := privacyConfig(account, e.path)
 				if err == nil {
-					args = append(args, "--config", cfg, "--internal-config", filepath.Join(filepath.Dir(bin), "internal.cfg"), "--offline-queue-file", filepath.Join(filepath.Dir(bin), "offline.db"))
+					args = append(args, "--config", cfg, "--internal-config", filepath.Join(account, "internal.cfg"), "--offline-queue-file", filepath.Join(account, "offline.db"), "--offline-queue-file-legacy", filepath.Join(account, "legacy.db"))
 					cmd := proc.CommandContext(run, bin, args...)
 					cmd.Dir = filepath.Dir(bin)
 					cmd.Env = append(os.Environ(), "WAKATIME_API_KEY="+key)

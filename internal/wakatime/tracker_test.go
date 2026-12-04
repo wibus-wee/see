@@ -126,3 +126,16 @@ func TestSelectionCannotFillSaveQueue(t *testing.T) {
 	}
 	t.Fatal("lost save")
 }
+
+func TestRejectAmbiguousPrivacySettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("WAKATIME_HOME", home)
+	for _, line := range []string{"  api_key = other", "  exclude = .*private.*", "\texclude: .*private.*", "\"exclude\" = .*private.*"} {
+		if err := os.WriteFile(filepath.Join(home, ".wakatime.cfg"), []byte("[settings]\nhide_file_names = true\n"+line), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := privacyConfig(home, filepath.Join(home, "a")); err == nil {
+			t.Fatalf("accepted %q", line)
+		}
+	}
+}

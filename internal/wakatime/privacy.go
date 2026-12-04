@@ -4,8 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
+
+var settingName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
 
 // Project config can override both the API key and its destination. The pinned
 // CLI has no switch to disable that lookup, so don't report such entities.
@@ -36,10 +40,13 @@ func privacyConfig(dir, path string) (string, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
+	if !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
+		return "", errors.New("unsupported WakaTime configuration encoding")
+	}
 	var b strings.Builder
 	b.WriteString("[settings]\n")
 	raw = []byte(strings.TrimPrefix(string(raw), "\ufeff"))
-	settings, keep := false, false
+	settings, keep, section := false, false, false
 	for _, line := range strings.Split(string(raw), "\n") {
 		l := strings.TrimSpace(line)
 		if l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, ";") {
@@ -49,9 +56,17 @@ func privacyConfig(dir, path string) (string, error) {
 			return "", errors.New("unsupported section header")
 		}
 		if strings.HasPrefix(l, "[") && strings.HasSuffix(l, "]") {
-			settings = strings.EqualFold(l, "[settings]")
+			name := l[1 : len(l)-1]
+			if !settingName.MatchString(name) {
+				return "", errors.New("unsupported WakaTime section name")
+			}
+			section = true
+			settings = strings.EqualFold(name, "settings")
 			keep = false
 			continue
+		}
+		if !section {
+			return "", errors.New("expected WakaTime section")
 		}
 		if !settings {
 			continue
@@ -65,11 +80,14 @@ func privacyConfig(dir, path string) (string, error) {
 			}
 			continue
 		}
-		k, _, ok := strings.Cut(l, "=")
+		k, value, ok := strings.Cut(l, "=")
 		if !ok {
 			return "", errors.New("unsupported INI syntax")
 		}
 		k = strings.ToLower(strings.TrimSpace(k))
+		if !settingName.MatchString(k) || strings.Contains(value, `"""`) || strings.Contains(value, "```") || strings.HasSuffix(strings.TrimSpace(value), `\`) {
+			return "", errors.New("ambiguous WakaTime configuration")
+		}
 		if k == "import_cfg" {
 			return "", errors.New("imported WakaTime configuration not supported")
 		}
