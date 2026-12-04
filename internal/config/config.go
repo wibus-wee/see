@@ -97,6 +97,10 @@ type Config struct {
 	DockBadge            bool                 `json:"dockBadge,omitempty"`
 	BounceDock           bool                 `json:"bounceDock,omitempty"`
 	RemoteControl        bool                 `json:"remoteControl,omitempty"`
+	// HideDevPane hides the Dev pane a build made with the dev tag shows
+	// by default; a build without the tag has neither the pane nor this
+	// switch.
+	HideDevPane          bool                 `json:"hideDevPane,omitempty"`
 	Shortcuts            map[string]string    `json:"shortcuts,omitempty"`
 	PanelPct             float64              `json:"panelPercent,omitempty"`     // the editors' share over the bottom panel
 	TermFontSize         float64              `json:"terminalFontSize,omitempty"` // 12 when 0

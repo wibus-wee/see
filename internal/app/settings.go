@@ -50,10 +50,13 @@ type settingsPane struct {
 	keywords string
 }
 
-var settingsSections = []struct {
+// settingsSection is a group of panes under one title in the sidebar.
+type settingsSection struct {
 	title func() string
 	panes []settingsPane
-}{
+}
+
+var settingsSections = []settingsSection{
 	{locales.SettingsApplication, []settingsPane{
 		{"general", locales.General, icGear, ui.RGB(0x8e, 0x8e, 0x93), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
 		{"notifications", locales.Notifications, icPrompt, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
@@ -76,10 +79,13 @@ var settingsSections = []struct {
 
 // visibleSettings drives both the sidebar and keyboard navigation. Matching a
 // section title exposes the panes in that section, but not hidden beta features.
-func visibleSettings(query string) iter.Seq2[string, settingsPane] {
+// A dev build whose Dev mode is on adds its Dev section at the end.
+func (a *App) visibleSettings(query string) iter.Seq2[string, settingsPane] {
 	q := strings.ToLower(strings.TrimSpace(query))
+	// A test may build an App without its settings, as settingsStep's do.
+	hidden := a.cfg != nil && a.cfg.HideDevPane
 	return func(yield func(string, settingsPane) bool) {
-		for _, section := range settingsSections {
+		for _, section := range append(slices.Clone(settingsSections), devSettingsSections(hidden)...) {
 			title := section.title()
 			for _, p := range section.panes {
 				if p.id == "beta" && len(config.ActiveBetaFeatures()) == 0 {
@@ -406,7 +412,7 @@ func (a *App) settingsSidebar(c *ui.Context) {
 		previousPane := ui.Local(list, "sidebar-selection", func() string { return "" })
 		list.Children(func() {
 			last := ""
-			for section, p := range visibleSettings(q) {
+			for section, p := range a.visibleSettings(q) {
 				if section != last {
 					if last != "" || q == "" {
 						ui.Box(c).Height(10)
@@ -447,7 +453,7 @@ func (a *App) settingsStep(q string, up bool) {
 	if q == "" {
 		ids = append(ids, "about")
 	}
-	for _, p := range visibleSettings(q) {
+	for _, p := range a.visibleSettings(q) {
 		ids = append(ids, p.id)
 	}
 	i := slices.Index(ids, a.settings.pane)
@@ -513,7 +519,7 @@ func (a *App) versionLabel() string {
 func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 	s := &a.settings
 	title := "See"
-	for _, p := range visibleSettings("") {
+	for _, p := range a.visibleSettings("") {
 		if p.id == s.pane {
 			title = p.title()
 			break
@@ -559,6 +565,8 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 				a.shortcutsPane(c)
 			case "advanced":
 				a.advancedPane(c)
+			case "dev":
+				a.devPane(c)
 			default:
 				a.aboutPane(c)
 			}
@@ -1549,6 +1557,7 @@ func (a *App) betaPane(c *ui.Context) {
 
 func (a *App) advancedPane(c *ui.Context) {
 	card(c,
+		func() { a.devSettingRow(c) },
 		func() {
 			labeled(c, locales.MsgConfigFile(), locales.MsgOpenSeeSConfigurationFile())
 			if ui.Button(c, locales.MsgOpen()).Clicked() {
