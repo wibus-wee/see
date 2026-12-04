@@ -237,6 +237,19 @@ func (a *App) shortcuts(c *ui.Context) {
 	// panel's focus is read live too: the frame that takes the click
 	// that moves the keyboard into a terminal still saw the editor.
 	inTerm := a.term.open && (a.term.focused || c.FocusWithin(a.term.panelOf))
+	if g := a.focus; g != nil && g.jumpSymbols {
+		switch {
+		case c.Shortcut(0, ui.KeyEscape):
+			a.closeJumpSymbolPicker(g, true)
+			return
+		case c.Shortcut(0, ui.KeyUp):
+			a.moveJumpSymbolSelection(g, -1)
+			return
+		case c.Shortcut(0, ui.KeyDown):
+			a.moveJumpSymbolSelection(g, 1)
+			return
+		}
+	}
 	switch {
 	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
 		a.changeEditorFontSize(1)

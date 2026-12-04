@@ -44,12 +44,17 @@ type group struct {
 	relatedBounds   ui.Rect
 	relatedOpen     bool
 	counterpartMenu *counterpartMenu
-	// jumpFiles and jumpSymbols open the jump bar's file and symbol menus.
-	jumpFiles, jumpSymbols bool
-	jumpFilesDirect        bool
-	closing                bool // its tabs are going away with the group
-	pointerAnchor          ui.Point
-	pointerInEditor        bool
+	// jumpFiles opens the file menu; jumpSymbols opens the symbol picker.
+	jumpFiles, jumpSymbols  bool
+	jumpSymbolFilter        string
+	jumpSymbolSelection     int
+	jumpSymbolList          ui.ListState
+	jumpSymbolListQuery     string
+	jumpSymbolListSelection int
+	jumpFilesDirect         bool
+	closing                 bool // its tabs are going away with the group
+	pointerAnchor           ui.Point
+	pointerInEditor         bool
 	// changeBars are the Git change bars the editor shows, in the window,
 	// and changeBarPress is whether a press on one is being taken.
 	changeBars     []changeBar

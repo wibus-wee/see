@@ -129,20 +129,22 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 		t.Fatalf("jump bar did not follow the jump: %q", h.tt.Texts())
 	}
 
-	// Show Document Items opens the innermost segment's menu from the keyboard.
+	// Show Document Items opens the current-file symbol picker from the keyboard.
 	moveTo(3, 3)
 	docItems := jumpShortcut(t, "Show Document Items")
 	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
 	h.tt.Frame()
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"Name"}) {
-		t.Fatalf("document items = %q", got)
+	g := h.a.focus
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != len(outlineSymbols()) {
+		t.Fatalf("document items did not open the full symbol picker: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
 	}
-	if err := h.tt.ChooseMenuItem("Name"); err != nil {
-		t.Fatal(err)
+	if !h.tt.HasText(outlineText("filterSymbols")) {
+		t.Fatalf("symbol picker has no filter field: %q", h.tt.Texts())
 	}
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if pos := st.CursorPos(); pos.Line != 3 || pos.Col != 1 {
-		t.Fatalf("cursor at %v after choosing Name", pos)
+	if pos := st.CursorPos(); pos.Line != 3 || pos.Col != 3 || !st.Focused() {
+		t.Fatalf("Escape changed editor position or focus: cursor=%v focused=%v", pos, st.Focused())
 	}
 
 	// Show Group Files lists the file's siblings, folders as submenus.
@@ -164,6 +166,74 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	}
 	if len(h.a.hist.Back) == 0 {
 		t.Fatal("jumping to a file left no way back")
+	}
+}
+
+func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	h.open("a.go")
+	st := h.a.activeEditor()
+	moveTo := func(line, col int) {
+		at := st.Buffer.Offset(editor.Pos{Line: line, Col: col})
+		st.Select(at, at)
+		h.tt.Frame()
+	}
+	moveTo(3, 3)
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	h.tt.Frame()
+	g := h.a.focus
+
+	if err := h.tt.Click("Name"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != 4 {
+		t.Fatalf("clicking the current symbol did not open all document items: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
+	}
+	h.tt.Type("elp")
+	h.tt.Frame()
+	if got := h.a.jumpSymbolMatches(g.jumpSymbolFilter); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("filter matches = %v for %q", got, g.jumpSymbolFilter)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != 8 || g.jumpSymbols {
+		t.Fatalf("Enter did not jump to the filtered symbol: cursor=%v pickerOpen=%v", pos, g.jumpSymbols)
+	}
+
+	moveTo(3, 3)
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != 4 {
+		t.Fatalf("Control+6 did not open the same symbol picker: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
+	}
+	h.tt.Type("e")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if g.jumpSymbolSelection != 2 {
+		t.Fatalf("Down selected symbol %d, want 2", g.jumpSymbolSelection)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != 6 {
+		t.Fatalf("Enter after keyboard navigation moved to %v, want line 6", pos)
+	}
+
+	before := st.CursorPos()
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	h.tt.Type("Helper")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos != before || g.jumpSymbols || !st.Focused() {
+		t.Fatalf("Escape changed editor position or focus: before=%v after=%v pickerOpen=%v focused=%v", before, pos, g.jumpSymbols, st.Focused())
 	}
 }
 
@@ -259,12 +329,11 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	if err := h.tt.Click(current); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Equal(got, []string{current, "Alternate"}) {
-		t.Fatalf("current symbol siblings = %q", got)
+	h.tt.Frame()
+	if !h.a.focus.jumpSymbols || len(h.a.jumpSymbolMatches(h.a.focus.jumpSymbolFilter)) != len(symbols) {
+		t.Fatalf("current symbol did not open the full picker: open=%v matches=%d", h.a.focus.jumpSymbols, len(h.a.jumpSymbolMatches(h.a.focus.jumpSymbolFilter)))
 	}
-	if err := h.tt.ChooseMenuItem(current); err != nil {
-		t.Fatal(err)
-	}
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)

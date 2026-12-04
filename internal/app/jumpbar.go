@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -55,6 +56,14 @@ func jumpCrumb(c *ui.Context, key any, label string, open *bool, shrink, grow fl
 }
 
 func jumpCrumbWithFill(c *ui.Context, key any, label string, open *bool, shrink, grow float32, fillContent bool, children func(), build func(m *ui.Menu)) ui.Element {
+	b := jumpCrumbButton(c, key, label, open, shrink, grow, fillContent, children)
+	if open == nil {
+		return b.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+	}
+	return b.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Open: open, Panel: popoverMenuPanel})
+}
+
+func jumpCrumbButton(c *ui.Context, key any, label string, open *bool, shrink, grow float32, fillContent bool, children func()) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Label(label).Padding(1, 3).Radius(4).Shrink(shrink).MinWidth(0)
 	if grow > 0 {
 		b.Grow(grow).Justify(ui.Start)
@@ -69,10 +78,7 @@ func jumpCrumbWithFill(c *ui.Context, key any, label string, open *bool, shrink,
 		}
 		row.Children(children)
 	})
-	if open == nil {
-		return b.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
-	}
-	return b.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Open: open, Panel: popoverMenuPanel})
+	return b
 }
 
 // jumpFilesMenu lists the entries of dir, current checked and folders as
@@ -239,19 +245,175 @@ func (a *App) jumpCurrentSymbol(c *ui.Context, g *group, width float32, capped b
 	currentCrumb.Children(func() {
 		symbolIcon(c, icChevron, 9, colors(c).Dim)
 		if len(path) == 0 {
-			jumpCrumbWithFill(c, "symbol-none", outlineText("jumpNoSelection"), &g.jumpSymbols, 1, 0, true, func() {
+			a.jumpSymbolPickerCrumb(c, g, "symbol-none", outlineText("jumpNoSelection"), width, capped, func() {
 				ui.Text(c, outlineText("jumpNoSelection")).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Grow(1)
-			}, func(m *ui.Menu) { a.jumpSymbolsMenu(m, g, -1, -1) })
+			})
 			return
 		}
-		i := path[len(path)-1]
-		parent := -1
-		if len(path) > 1 {
-			parent = path[len(path)-2]
-		}
-		s := o.symbols[i]
-		jumpCrumbWithFill(c, fmt.Sprint("symbol-", len(path)-1, ":", s.Name), s.Name, &g.jumpSymbols, 1, 0, true, func() {
+		s := o.symbols[path[len(path)-1]]
+		a.jumpSymbolPickerCrumb(c, g, fmt.Sprint("symbol-", len(path)-1, ":", s.Name), s.Name, width, capped, func() {
 			symbolCrumbContent(c, s, colors(c).Text, 12, true)
-		}, func(m *ui.Menu) { a.jumpSymbolsMenu(m, g, parent, i) })
+		})
+	})
+}
+
+func (a *App) jumpSymbolPickerCrumb(c *ui.Context, g *group, key any, label string, width float32, capped bool, children func()) {
+	anchor := jumpCrumbButton(c, key, label, &g.jumpSymbols, 1, 0, true, children)
+	if capped {
+		anchor.MaxWidth(width)
+	}
+	if anchor.Clicked() {
+		if g.jumpSymbols {
+			a.closeJumpSymbolPicker(g, false)
+		} else {
+			a.openJumpSymbolPicker(g)
+		}
+	}
+	if g.jumpSymbols {
+		popover := ui.Popover(c, anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(c, g) })
+		if popover.Dismissed() {
+			a.closeJumpSymbolPicker(g, true)
+		}
+	}
+}
+
+func (a *App) openJumpSymbolPicker(g *group) {
+	if g == nil || !a.jumpSymbolsShown(g, g.active) {
+		return
+	}
+	g.jumpSymbolFilter = ""
+	g.jumpSymbolSelection = a.currentSymbol()
+	g.jumpSymbolList = ui.ListState{}
+	g.jumpSymbolListQuery = ""
+	g.jumpSymbolListSelection = -1
+	g.jumpSymbols = true
+}
+
+func (a *App) closeJumpSymbolPicker(g *group, restoreEditor bool) {
+	if g == nil {
+		return
+	}
+	g.jumpSymbols = false
+	g.jumpSymbolFilter = ""
+	g.jumpSymbolSelection = -1
+	g.jumpSymbolList = ui.ListState{}
+	g.jumpSymbolListQuery = ""
+	g.jumpSymbolListSelection = -1
+	if restoreEditor && g == a.focus {
+		a.focusEditor = g.eds[g.active]
+	}
+}
+
+func (a *App) jumpSymbolMatches(query string) []int {
+	query = strings.ToLower(strings.TrimSpace(query))
+	var matches []int
+	for i, s := range a.outline.symbols {
+		if query == "" || strings.Contains(strings.ToLower(s.Name+" "+s.Detail), query) {
+			matches = append(matches, i)
+		}
+	}
+	return matches
+}
+
+func (a *App) moveJumpSymbolSelection(g *group, delta int) {
+	matches := a.jumpSymbolMatches(g.jumpSymbolFilter)
+	if len(matches) == 0 {
+		g.jumpSymbolSelection = -1
+		return
+	}
+	position := -1
+	for i, index := range matches {
+		if index == g.jumpSymbolSelection {
+			position = i
+			break
+		}
+	}
+	if position < 0 {
+		if delta < 0 {
+			position = len(matches)
+		} else {
+			position = -1
+		}
+	}
+	position = min(max(position+delta, 0), len(matches)-1)
+	g.jumpSymbolSelection = matches[position]
+}
+
+func (a *App) chooseJumpSymbol(g *group, index int) {
+	if g == nil || !slices.Contains(a.jumpSymbolMatches(g.jumpSymbolFilter), index) {
+		return
+	}
+	a.observeFocusedGroup(g)
+	a.closeJumpSymbolPicker(g, false)
+	a.openOutlineSymbol(index)
+	if st := a.activeEditor(); st != nil {
+		a.focusEditor = st
+	}
+}
+
+func (a *App) jumpSymbolPicker(c *ui.Context, g *group) {
+	matches := a.jumpSymbolMatches(g.jumpSymbolFilter)
+	if g.jumpSymbolListQuery != g.jumpSymbolFilter {
+		g.jumpSymbolList = ui.ListState{}
+		g.jumpSymbolListQuery = g.jumpSymbolFilter
+		g.jumpSymbolListSelection = -1
+	}
+	selected := -1
+	for row, index := range matches {
+		if index == g.jumpSymbolSelection {
+			selected = row
+			break
+		}
+	}
+	if selected < 0 && len(matches) > 0 {
+		g.jumpSymbolSelection = matches[0]
+		selected = 0
+	}
+	if len(matches) == 0 {
+		g.jumpSymbolSelection = -1
+	} else if g.jumpSymbolListSelection != g.jumpSymbolSelection {
+		g.jumpSymbolList.ScrollIntoView(selected)
+		g.jumpSymbolListSelection = g.jumpSymbolSelection
+	}
+	ui.Column(c).Width(460).MaxWidthPercent(90).MaxHeightPercent(70).Padding(8).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
+			ui.Text(c, filepath.Base(a.outline.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
+			ui.Box(c).Grow(1)
+			ui.Text(c, fmt.Sprint(len(a.outline.symbols))).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+		})
+		ui.TextInput(c, &g.jumpSymbolFilter).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth().AutoFocus().
+			OnSubmit(func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) })
+		if len(matches) == 0 {
+			ui.Text(c, outlineText("noMatchingSymbols")).TextColor(colors(c).Muted).FontSize(12).Padding(6, 10).FillWidth()
+			return
+		}
+		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).Grow(1).FillWidth().MaxHeight(440).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
+			c := item.Context
+			i := matches[item.Index]
+			s := a.outline.symbols[i]
+			kind, color := symbolKind(c, s.Kind)
+			row := ui.ButtonBase(c.Key(fmt.Sprint("jump-symbol-", i))).FillWidth().Padding(4, 6, 4, 6+float32(min(s.Depth, 8))*14).Radius(5).
+				Label(fmt.Sprintf("%s, line %d", s.Name, s.Position.Line+1))
+			if i == g.jumpSymbolSelection {
+				row.Background(colors(c).SelectedRow)
+			} else if row.Hovered() {
+				row.Background(colors(c).Pill)
+			}
+			row.OnClick(func() { a.chooseJumpSymbol(g, i) })
+			row.Children(func() {
+				ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(16, 16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
+					})
+					ui.Text(c, s.Name).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					if s.Detail != "" && !strings.Contains(s.Detail, "\n") && !callableKind(s.Kind) {
+						ui.Text(c, s.Detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
+					}
+					ui.Box(c).Grow(1)
+					ui.Text(c, fmt.Sprint(s.Position.Line+1)).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+				})
+			})
+		})
 	})
 }
