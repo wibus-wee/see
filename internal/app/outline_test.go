@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"image/png"
 	"os"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +24,73 @@ func outlineSymbols() []lsp.DocumentSymbol {
 		{Name: "(*Server).Start", Detail: "func()", Kind: 6, Position: lsp.Position{Line: 6, Character: 17}, Range: lsp.Range{Start: lsp.Position{Line: 6}, End: lsp.Position{Line: 6, Character: 27}}},
 		{Name: "Helper", Detail: "func()", Kind: 12, Position: lsp.Position{Line: 8, Character: 5}, Range: lsp.Range{Start: lsp.Position{Line: 8}, End: lsp.Position{Line: 8, Character: 16}}},
 	}
+}
+
+func TestOutlineTreeGroupsGoReceiverMethodsByType(t *testing.T) {
+	symbols := []lsp.DocumentSymbol{
+		{Name: "Server", Kind: 23},
+		{Name: "Name", Kind: 8, Depth: 1},
+		{Name: "(*Server).Start", Kind: 6},
+		{Name: "(Server).Stop", Kind: 6},
+		{Name: "Helper", Kind: 12},
+		{Name: "(*Box[T]).Get", Kind: 6},
+		{Name: "(Box[T]).Put", Kind: 6},
+	}
+	sourceOrder := buildOutlineTree(symbols, false)
+	if got, want := outlineNames(sourceOrder, sourceOrder.roots), []string{"Server", "(*Server).Start", "(Server).Stop", "Helper", "(*Box[T]).Get", "(Box[T]).Put"}; !slices.Equal(got, want) {
+		t.Fatalf("default roots = %q, want %q", got, want)
+	}
+	if sourceOrder.children[sourceOrder.symbolKeys[3]] != nil {
+		t.Fatal("free function unexpectedly has children")
+	}
+
+	grouped := buildOutlineTree(symbols, true)
+	if got, want := outlineNames(grouped, grouped.roots), []string{"Server", "Helper", "Box"}; !slices.Equal(got, want) {
+		t.Fatalf("grouped roots = %q, want %q", got, want)
+	}
+	if got, want := outlineNames(grouped, grouped.children[grouped.symbolKeys[0]]), []string{"Name", "Start", "Stop"}; !slices.Equal(got, want) {
+		t.Fatalf("Server children = %q, want %q", got, want)
+	}
+	box := grouped.roots[2]
+	if got, want := outlineNames(grouped, grouped.children[box]), []string{"Get", "Put"}; !slices.Equal(got, want) {
+		t.Fatalf("generic receiver children = %q, want %q", got, want)
+	}
+	sameNameField := buildOutlineTree([]lsp.DocumentSymbol{
+		{Name: "Server", Kind: 23},
+		{Name: "Container", Kind: 23},
+		{Name: "Server", Kind: 8, Depth: 1},
+		{Name: "(*Server).Close", Kind: 6},
+	}, true)
+	if got, want := outlineNames(sameNameField, sameNameField.children[sameNameField.roots[0]]), []string{"Close"}; !slices.Equal(got, want) {
+		t.Fatalf("Server children with same-name field = %q, want %q", got, want)
+	}
+	container := sameNameField.roots[1]
+	field := sameNameField.children[container][0]
+	if sameNameField.children[field] != nil {
+		t.Fatal("receiver method was grouped under a same-name field")
+	}
+	if grouped.nodes[grouped.roots[1]].name != "Helper" || grouped.children[grouped.roots[1]] != nil {
+		t.Fatal("free function did not remain a leaf at the top level")
+	}
+
+	filtered := sourceOrder.filtered("name")
+	if got, want := outlineNames(filtered, filtered.roots), []string{"Server"}; !slices.Equal(got, want) {
+		t.Fatalf("filtered roots = %q, want %q", got, want)
+	}
+	if got, want := outlineNames(filtered, filtered.children[filtered.roots[0]]), []string{"Name"}; !slices.Equal(got, want) {
+		t.Fatalf("filtered children = %q, want %q", got, want)
+	}
+	if !slices.Contains(filtered.open, filtered.roots[0]) {
+		t.Fatal("matching ancestor was not marked open")
+	}
+}
+
+func outlineNames(tree outlineTree, keys []string) []string {
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, tree.nodes[key].name)
+	}
+	return names
 }
 
 func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
@@ -51,6 +121,66 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if got := h.a.currentSymbol(); got != 1 {
 		t.Fatalf("cursor in Name field marks %d", got)
 	}
+	if err := h.tt.Click("Outline options"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !slices.Contains(h.tt.Menu(), "Group by type") {
+		t.Fatalf("Outline options menu: %q", h.tt.Menu())
+	}
+	if err := h.tt.Click("Group by type"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Start — method, line 7"); !h.a.outline.groupByType || !ok {
+		t.Fatalf("grouped Outline: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("(*Server).Start — method, line 7"); ok {
+		t.Fatalf("grouped method kept its receiver name: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Helper — function, line 9"); !ok {
+		t.Fatalf("free function left the top level: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Outline options"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if err := h.tt.Click("Group by type"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if _, ok := h.tt.Find("(*Server).Start — method, line 7"); h.a.outline.groupByType || !ok {
+		t.Fatalf("ungrouped Outline: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Server — struct, line 3"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if p := st.CursorPos(); p.Line != 2 || p.Col != 5 {
+		t.Fatalf("parent label did not navigate: %+v", p)
+	}
+	h.a.goBack()
+	h.tt.Frame()
+
+	server, ok := h.tt.Find("Server — struct, line 3")
+	if !ok {
+		t.Fatal("missing Server row")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 4"); ok || st.CursorPos().Line != 3 {
+		t.Fatalf("disclosure click did not only collapse Server: %q %+v", h.tt.Texts(), st.CursorPos())
+	}
+	server, ok = h.tt.Find("Server — struct, line 3")
+	if !ok {
+		t.Fatal("missing collapsed Server row")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 4"); !ok {
+		t.Fatalf("disclosure click did not expand Server: %q", h.tt.Texts())
+	}
+
 	if output := os.Getenv("SEE_OUTLINE_SCREENSHOT"); output != "" {
 		f, err := os.Create(output)
 		if err != nil {
@@ -78,15 +208,38 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		t.Fatalf("history: %+v", p)
 	}
 	h.tt.Frame()
+	server, ok = h.tt.Find("Server — struct, line 3")
+	if !ok {
+		t.Fatal("missing expanded Server row before filtering")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 4"); ok {
+		t.Fatal("Server did not collapse before filtering")
+	}
 	if err := h.tt.Click("Filter Symbols"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Type("nam")
 	h.tt.Frame()
-	if rows := h.a.outlineRows(); len(rows) != 1 || rows[0].parent != "Server" || h.tt.HasText("Helper") {
-		t.Fatalf("filter: %+v %q", rows, h.tt.Texts())
+	if _, ok := h.tt.Find("Server — struct, line 3"); !ok {
+		t.Fatalf("filter omitted matching ancestor: %q", h.tt.Texts())
 	}
-	h.tt.Type("zzz")
+	if _, ok := h.tt.Find("Name — field, line 4"); !ok {
+		t.Fatalf("filter omitted matching child: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Helper — function, line 9"); ok {
+		t.Fatalf("filter did not retain its ancestor: %q", h.tt.Texts())
+	}
+	h.a.outline.query = ""
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 4"); ok {
+		t.Fatalf("clearing filter expanded the collapsed branch: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Server — struct, line 3"); !ok {
+		t.Fatalf("clearing filter did not restore collapsed disclosure: %q", h.tt.Texts())
+	}
+	h.a.outline.query = "zzz"
 	h.tt.Frame()
 	if !h.tt.HasText("No matching symbols") {
 		t.Fatalf("no matches: %q", h.tt.Texts())
@@ -96,6 +249,90 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	h.tt.Frame()
 	if len(h.a.outline.symbols) != 0 || !h.tt.HasText("No language server is configured for this file.") {
 		t.Fatalf("plain file: %q", h.tt.Texts())
+	}
+}
+
+func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("package a\n")
+	symbols := make([]lsp.DocumentSymbol, 0, 52)
+	for i := 0; i < 50; i++ {
+		source.WriteString(fmt.Sprintf("func Root%02d() {}\n", i))
+		line := i + 1
+		symbols = append(symbols, lsp.DocumentSymbol{
+			Name: fmt.Sprintf("Root%02d", i), Kind: 12,
+			Position: lsp.Position{Line: line, Character: 5},
+			Range:    lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line, Character: 16}},
+		})
+	}
+	source.WriteString("type Server struct {\n\tName string\n}\n")
+	symbols = append(symbols,
+		lsp.DocumentSymbol{
+			Name: "Server", Kind: 23, Position: lsp.Position{Line: 51, Character: 5},
+			Range: lsp.Range{Start: lsp.Position{Line: 51}, End: lsp.Position{Line: 54}},
+		},
+		lsp.DocumentSymbol{
+			Name: "Name", Kind: 8, Depth: 1, Position: lsp.Position{Line: 52, Character: 1},
+			Range: lsp.Range{Start: lsp.Position{Line: 52, Character: 1}, End: lsp.Position{Line: 52, Character: 12}},
+		},
+	)
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source.String(), "notes.txt": "plain"}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+
+	view := h.a.outline.files[d.path]
+	serverKey := buildOutlineTree(symbols, false).symbolKeys[50]
+	view.tree.List.ScrollIntoView(50)
+	h.tt.Frame()
+	server, ok := h.tt.Find("Server — struct, line 52")
+	if !ok {
+		t.Fatal("missing Server row after scrolling")
+	}
+	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.tree.Open.Has(serverKey) {
+		t.Fatalf("Server disclosure did not collapse: %q", h.tt.Texts())
+	}
+	before, _ := view.tree.List.Visible()
+	if before == 0 {
+		t.Fatal("test did not scroll the unfiltered outline")
+	}
+
+	if err := h.tt.Click("Filter Symbols"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("Name")
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Server — struct, line 52"); !ok {
+		t.Fatalf("filter omitted matching ancestor: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Name — field, line 53"); !ok {
+		t.Fatalf("filter did not temporarily reveal its matching path: %q", h.tt.Texts())
+	}
+	st := h.a.activeEditor()
+	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
+	st.Select(at, at)
+	h.a.outline.query = ""
+	h.tt.Frame()
+	after, _ := view.tree.List.Visible()
+	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.tree.Open.Has(serverKey) || ok {
+		t.Fatalf("filter clear did not restore state: before row %d, after %d, open %v, rows %q", before, after, view.tree.Open.Has(serverKey), h.tt.Texts())
+	}
+
+	h.open("notes.txt")
+	h.tt.Frame()
+	h.open("a.go")
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	after, _ = view.tree.List.Visible()
+	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.tree.Open.Has(serverKey) || ok {
+		t.Fatalf("file switch lost outline state: before row %d, after %d, open %v, rows %q", before, after, view.tree.Open.Has(serverKey), h.tt.Texts())
 	}
 }
 

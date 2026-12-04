@@ -26,8 +26,10 @@ type outlineKey struct {
 }
 
 type outlineState struct {
-	query string
-	list  ui.ListState
+	query       string
+	groupByType bool
+	files       map[string]*outlineFileState
+	viewPath    string
 
 	// requested is the document the latest request is for; shown is what
 	// symbols describe, kept on screen while a newer request runs.
@@ -41,9 +43,60 @@ type outlineState struct {
 	followed         int
 }
 
-type outlineRow struct {
-	index  int
-	parent string
+type outlineFileState struct {
+	tree, filteredTree ui.OutlineState[string]
+	row, filteredRow   int
+	knownBranches      map[string]bool
+	filterActive       bool
+	filterVersion      uint64
+	suppressFollow     bool
+	visited            bool
+}
+
+type outlineWidgetKey struct {
+	path     string
+	filtered bool
+}
+
+func newOutlineFileState() *outlineFileState {
+	state := &outlineFileState{row: -1, filteredRow: -1, knownBranches: make(map[string]bool)}
+	state.tree.List.Selected = &state.row
+	state.filteredTree.List.Selected = &state.filteredRow
+	state.tree.Indent = 14
+	state.filteredTree.Indent = 14
+	return state
+}
+
+func (o *outlineState) file(path string) *outlineFileState {
+	if path == "" {
+		return nil
+	}
+	if o.files == nil {
+		o.files = make(map[string]*outlineFileState)
+	}
+	if o.files[path] == nil {
+		o.files[path] = newOutlineFileState()
+	}
+	return o.files[path]
+}
+
+func (state *outlineFileState) resetFiltered() {
+	state.filteredTree = ui.OutlineState[string]{}
+	state.filteredTree.Indent = 14
+	state.filteredRow = -1
+	state.filteredTree.List.Selected = &state.filteredRow
+}
+
+func (state *outlineFileState) openNewBranches(tree outlineTree) {
+	for key, children := range tree.children {
+		if len(children) == 0 {
+			continue
+		}
+		if !state.knownBranches[key] {
+			state.tree.Open.Add(key)
+			state.knownBranches[key] = true
+		}
+	}
 }
 
 func outlineText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -71,7 +124,6 @@ func (a *App) refreshOutline() {
 	o.requested, o.seq = key, o.seq+1
 	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server {
 		o.shown, o.symbols, o.err, o.followed = outlineKey{}, nil, nil, -1
-		o.list = ui.ListState{}
 	}
 	// Asking for symbols would start the server: only a trusted
 	// workspace runs one, as hoverAt's check does.
@@ -129,27 +181,6 @@ func (a *App) refreshOutline() {
 	}()
 }
 
-// outlineRows lists the symbols the filter matches, each with the name of
-// the symbol it is in, which a filtered row shows in place of its nesting.
-func (a *App) outlineRows() []outlineRow {
-	o := &a.outline
-	query := strings.ToLower(strings.TrimSpace(o.query))
-	var rows []outlineRow
-	var parents []string
-	for i, s := range o.symbols {
-		parents = append(parents[:min(s.Depth, len(parents))], s.Name)
-		if query != "" && !strings.Contains(strings.ToLower(s.Name), query) {
-			continue
-		}
-		parent := ""
-		if len(parents) > 1 {
-			parent = parents[len(parents)-2]
-		}
-		rows = append(rows, outlineRow{index: i, parent: parent})
-	}
-	return rows
-}
-
 // currentSymbol is the innermost symbol around the active editor's cursor.
 func (a *App) currentSymbol() int {
 	o := &a.outline
@@ -189,7 +220,30 @@ func (a *App) openOutlineSymbol(i int) {
 func (a *App) outlineNavigator(c *ui.Context) {
 	a.refreshOutline()
 	o := &a.outline
-	rows := a.outlineRows()
+	path := a.activePath()
+	view := o.file(path)
+	if view != nil && path != o.viewPath {
+		if view.visited {
+			view.suppressFollow = true
+		}
+		view.visited = true
+		o.viewPath = path
+		o.followed = -1
+	}
+	filtering := strings.TrimSpace(o.query) != ""
+	if view != nil {
+		if filtering {
+			if !view.filterActive || view.filterVersion != o.shown.version {
+				view.resetFiltered()
+				view.filterActive = true
+				view.filterVersion = o.shown.version
+			}
+		} else if view.filterActive {
+			view.resetFiltered()
+			view.filterActive = false
+			view.suppressFollow = true
+		}
+	}
 	ui.Column(c).FillWidth().Padding(8, 10).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
@@ -202,54 +256,110 @@ func (a *App) outlineNavigator(c *ui.Context) {
 			} else if len(o.symbols) > 0 {
 				ui.Text(c, fmt.Sprint(len(o.symbols))).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
 			}
+			a.outlineOptions(c)
 		})
 		ui.SearchField(c, &o.query).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth()
 	})
-	if len(rows) == 0 {
+	if len(o.symbols) == 0 {
 		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
 		return
 	}
+	if view == nil {
+		return
+	}
+
+	tree := buildOutlineTree(o.symbols, o.groupByType)
+	view.openNewBranches(tree)
+	display := tree
+	state := &view.tree
+	selected := &view.row
+	if filtering {
+		display = tree.filtered(o.query)
+		for _, key := range display.open {
+			if !view.filteredTree.Open.Has(key) {
+				view.filteredTree.Open.Add(key)
+			}
+		}
+		state = &view.filteredTree
+		selected = &view.filteredRow
+	}
+	state.Indent = 14
+	state.List.Selected = selected
+	if len(display.roots) == 0 {
+		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
+		return
+	}
+
 	current := a.currentSymbol()
+	outline := ui.Outline(c.Key(outlineWidgetKey{path: path, filtered: filtering}), state, display.roots, func(key string) []string {
+		return display.children[key]
+	}, func(key string) {
+		a.outlineTreeRow(c, display, key, current)
+	}).Grow(1).FillWidth().Label(outlineText("outlineTitle"))
+	if outline.Submitted() && *selected >= 0 && *selected < state.Rows() {
+		node := display.nodes[state.Item(*selected)]
+		a.openOutlineSymbol(node.jumpIndex)
+	}
+	suppressFollow := view.suppressFollow
+	view.suppressFollow = false
 	if current != o.followed {
 		o.followed = current
-		if strings.TrimSpace(o.query) == "" && current >= 0 {
-			o.list.ScrollIntoView(current)
+		if !filtering && !suppressFollow && current >= 0 && current < len(display.symbolKeys) {
+			currentKey := display.symbolKeys[current]
+			for row := 0; row < state.Rows(); row++ {
+				if state.Item(row) == currentKey {
+					state.List.ScrollIntoView(row)
+					break
+				}
+			}
 		}
 	}
-	filtering := strings.TrimSpace(o.query) != ""
-	ui.List(c, &o.list, len(rows)).ItemKey(func(i int) any { return rows[i].index }).Grow(1).FillWidth().Padding(0, 4).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
-		c := item.Context
-		r := rows[item.Index]
-		s := o.symbols[r.index]
-		depth := s.Depth
-		if filtering {
-			depth = 0
+}
+
+func (a *App) outlineOptions(c *ui.Context) {
+	o := &a.outline
+	button := ui.ButtonBase(c.Key("outline-options")).Size(24, 24).Center().Radius(5).Label(outlineText("outlineOptions"))
+	if button.Hovered() {
+		button.Background(colors(c).Pill)
+	}
+	button.Children(func() {
+		ui.Text(c, "…").FontSize(15).TextColor(colors(c).Muted).SingleLine()
+	})
+	button.PopoverMenuButton(func(m *ui.Menu) {
+		label := outlineText("outlineGroupByType")
+		if m.Item(label).Checked(o.groupByType).Chosen() {
+			o.groupByType = !o.groupByType
 		}
-		line := fmt.Sprint(s.Position.Line + 1)
-		kind, color := symbolKind(c, s.Kind)
-		row := ui.ButtonBase(c).FillWidth().Padding(4, 6, 4, 6+float32(min(depth, 8))*14).Radius(5).
-			Label(s.Name + " — " + outlineKindName(s.Kind) + ", " + locales.Catalog.Format(i18n.Locale(), "outlineLine", map[string]any{"line": line})).Tooltip(s.Name + " " + s.Detail)
-		if r.index == current {
-			row.Background(colors(c).SelectedRow)
-		} else if row.Hovered() {
-			row.Background(colors(c).Pill)
-		}
-		i := r.index
-		row.OnClick(func() { a.openOutlineSymbol(i) })
-		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Width(16).Height(16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
-				})
-				ui.Text(c, s.Name).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				if filtering && r.parent != "" {
-					ui.Text(c, r.parent).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
-				} else if s.Detail != "" && !strings.Contains(s.Detail, "\n") && !callableKind(s.Kind) {
-					ui.Text(c, s.Detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
-				}
-				ui.Box(c).Grow(1)
-				ui.Text(c, line).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Panel: popoverMenuPanel})
+}
+
+func (a *App) outlineTreeRow(c *ui.Context, tree outlineTree, key string, current int) {
+	node, ok := tree.nodes[key]
+	if !ok {
+		return
+	}
+	kind, color := symbolKind(c, node.kind)
+	line := fmt.Sprint(node.line)
+	label := node.name + " — " + outlineKindName(node.kind) + ", " + locales.Catalog.Format(i18n.Locale(), "outlineLine", map[string]any{"line": line})
+	row := ui.ButtonBase(c).Grow(1).FillWidth().Padding(4, 6, 4, 6).Radius(5).Label(label).Tooltip(node.name + " " + node.detail)
+	if node.symbolIndex >= 0 && node.symbolIndex == current {
+		row.Background(colors(c).SelectedRow)
+	} else if row.Hovered() {
+		row.Background(colors(c).Pill)
+	}
+	index := node.jumpIndex
+	row.OnClick(func() { a.openOutlineSymbol(index) })
+	row.Children(func() {
+		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Width(16).Height(16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
 			})
+			ui.Text(c, node.name).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			if node.detail != "" && !strings.Contains(node.detail, "\n") && !callableKind(node.kind) {
+				ui.Text(c, node.detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
+			}
+			ui.Box(c).Grow(1)
+			ui.Text(c, line).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
 		})
 	})
 }
@@ -305,11 +415,16 @@ func symbolKind(c *ui.Context, kind int) (string, ui.Color) {
 		return "o", purple
 	case 26: // type parameter
 		return "T", blue
+	case outlineReceiverGroupKind:
+		return "T", colors(c).Muted
 	}
 	return "•", colors(c).Muted
 }
 
 func outlineKindName(kind int) string {
+	if kind == outlineReceiverGroupKind {
+		return outlineText("outlineKindType")
+	}
 	names := map[int]string{2: "outlineKindModule", 3: "outlineKindModule", 4: "outlineKindModule", 5: "outlineKindClass", 6: "outlineKindMethod", 7: "outlineKindField", 8: "outlineKindField", 9: "outlineKindConstructor", 10: "outlineKindEnum", 11: "outlineKindInterface", 12: "outlineKindFunction", 13: "outlineKindVariable", 14: "outlineKindConstant", 22: "outlineKindEnumMember", 23: "outlineKindStruct", 26: "outlineKindTypeParameter"}
 	if key, ok := names[kind]; ok {
 		return outlineText(key)
