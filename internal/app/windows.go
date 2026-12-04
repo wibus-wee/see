@@ -110,7 +110,7 @@ func (a *App) welcomeView(c *ui.Context) {
 	c.SetTheme(a.theme)
 	// The welcome window drains events too: what flashes while it is the
 	// window up front must not wait for the main one to build.
-	a.drainFeedback(c)
+	a.feedbackView(c)
 	switch {
 	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN):
 		a.host.OpenProjectWindow("")

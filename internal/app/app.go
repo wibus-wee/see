@@ -1961,7 +1961,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	a.observeFocusedGroup(g)
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.flash(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -2058,16 +2058,16 @@ func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc stri
 		a.lspFailure(err)
 	case len(targets) == 0 && skipped > 0:
 		if kind != "definition" {
-			a.flash(navigationText(kind, "Unavailable"))
+			a.note(navigationText(kind, "Unavailable"))
 			return
 		}
-		a.flash(locales.MsgTheDefinitionIsInAPlaceThatIs())
+		a.note(locales.MsgTheDefinitionIsInAPlaceThatIs())
 	case len(targets) == 0:
 		if kind != "definition" {
-			a.flash(navigationText(kind, "Empty"))
+			a.note(navigationText(kind, "Empty"))
 			return
 		}
-		a.flash(locales.MsgNoDefinitionFound())
+		a.note(locales.MsgNoDefinitionFound())
 	case len(targets) == 1:
 		a.jump(g, from, targets[0], enc)
 	default:
@@ -2086,7 +2086,7 @@ func (a *App) lspFailure(err error) {
 	var failure *operr.Error
 	switch {
 	case errors.As(err, &failure) && failure.Kind == operr.Unsupported:
-		a.flash(locales.Unavailable() + ": " + failure.Operation)
+		a.note(locales.Unavailable() + ": " + failure.Operation)
 	case errors.As(err, &failure) && failure.Status == operr.Persistent:
 		// A spent restart budget surfaces as bare "unexpected (persistent)"
 		// in Error(); the user needs the server named and the way back.
@@ -2409,7 +2409,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 	}
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.flash(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -2476,10 +2476,10 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 			}
 			if len(targets) == 0 {
 				if skipped > 0 {
-					a.flash(locales.MsgResultsAreNotInLocalFiles())
+					a.note(locales.MsgResultsAreNotInLocalFiles())
 				} else {
 					display := referenceTitle(name)
-					a.flash(locales.Catalog.Format(i18n.Locale(), "msgNoSFound", map[string]any{"name": display}))
+					a.note(locales.Catalog.Format(i18n.Locale(), "msgNoSFound", map[string]any{"name": display}))
 				}
 				return
 			}

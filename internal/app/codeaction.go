@@ -95,7 +95,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 	a.observeFocusedGroup(g)
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.flash(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -105,12 +105,12 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 	}
 	c := m.Current()
 	if c == nil {
-		a.flash(locales.MsgCodeActionUnavailable())
+		a.note(locales.MsgCodeActionUnavailable())
 		return
 	}
 	ca, ok := c.(codeActionClient)
 	if !ok || !ca.HasCodeActions() {
-		a.flash(locales.CodeActionUnsupported())
+		a.note(locales.CodeActionUnsupported())
 		return
 	}
 	a.cancelNav()
@@ -156,7 +156,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 				return
 			}
 			if len(actions) == 0 {
-				a.flash(locales.CodeActionEmpty())
+				a.note(locales.CodeActionEmpty())
 				return
 			}
 			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: true}
@@ -385,7 +385,7 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 // it touches, then runs its command if it has one.
 func (a *App) applyCodeAction(cs *codeActions, action *lsp.CodeAction) {
 	if action.Command != nil && (cs.client == nil || !cs.client.SupportsCommand(action.Command.Command)) {
-		a.flash(locales.CodeActionNoCommands())
+		a.note(locales.CodeActionNoCommands())
 		return
 	}
 	if action.Edit != nil {

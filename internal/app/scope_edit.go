@@ -74,12 +74,12 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 	request := a.scopeSeq
 	d, st = a.scopeEditDocumentFor(g, d, st)
 	if d == nil || st == nil {
-		a.flash(scopeEditText("scopeEditSourceOnly", nil))
+		a.note(scopeEditText("scopeEditSourceOnly", nil))
 		return
 	}
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.flash(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -92,7 +92,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 	cursor := st.Cursor()
 	name, offset, ok := scopeIdentifierAt(snap, cursor)
 	if !ok {
-		a.flash(scopeEditText("scopeEditIdentifier", nil))
+		a.note(scopeEditText("scopeEditIdentifier", nil))
 		return
 	}
 	selections := slices.Clone(st.Selections())
@@ -133,13 +133,13 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 			}
 			switch {
 			case errors.Is(err, errDocumentHighlightsUnsupported):
-				a.flash(scopeEditText("scopeEditUnsupported", nil))
+				a.note(scopeEditText("scopeEditUnsupported", nil))
 			case errors.Is(err, context.Canceled):
 				return
 			case err != nil:
 				a.fail(scopeEditText("scopeEditFailed", map[string]any{"error": err.Error()}))
 			case len(ranges) == 0:
-				a.flash(scopeEditText("scopeEditEmpty", nil))
+				a.note(scopeEditText("scopeEditEmpty", nil))
 			default:
 				st.SetSelections(ranges...)
 				a.scopeModeState, a.scopeModeGroup, a.scopeModePath = st, g, path

@@ -201,7 +201,7 @@ func (a *App) copyChangedPaths(cm git.Commit) {
 				return
 			}
 			if len(d.Files) == 0 {
-				a.flash(locales.MsgTheCommitChangesNoFiles())
+				a.note(locales.MsgTheCommitChangesNoFiles())
 				return
 			}
 			text := changedPaths(d.Files)

@@ -88,7 +88,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	a.observeFocusedGroup(g)
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.flash(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -98,12 +98,12 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	}
 	c := m.Current()
 	if c == nil {
-		a.flash(locales.MsgCodeActionUnavailable())
+		a.note(locales.MsgCodeActionUnavailable())
 		return
 	}
 	f, ok := c.(formatClient)
 	if !ok || selection && !f.HasDocumentRangeFormatting() || !selection && !f.HasDocumentFormatting() {
-		a.flash(locales.FormattingUnsupported())
+		a.note(locales.FormattingUnsupported())
 		return
 	}
 	a.cancelNav()

@@ -208,11 +208,21 @@ func (h *harness) feedbackContains(part string) bool {
 // feedbackError is the newest error the app reported, if any.
 func (h *harness) feedbackError() (string, bool) {
 	for i := len(h.feedback) - 1; i >= 0; i-- {
-		if h.feedback[i].err {
+		if h.feedback[i].kind == feedbackFailure {
 			return h.feedback[i].msg, true
 		}
 	}
 	return "", false
+}
+
+// feedbackKind is how the app recorded a message, and whether it did.
+func (h *harness) feedbackKind(msg string) (feedbackKind, bool) {
+	for i := len(h.feedback) - 1; i >= 0; i-- {
+		if h.feedback[i].msg == msg {
+			return h.feedback[i].kind, true
+		}
+	}
+	return feedbackSuccess, false
 }
 
 // clearFeedback forgets what the app reported, as a test step ends.

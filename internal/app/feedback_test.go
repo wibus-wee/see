@@ -16,6 +16,21 @@ import (
 // saveDoc, the one flow that produces both, plus the state itself where
 // no flow is needed.
 
+// A note is neither a success nor a failure, and its toast says so: an
+// outcome that found nothing must not wear the success's checkmark, which
+// would report that finding nothing went well.
+func TestNoteDrainsToANoteToast(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	h.a.note("no definition found")
+	h.tt.Frame()
+	if !h.tt.HasText("no definition found") {
+		t.Fatalf("the note does not show: %q", h.tt.Texts())
+	}
+	if kind, ok := h.feedbackKind("no definition found"); !ok || kind != feedbackNote {
+		t.Fatalf("the note was recorded as kind %v, %v", kind, ok)
+	}
+}
+
 func TestSuccessFeedbackDrainsToAToast(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
 	d := h.open("a.txt")

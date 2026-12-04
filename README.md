@@ -50,6 +50,25 @@ Output goes to `build/`, as configured in [`mygo.json`](./mygo.json). On macOS, 
 
 Use `go tool mygo build -platform darwin/universal` for a universal macOS build, or `go tool mygo build -h` for other targets and signing options. Creating a DMG and signing a macOS app require macOS. To compile a standalone executable for local use instead, run `go build -o see .` and start it with `./see /path/to/project`.
 
+`make install` packages the app and installs it on this machine — the bundle in `/Applications` on macOS, `~/.local` on Linux — and `make install-dev` does the same for a build with the Dev pane. Quit See first: it replaces the installed copy. MyGo has no install command of its own, and the `install.sh` that `mygo build` writes next to the macOS bundle installs the latest released version rather than the local build.
+
+### Dev mode
+
+For looking at the app's UI by hand — the toast's look, say — work in a build made with the `dev` tag:
+
+```sh
+make dev            # the development app, with live reload
+make install-dev    # or package it and install it on this machine
+```
+
+**Settings → Dev** then previews every kind of toast at once — success, note, failure, a failure with a recovery action, a description, a long line — and fires them live: a success, a failure, a failure with Retry, a note, a long text, a description, a sticky toast, three stacked, and close all. It switches the appearance between light and dark too. The pane is there as soon as a dev build launches: nothing has to be turned on first, since an app started from Finder or the Dock inherits no shell environment.
+
+**Settings → Advanced → Dev Mode** hides the pane again, and the choice is saved with the rest of the settings. `SEE_DEV=0` turns it off for a run started from a shell, as `make dev` and `./see` are.
+
+The tag is what keeps this local: a build without it does not contain the pane or the switch at all, whatever the environment says, so release builds made with plain `go tool mygo build` never have them.
+
+[`Makefile`](./Makefile) wraps these commands. `make` alone lists every one.
+
 ### The `see` shell command
 
 In **Settings → General → Shell Command**, click **Install**, or open the command palette with **Cmd+Shift+P** and choose **Shell Command: Install 'see' Command in PATH**. This installs the command in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows); add that directory to your `PATH` if needed. On Windows, reinstall the command to create the launcher for PowerShell and Command Prompt. The command returns immediately and launches the executable in place, so use a persistent build rather than `go run`.
