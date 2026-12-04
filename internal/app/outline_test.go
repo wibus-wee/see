@@ -368,6 +368,26 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.tree.Open.Has(serverKey) || ok {
 		t.Fatalf("file switch lost outline state: before row %d, after %d, open %v, rows %q", before, after, view.tree.Open.Has(serverKey), h.tt.Texts())
 	}
+	current := h.a.currentSymbol()
+	if current < 0 {
+		t.Fatal("missing current symbol before Git diff round trip")
+	}
+	h.a.outline.followed = current
+	view.tree.List.ScrollIntoView(50)
+	h.tt.Frame()
+	beforeDiff, _ := view.tree.List.Visible()
+	h.a.showRevision(h.a.focus, d, "")
+	if h.a.activePath() != "" {
+		t.Fatalf("Git revision tab active path = %q, want empty", h.a.activePath())
+	}
+	h.tt.Frame()
+	h.a.activateIn(h.a.focus, d.path)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	afterDiff, _ := view.tree.List.Visible()
+	if afterDiff != beforeDiff {
+		t.Fatalf("Git diff round trip changed outline scroll from row %d to %d", beforeDiff, afterDiff)
+	}
 }
 
 func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {

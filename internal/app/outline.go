@@ -224,11 +224,13 @@ func (a *App) outlineNavigator(c *ui.Context) {
 	o := &a.outline
 	path := a.activePath()
 	view := o.file(path)
-	if view != nil && path != o.viewPath {
-		if view.visited {
-			view.suppressFollow = true
+	if path != o.viewPath {
+		if view != nil {
+			if view.visited {
+				view.suppressFollow = true
+			}
+			view.visited = true
 		}
-		view.visited = true
 		o.viewPath = path
 		o.followed = -1
 	}
