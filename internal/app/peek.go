@@ -56,9 +56,9 @@ func (a *App) peekFound(g *group, from nav.Entry, targets []target, enc string, 
 	case err != nil:
 		a.lspFailure(err)
 	case len(targets) == 0 && skipped > 0:
-		a.flash(locales.MsgTheDefinitionIsInAPlaceThatIs())
+		a.note(locales.MsgTheDefinitionIsInAPlaceThatIs())
 	case len(targets) == 0:
-		a.flash(locales.MsgNoDefinitionFound())
+		a.note(locales.MsgNoDefinitionFound())
 	case len(targets) == 1:
 		a.peekDefinitionFound(g, from, targets[0], enc)
 	default:

@@ -70,16 +70,56 @@ func TestEveryWindowShowsTheAppsToasts(t *testing.T) {
 
 // A failure tells itself apart from a success at a glance, and not by
 // color alone: its badge carries the warning mark in the error color,
-// where a success's carries a checkmark. Every toast carries a badge, so
-// a success reads as an outcome rather than as a bare line of text.
+// where a success's carries a checkmark. A note carries neither, so
+// information that is not an outcome does not wear a success's checkmark:
+// "No definition found" with one would say that not finding it went well.
+// Every toast carries a badge, so a success reads as an outcome rather
+// than as a bare line of text.
 func TestFailureToastReadsAsOne(t *testing.T) {
-	for _, pal := range []*theme.Palette{&theme.Dark, &theme.Light} {
-		if badge := toastBadgeOf(ui.Toast{Type: "error"}, pal); badge != badgeError {
-			t.Fatalf("a failure does not read as one: badge=%v", badge)
+	for _, tc := range []struct {
+		name  string
+		t     ui.Toast
+		badge toastBadge
+	}{
+		{"a failure", ui.Toast{Type: "error"}, badgeError},
+		{"a note", ui.Toast{Type: "info"}, badgeNote},
+		{"a success", ui.Toast{Title: "Saved"}, badgeSuccess},
+	} {
+		if badge := toastBadgeOf(tc.t); badge != tc.badge {
+			t.Fatalf("%s wears badge %v, want %v", tc.name, badge, tc.badge)
 		}
-		if badge := toastBadgeOf(ui.Toast{Title: "Saved"}, pal); badge != badgeSuccess {
-			t.Fatalf("a success does not read as one: badge=%v", badge)
-		}
+	}
+}
+
+// The three badges are three marks, not one mark in three colors: a
+// failure's exclamation, a note's i and a success's check must each fill a
+// different part of the disc, or the outcome would rest on color alone.
+func TestToastBadgesAreDistinctMarks(t *testing.T) {
+	const size = float32(toastBadgeSize)
+	r := ui.Rect{W: size, H: size}
+	at := func(b toastBadge, x, y float32) bool { return toastBadgePath(r, b).Contains(x, y) }
+	// The error's stem runs down the middle where the note's stem also
+	// does; the note's dot sits above it, where the check's arm does not
+	// reach, and the check's lower arm sits below the note's stem. A hole
+	// is a point the badge does not cover, so each mark's point is false
+	// on its own badge and true on the others'.
+	if at(badgeNote, size*0.5, size*0.27) {
+		t.Fatal("the note's dot is not cut out")
+	}
+	if !at(badgeSuccess, size*0.5, size*0.27) {
+		t.Fatal("the note's dot falls outside the success's disc")
+	}
+	if at(badgeSuccess, size*0.3, size*0.52) {
+		t.Fatal("the success's check is not cut out")
+	}
+	if !at(badgeNote, size*0.3, size*0.52) {
+		t.Fatal("the success's check falls outside the note's disc")
+	}
+	if at(badgeError, size*0.5, size*0.72) {
+		t.Fatal("the failure's dot is not cut out")
+	}
+	if !at(badgeSuccess, size*0.5, size*0.72) {
+		t.Fatal("the failure's dot falls outside the success's disc")
 	}
 }
 

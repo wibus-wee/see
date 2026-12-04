@@ -45,23 +45,28 @@ func (a *App) toastViewport(c *ui.Context) {
 }
 
 // toastBadgeOf is the badge a toast of t's kind wears.
-func toastBadgeOf(t ui.Toast, pal *theme.Palette) toastBadge {
-	if t.Type == "error" {
+func toastBadgeOf(t ui.Toast) toastBadge {
+	switch t.Type {
+	case "error":
 		return badgeError
+	case "info":
+		return badgeNote
 	}
 	return badgeSuccess
 }
 
-// toastRim is the pill's rim whatever the outcome: the color of a failure
-// belongs to its badge, and a colored pill edge reads as a warning banner
-// rather than as the quiet mark macOS 27 puts on a toast.
+// toastRim is the pill's rim whatever the toast reports: the color of a
+// failure belongs to its badge, and a colored pill edge reads as a warning
+// banner rather than as the quiet mark macOS 27 puts on a toast.
 func toastRim(pal *theme.Palette) ui.Color { return pal.PopoverEdge }
 
-// toastBadge is the mark at a toast's leading edge.
+// toastBadge is the mark at a toast's leading edge: what an outcome did,
+// or that a note reports neither.
 type toastBadge int
 
 const (
 	badgeSuccess toastBadge = iota
+	badgeNote
 	badgeError
 )
 
@@ -81,6 +86,13 @@ func toastBadgePath(r ui.Rect, badge toastBadge) *ui.Path {
 	case badgeError:
 		thickPolyline(path, [][2]float32{at(0.5, 0.26), at(0.5, 0.55)}, 0.15*d)
 		path.Circle(r.X+0.5*d, r.Y+0.72*d, 0.085*d)
+	case badgeNote:
+		// A lowercase i: a dot over a stem, the mark that reports
+		// something without judging it either way. The gap between them
+		// has to hold at the badge's smallest, or the pair reads as one
+		// thick bar.
+		path.Circle(r.X+0.5*d, r.Y+0.27*d, 0.07*d)
+		thickPolyline(path, [][2]float32{at(0.5, 0.47), at(0.5, 0.74)}, 0.14*d)
 	default:
 		thickPolyline(path, [][2]float32{at(0.3, 0.52), at(0.44, 0.66), at(0.71, 0.35)}, 0.16*d)
 	}
@@ -91,11 +103,16 @@ func toastBadgePath(r ui.Rect, badge toastBadge) *ui.Path {
 // glyph cut out of it, so the glass of the pill shows through the mark
 // rather than a second color being laid over it. The cut-out is what makes
 // it read as one piece with the pill, as macOS 27's status marks do, and
-// what keeps the glyph legible over whatever the toast floats on.
+// what keeps the glyph legible over whatever the toast floats on. A note's
+// disc is muted, so it neither claims a success nor asks for a failure's
+// attention.
 func drawToastBadge(p *ui.Painter, r ui.Rect, badge toastBadge, pal *theme.Palette) {
 	disc := pal.Text
-	if badge == badgeError {
+	switch badge {
+	case badgeError:
 		disc = pal.Err
+	case badgeNote:
+		disc = pal.Muted
 	}
 	p.FillPath(toastBadgePath(r, badge), disc)
 }
@@ -194,7 +211,7 @@ func toastCloseLook(e ui.Element, pal *theme.Palette) ui.Element {
 func (a *App) toast(c *ui.Context, t ui.Toast, maxWidth float32) {
 	p := ui.ToastBase(c, t)
 	pal := colors(c)
-	badge := toastBadgeOf(t, pal)
+	badge := toastBadgeOf(t)
 	pill := toastPillLook(p.Root, pal, maxWidth)
 	// It fades in, and out with the last moments of a toast that closes
 	// itself; one whose time the pointer stopped keeps its opacity.

@@ -61,7 +61,7 @@ make dev            # the development app, with live reload
 make install-dev    # or package it and install it on this machine
 ```
 
-**Settings → Dev** then fires each kind of feedback the app reports (success, failure, failure with a recovery action, long text, a description, a sticky toast, three stacked, close all) and switches the appearance between light and dark. The pane is there as soon as a dev build launches: nothing has to be turned on first, since an app started from Finder or the Dock inherits no shell environment.
+**Settings → Dev** then previews every kind of toast at once — success, note, failure, a failure with a recovery action, a description, a long line — and fires them live: a success, a failure, a failure with Retry, a note, a long text, a description, a sticky toast, three stacked, and close all. It switches the appearance between light and dark too. The pane is there as soon as a dev build launches: nothing has to be turned on first, since an app started from Finder or the Dock inherits no shell environment.
 
 **Settings → Advanced → Dev Mode** hides the pane again, and the choice is saved with the rest of the settings. `SEE_DEV=0` turns it off for a run started from a shell, as `make dev` and `./see` are.
 

@@ -84,6 +84,7 @@ func TestDevPaneFiresToasts(t *testing.T) {
 	for _, want := range []struct{ button, toast string }{
 		{"成功", "已保存 main.go"},
 		{"失败", "无法保存 main.go：文件只读"},
+		{"中性", "没找到定义"},
 		{"失败 + 动作", "重试"},
 		{"带描述", "可以在编辑器里直接粘贴"},
 	} {
@@ -107,6 +108,7 @@ func TestDevPanePreviewsEveryToast(t *testing.T) {
 	tt := devSettings(t, h, "dev")
 	for _, want := range []string{
 		"已保存 main.go",
+		"没找到定义",
 		"无法保存 main.go：文件只读",
 		"已复制 3 个文件",
 		"可以在编辑器里直接粘贴",

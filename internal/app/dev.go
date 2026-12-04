@@ -92,6 +92,12 @@ func (a *App) devPane(c *ui.Context) {
 			}
 		},
 		func() {
+			labeled(c, "中性提示", "灰色徽章挖出 i，既不是成功也不是失败")
+			if ui.Button(c.Key("dev-toast-note"), "中性").Clicked() {
+				a.note("没找到定义")
+			}
+		},
+		func() {
 			labeled(c, "失败提示 + 恢复动作", "停留更久，带一个按钮")
 			if ui.Button(c.Key("dev-toast-action"), "失败 + 动作").Clicked() {
 				a.failAction("无法保存 main.go", action{label: "重试", fn: func() { a.flash("已重试，保存成功") }})
@@ -160,6 +166,7 @@ func (a *App) devToastPreviews(c *ui.Context) {
 		badge                            toastBadge
 	}{
 		{name: "success", title: "已保存 main.go", badge: badgeSuccess},
+		{name: "note", title: "没找到定义", badge: badgeNote},
 		{name: "error", title: "无法保存 main.go：文件只读", badge: badgeError},
 		{name: "description", title: "已复制 3 个文件", description: "可以在编辑器里直接粘贴", badge: badgeSuccess},
 		{name: "action", title: "无法保存 main.go", action: "重试", badge: badgeError},
