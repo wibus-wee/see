@@ -12,7 +12,7 @@ import (
 )
 
 func TestDisabled(t *testing.T) {
-	tr := New("  ")
+	tr := New("  ", "")
 	if tr != nil {
 		t.Fatal("enabled")
 	}
@@ -43,6 +43,11 @@ func TestExtract(t *testing.T) {
 }
 
 func TestHeartbeats(t *testing.T) {
+	for _, v := range []string{"", "0.3.15"} {
+		t.Run("version="+v, func(t *testing.T) { testHeartbeats(t, v) })
+	}
+}
+func testHeartbeats(t *testing.T, versionInput string) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("shell fixture")
 	}
@@ -61,7 +66,7 @@ func TestHeartbeats(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$WAKATIME_API_KEY\" = example ] || exit 1\nprintf '%s\\n' \"$*\" >> events\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	tr := New("example")
+	tr := New("example", versionInput)
 	defer tr.Close()
 	tr.Record("/a", false, false)
 	tr.Record("/a", false, false)
@@ -72,6 +77,13 @@ func TestHeartbeats(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(dir, "events"))
 		s := string(b)
 		if strings.Contains(s, "--write") {
+			wantVersion := versionInput
+			if wantVersion == "" {
+				wantVersion = "unknown"
+			}
+			if strings.Count(s, "--plugin See/"+wantVersion+" see-wakatime/1.0.0") != 3 {
+				t.Fatal("incorrect plugin version")
+			}
 			if strings.Count(s, "--entity /a") != 3 || strings.Count(s, "--category code reviewing") != 2 || strings.Contains(s, "example") {
 				t.Fatalf("unexpected arguments: %q", s)
 			}

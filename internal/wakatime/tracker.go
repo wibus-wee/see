@@ -44,11 +44,16 @@ func (t *Tracker) Err() error {
 	return t.err
 }
 func (t *Tracker) set(err error) { t.mu.Lock(); defer t.mu.Unlock(); t.err = err }
-func New(apiKey string) *Tracker {
+func New(apiKey, editorVersion string) *Tracker {
 	key := strings.TrimSpace(apiKey)
 	if key == "" {
 		return nil
 	}
+	editorVersion = strings.TrimSpace(editorVersion)
+	if editorVersion == "" {
+		editorVersion = "unknown"
+	}
+	plugin := "See/" + editorVersion + " see-wakatime/1.0.0"
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Tracker{cancel: cancel, done: make(chan struct{}), events: make(chan event, 64), slots: make(chan struct{}, 32)}
 	go func() {
@@ -85,7 +90,7 @@ func New(apiKey string) *Tracker {
 				if !e.write && e.path == last.path && e.review == last.review && e.at.Sub(last.at) < 2*time.Minute {
 					continue
 				}
-				args := []string{"--entity", e.path, "--plugin", "See/1.0.0 see-wakatime/1.0.0", "--time", fmt.Sprintf("%.3f", float64(e.at.UnixMilli())/1000)}
+				args := []string{"--entity", e.path, "--plugin", plugin, "--time", fmt.Sprintf("%.3f", float64(e.at.UnixMilli())/1000)}
 				if e.review {
 					args = append(args, "--category", "code reviewing")
 				}
