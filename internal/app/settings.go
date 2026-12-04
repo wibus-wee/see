@@ -49,7 +49,7 @@ type settingsPane struct {
 }
 
 var settingsPanes = []settingsPane{
-	{"general", "General", icGear, ui.RGB(0x8e, 0x8e, 0x93), 0, "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+	{"general", "General", icGear, ui.RGB(0x8e, 0x8e, 0x93), 0, "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli wakatime api key time tracking"},
 	{"editor", "Editor", icLines, ui.RGB(0x0a, 0x84, 0xff), 0, "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
 	{"terminal", "Terminal", icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), 0, "shell font size copy on select panel external ghostty rex seedmux"},
 	{"notifications", "Notifications", icPrompt, ui.RGB(0xff, 0x95, 0x00), 1, "notify waiting done failed sound dock badge bounce"},
@@ -62,6 +62,9 @@ var settingsPanes = []settingsPane{
 
 // settingsState is the settings window's own state.
 type settingsState struct {
+	wakaDraft                  string
+	wakaLoaded, wakaSaveFailed bool
+
 	shellCommandMessage string
 	termFeaturesDraft   string
 	editorFeaturesDraft string
@@ -628,6 +631,26 @@ func (a *App) generalPane(c *ui.Context) {
 			if ui.Switch(c, &a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
 				a.gitAutoDiscoverSettingChanged()
 			}
+		},
+		func() {
+			if !s.wakaLoaded {
+				s.wakaDraft = a.cfg.WakaTimeKey()
+				s.wakaLoaded = true
+			}
+			hint := locales.WakaTimeHint()
+			if s.wakaSaveFailed {
+				hint = locales.WakaTimeSaveFailed()
+			}
+			labeled(c, locales.WakaTimeKey(), hint)
+			ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)
+			ui.Button(c.Key("save-wakatime"), locales.MsgSave()).OnClick(func() {
+				key := strings.TrimSpace(s.wakaDraft)
+				s.wakaSaveFailed = a.cfg.SetWakaTimeKey(key) != nil
+				if !s.wakaSaveFailed {
+					s.wakaDraft = key
+					a.wakaTime.configure(key)
+				}
+			})
 		},
 		func() {
 			labeled(c, locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())

@@ -1,4 +1,7 @@
 {
+  "wakaTimeKey": "WakaTime API 密钥",
+  "wakaTimeHint": "仅统计受信任工作区的时间。清空密钥并保存即可停用。",
+  "wakaTimeSaveFailed": "无法保存 API 密钥。请检查配置目录的权限。",
   "prDiffReplies": "回复",
   "prDiffFinishDraft": "请先保存或取消草稿，再选择其他行。",
   "prDiffEmpty": "此范围内没有更改",

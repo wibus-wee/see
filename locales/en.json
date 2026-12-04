@@ -1,4 +1,7 @@
 {
+  "wakaTimeKey": "WakaTime API key",
+  "wakaTimeHint": "Tracks time in trusted workspaces. Save an empty key to disable.",
+  "wakaTimeSaveFailed": "Could not save the API key. Check your configuration directory permissions.",
   "prDiffReplies": "Replies",
   "prDiffFinishDraft": "Save or cancel your draft before selecting another line.",
   "prDiffEmpty": "No changes in this range",

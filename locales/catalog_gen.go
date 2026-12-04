@@ -34,6 +34,36 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// WakaTimeKey says "WakaTime API key"
+// in the language the app shows.
+func WakaTimeKey() string { return In(i18n.Locale()).WakaTimeKey() }
+
+// WakaTimeKey says "WakaTime API key"
+// in the language of msgs.
+func (msgs Messages) WakaTimeKey() string {
+	return Catalog.Format(msgs.locale, "wakaTimeKey", nil)
+}
+
+// WakaTimeHint says "Tracks time in trusted workspaces. Save an empty key to disable."
+// in the language the app shows.
+func WakaTimeHint() string { return In(i18n.Locale()).WakaTimeHint() }
+
+// WakaTimeHint says "Tracks time in trusted workspaces. Save an empty key to disable."
+// in the language of msgs.
+func (msgs Messages) WakaTimeHint() string {
+	return Catalog.Format(msgs.locale, "wakaTimeHint", nil)
+}
+
+// WakaTimeSaveFailed says "Could not save the API key. Check your configuration directory permissions."
+// in the language the app shows.
+func WakaTimeSaveFailed() string { return In(i18n.Locale()).WakaTimeSaveFailed() }
+
+// WakaTimeSaveFailed says "Could not save the API key. Check your configuration directory permissions."
+// in the language of msgs.
+func (msgs Messages) WakaTimeSaveFailed() string {
+	return Catalog.Format(msgs.locale, "wakaTimeSaveFailed", nil)
+}
+
 // PrDiffReplies says "Replies"
 // in the language the app shows.
 func PrDiffReplies() string { return In(i18n.Locale()).PrDiffReplies() }
