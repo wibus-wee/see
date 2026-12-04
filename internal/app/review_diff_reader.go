@@ -83,17 +83,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 					name = f.OldName + " → " + f.NewName
 				}
 				title := ui.Text(c, name).Font(font).FontSize(14).Bold().Grow(1).MinWidth(0).Tooltip(name)
-				adds, dels := 0, 0
-				for _, h := range f.Hunks {
-					for _, line := range h.Lines {
-						if strings.HasPrefix(line, "+") {
-							adds++
-						} else if strings.HasPrefix(line, "-") {
-							dels++
-						}
-					}
-				}
-				ui.Text(c, fmt.Sprintf("+%d  −%d", adds, dels)).Font("monospace").FontSize(11)
+				ui.Text(c, fmt.Sprintf("+%d  −%d", f.adds, f.dels)).Font("monospace").FontSize(11)
 				if v.jump == f.path {
 					title.ScrollIntoView()
 					v.jump = ""

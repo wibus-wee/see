@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +20,11 @@ const prReadingWidth = 1000
 var icReviewDiscussion = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.5 2.5h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-5l-4 3v-3h-1v-7a1 1 0 0 1 1-1Z"/></svg>`))
 
 type prReviewPresentation struct {
+	fileFilter                                                  string
+	navTree                                                     []*pathTreeNode[reviewFile]
+	navFilter                                                   string
+	navScope                                                    int
+	folderClosed                                                map[string]bool
 	selected, confirmThread, jumpThread                         string
 	expanded                                                    map[string]bool
 	limits                                                      map[string]int
@@ -103,6 +108,7 @@ func (a *App) prHeading(c *ui.Context, v *pullRequestReview, compact bool) {
 			symbolIcon(c, icReviewPR, 14, c.Theme().Accent)
 			ui.Button(c, fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Height(25).FontSize(12).Tooltip(prText("prChoose")).OnClick(func() { v.choosing = true; v.numberText = "" })
 			ui.Box(c).Grow(1)
+			a.prThreadPicker(c, v)
 			if len(v.state.Drafts) > 0 {
 				ui.Button(c, fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Height(28).FontSize(12).OnClick(func() { v.draftsOpen = !v.draftsOpen; v.submitting = false; v.anchor = prreview.Draft{} })
 			}
@@ -117,139 +123,173 @@ func (a *App) prHeading(c *ui.Context, v *pullRequestReview, compact bool) {
 			a.personAvatar(c, r.Author, "", 16)
 			ui.Text(c, r.Author).FontSize(12)
 			ui.Box(c).Size(1, 12).Background(p.Separator)
+			a.prScopePicker(c, v)
+			ui.Box(c).Size(1, 12).Background(p.Separator)
 			ui.Text(c, r.HeadRefName+" → "+r.BaseRefName).Font("monospace").FontSize(12).TextColor(p.Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})
 	})
 }
 func (a *App) prNavigation(c *ui.Context, v *pullRequestReview, width float32, compact bool) {
 	p := colors(c)
-	r := v.review
 	files := v.scopes[v.scope]
-	ui.Column(c).Width(width).Shrink(0).FillHeight().Background(p.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(p.Hairline).Children(func() {
+	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
+	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
+		filtered := make([]reviewFile, 0, len(files))
+		for _, f := range files {
+			if strings.Contains(strings.ToLower(f.path), query) {
+				filtered = append(filtered, f)
+			}
+		}
+		v.navTree = buildPathTree(filtered, func(f reviewFile) string { return f.path })
+		v.navScope = v.scope
+		v.navFilter = query
+	}
+	if v.folderClosed == nil {
+		v.folderClosed = map[string]bool{}
+	}
+	var adds, dels int
+	for _, f := range files {
+		adds += f.adds
+		dels += f.dels
+	}
+	ui.Column(c).Width(width).Shrink(0).FillHeight().Background(p.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(p.Hairline).Padding(8, 6).Children(func() {
+		ui.Row(c).FillWidth().Height(27).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+			gitSidebarMainLabel(c, prText("prChangedFiles"))
+			ui.Box(c).Grow(1)
+			ui.Text(c, fmt.Sprintf("+%d", adds)).FontSize(11).FontFeatures("tnum").TextColor(a.gitStatusColor('A'))
+			ui.Text(c, fmt.Sprintf("−%d", dels)).FontSize(11).FontFeatures("tnum").TextColor(a.gitStatusColor('D'))
+		})
 		ui.Scroll(c.Key("pr-files")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(22, 12).Children(func() {
-				done := 0
-				for _, f := range files {
-					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
-						done++
-					}
-				}
-				prRailHeading(c, prText("prChangedFiles"), fmt.Sprintf("✓ %d / %d", done, len(files)))
-				keys := []string{"prFull", "prSince"}
-				picker := ui.ButtonBase(c.Key("scope-picker")).Row().Label(prText("prScope")).Tooltip(prText("prScope")).Justify(ui.Start).AlignItems(ui.Center).Padding(0, 8).Gap(5).FillWidth().Height(26).Radius(4)
-				if picker.Hovered() {
-					picker.Background(p.Pill)
-				}
-				picker.Children(func() {
-					ui.Text(c, prText(keys[v.scope])).FontSize(12).TextColor(p.Muted)
-					symbolIcon(c, icChevron, 8, p.Muted).Rotate(90)
-				})
-				picker.PopoverMenuButton(func(m *ui.Menu) {
-					for i, k := range keys {
-						if m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).Chosen() && i != v.scope {
-							v.scope = i
-							v.scroll = ui.ScrollState{}
-							v.anchor = prreview.Draft{}
-							v.note = ""
-							v.selected = ""
+			ui.Column(c).FillWidth().Children(func() {
+				var draw func([]*pathTreeNode[reviewFile], int)
+				draw = func(nodes []*pathTreeNode[reviewFile], depth int) {
+					for _, node := range nodes {
+						name := node.name
+						for !node.leaf && len(node.children) == 1 && !node.children[0].leaf {
+							node = node.children[0]
+							name += "/" + node.name
+						}
+						item := node
+						isDir := !item.leaf
+						open := query != "" || !v.folderClosed[item.path]
+						selected := v.selected
+						if selected == "" && len(files) > 0 {
+							selected = files[0].path
+						}
+						row := ui.ButtonBase(c.Key(item.path)).Row().FillWidth().Height(gitSidebarRowHeight).Gap(5).AlignItems(ui.Center).Justify(ui.Start).Padding(0, 8, 0, treeInset(7, min(depth, 6))).Radius(5).Label(item.path).Tooltip(item.path)
+						if !isDir && selected == item.path {
+							row.Background(p.SelectedRow)
+						} else if row.Hovered() {
+							row.Background(p.Pill)
+						}
+						row.Children(func() {
+							if isDir {
+								treeChevron(c, open)
+							} else {
+								treeArrowSpace(c)
+							}
+							treeLabel(c, treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
+							if !isDir {
+								ui.Box(c).Grow(1)
+								f := item.item
+								if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+									symbolIcon(c, icCheck, 11, p.Muted)
+								}
+								status := byte('M')
+								switch {
+								case f.OldName == "":
+									status = 'A'
+								case f.NewName == "":
+									status = 'D'
+								case f.NewName != f.OldName:
+									status = 'R'
+								}
+								ui.Text(c, string(status)).FontSize(11).FontWeight(600).TextColor(a.gitStatusColor(status))
+							}
+						})
+						row.OnClick(func() {
+							if isDir {
+								if query == "" {
+									v.folderClosed[item.path] = open
+								}
+								return
+							}
+							v.selected = item.path
+							v.jump = item.path
 							if compact {
 								v.showNavigation = false
 							}
-						}
-					}
-				}, ui.PopoverMenuButtonOptions{Open: &v.scopeOpen, Panel: popoverMenuPanel})
-				ui.Box(c).Height(8)
-				threads := map[string][]prreview.Thread{}
-				for _, t := range r.Threads {
-					if !t.IsResolved {
-						threads[t.Path] = append(threads[t.Path], t)
-					}
-				}
-				drawThread := func(t prreview.Thread, indent float32, label string) {
-					row := prRailRow(c.Key(t.ID), fmt.Sprintf("%s:%d", t.Path, max(t.Line, t.OriginalLine)), false).Padding(0, 4, 0, indent).Height(22)
-					row.Children(func() {
-						symbolIcon(c, icReviewDiscussion, 12, p.Muted)
-						ui.Text(c, label).FontSize(11).FontFeatures("tnum").TextColor(p.Muted).SingleLine().MaxWidth(90).Shrink(0).Ellipsis("…")
-						if len(t.Comments) > 0 {
-							body := strings.Join(strings.Fields(t.Comments[0].Body), " ")
-							row.Tooltip(body)
-							ui.Text(c, body).FontSize(11).TextColor(p.Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-						}
-					})
-					row.OnClick(func() {
-						v.jumpThread = t.ID
-						v.expanded[t.ID] = true
-						if compact {
-							v.showNavigation = false
-						}
-					})
-				}
-				ordered := append([]reviewFile(nil), files...)
-				sort.SliceStable(ordered, func(i, j int) bool {
-					return strings.ReplaceAll(ordered[i].path, "/", "\x00") < strings.ReplaceAll(ordered[j].path, "/", "\x00")
-				})
-				shown := map[string]bool{}
-				for _, f := range ordered {
-					parts := strings.Split(f.path, "/")
-					for i, part := range parts[:len(parts)-1] {
-						dir := strings.Join(parts[:i+1], "/")
-						if shown[dir] {
-							continue
-						}
-						shown[dir] = true
-						ui.Row(c).Height(24).AlignItems(ui.Center).Padding(0, 4, 0, float32(6+10*min(i, 6))).Gap(5).Children(func() {
-							symbolIcon(c, icFolder, 13, p.Muted)
-							ui.Text(c, part).FontSize(12).SingleLine().Ellipsis("…").Tooltip(dir)
 						})
-					}
-					indent := float32(6 + 10*min(len(parts)-1, 7))
-					row := prRailRow(c.Key(f.path), f.path, f.path == v.selected).Tooltip(f.path).Padding(0, 4, 0, indent)
-					row.Children(func() {
-						fileIcon(c, filepath.Base(f.path), 14)
-						ui.Text(c, filepath.Base(f.path)).FontSize(13).MinWidth(0).Grow(1).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
-						if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
-							ui.Text(c, "✓").FontSize(12)
+						if isDir && open {
+							draw(item.children, depth+1)
 						}
-					})
-					row.OnClick(func() {
-						v.selected = f.path
-						v.jump = f.path
-						if compact {
-							v.showNavigation = false
-						}
-					})
-					for _, t := range threads[f.path] {
-						drawThread(t, indent+13, fmt.Sprintf("L%d", max(t.Line, t.OriginalLine)))
 					}
-					delete(threads, f.path)
 				}
-				for _, t := range r.Threads {
-					if !t.IsResolved && len(threads[t.Path]) > 0 {
-						drawThread(t, 8, fmt.Sprintf("%s:%d", t.Path, max(t.Line, t.OriginalLine)))
-					}
+				draw(v.navTree, 0)
+				if len(v.navTree) == 0 && query != "" {
+					ui.Text(c, locales.MsgNoMatches()).FontSize(12).TextColor(p.Muted).Padding(8)
 				}
 			})
 		})
+		ui.SearchField(c.Key("filter-review-files"), &v.fileFilter).Label(locales.CommandFilterFiles()).Placeholder(locales.CommandFilterFiles()).FillWidth().Height(25).FontSize(12).Radius(6)
 	})
 }
-func prRailHeading(c *ui.Context, title, count string) {
-	ui.Row(c).Height(25).FillWidth().AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		ui.Text(c, title).FontSize(14).FontWeight(600).Grow(1).SingleLine()
-		if count != "" {
-			ui.Text(c, count).FontSize(11).FontFeatures("tnum").TextColor(colors(c).Muted)
-		}
-	})
-}
-func prRailRow(c *ui.Context, label string, selected bool) ui.Element {
-	r := ui.ButtonBase(c).Row().FillWidth().Height(30).Gap(8).AlignItems(ui.Center).Justify(ui.Start).Padding(0, 8).Radius(5).Label(label)
-	if selected {
-		r.Background(colors(c).SelectedRow)
-	} else if r.Hovered() {
-		r.Background(colors(c).Pill)
+func (a *App) prScopePicker(c *ui.Context, v *pullRequestReview) {
+	r := v.review
+	p := colors(c)
+	keys := []string{"prFull", "prSince"}
+	picker := ui.ButtonBase(c.Key("scope-picker")).Row().Label(prText("prScope")).Tooltip(prText("prScope")).Justify(ui.Start).AlignItems(ui.Center).Padding(0, 8).Gap(5).Height(24).Radius(4)
+	if picker.Hovered() {
+		picker.Background(p.Pill)
 	}
-	return r
+	picker.Children(func() {
+		ui.Text(c, prText(keys[v.scope])).FontSize(12).TextColor(p.Muted)
+		symbolIcon(c, icChevron, 8, p.Muted).Rotate(90)
+	})
+	picker.PopoverMenuButton(func(m *ui.Menu) {
+		for i, k := range keys {
+			if m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).Chosen() && i != v.scope {
+				v.scope = i
+				v.scroll = ui.ScrollState{}
+				v.anchor = prreview.Draft{}
+				v.note = ""
+				v.selected = ""
+				v.showNavigation = false
+			}
+		}
+	}, ui.PopoverMenuButtonOptions{Open: &v.scopeOpen, Panel: popoverMenuPanel})
 }
-
+func (a *App) prThreadPicker(c *ui.Context, v *pullRequestReview) {
+	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
+	if len(unresolved) == 0 {
+		return
+	}
+	title := prText("prUnresolved")
+	b := ui.ButtonBase(c.Key("pr-discussions")).Row().Height(24).AlignItems(ui.Center).Gap(4).Radius(4).Padding(0, 5).Label(title).Tooltip(title)
+	if b.Hovered() {
+		b.Background(colors(c).Pill)
+	}
+	b.Children(func() {
+		symbolIcon(c, icReviewDiscussion, 14, colors(c).Muted)
+		ui.Text(c, strconv.Itoa(len(unresolved))).FontSize(12).TextColor(colors(c).Muted)
+	})
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		for _, t := range unresolved {
+			label := fmt.Sprintf("%s:%d", t.Path, max(t.OriginalLine, t.Line))
+			if len(t.Comments) > 0 {
+				body := []rune(strings.Join(strings.Fields(t.Comments[0].Body), " "))
+				if len(body) > 48 {
+					body = append(body[:48], '…')
+				}
+				label += "  ·  " + string(body)
+			}
+			if m.Item(label).Chosen() {
+				v.jumpThread = t.ID
+				v.expanded[t.ID] = true
+			}
+		}
+	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+}
 func (a *App) prDraftPanel(c *ui.Context, g *group, v *pullRequestReview) {
 	d := v.anchor
 	allowed := v.scope == 0 || d.Side == "RIGHT" && v.inFullPatch(d)
