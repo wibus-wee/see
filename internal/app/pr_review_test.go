@@ -4,6 +4,7 @@ import (
 	"see/internal/config"
 	"see/internal/prreview"
 	"see/internal/reviewstate"
+	"see/locales"
 	"testing"
 )
 
@@ -84,5 +85,42 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	saved, e := reviewstate.Load(v.review.URL, "1")
 	if e != nil || len(saved.Drafts) != 1 || saved.Drafts[0].HeadSHA != "head" || saved.Drafts[0].Path != "x" {
 		t.Fatalf("saved: %+v, %v", saved, e)
+	}
+}
+
+func TestReviewFileFilterRevealsFoldedPathWithoutLosingFold(t *testing.T) {
+	h := newHarness(t, "")
+	g := h.a.focus
+	key := diffTabPrefix + "rail"
+	root := "internal/pipe"
+	name := root + "/worker.go"
+	files := []reviewFile{{path: name}, {path: root + "/worker_test.go"}}
+	v := &pullRequestReview{key: key, review: &prreview.Review{Number: 1, State: "OPEN"}, scopes: [2][]reviewFile{files, nil}}
+	g.diffs = map[string]*gitDiffTab{key: {name: "PR", review: v}}
+	g.addTab(key, len(g.order))
+	h.a.activateIn(g, key)
+	h.tt.Frame()
+	if err := h.tt.Click(root); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !v.folderClosed[root] {
+		t.Fatal("compact directory did not fold")
+	}
+	if err := h.tt.Click(locales.CommandFilterFiles()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("_TEST.go")
+	h.tt.Frame()
+	if _, ok := h.tt.Find("worker_test.go"); !ok {
+		t.Fatal("matching file hidden inside folded directory")
+	}
+	if _, ok := h.tt.Find("worker.go"); ok {
+		t.Fatal("nonmatching file still in navigator")
+	}
+	v.fileFilter = ""
+	h.tt.Frame()
+	if _, ok := h.tt.Find("worker_test.go"); ok {
+		t.Fatal("clearing filter lost directory fold")
 	}
 }

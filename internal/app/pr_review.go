@@ -17,6 +17,7 @@ import (
 type reviewFile struct {
 	editor.FilePatch
 	path, fingerprint string
+	adds, dels        int
 }
 type pullRequestReview struct {
 	prReviewPresentation
@@ -45,7 +46,17 @@ func reviewFiles(scope, raw string) ([]reviewFile, error) {
 			path = p.OldName
 		}
 		b, _ := json.Marshal(p)
-		files = append(files, reviewFile{p, path, reviewstate.Fingerprint(scope, string(b))})
+		f := reviewFile{FilePatch: p, path: path, fingerprint: reviewstate.Fingerprint(scope, string(b))}
+		for _, h := range p.Hunks {
+			for _, l := range h.Lines {
+				if strings.HasPrefix(l, "+") {
+					f.adds++
+				} else if strings.HasPrefix(l, "-") {
+					f.dels++
+				}
+			}
+		}
+		files = append(files, f)
 	}
 	return files, nil
 }
