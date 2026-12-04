@@ -487,6 +487,7 @@
   "copy": "Copy",
   "installHint": "Or install it yourself, then retry.",
   "editor": "Editor",
+  "toolbarMoreActions": "More Toolbar Actions",
   "terminal": "Terminal",
   "shortcuts": "Shortcuts",
   "advanced": "Advanced",
