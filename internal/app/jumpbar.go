@@ -375,7 +375,7 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group) {
 		g.jumpSymbolList.ScrollIntoView(selected)
 		g.jumpSymbolListSelection = g.jumpSymbolSelection
 	}
-	ui.Column(c).Width(460).MaxWidthPercent(90).MaxHeightPercent(70).Padding(8).Gap(6).Children(func() {
+	ui.Column(c).Width(460).Padding(8).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
 			ui.Text(c, filepath.Base(a.outline.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)

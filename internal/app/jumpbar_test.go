@@ -255,6 +255,7 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 		}
 	}
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.tt.SetSize(800, 600)
 	h.a.cfg.Trust(h.a.root)
 	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
 	h.a.lsp = serverOf(h.a.root, client)
@@ -263,6 +264,14 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	st := h.a.activeEditor()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	docItems := jumpShortcut(t, "Show Document Items")
+	assertRowBounds := func(label string) ui.Rect {
+		t.Helper()
+		rect, found := h.tt.Find(label)
+		if !found || rect.W < 400 || rect.H < 24 || rect.X < 0 || rect.Y < 0 || rect.X+rect.W > 800 || rect.Y+rect.H > 600 {
+			t.Fatalf("row %q is clipped or outside the 800×600 DIP window: rect=%+v found=%v, want at least 400×24 DIPs", label, rect, found)
+		}
+		return rect
+	}
 
 	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
 	h.tt.Frame()
@@ -278,14 +287,14 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	lateLabel := fmt.Sprintf("%s, line %d", late.Name, late.Position.Line+1)
 	lateRect, found := h.tt.Find(lateLabel)
 	if first == 0 || last < lateIndex || !found || lateRect.W <= 0 || lateRect.H <= 0 {
-		t.Fatalf("late row did not scroll into view: visible=%d..%d rect=%+v found=%v", first, last, lateRect, found)
+		t.Fatalf("late row did not scroll into view: visible=%d..%d rect=%+v", first, last, lateRect)
 	}
 	h.tt.Type("retryDir")
 	h.tt.Frame()
 	first, last = g.jumpSymbolList.Visible()
-	lateRect, found = h.tt.Find(lateLabel)
-	if first != 0 || last != 0 || !found || lateRect.W <= 0 || lateRect.H <= 0 {
-		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v found=%v", first, last, lateRect, found)
+	lateRect = assertRowBounds(lateLabel)
+	if first != 0 || last != 0 {
+		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v", first, last, lateRect)
 	}
 	if err := h.tt.Click(lateLabel); err != nil {
 		t.Fatalf("filtered singleton row is not clickable: %v", err)
@@ -312,10 +321,7 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 		index := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == row })
 		symbol := h.a.outline.symbols[index]
 		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
-		rect, found := h.tt.Find(label)
-		if !found || rect.W <= 0 || rect.H <= 0 {
-			t.Fatalf("filtered row %q has no rendered bounds: rect=%+v found=%v", row, rect, found)
-		}
+		assertRowBounds(label)
 	}
 	lastIndex := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "releaseStandalonePathAlias" })
 	lastSymbol := h.a.outline.symbols[lastIndex]
