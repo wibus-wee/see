@@ -57,6 +57,18 @@ func (h *windowHost) SetTitle(title string) {
 	}
 }
 
+// Focused reports whether a window of this app has the keyboard: the
+// project window, or the welcome window the primary app shows over it.
+// Another project window's focus must not turn this app's notification
+// into a toast the user cannot see.
+func (h *windowHost) Focused() bool {
+	if h.win != nil && h.win.IsFocused() {
+		return true
+	}
+	// The welcome window draws the primary app's state, feedback included.
+	return h.welcome != nil && h.welcome.IsFocused()
+}
+
 func (h *windowHost) SetWorkspaceSize(width, height int) {
 	if h.own {
 		h.welcomeSized = false
