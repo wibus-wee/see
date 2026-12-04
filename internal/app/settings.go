@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -29,12 +28,8 @@ import (
 	"see/locales"
 )
 
-// The settings window, after macOS 27's System Settings: the panes in a
-// sidebar over the window's material, with a field that finds settings,
-// and each pane's settings in rounded groups under a title with back and
-// forward on glass.
-
 var (
+	icBell    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16c2-2 2-4 2-7a5 5 0 0 1 10 0c0 3 0 5 2 7H5zm5 3a2 2 0 0 0 4 0"/></svg>`))
 	icGear    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`))
 	icLines   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg>`))
 	icFlask   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v6l-6 10a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7 15h10"/></svg>`))
@@ -50,6 +45,14 @@ type settingsPane struct {
 	keywords string
 }
 
+func (p settingsPane) badge(c *ui.Context, size float32) {
+	if p.icon == nil {
+		ui.Image(c, appIcon).Size(size, size).Shrink(0)
+		return
+	}
+	iconTile(c, p.icon, p.tile, size)
+}
+
 // settingsSection is a group of panes under one title in the sidebar.
 type settingsSection struct {
 	title func() string
@@ -58,14 +61,14 @@ type settingsSection struct {
 
 var settingsSections = []settingsSection{
 	{locales.SettingsApplication, []settingsPane{
-		{"general", locales.General, icGear, ui.RGB(0x8e, 0x8e, 0x93), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
-		{"notifications", locales.Notifications, icPrompt, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
+		{"general", locales.General, icSidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+		{"notifications", locales.Notifications, icBell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
 		{"shortcuts", locales.Shortcuts, icCommand, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
 	}},
 	{locales.SettingsWorkspace, []settingsPane{
 		{"editor", locales.Editor, icLines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
 		{"intelligence", locales.CodeIntelligence, icSparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
-		{"search", locales.Search, icSearch, ui.RGB(0xff, 0x95, 0x00), "ripgrep rg find open quickly files"},
+		{"search", locales.Search, icSearch, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
 		{"terminal", locales.Terminal, icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
 	}},
 	{locales.SettingsIntegrations, []settingsPane{
@@ -74,6 +77,7 @@ var settingsSections = []settingsSection{
 	{locales.SettingsMaintenance, []settingsPane{
 		{"beta", locales.BetaFeatures, icFlask, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
 		{"advanced", locales.Advanced, icGear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
+		{"about", locales.About, nil, ui.Transparent, "see version about"},
 	}},
 }
 
@@ -139,6 +143,20 @@ type settingsState struct {
 	languageChoiceSet   bool
 	terminalIcons       map[string]*ui.Bitmap
 	betaDrafts          map[string]*string
+}
+
+func (s *settingsState) sectionPane() string {
+	pane, _, _ := strings.Cut(s.pane, "/")
+	return pane
+}
+
+func (s *settingsState) goBack() {
+	if len(s.back) == 0 {
+		return
+	}
+	s.forward = append(s.forward, s.pane)
+	s.pane, s.back = s.back[len(s.back)-1], s.back[:len(s.back)-1]
+	s.fontOpen = false
 }
 
 func (a *App) settingsGo(pane string) {
@@ -372,9 +390,10 @@ func (a *App) settingsView(c *ui.Context) {
 	if s.pane == "" {
 		s.pane = "general"
 	}
-	vibrant := c.Vibrancy()
-	if vibrant {
+	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent)
+	} else {
+		c.Root().Background(theme.Of(c).Settings)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) {
 		a.host.CloseSettings()
@@ -382,31 +401,16 @@ func (a *App) settingsView(c *ui.Context) {
 	bar := c.TitleBar()
 	a.feedbackView(c)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		side := ui.Column(c).Width(240).Shrink(0).Padding(max(bar.Height, 40)+4, 10, 12, 10).Gap(1).DragWindow()
-		if !vibrant {
-			side.Background(theme.Of(c).Sidebar)
-		}
+		side := ui.Column(c).Width(204).Shrink(0).Padding(max(bar.Height, 40), 8, 10, 8).DragWindow()
 		side.Children(func() { a.settingsSidebar(c) })
-		content := ui.Column(c).Grow(1).Background(theme.Of(c).Settings).BorderWidth(0, 0, 0, 1).BorderColor(theme.Of(c).Hairline)
+		content := ui.Column(c).Grow(1).MinWidth(0).Clip().BorderWidth(0, 0, 0, 1).BorderColor(theme.Of(c).Hairline)
 		content.Children(func() { a.settingsContent(c, bar) })
 	})
 }
 
 func (a *App) settingsSidebar(c *ui.Context) {
 	s := &a.settings
-	ui.SearchField(c, &s.query).Label(locales.MsgSearchSettings()).Placeholder(locales.Search()).FillWidth().Height(28).Radius(14).Margin(0, 0, 10, 0)
 	q := strings.TrimSpace(s.query)
-	// The app's own row, as System Settings shows the account's.
-	if q == "" {
-		chosen := s.pane == "about"
-		sidebarRow(c, chosen, "See", func() { a.settingsGo("about") }).Padding(6, 6).Gap(8).Children(func() {
-			ui.Image(c, appIcon).Size(34, 34).Shrink(0)
-			ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-				ui.Text(c, "See").FontSize(13).Bold().SingleLine().TextColor(rowText(chosen, theme.Of(c).Text))
-				ui.Text(c, a.versionLabel()).FontSize(11).SingleLine().Ellipsis("…").TextColor(rowText(chosen, theme.Of(c).Muted))
-			})
-		})
-	}
 	ui.Scroll(c.Key("settings-sections")).Grow(1).FillWidth().Children(func() {
 		list := ui.Column(c).FillWidth().Gap(1)
 		previousPane := ui.Local(list, "sidebar-selection", func() string { return "" })
@@ -414,20 +418,18 @@ func (a *App) settingsSidebar(c *ui.Context) {
 			last := ""
 			for section, p := range a.visibleSettings(q) {
 				if section != last {
-					if last != "" || q == "" {
-						ui.Box(c).Height(10)
-					}
+					ui.Text(c, section).FontSize(11).TextColor(theme.Of(c).Muted).Padding(9, 7, 3, 7)
 					last = section
 				}
-				chosen := s.pane == p.id
+				chosen := s.sectionPane() == p.id
 				title := p.title()
 				row := sidebarRow(c.Key(p.id), chosen, title, func() { a.settingsGo(p.id) })
 				if chosen && *previousPane != s.pane {
 					row.ScrollIntoView()
 				}
 				row.Children(func() {
-					iconTile(c, p.icon, p.tile, 20)
-					ui.Text(c, title).FontSize(13).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextColor(rowText(chosen, theme.Of(c).Text))
+					p.badge(c, 20)
+					ui.Text(c, title).FontSize(13).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextColor(theme.Of(c).Text)
 				})
 			}
 			*previousPane = s.pane
@@ -439,6 +441,7 @@ func (a *App) settingsSidebar(c *ui.Context) {
 			}
 		})
 	})
+	ui.SearchField(c, &s.query).Label(locales.MsgSearchSettings()).Placeholder(locales.Search()).FillWidth().Height(28).Radius(14).Margin(8, 0, 0, 0)
 	// Up and Down go from pane to pane, as in System Settings, unless
 	// something else takes them, as a field being typed in.
 	if up, down := c.Shortcut(0, ui.KeyUp), c.Shortcut(0, ui.KeyDown); up || down {
@@ -450,13 +453,10 @@ func (a *App) settingsSidebar(c *ui.Context) {
 // the search leaves.
 func (a *App) settingsStep(q string, up bool) {
 	ids := []string{}
-	if q == "" {
-		ids = append(ids, "about")
-	}
 	for _, p := range a.visibleSettings(q) {
 		ids = append(ids, p.id)
 	}
-	i := slices.Index(ids, a.settings.pane)
+	i := slices.Index(ids, a.settings.sectionPane())
 	switch {
 	case len(ids) == 0:
 		return
@@ -470,15 +470,12 @@ func (a *App) settingsStep(q string, up bool) {
 	a.settingsGo(ids[i])
 }
 
-// sidebarRow is a row of the settings sidebar, as System Settings': the
-// pane shown in the accent color, its text white; one under the pointer
-// faintly, and darker while pressed.
 func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element {
-	row := ui.Row(c).FillWidth().Padding(5, 8).Gap(9).Radius(8).AlignItems(ui.Center).Label(label).
+	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Selected(chosen).
 		Transition(ui.ElementTransition{Colors: true, Duration: 90 * time.Millisecond})
 	switch {
 	case chosen:
-		row.Background(c.Theme().Accent).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
+		row.Background(theme.Of(c).SelectedRow)
 	case row.Pressed():
 		row.Background(theme.Of(c).Pill.Mix(theme.Of(c).Text, 0.08))
 	case row.Hovered():
@@ -486,17 +483,6 @@ func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element 
 	}
 	row.OnClick(fn)
 	return row
-}
-
-// rowText is the color of a sidebar row's text: white on the accent.
-func rowText(chosen bool, col ui.Color) ui.Color {
-	if !chosen {
-		return col
-	}
-	if col == theme.Dark.Muted || col == theme.Light.Muted {
-		return ui.RGBA(0xff, 0xff, 0xff, 0.78)
-	}
-	return ui.RGB(0xff, 0xff, 0xff)
 }
 
 // iconTile draws an icon white on a rounded tile of color, as System
@@ -519,31 +505,44 @@ func (a *App) versionLabel() string {
 func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 	s := &a.settings
 	title := "See"
+	var pane settingsPane
 	for _, p := range a.visibleSettings("") {
-		if p.id == s.pane {
-			title = p.title()
+		if p.id == s.sectionPane() {
+			title, pane = p.title(), p
 			break
 		}
 	}
-	// The title bar: back and forward on a pill of glass, then the title.
-	ui.Row(c).FillWidth().Height(max(bar.Height, settingsBarHeight)).Padding(0, 20, 0, 16).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Row(c).Height(32).Radius(16).Padding(0, 4).Gap(0).AlignItems(ui.Center).Material(glass.Glass{}).Children(func() {
+	ui.Row(c).FillWidth().Height(max(bar.Height, settingsBarHeight)).Padding(0, 16).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+		pane.badge(c, 23)
+		if s.pane == "search/scope" {
+			ui.ButtonBase(c).Label(title).OnClick(func() {
+				if len(s.back) > 0 && s.back[len(s.back)-1] == "search" {
+					s.goBack()
+				} else {
+					a.settingsGo("search")
+				}
+			}).Children(func() { ui.Text(c, title).TextColor(theme.Of(c).Muted) })
+			symbolIcon(c, icForward, 12, theme.Of(c).Muted)
+			title = locales.MsgWhatIsSearched()
+		}
+		ui.Text(c, title).FontSize(16).Bold().SingleLine().Grow(1).Shrink(1).Ellipsis("…")
+		if len(s.back)+len(s.forward) > 0 {
 			back := iconButtonWithState(c, icBack, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
-			if back.Clicked() && len(s.back) > 0 {
-				s.forward = append(s.forward, s.pane)
-				s.pane, s.back = s.back[len(s.back)-1], s.back[:len(s.back)-1]
-			}
-			ui.Box(c).Size(1, 16).Background(theme.Of(c).Separator)
+			back.OnClick(s.goBack)
 			fwd := iconButtonWithState(c, icForward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
-			if fwd.Clicked() && len(s.forward) > 0 {
+			fwd.OnClick(func() {
 				s.back = append(s.back, s.pane)
 				s.pane, s.forward = s.forward[len(s.forward)-1], s.forward[:len(s.forward)-1]
-			}
-		})
-		ui.Text(c, title).FontSize(17).Bold().SingleLine()
+				s.fontOpen = false
+			})
+		}
 	})
-	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(4, 20, 24, 20).Gap(8).Children(func() {
+	enter := ui.Motion{Opacity: 0.5}
+	if s.pane == "search/scope" {
+		enter.X = 18
+	}
+	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Transition(ui.ElementTransition{Colors: true, Enter: &enter, Duration: 150 * time.Millisecond}).Children(func() {
+		ui.Column(c).FillWidth().Padding(0, 16, 20, 16).Gap(10).Children(func() {
 			switch s.pane {
 			case "wakatime":
 				a.wakaTimePane(c)
@@ -561,6 +560,8 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 				a.betaPane(c)
 			case "search":
 				a.searchPane(c)
+			case "search/scope":
+				a.searchScopePane(c)
 			case "shortcuts":
 				a.shortcutsPane(c)
 			case "advanced":
@@ -578,19 +579,19 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 
 // card is a rounded group of settings; its rows are divided by lines.
 func card(c *ui.Context, rows ...func()) {
-	ui.Column(c).FillWidth().Radius(12).Background(theme.Of(c).Card).Padding(0, 14).Children(func() {
+	ui.Column(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(0, 14).Children(func() {
 		for i, row := range rows {
 			if i > 0 {
 				ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
 			}
-			ui.Row(c.Key(i)).FillWidth().MinHeight(44).Padding(8, 0).Gap(12).AlignItems(ui.Center).Children(row)
+			ui.Row(c.Key(i)).FillWidth().MinHeight(38).Padding(6, 0).Gap(12).AlignItems(ui.Center).Children(row)
 		}
 	})
 }
 
 // heading heads a group, as System Settings' section titles.
 func heading(c *ui.Context, s string) {
-	ui.Text(c, s).Bold().Padding(14, 4, 2, 4)
+	ui.Text(c, s).FontSize(12).TextColor(theme.Of(c).Muted).Padding(6, 4, 0, 4)
 }
 
 // labeled is a row's label and its description, which take the room
@@ -607,7 +608,7 @@ func labeled(c *ui.Context, label, detail string) {
 // statusCard is a card with a tile, a name, a status, and an action, as
 // the server's at the top of the picture this follows.
 func statusCard(c *ui.Context, icon *ui.SVG, tile ui.Color, name, status string, action func()) {
-	ui.Row(c).FillWidth().Radius(12).Background(theme.Of(c).Card).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
 		iconTile(c, icon, tile, 38)
 		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 			ui.Text(c, name).Bold()
@@ -671,6 +672,24 @@ func (a *App) generalPane(c *ui.Context) {
 	default:
 		s.appearance = 0
 	}
+	card(c, func() {
+		labeled(c, locales.Appearance(), locales.MsgFollowsTheSystemOrStaysLightOrDark())
+		ui.Row(c).Gap(6).Label(locales.Appearance()).Children(func() {
+			for i, choice := range []struct{ value, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
+				ui.RadioBase(c.Key(choice.value), &s.appearance, i).Label(choice.label).OnClick(func() {
+					if a.cfg.Appearance != choice.value {
+						a.chooseAppearance(choice.value)
+						a.post.Post(func() {})
+					}
+				}).Children(func() {
+					ui.Column(c).Gap(3).AlignItems(ui.Center).Children(func() {
+						appearanceThumbnail(c, choice.value, s.appearance == i)
+						ui.Text(c, choice.label).FontSize(11)
+					})
+				})
+			}
+		})
+	})
 	card(c,
 		func() {
 			if !s.languageChoiceSet {
@@ -690,32 +709,25 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 		},
 		func() {
-			labeled(c, locales.Appearance(), locales.MsgFollowsTheSystemOrStaysLightOrDark())
-			if ui.Segmented(c, &s.appearance, locales.System(), locales.Light(), locales.Dark()).Label(locales.Appearance()).Changed() {
-				a.chooseAppearance([]string{"", "light", "dark"}[s.appearance])
-				a.post.Post(func() {})
-			}
-		},
-		func() {
-			labeled(c, locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgOtherwiseTheWelcomeWindowShowsWithTheFolders())
+			settingHint(c, locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgOtherwiseTheWelcomeWindowShowsWithTheFolders())
 			if ui.Switch(c, &a.cfg.ReopenLast).Label(locales.MsgReopenTheLastFolderAtLaunch()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgSeeAsksBeforeClosingATabOrWindow())
+			settingHint(c, locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgSeeAsksBeforeClosingATabOrWindow())
 			if ui.Switch(c, &a.cfg.ConfirmClose).Label(locales.MsgAskBeforeClosing()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
+			settingHint(c, locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
 			if ui.Switch(c, &a.cfg.GitStatus).Label(locales.MsgGitStatus()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
+			settingHint(c, locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
 			if ui.Switch(c, &a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
 				a.gitAutoDiscoverSettingChanged()
 			}
@@ -948,7 +960,7 @@ func (a *App) editorPane(c *ui.Context) {
 	heading(c, locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil))
 	ui.Text(c, locales.Catalog.Format(i18n.Locale(), "msgLanguageSoftWrapDescription", nil)).FontSize(12).TextColor(theme.Of(c).Muted).Padding(0, 4, 0, 4)
 	languages := softWrapLanguageNames()
-	list := ui.Column(c).FillWidth().MaxHeight(280).Radius(12).Background(theme.Of(c).Card)
+	list := ui.Column(c).FillWidth().MaxHeight(280).Radius(10).Background(theme.Of(c).SettingsCard)
 	list.Children(func() {
 		ui.List(c, &s.softWrapList, len(languages)).ItemKey(func(i int) any { return languages[i] }).Grow(1).FillWidth().Label(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil)).Rows(func(item ui.ListRow) {
 			a.languageWrapRow(item, languages[item.Index])
@@ -1106,46 +1118,59 @@ func (a *App) editorPane(c *ui.Context) {
 	)
 }
 
+// settingHint keeps explanatory text within reach without expanding every switch row.
+func settingHint(c *ui.Context, label, detail string) {
+	ui.Row(c).Grow(1).Shrink(1).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).Shrink(1)
+		info := ui.ButtonBase(c).Size(22, 22).Center().Label(label + ": " + detail).Tooltip(detail)
+		open := ui.Local(info, "open", func() bool { return false })
+		info.OnClick(func() { *open = !*open }).Children(func() {
+			ui.Text(c, "ⓘ").FontSize(13).TextColor(theme.Of(c).Muted)
+		})
+		ui.Popover(c, info, open, func() { ui.Text(c, detail).MaxWidth(240).Padding(8, 10) })
+	})
+}
+
 func (a *App) notificationsPane(c *ui.Context) {
 	card(c,
 		func() {
-			labeled(c, locales.MsgNotifyWhenWaiting(), locales.MsgNotifyWhenATerminalOrAgentNeedsYou())
+			settingHint(c, locales.MsgNotifyWhenWaiting(), locales.MsgNotifyWhenATerminalOrAgentNeedsYou())
 			if ui.Switch(c, &a.cfg.NotifyWaiting).Label(locales.MsgNotifyWaiting()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgNotifyWhenDone(), locales.MsgNotifyWhenATaskFinishes())
+			settingHint(c, locales.MsgNotifyWhenDone(), locales.MsgNotifyWhenATaskFinishes())
 			if ui.Switch(c, &a.cfg.NotifyDone).Label(locales.MsgNotifyDone()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgNotifyOnFailure(), locales.MsgNotifyWhenSomethingFails())
+			settingHint(c, locales.MsgNotifyOnFailure(), locales.MsgNotifyWhenSomethingFails())
 			if ui.Switch(c, &a.cfg.NotifyFailed).Label(locales.MsgNotifyFailed()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgPlaySound(), locales.MsgPlayASoundWithNotifications())
+			settingHint(c, locales.MsgPlaySound(), locales.MsgPlayASoundWithNotifications())
 			if ui.Switch(c, &a.cfg.NotifySound).Label(locales.MsgPlaySound()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgDockBadge(), locales.MsgShowABadgeOnTheAppIcon())
+			settingHint(c, locales.MsgDockBadge(), locales.MsgShowABadgeOnTheAppIcon())
 			if ui.Switch(c, &a.cfg.DockBadge).Label(locales.MsgDockBadge()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgDockBounce(), locales.MsgBounceTheAppIconWhenNotifying())
+			settingHint(c, locales.MsgDockBounce(), locales.MsgBounceTheAppIconWhenNotifying())
 			if ui.Switch(c, &a.cfg.BounceDock).Label(locales.MsgDockBounce()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgTestNotification(), locales.MsgSendATestNotification())
+			settingHint(c, locales.MsgTestNotification(), locales.MsgSendATestNotification())
 			if ui.Button(c, locales.MsgTest()).Clicked() {
 				n := mygo.NewNotification(mygo.NotificationOptions{Title: "See", Body: "Test notification", Silent: !a.cfg.NotifySound})
 				go func() { _ = n.Show() }()
@@ -1162,7 +1187,7 @@ func (a *App) intelligencePane(c *ui.Context) {
 	clangPath, clangErr := languages.FindClangd(a.root)
 	swiftPath, swiftErr := languages.FindSourceKitLSP(a.root)
 	cmakePath, cmakeErr := languages.FindCMakeServer(a.root)
-	ui.Column(c).FillWidth().Radius(12).Background(theme.Of(c).Card).Padding(0, 14).Children(func() {
+	ui.Column(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(0, 14).Children(func() {
 		a.toolRow(c.Key("go"), toolRow{
 			id: "gopls", language: "Go", server: "gopls",
 			path: goPath, findErr: goErr, state: a.lspState, serverErr: a.lspErr, retry: a.retryLSP,
@@ -1361,6 +1386,7 @@ func (a *App) toolNote(c *ui.Context, r toolRow) {
 }
 
 func (a *App) searchPane(c *ui.Context) {
+	settingsSearchPreview(c)
 	rg, err := findRipgrep(a.root)
 	status := "Finds text in the workspace · " + tildePath(rg)
 	if err != nil {
@@ -1376,17 +1402,37 @@ func (a *App) searchPane(c *ui.Context) {
 		installLabel: locales.MsgInstallRipgrep(), removeLabel: locales.MsgRemoveManagedRipgrep(),
 		hint: search.InstallHint(),
 	}
-	statusCard(c, icSearch, ui.RGB(0xff, 0x95, 0x00), "ripgrep", status, func() { a.toolButtons(c, r) })
+	statusCard(c, icSearch, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep", status, func() { a.toolButtons(c, r) })
 	a.toolNote(c, r)
-	heading(c, locales.MsgWhatIsSearched())
-	card(c,
-		func() {
-			labeled(c, locales.MsgIgnoredFolders(), strings.Join(ignoredList(), ", ")+locales.MsgAndWhatGitignoreLeavesOut())
-		},
-		func() {
-			labeled(c, locales.MsgOpenQuickly(), fmt.Sprintf(locales.MsgListsUpToDFilesByName(), maxQuickFiles))
-		},
-	)
+	link := ui.ButtonBase(c).Row().FillWidth().Padding(10, 14).Radius(10).Gap(8).AlignItems(ui.Center).Label(locales.MsgWhatIsSearched())
+	fill := theme.Of(c).SettingsCard
+	if link.Hovered() {
+		fill = fill.Mix(theme.Of(c).Text, 0.05)
+	}
+	link.Background(fill).OnClick(func() { a.settingsGo("search/scope") }).Children(func() {
+		iconTile(c, icSearch, ui.RGB(0xdd, 0x32, 0xb5), 20)
+		ui.Text(c, locales.MsgWhatIsSearched()).Grow(1)
+		symbolIcon(c, icForward, 12, theme.Of(c).Muted)
+	})
+}
+
+func (a *App) searchScopePane(c *ui.Context) {
+	card(c, func() {
+		labeled(c, locales.MsgOpenQuickly(), fmt.Sprintf(locales.MsgListsUpToDFilesByName(), maxQuickFiles))
+	}, func() {
+		ui.Text(c, ".gitignore").Grow(1)
+		state := locales.MsgOff()
+		if a.workspaceSettings.UseIgnoreFiles() {
+			state = locales.MsgOn()
+		}
+		ui.Text(c, state).TextColor(theme.Of(c).Muted)
+	})
+	heading(c, locales.MsgIgnoredFolders())
+	var rows []func()
+	for _, name := range workspace.IgnoredNames() {
+		rows = append(rows, func() { symbolIcon(c, icFolder, 16, theme.Of(c).Folder); ui.Text(c, name) })
+	}
+	card(c, rows...)
 }
 
 func (a *App) shortcutsPane(c *ui.Context) {
@@ -1601,8 +1647,6 @@ func (a *App) aboutPane(c *ui.Context) {
 		card(c, func() { labeled(c, locales.MsgFolderOpen(), tildePath(a.root)) })
 	}
 }
-
-func ignoredList() []string { return workspace.IgnoredNames() }
 
 func plural(n int) string {
 	if n == 1 {

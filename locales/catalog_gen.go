@@ -34,6 +34,16 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// SearchPreviewHint says "Sample files — try “settings”"
+// in the language the app shows.
+func SearchPreviewHint() string { return In(i18n.Locale()).SearchPreviewHint() }
+
+// SearchPreviewHint says "Sample files — try “settings”"
+// in the language of msgs.
+func (msgs Messages) SearchPreviewHint() string {
+	return Catalog.Format(msgs.locale, "searchPreviewHint", nil)
+}
+
 // SettingsApplication says "Application"
 // in the language the app shows.
 func SettingsApplication() string { return In(i18n.Locale()).SettingsApplication() }
@@ -3996,6 +4006,26 @@ func (msgs Messages) OutlineTitle() string {
 	return Catalog.Format(msgs.locale, "outlineTitle", nil)
 }
 
+// OutlineOptions says "Outline options"
+// in the language the app shows.
+func OutlineOptions() string { return In(i18n.Locale()).OutlineOptions() }
+
+// OutlineOptions says "Outline options"
+// in the language of msgs.
+func (msgs Messages) OutlineOptions() string {
+	return Catalog.Format(msgs.locale, "outlineOptions", nil)
+}
+
+// OutlineGroupByType says "Group by type"
+// in the language the app shows.
+func OutlineGroupByType() string { return In(i18n.Locale()).OutlineGroupByType() }
+
+// OutlineGroupByType says "Group by type"
+// in the language of msgs.
+func (msgs Messages) OutlineGroupByType() string {
+	return Catalog.Format(msgs.locale, "outlineGroupByType", nil)
+}
+
 // FilterSymbols says "Filter Symbols"
 // in the language the app shows.
 func FilterSymbols() string { return In(i18n.Locale()).FilterSymbols() }
@@ -4224,6 +4254,16 @@ func OutlineKindStruct() string { return In(i18n.Locale()).OutlineKindStruct() }
 // in the language of msgs.
 func (msgs Messages) OutlineKindStruct() string {
 	return Catalog.Format(msgs.locale, "outlineKindStruct", nil)
+}
+
+// OutlineKindType says "type"
+// in the language the app shows.
+func OutlineKindType() string { return In(i18n.Locale()).OutlineKindType() }
+
+// OutlineKindType says "type"
+// in the language of msgs.
+func (msgs Messages) OutlineKindType() string {
+	return Catalog.Format(msgs.locale, "outlineKindType", nil)
 }
 
 // OutlineKindTypeParameter says "type parameter"
@@ -4904,6 +4944,16 @@ func Editor() string { return In(i18n.Locale()).Editor() }
 // in the language of msgs.
 func (msgs Messages) Editor() string {
 	return Catalog.Format(msgs.locale, "editor", nil)
+}
+
+// ToolbarMoreActions says "More Toolbar Actions"
+// in the language the app shows.
+func ToolbarMoreActions() string { return In(i18n.Locale()).ToolbarMoreActions() }
+
+// ToolbarMoreActions says "More Toolbar Actions"
+// in the language of msgs.
+func (msgs Messages) ToolbarMoreActions() string {
+	return Catalog.Format(msgs.locale, "toolbarMoreActions", nil)
 }
 
 // Terminal says "Terminal"

@@ -24,7 +24,7 @@ type Palette struct {
 	Folder, Link, Match                                   ui.Color
 	Popover, PopoverEdge, DropZone                        ui.Color
 	WelcomeLeft, WelcomeRight, WelcomeTile, WelcomeHover  ui.Color
-	Settings, Card, SelectedRow                           ui.Color
+	Settings, SettingsCard, Card, SelectedRow             ui.Color
 }
 
 // Dark and Light are the two appearances the app draws.
@@ -55,7 +55,8 @@ var (
 		WelcomeRight: ui.RGB(0x1e, 0x1e, 0x20),
 		WelcomeTile:  ui.RGB(0x3a, 0x3a, 0x3e),
 		WelcomeHover: ui.RGBA(0xff, 0xff, 0xff, 0.07),
-		Settings:     ui.RGB(0x1e, 0x1e, 0x20),
+		Settings:     ui.RGB(0x28, 0x27, 0x2a),
+		SettingsCard: ui.RGBA(0x40, 0x3e, 0x41, 0.72),
 		Card:         ui.RGBA(0xff, 0xff, 0xff, 0.05),
 		SelectedRow:  ui.RGBA(0xff, 0xff, 0xff, 0.10),
 	}
@@ -86,7 +87,8 @@ var (
 		WelcomeRight: ui.RGB(0xff, 0xff, 0xff),
 		WelcomeTile:  ui.RGB(0xe5, 0xe5, 0xea),
 		WelcomeHover: ui.RGBA(0, 0, 0, 0.05),
-		Settings:     ui.RGB(0xf7, 0xf7, 0xf7),
+		Settings:     ui.RGB(0xee, 0xec, 0xea),
+		SettingsCard: ui.RGBA(0xff, 0xff, 0xff, 0.74),
 		Card:         ui.RGBA(0, 0, 0, 0.04),
 		SelectedRow:  ui.RGBA(0, 0, 0, 0.07),
 	}

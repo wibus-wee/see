@@ -180,8 +180,8 @@ func (s *settingsWindow) OpenSettings() {
 	a.settings = settingsState{}
 	s.w = mygo.NewWindow(mygo.WindowOptions{
 		Title:                locales.Settings(),
-		Width:                900,
-		Height:               680,
+		Width:                760,
+		Height:               600,
 		MinWidth:             620,
 		MinHeight:            400,
 		TitleBarStyle:        mygo.TitleBarHidden,

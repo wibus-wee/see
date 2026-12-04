@@ -15,3 +15,12 @@ func TestSettingsNavigationFindsIntegrationBySectionAndKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsStepFromSearchDetail(t *testing.T) {
+	a := &App{}
+	a.settings.pane = "search/scope"
+	a.settingsStep("", false)
+	if a.settings.pane != "terminal" {
+		t.Fatalf("Down from a Search detail selected %q", a.settings.pane)
+	}
+}
