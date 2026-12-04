@@ -255,7 +255,7 @@ See wires in gopls, tsrs, clangd and cmake-language-server for the files they co
 
 A configured server claims only a file no built-in server covers, and like the built-in ones it runs only in a folder the user trusts — See asks before starting any of them.
 
-Prepare user-facing notes from the commits since the last release. Run `python3 scripts/changelog/changelog.py context` to collect the commit messages and changed files; use `--from <tag> --to <ref>` for another range. The [AI drafting prompt](./scripts/changelog/AI-PROMPT.md) explains how to turn that evidence into an Unreleased draft and verify it against the code. Fetch tags first if the checkout is shallow or missing tags.
+Prepare user-facing notes from the commits since the last release. Run `python3 scripts/changelog/changelog.py context` to collect commit messages, authors, PR links where available, and changed files; use `--from <tag> --to <ref>` for another range. The [AI drafting prompt](./scripts/changelog/AI-PROMPT.md) explains how to format the credits in an Unreleased draft and verify it against the code. Fetch tags first if the checkout is shallow or missing tags.
 
 Review [`CHANGELOG.md`](./CHANGELOG.md), move the Unreleased notes into a new `## <version>` section, and set the same `version` in [`mygo.json`](./mygo.json). Check the notes, commit both files, and push the commit and matching tag, for example:
 

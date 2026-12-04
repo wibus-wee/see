@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PULLS_URL = "https://github.com/wibus-wee/see/pull"
 
 
 def git(*args):
@@ -37,6 +38,21 @@ def notes(text, version):
     return matches[0]
 
 
+def commit_context(record):
+    sha, _, payload = record.partition("\n")
+    author, _, payload = payload.partition("\n")
+    subject, _, details = payload.partition("\n")
+    lines = [f"commit {sha}", subject, f"Author: {author}"]
+    pr = re.match(r"Merge pull request #([1-9][0-9]*) from ", subject) or re.search(
+        r" \(#([1-9][0-9]*)\)$", subject
+    )
+    if pr:
+        lines.append(f"Pull request: {PULLS_URL}/{pr[1]}")
+    if details.strip():
+        lines.extend(("", details.strip("\n")))
+    return "\n".join(lines)
+
+
 def context(base, end):
     if not base:
         try:
@@ -47,7 +63,8 @@ def context(base, end):
     end_id = git("rev-parse", "--verify", end + "^{commit}")
     if subprocess.run(["git", "merge-base", "--is-ancestor", base_id, end_id], cwd=ROOT).returncode:
         raise ValueError(f"{base} is not an ancestor of {end}")
-    history = git("log", "--reverse", "--format=commit %H%n%s%n%b", "--stat", f"{base_id}..{end_id}")
+    records = git("log", "--reverse", "--format=%x00%H%n%aN%n%s%n%b", "--stat", f"{base_id}..{end_id}")
+    history = "\n\n".join(commit_context(record) for record in records.split("\0")[1:])
     return f"Base: {base} ({base_id})\nEnd: {end} ({end_id})\n\n{history or '(No commits in this range.)'}"
 
 
