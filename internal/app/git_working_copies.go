@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
-	"see/internal/workspace"
 	"see/locales"
 )
 
@@ -415,7 +413,11 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 	}
 	paths := make([]string, len(changes))
 	for i, change := range changes {
-		path := workspace.DocPath(a.root, a.realRoot, filepath.Join(root, filepath.FromSlash(change.Path)))
+		joined, ok := a.gitFilePath(root, change.Path)
+		if !ok {
+			joined = a.pathJoin(root, change.Path)
+		}
+		path := a.docPath(joined)
 		paths[i] = path
 		if doc := a.docs[path]; doc != nil && doc.buf != nil && doc.buf.Modified() {
 			a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
@@ -426,7 +428,11 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 	if len(changes) == 1 {
 		message = locales.DiscardFileQuestion(changes[0].Path)
 		if changes[0].Index == '?' {
-			message = locales.TrashUntrackedQuestion(changes[0].Path)
+			if a.isRemote() {
+				message = a.remoteText("remoteDeleteQuestion") + " " + changes[0].Path + "?"
+			} else {
+				message = locales.TrashUntrackedQuestion(changes[0].Path)
+			}
 		}
 	}
 	q := &confirmation{message: message}
@@ -453,13 +459,13 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 			if active {
 				a.git.busy = true
 			}
-			ctx, gen, trash := a.wsCtx, a.gen, a.host.TrashItem
+			ctx, gen, trash, backend := a.wsCtx, a.gen, a.host.TrashItem, a.fs()
 			go func() {
 				var firstErr error
 				for i, change := range changes {
 					var err error
 					if change.Index == '?' {
-						err = trash(paths[i])
+						err = backend.removeOrTrash(ctx, paths[i], trash)
 					} else {
 						_, err = git.Command(ctx, root, "restore", "--worktree", "--", change.Path)
 					}
@@ -476,7 +482,7 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 						} else if doc := a.docs[path]; doc != nil {
 							a.reloadDoc(doc)
 						}
-						a.refreshDir(filepath.Dir(path))
+						a.refreshDir(a.pathDir(path))
 					})
 				}
 				a.post.Post(func() {

@@ -29,6 +29,10 @@ func FromPath(path string) string {
 // ToPath returns the local path of a file:// URI on the running OS.
 func ToPath(u string) (string, error) { return toPath(u, runtime.GOOS == "windows") }
 
+// ToPOSIXPath returns the POSIX path of a file:// URI regardless of the local
+// OS, for remote POSIX workspaces opened from Windows clients.
+func ToPOSIXPath(u string) (string, error) { return toPath(u, false) }
+
 // fromPath expects an absolute path; one that is not is rooted, so the
 // URI stays well formed (file:///x, never file:x or file:////x).
 func fromPath(path string, windows bool) string {

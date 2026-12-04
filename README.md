@@ -51,7 +51,7 @@ Use `go tool mygo build -platform darwin/universal` for a universal macOS build,
 
 In **Settings → General → Shell Command**, click **Install**, or open the command palette with **Cmd+Shift+P** and choose **Shell Command: Install 'see' Command in PATH**. This installs the command in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows); add that directory to your `PATH` if needed. On Windows, reinstall the command to create the launcher for PowerShell and Command Prompt. The command returns immediately and launches the executable in place, so use a persistent build rather than `go run`.
 
-Use `see` or `see .` for the current folder, `see /path/to/project` to open a folder, or `see /path/to/file` to open a file in its parent folder. When See is already running, `see` hands the path to it rather than starting another copy: a folder that is open comes forward, a file opens in the window whose folder holds it, and anything else opens in a window of its own. To remove the command, click **Uninstall** in Settings or choose **Shell Command: Uninstall 'see' Command from PATH**; it removes only launchers for the running executable.
+Use `see` or `see .` for the current folder, `see /path/to/project` to open a folder, or `see /path/to/file` to open a file in its parent folder. To open a project over SSH, pass `see --remote user@host:/path/to/project` or `see ssh://user@host[:port]/path/to/project` (append `?bin=/path/to/see` to override the remote binary path). The same executable also serves headless remote sessions when invoked over SSH as `see --remote-server`. When See is already running, `see` hands the path or remote target to it rather than starting another copy: a folder that is open comes forward, a file opens in the window whose folder holds it, and anything else opens in a window of its own. To remove the command, click **Uninstall** in Settings or choose **Shell Command: Uninstall 'see' Command from PATH**; it removes only launchers for the running executable.
 
 ## Features
 
@@ -67,6 +67,7 @@ Use `see` or `see .` for the current folder, `see /path/to/project` to open a fo
 - **Link** — copy a reference to the selected lines, or their link on GitHub, GitLab and similar hosts.
 - **Preview** — Markdown, images, and native video playback, plus hexadecimal bytes for saved files. macOS also offers Quick Look from the file navigator.
 - **Run** — a terminal rooted in the open workspace, with split panes and an experimental tabbed panel available in Beta Features.
+- **Remote over SSH** — open a folder or a single file on a remote Linux or macOS host over SSH using the same `see` binary as a headless server, with file browsing, search, Git, language servers, tasks, and an interactive SSH terminal.
 - **Settle in** — system, light, or dark appearance, editor and terminal preferences, recent folders, and a notice when files change on disk.
 
 ## Working with files
@@ -122,6 +123,30 @@ Click a byte and Shift-click, or hold Shift with the arrow keys, to select a ran
 ## Go build and test tasks
 
 Use **Go: Build Workspace** (**Cmd+Shift+B**) or **Go: Test Workspace** in the command palette to run `go build ./...` or `go test ./...` in a trusted workspace. Tasks use saved files; save edits first. The Tasks panel shows live output and completion status. Click a Go file location in the output to open it, or use **Tasks: Stop** to cancel. Closing the workspace cancels its task. Only one task runs per window; the newest 256 KiB of output is retained.
+
+## Remote projects over SSH
+
+Open a remote folder or single file on a Linux or macOS machine through one unified entry point: **Open Remote** in the welcome window, **File → Open Remote…**, **Open Remote…** in the command palette, or the CLI (`see --remote user@host:/path/to/folder-or-file` or `see ssh://user@host[:port]/path/to/folder-or-file`).
+
+### Requirements
+
+- A system `ssh` client configured for non-interactive authentication (`BatchMode=yes` — SSH keys or `ssh-agent`; passwords in `ssh://` URIs are not accepted).
+- The `see` binary installed on the remote host. When **Remote See Binary** is left blank, See checks `PATH` (including `~/.local/bin`, `~/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`), then falls back to `/Applications/See.app`, `~/Applications/See.app` on macOS, and `~/.local/see.app/see` on Linux. To use another location, set **Remote See Binary** in the dialog (a `.app` bundle path such as `/Applications/See.app` is also accepted) or append `?bin=/path/to/see` to an `ssh://` URI.
+
+### Connecting and path completion
+
+- **SSH Config dropdown** — when `~/.ssh/config` (including `Include`d files) defines concrete `Host` aliases, the **SSH Host** input offers a dropdown to pick or filter them with the mouse or **↑**/**↓**/**Enter**.
+- **Remote path completion** — selecting a host or editing **Remote Path** probes the host and lists both matching folders (with a trailing `/`) and files (`~/` and `/` prefixes are preserved, and dot-entries appear once you type `.`). Press **Tab** to extend the common prefix or accept the selected item, **↑**/**↓** to move selection, or click a folder to drill into it or a file to select it. If the host is unreachable, fails SSH authentication, or does not have `see` installed, the dialog shows a hint under the path field.
+
+### Behavior in remote workspaces and single files
+
+The remote server runs headlessly (`see --remote-server`) over a single multiplexed SSH stdio connection.
+
+- Opening a **remote folder** starts a full remote workspace with file browsing, conditional-write saving (including a workspace-relative Save dialog for untitled files), file watching, workspace search and replace, Git status/diffs/staging/commits/branch comparison, language servers, Go build/test tasks, image and hex previews, and interactive SSH terminal tabs.
+- Opening a **single remote file** opens it in a folderless window (matching local **Open File**): no sidebar is shown, opening another file on the same host via **Open Remote** adds a tab in the same window, conditional-write saving and reconnect work over SSH, and closing the last tab ends the SSH session. Single remote files are not added to recent folders.
+- The toolbar displays an **SSH** badge with the remote authority. If the SSH connection drops, open tabs and unsaved edits stay intact, a **Reconnect** banner appears (**Reconnect Remote** in the command palette), and remote filesystem operations fail closed without reading or modifying local files.
+- Workspace trust is scoped per canonical `ssh://[user@]host[:port]/path` (independent of local paths and `?bin=` overrides); remote language servers and Go tasks stay disabled until you trust the remote workspace.
+- Deleting files or discarding untracked Git files in a remote workspace deletes them permanently on the remote host instead of moving them to the local OS Trash. Dragging local OS files into a remote workspace window is not supported.
 
 ## Code intelligence
 
@@ -214,7 +239,7 @@ records the effectiveness audit and names the native surfaces still requiring
 manual verification. Pull requests run the verification command on Linux,
 macOS and Windows; POSIX release fixtures run on Linux/macOS.
 
-The application UI and workspace orchestration live in the root package. `internal/workspace` handles file discovery and classification, `internal/search` implements search and Quick Open, `internal/git` reads repository state and diffs, and `internal/lsp`, `internal/uri`, and `internal/nav` support code navigation.
+The application UI and workspace orchestration live in `internal/app` (launched from the root `app.go` entrypoint). `internal/workspace` handles file discovery, POSIX/local path helpers, and classification; `internal/search` implements search and Quick Open; `internal/git` reads repository state and diffs (with a context-routed runner for remote Git); `internal/remote` implements the SSH transport multiplexer, headless `--remote-server`, `~/.ssh/config` discovery, and remote path completion; and `internal/lsp`, `internal/uri`, and `internal/nav` support code navigation.
 
 Settings and recent folders are stored in `See/config.json` under the operating system's user configuration directory.
 

@@ -75,6 +75,8 @@ var commandMessages = map[string]string{
 	"workbench.commandPalette":         "commandCommandPalette",
 	"window.new":                       "msgNewWindow",
 	"folder.open":                      "msgOpenFolder2",
+	"remote.open":                      "commandOpenRemote",
+	"remote.reconnect":                 "commandReconnectRemote",
 	"file.openQuickly":                 "msgOpenQuickly",
 	"symbols.workspace":                "commandSearchWorkspaceSymbols",
 	"markdown.preview":                 "commandOpenMarkdownPreview",

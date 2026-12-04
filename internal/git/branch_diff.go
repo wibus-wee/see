@@ -82,8 +82,12 @@ func CompareBranch(ctx context.Context, root, baseRef string) (BranchDiffResult,
 }
 
 func noIndexDiff(ctx context.Context, root, path string, options ...string) ([]byte, error) {
+	nullDev := os.DevNull
+	if runnerFromContext(ctx) != nil {
+		nullDev = "/dev/null"
+	}
 	args := append([]string{"diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color"}, options...)
-	args = append(args, "--", os.DevNull, path)
+	args = append(args, "--", nullDev, path)
 	// --no-index exits 1 when it has produced the requested difference.
 	out, stderr, err := commandSeparateOutput(ctx, root, args...)
 	if err == nil {
@@ -91,6 +95,10 @@ func noIndexDiff(ctx context.Context, root, path string, options ...string) ([]b
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return out, nil
+	}
+	var remoteErr *remoteExitError
+	if errors.As(err, &remoteErr) && remoteErr.code == 1 {
 		return out, nil
 	}
 	output := append(stderr, out...)

@@ -15,6 +15,7 @@ import (
 	"see/internal/langserver"
 	"see/internal/languages"
 	"see/internal/lsp"
+	"see/internal/search"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -146,7 +147,7 @@ func (a *App) startProjectDiagnostics() {
 	}
 	a.problems.started = true
 	a.problems.starting++
-	gen, ctx := a.gen, a.wsCtx
+	gen, ctx, client, isRemote, remotePOSIX := a.gen, a.wsCtx, a.remoteClient(), a.isRemote(), a.isRemotePOSIX()
 	folders := slices.Clone(a.workspaceFolders)
 	type scanRoot struct {
 		root, realRoot string
@@ -155,8 +156,10 @@ func (a *App) startProjectDiagnostics() {
 	roots := make([]scanRoot, 0, len(folders))
 	for _, folder := range folders {
 		realRoot := folder.Path
-		if resolved, err := filepath.EvalSymlinks(folder.Path); err == nil {
-			realRoot = resolved
+		if !isRemote {
+			if resolved, err := filepath.EvalSymlinks(folder.Path); err == nil {
+				realRoot = resolved
+			}
 		}
 		roots = append(roots, scanRoot{root: folder.Path, realRoot: realRoot, ignored: a.ignored[folder.Path]})
 	}
@@ -182,6 +185,33 @@ func (a *App) startProjectDiagnostics() {
 		for _, scan := range roots {
 			if len(found) == len(lanes) || ctx.Err() != nil {
 				break
+			}
+			if client != nil {
+				files, _, err := client.ListFiles(ctx, scan.root, 50_000, search.IgnoreFileOptions{}, nil)
+				if err != nil {
+					scanErr = err
+					continue
+				}
+				for _, rel := range files {
+					if len(found) == len(lanes) || ctx.Err() != nil {
+						break
+					}
+					var full string
+					if remotePOSIX {
+						full, _ = workspace.JoinRelPOSIX(scan.root, rel)
+					} else {
+						full = filepath.Join(scan.root, filepath.FromSlash(rel))
+					}
+					for _, l := range lanes {
+						if l.server != nil && found[l.server] == "" && l.covers(full) {
+							found[l.server] = full
+						}
+					}
+				}
+				continue
+			}
+			if isRemote {
+				continue
 			}
 			err := filepath.WalkDir(scan.realRoot, func(path string, entry fs.DirEntry, err error) error {
 				if ctx.Err() != nil || len(found) == len(lanes) {

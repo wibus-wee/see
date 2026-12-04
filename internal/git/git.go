@@ -6,12 +6,21 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"see/internal/proc"
 )
+
+func cleanGitRoot(ctx context.Context, raw string) string {
+	s := strings.TrimSpace(raw)
+	if runnerFromContext(ctx) != nil && strings.HasPrefix(s, "/") {
+		return path.Clean(s)
+	}
+	return filepath.Clean(s)
+}
 
 // Change is a path git status reports, with its status in the index and
 // in the working tree as porcelain's two letters ('?' both for untracked).
@@ -34,6 +43,17 @@ func commandInput(ctx context.Context, dir string, input []byte, args ...string)
 // commandEnv is commandInput with env added after, and so overriding, the
 // variables every command runs with.
 func commandEnv(ctx context.Context, dir string, input []byte, env []string, args ...string) ([]byte, error) {
+	if r := runnerFromContext(ctx); r != nil {
+		stdout, stderr, exitCode, err := r.Exec(ctx, dir, input, env, args)
+		combined := append(append([]byte(nil), stdout...), stderr...)
+		if err != nil {
+			return combined, err
+		}
+		if exitCode != 0 {
+			return combined, fmt.Errorf("exit status %d: %s", exitCode, strings.TrimSpace(string(combined)))
+		}
+		return combined, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
@@ -55,6 +75,16 @@ func commandSeparateOutput(ctx context.Context, dir string, args ...string) ([]b
 }
 
 func commandOutputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, []byte, error) {
+	if r := runnerFromContext(ctx); r != nil {
+		stdout, stderr, exitCode, err := r.Exec(ctx, dir, nil, env, args)
+		if err != nil {
+			return stdout, stderr, err
+		}
+		if exitCode != 0 {
+			return stdout, stderr, &remoteExitError{code: exitCode, msg: strings.TrimSpace(string(stderr))}
+		}
+		return stdout, stderr, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
@@ -110,7 +140,7 @@ func Sync(ctx context.Context, dir string, counts bool) (State, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Root = filepath.Clean(strings.TrimSpace(string(out)))
+	s.Root = cleanGitRoot(ctx, string(out))
 	out, err = Command(ctx, s.Root, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
 	if err != nil {
 		return s, err

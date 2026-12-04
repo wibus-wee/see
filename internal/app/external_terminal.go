@@ -80,6 +80,10 @@ func (a *App) terminalDirOK(dir string) bool {
 
 // openExternalTerminalAt opens the configured external terminal in dir.
 func (a *App) openExternalTerminalAt(dir string) {
+	if a.isRemote() {
+		a.newTerminalTabAt(dir)
+		return
+	}
 	name, gen := externalTerminalName(a.cfg.ExternalTerminal), a.gen
 	cmd, err := externalTerminalCommand(name, a.cfg.ExternalTerminalPath, dir, runtime.GOOS)
 	if err != nil {

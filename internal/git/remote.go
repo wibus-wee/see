@@ -14,6 +14,9 @@ import (
 // Network runs git in dir as Command does, for a command that talks to a
 // remote: it gives up after five minutes rather than thirty seconds.
 func Network(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if r := runnerFromContext(ctx); r != nil {
+		return r.Network(ctx, dir, args)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)

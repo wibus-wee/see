@@ -63,24 +63,32 @@ func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
 		q.err = "Enter a file name without path separators."
 		return
 	}
-	dst := filepath.Join(filepath.Dir(q.path), name)
+	dst := a.pathJoin(a.pathDir(q.path), name)
 	if dst == q.path {
 		a.endRename(c)
 		return
 	}
-	gen := a.gen
+	gen, ctx, client, isRemote := a.gen, a.wsCtx, a.remoteClient(), a.isRemote()
 	a.endRename(c)
 	go func() {
-		target, err := os.Lstat(dst)
-		if err == nil {
-			source, sourceErr := os.Lstat(q.path)
-			if sourceErr == nil && strings.EqualFold(filepath.Base(q.path), name) && os.SameFile(source, target) {
+		var err error
+		if client != nil {
+			err = client.Rename(ctx, q.path, dst)
+		} else if isRemote {
+			err = fmt.Errorf("remote host is disconnected")
+		} else {
+			var target os.FileInfo
+			target, err = os.Lstat(dst)
+			if err == nil {
+				source, sourceErr := os.Lstat(q.path)
+				if sourceErr == nil && strings.EqualFold(filepath.Base(q.path), name) && os.SameFile(source, target) {
+					err = os.Rename(q.path, dst)
+				} else {
+					err = fmt.Errorf("an item with that name already exists")
+				}
+			} else if os.IsNotExist(err) {
 				err = os.Rename(q.path, dst)
-			} else {
-				err = fmt.Errorf("an item with that name already exists")
 			}
-		} else if os.IsNotExist(err) {
-			err = os.Rename(q.path, dst)
 		}
 		a.post.Post(func() {
 			if a.gen != gen {

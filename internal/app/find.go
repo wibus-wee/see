@@ -161,16 +161,20 @@ func (a *App) runFind() {
 		f.running = false
 		return
 	}
-	if f.rg == "" && f.rgErr == nil {
-		f.rg, f.rgErr = findRipgrep(a.root)
-	}
-	if f.rgErr != nil {
-		f.err = f.rgErr
-		f.running = false
-		return
+	client := a.remoteClient()
+	isRemote := a.isRemote()
+	if !isRemote {
+		if f.rg == "" && f.rgErr == nil {
+			f.rg, f.rgErr = findRipgrep(a.root)
+		}
+		if f.rgErr != nil {
+			f.err = f.rgErr
+			f.running = false
+			return
+		}
 	}
 	seq, gen, opts, rg := f.seq, a.gen, f.opts, f.rg
-	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
+	roots := a.existingWorkspaceRoots()
 	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
 	excludeArgs := ripgrepExcludeGlobsForRules(excludePatterns)
 	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
@@ -207,9 +211,17 @@ func (a *App) runFind() {
 			if rootOpts.MaxMatches <= 0 {
 				break
 			}
-			st, err := search.Run(ctx, rg, root, rootOpts, append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...), func(file search.File) {
-				if rel, relErr := filepath.Rel(root, file.Path); relErr == nil && excludedByRules(excludePatterns, root, filepath.ToSlash(rel)) {
-					return
+			excludes := append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...)
+			onFile := func(file search.File) {
+				if isRemote {
+					rel := workspace.RelPathPOSIX(root, file.Path)
+					if rel != file.Path && workspace.Excluded(excludePatterns.patterns, rel) {
+						return
+					}
+				} else {
+					if rel, relErr := filepath.Rel(root, file.Path); relErr == nil && excludedByRules(excludePatterns, root, filepath.ToSlash(rel)) {
+						return
+					}
 				}
 				mu.Lock()
 				batch = append(batch, file)
@@ -218,7 +230,16 @@ func (a *App) runFind() {
 					last = time.Now()
 					flush()
 				}
-			})
+			}
+			var st search.Stats
+			var err error
+			if client != nil {
+				st, err = client.Search(ctx, root, rootOpts, excludes, onFile)
+			} else if isRemote {
+				err = errors.New("remote host is disconnected")
+			} else {
+				st, err = search.Run(ctx, rg, root, rootOpts, excludes, onFile)
+			}
 			total.Files += st.Files
 			total.Matches += st.Matches
 			total.Truncated = total.Truncated || st.Truncated
@@ -427,10 +448,15 @@ func (a *App) ensureFiles() {
 	q.filesSeq++
 	seq := q.filesSeq
 	logicalMultiRoot := len(a.workspaceFolderPaths()) > 1
-	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
+	roots := a.existingWorkspaceRoots()
 	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
 	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
-	rg, _ := findRipgrep(a.root) // "" lists by walking
+	client := a.remoteClient()
+	isRemote := a.isRemote()
+	var rg string
+	if !isRemote {
+		rg, _ = findRipgrep(a.root) // "" lists by walking
+	}
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	q.filesCancel = cancel
 	ignored := make(map[string]*git.Ignored, len(a.ignored))
@@ -452,19 +478,25 @@ func (a *App) ensureFiles() {
 				truncated = true
 				break
 			}
-			ig := ignored[root]
-			if !ignoreFiles.All && (ignoreFiles.Global || ignoreFiles.Parent) {
-				ig, _ = git.ReadIgnoredSources(ctx, root, !ignoreFiles.Global, !ignoreFiles.Parent)
-			}
-			nestedPrefixes := nested[root]
-			skipDir := func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || !ignoreFiles.All && ig != nil && ig.Dir(rel)
-			}
 			var rootFiles []string
 			var rootTruncated bool
-			rootFiles, rootTruncated, err = search.ListFiles(ctx, rg, root, limit, skipDir, func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || excludedByRules(excludePatterns, root, rel)
-			}, ignoreFiles)
+			if client != nil {
+				rootFiles, rootTruncated, err = client.ListFiles(ctx, root, limit, ignoreFiles, excludePatterns.patterns)
+			} else if isRemote {
+				err = errRemoteDisconnected
+			} else {
+				ig := ignored[root]
+				if !ignoreFiles.All && (ignoreFiles.Global || ignoreFiles.Parent) {
+					ig, _ = git.ReadIgnoredSources(ctx, root, !ignoreFiles.Global, !ignoreFiles.Parent)
+				}
+				nestedPrefixes := nested[root]
+				skipDir := func(rel string) bool {
+					return withinNestedWorkspaceRoot(rel, nestedPrefixes) || !ignoreFiles.All && ig != nil && ig.Dir(rel)
+				}
+				rootFiles, rootTruncated, err = search.ListFiles(ctx, rg, root, limit, skipDir, func(rel string) bool {
+					return withinNestedWorkspaceRoot(rel, nestedPrefixes) || excludedByRules(excludePatterns, root, rel)
+				}, ignoreFiles)
+			}
 			if err != nil {
 				break
 			}

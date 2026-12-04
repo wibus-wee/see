@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"runtime"
 	"see/locales"
 
@@ -16,7 +15,7 @@ func dockRecentItems(paths []string, open func(string)) []*mygo.MenuItem {
 	items := []*mygo.MenuItem{{Label: locales.MsgRecentProjects(), Disabled: true}}
 	for _, path := range paths {
 		items = append(items, &mygo.MenuItem{
-			Label: filepath.Base(path), ToolTip: path,
+			Label: recentWorkspaceMenuLabel(path), ToolTip: path,
 			Click: func(*mygo.MenuItem, *mygo.Window) { open(path) },
 		})
 	}
@@ -36,7 +35,7 @@ func (a *App) fileMenu(run func(func())) *mygo.MenuItem {
 	}
 	var recent []*mygo.MenuItem
 	for _, p := range a.cfg.Recent {
-		recent = append(recent, &mygo.MenuItem{Label: filepath.Base(p), ToolTip: p, Click: do(func() { a.openRecent(p) })})
+		recent = append(recent, &mygo.MenuItem{Label: recentWorkspaceMenuLabel(p), ToolTip: p, Click: do(func() { a.openRecent(p) })})
 	}
 	if len(recent) > 0 {
 		recent = append(recent, mygo.Separator())
@@ -54,6 +53,7 @@ func (a *App) fileMenu(run func(func())) *mygo.MenuItem {
 		})},
 		{Label: locales.MsgOpenFile(), Click: do(a.openFileDialog)},
 		{Label: locales.MsgOpenFolder(), Click: do(a.openFolderDialog)},
+		{Label: a.remoteText("remoteOpenMenu"), Click: do(a.openRemoteDialog)},
 		{Label: locales.MsgOpenRecent(), Submenu: recent},
 		{Label: locales.MsgSave(), Click: do(a.saveActive)},
 		mygo.Separator(),

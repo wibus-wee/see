@@ -148,6 +148,7 @@ func (a *App) startWatchFolder(root string) {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	a.watchCancels[root] = cancel
 	gen := a.gen
+	backend := a.fs()
 	watchExclude := workspaceExcludeRules{patterns: a.workspaceSettings.FilesWatcherExclude, clauses: a.workspaceSettings.FilesWatcherExcludeWhen}
 	current := func() bool {
 		return a.gen == gen && ctx.Err() == nil && a.isWorkspaceFolder(root)
@@ -166,13 +167,36 @@ func (a *App) startWatchFolder(root string) {
 				a.ignored[root] = ignored
 			}
 		})
-		ignore := func(rel string, isDir bool) bool {
-			return excludedByRules(watchExclude, root, filepath.ToSlash(rel)) || isDir && (workspace.IgnoredRel(rel) || ignored.Dir(rel))
-		}
-		w, err := watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore})
-		if errors.Is(err, mygo.ErrWatchLimit) {
-			a.logf("watch: too many entries, falling back to hints")
-			w, err = watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore, HintsOnly: true})
+		var (
+			w   fileWatcher
+			err error
+		)
+		if backend.remote {
+			if backend.client == nil {
+				err = errRemoteDisconnected
+			} else {
+				var excludePats []string
+				for pat, on := range watchExclude.patterns {
+					if on {
+						excludePats = append(excludePats, pat)
+					}
+				}
+				rw, werr := backend.client.Watch(ctx, root, excludePats, false)
+				if werr == nil {
+					w = &remoteFileWatcher{w: rw}
+				} else {
+					err = werr
+				}
+			}
+		} else {
+			ignore := func(rel string, isDir bool) bool {
+				return excludedByRules(watchExclude, root, filepath.ToSlash(rel)) || isDir && (workspace.IgnoredRel(rel) || ignored.Dir(rel))
+			}
+			w, err = watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore})
+			if errors.Is(err, mygo.ErrWatchLimit) {
+				a.logf("watch: too many entries, falling back to hints")
+				w, err = watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore, HintsOnly: true})
+			}
 		}
 		a.post.Post(func() {
 			if current() {
@@ -233,7 +257,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 			server = a.lsp
 		}
 		if server != nil {
-			changes[server] = append(changes[server], lsp.FileChange{URI: uriOf(p), Type: kind})
+			changes[server] = append(changes[server], lsp.FileChange{URI: a.uriForDocPath(p), Type: kind})
 		}
 	}
 	for _, ev := range evs {
@@ -243,7 +267,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		// What a watch reports is relative to the root; joining it
 		// confined keeps a malformed report from naming anything outside
 		// the workspace, however it got into the stream.
-		p, err := workspace.JoinRel(root, ev.Path)
+		p, err := a.pathJoinRel(root, ev.Path)
 		if err != nil {
 			continue
 		}
@@ -264,11 +288,11 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 			}
 			continue
 		case mygo.FileRename:
-			old, err := workspace.JoinRel(root, ev.OldPath)
+			old, err := a.pathJoinRel(root, ev.OldPath)
 			if err != nil {
 				continue
 			}
-			dirs[filepath.Dir(old)] = true
+			dirs[a.pathDir(old)] = true
 			// A rename the watch reports closes one identity and opens
 			// another: documents at the old path are gone where they stand,
 			// never silently moved to a path the user did not put them at.

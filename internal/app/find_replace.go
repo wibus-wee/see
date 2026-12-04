@@ -115,6 +115,7 @@ func (a *App) replaceFind(one *findKey) {
 		targets = append(targets, file)
 	}
 	ctx, gen, replacement := a.wsCtx, a.gen, f.replacement
+	client, isRemote := a.remoteClient(), a.isRemote()
 	targetRoots := make([]string, len(targets))
 	for i, file := range targets {
 		targetRoots[i] = a.workspaceRootForPath(file.Path)
@@ -136,25 +137,27 @@ func (a *App) replaceFind(one *findKey) {
 				}
 				continue
 			}
-			dir := roots[root]
-			if dir == nil && rootErrors[root] == nil {
-				dir, rootErrors[root] = os.OpenRoot(root)
-				if dir != nil {
-					roots[root] = dir
-				}
-			}
-			if dir == nil {
-				err := rootErrors[root]
-				skipped++
-				if firstIssue == "" {
-					firstIssue = replaceIssue(file.Path, err)
-				}
-				continue
-			}
 			rel, err := filepath.Rel(root, file.Path)
 			var n int
-			if err == nil {
-				n, err = search.ReplaceFile(ctx, dir, rel, file.Matches, replacement)
+			if client != nil {
+				if err == nil {
+					n, err = client.ReplaceFile(ctx, root, filepath.ToSlash(rel), file.Matches, replacement)
+				}
+			} else if isRemote {
+				err = errors.New("remote host is disconnected")
+			} else {
+				dir := roots[root]
+				if dir == nil && rootErrors[root] == nil {
+					dir, rootErrors[root] = os.OpenRoot(root)
+					if dir != nil {
+						roots[root] = dir
+					}
+				}
+				if dir == nil {
+					err = rootErrors[root]
+				} else if err == nil {
+					n, err = search.ReplaceFile(ctx, dir, rel, file.Matches, replacement)
+				}
 			}
 			if err != nil {
 				skipped++

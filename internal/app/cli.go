@@ -7,12 +7,17 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 
+	"see/internal/remote"
 	"see/locales"
 )
 
-// openCLIPath opens what the app was started with: a folder, or a file in
-// its folder.
+// openCLIPath opens what the app was started with: a folder, a remote SSH URI,
+// or a file in its folder.
 func (a *App) openCLIPath(path string) {
+	if remote.IsRemoteURI(path) {
+		a.openWorkspace(path)
+		return
+	}
 	path, err := filepath.Abs(path)
 	if err != nil {
 		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)})

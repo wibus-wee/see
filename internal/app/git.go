@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"see/locales"
 	"slices"
@@ -334,14 +333,14 @@ func (a *App) refreshGit() {
 	}
 	a.git.loading = true
 	a.git.refreshSeq++
-	ctx, gen, seq := a.wsCtx, a.gen, a.git.refreshSeq
+	ctx, gen, seq, backend, remotePOSIX := a.wsCtx, a.gen, a.git.refreshSeq, a.fs(), a.isRemotePOSIX()
 	counting := a.navigator == navGit && !a.sidebarOff
 	go func() {
 		// One status --porcelain=v2 --branch names HEAD, the branch and
 		// what it tracks as well as the changes; for-each-ref and remote
 		// -v are the only other calls, plus the diffs the counts ask for.
 		s, err := git.Sync(ctx, root, counting)
-		branchFingerprint := gitBranchFingerprint(ctx, s.Root, s.Head, s.Refs, s.Changes)
+		branchFingerprint := gitBranchFingerprintWith(ctx, backend, remotePOSIX, s.Root, s.Head, s.Refs, s.Changes)
 		var stashes []git.Stash
 		if s.Root != "" {
 			stashes, _ = git.Stashes(ctx, s.Root)
@@ -564,25 +563,44 @@ func gitRepositoryContaining(path string, repositories []string) string {
 }
 
 func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes []git.Change) string {
+	return gitBranchFingerprintWith(ctx, fsBackend{}, false, root, head, refs, changes)
+}
+
+func gitBranchFingerprintWith(ctx context.Context, backend fsBackend, remotePOSIX bool, root, head, refs string, changes []git.Change) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\x00%s\x00%s", root, head, refs)
 	if root == "" {
 		return b.String()
 	}
-	appendStat := func(path string) {
-		if st, err := os.Stat(path); err == nil {
-			fmt.Fprintf(&b, "\x00%s:%d:%d", path, st.Size(), st.ModTime().UnixNano())
+	appendStat := func(p string) {
+		if st, _, err := backend.statStamp(ctx, p); err == nil {
+			fmt.Fprintf(&b, "\x00%s:%d:%d", p, st.size, st.modTime.UnixNano())
 		} else {
-			fmt.Fprintf(&b, "\x00%s:missing", path)
+			fmt.Fprintf(&b, "\x00%s:missing", p)
 		}
+	}
+	joinUnder := func(base, rel string) string {
+		if remotePOSIX {
+			if joined, err := workspace.JoinRelPOSIX(base, rel); err == nil {
+				return joined
+			}
+			return base + "/" + rel
+		}
+		return filepath.Join(base, filepath.FromSlash(rel))
+	}
+	isAbs := func(p string) bool {
+		if remotePOSIX {
+			return strings.HasPrefix(p, "/")
+		}
+		return filepath.IsAbs(p)
 	}
 	index, err := git.Command(ctx, root, "rev-parse", "--git-path", "index")
 	if err != nil {
 		b.WriteString("\x00index:error")
 	} else {
 		indexPath := strings.TrimSpace(string(index))
-		if !filepath.IsAbs(indexPath) {
-			indexPath = filepath.Join(root, indexPath)
+		if !isAbs(indexPath) {
+			indexPath = joinUnder(root, indexPath)
 		}
 		appendStat(indexPath)
 	}
@@ -590,7 +608,7 @@ func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes 
 		fmt.Fprintf(&b, "\x00%c%c:%s:%s", ch.Index, ch.Work, ch.Path, ch.OldPath)
 		for _, name := range []string{ch.Path, ch.OldPath} {
 			if name != "" {
-				appendStat(filepath.Join(root, filepath.FromSlash(name)))
+				appendStat(joinUnder(root, name))
 			}
 		}
 	}
@@ -778,11 +796,11 @@ func (a *App) gitAction(args ...string) {
 // false when the report is malformed. Git never reports a path out of
 // its tree, but discarding a change writes or trashes what this joins,
 // so the join is validated rather than trusted.
-func gitFilePath(root, rel string) (string, bool) {
+func (a *App) gitFilePath(root, rel string) (string, bool) {
 	if !workspace.ValidRel(rel) {
 		return "", false
 	}
-	p, err := workspace.JoinRel(root, rel)
+	p, err := a.pathJoinRel(root, rel)
 	return p, err == nil
 }
 
@@ -791,7 +809,7 @@ func (a *App) openGitFile(ch git.Change) {
 }
 
 func (a *App) openGitFileIn(root string, ch git.Change) {
-	path, ok := gitFilePath(root, ch.Path)
+	path, ok := a.gitFilePath(root, ch.Path)
 	if !ok {
 		return
 	}
@@ -806,18 +824,22 @@ func (a *App) discardGitChange(ch git.Change) {
 	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil {
 		return
 	}
-	joined, ok := gitFilePath(a.git.root, ch.Path)
+	joined, ok := a.gitFilePath(a.git.root, ch.Path)
 	if !ok {
 		return
 	}
-	path := workspace.DocPath(a.root, a.realRoot, joined)
+	path := a.docPath(joined)
 	if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
 		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 		return
 	}
 	message := locales.DiscardFileQuestion(ch.Path)
 	if ch.Index == '?' {
-		message = locales.TrashUntrackedQuestion(ch.Path)
+		if a.isRemote() {
+			message = a.remoteText("remoteDeleteQuestion") + " " + ch.Path + "?"
+		} else {
+			message = locales.TrashUntrackedQuestion(ch.Path)
+		}
 	}
 	q := &confirmation{message: message}
 	q.actions = []action{
@@ -831,11 +853,11 @@ func (a *App) discardGitChange(ch git.Change) {
 				return
 			}
 			a.git.busy = true
-			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
+			ctx, root, gen, scopeSeq, trash, backend := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem, a.fs()
 			go func() {
 				var err error
 				if ch.Index == '?' {
-					err = trash(path)
+					err = backend.removeOrTrash(ctx, path, trash)
 				} else {
 					_, err = git.Command(ctx, root, "restore", "--worktree", "--", ch.Path)
 				}
@@ -853,7 +875,7 @@ func (a *App) discardGitChange(ch git.Change) {
 						} else if d := a.docs[path]; d != nil {
 							a.reloadDoc(d)
 						}
-						a.refreshDir(filepath.Dir(path))
+						a.refreshDir(a.pathDir(path))
 						a.quick.files, a.quick.err = nil, nil
 						a.filter.forQuery = ""
 					}
@@ -874,16 +896,22 @@ func (a *App) discardGitChanges(chs []git.Change) {
 	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil {
 		return
 	}
+	type discardTarget struct {
+		ch   git.Change
+		path string
+	}
+	targets := make([]discardTarget, 0, len(chs))
 	for _, ch := range chs {
-		joined, ok := gitFilePath(a.git.root, ch.Path)
+		joined, ok := a.gitFilePath(a.git.root, ch.Path)
 		if !ok {
 			continue
 		}
-		path := workspace.DocPath(a.root, a.realRoot, joined)
+		path := a.docPath(joined)
 		if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
 			a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 			return
 		}
+		targets = append(targets, discardTarget{ch: ch, path: path})
 	}
 	message := locales.DiscardFilesQuestion(len(chs))
 	q := &confirmation{message: message}
@@ -894,18 +922,14 @@ func (a *App) discardGitChanges(chs []git.Change) {
 			}
 			a.deleteConfirm = nil
 			a.git.busy = true
-			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
+			ctx, root, gen, scopeSeq, trash, backend := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem, a.fs()
 			go func() {
 				var firstErr error
-				for _, ch := range chs {
-					joined, ok := gitFilePath(root, ch.Path)
-					if !ok {
-						continue
-					}
-					path := workspace.DocPath(a.root, a.realRoot, joined)
+				for _, t := range targets {
+					ch, path := t.ch, t.path
 					var err error
 					if ch.Index == '?' {
-						err = trash(path)
+						err = backend.removeOrTrash(ctx, path, trash)
 					} else {
 						_, err = git.Command(ctx, root, "restore", "--worktree", "--", ch.Path)
 					}
@@ -921,7 +945,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 							a.reloadDoc(d)
 						}
 						if err == nil {
-							a.refreshDir(filepath.Dir(path))
+							a.refreshDir(a.pathDir(path))
 						}
 					})
 				}

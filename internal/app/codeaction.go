@@ -18,7 +18,6 @@ import (
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/operr"
-	"see/internal/uri"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -443,11 +442,14 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 			}
 		}
 		if version := change.TextDocument.Version; version != nil {
-			path, err := uri.ToPath(change.TextDocument.URI)
+			path, err := a.pathFromURI(change.TextDocument.URI)
 			if err != nil {
 				return editRejected(operr.Unsupported)
 			}
-			path = workspace.DiskSpelling(a.docPath(path))
+			path = a.docPath(path)
+			if !a.isRemote() {
+				path = workspace.DiskSpelling(path)
+			}
 			d := a.docs[path]
 			if d == nil || d.buf == nil || m == nil || !m.MatchesDocumentVersion(change.TextDocument.URI, *version, d.buf.Version()) {
 				return editRejected(operr.Conflict)
@@ -457,16 +459,23 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 	uris := edit.EditURIs()
 	paths := make(map[string]string, len(uris))
 	for _, docURI := range uris {
-		path, err := uri.ToPath(docURI)
+		path, err := a.pathFromURI(docURI)
 		if err != nil {
 			return editRejected(operr.Unsupported)
 		}
 		// The server's spelling of the path is not the disk's; writing or
 		// looking the document up by it unchanged would split one file
-		// into two identities. The trusted server may legitimately edit
-		// files outside the workspace, so the path is canonicalized, not
-		// confined.
-		paths[docURI] = workspace.DiskSpelling(a.docPath(path))
+		// into two identities. On remote workspaces, confine server-initiated
+		// workspace/applyEdit writes to the opened workspace root.
+		path = a.docPath(path)
+		if a.isRemote() {
+			if !a.withinWorkspace(path) {
+				return editRejected(operr.Unsupported)
+			}
+		} else {
+			path = workspace.DiskSpelling(path)
+		}
+		paths[docURI] = path
 	}
 	enc := lsp.UTF16
 	if m != nil {
@@ -482,7 +491,7 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 		}
 		d := a.docs[path]
 		if d == nil || d.buf == nil {
-			if err := applyEditsToFile(path, edits, enc); err != nil {
+			if err := a.applyEditsToFile(path, edits, enc); err != nil {
 				return err
 			}
 			continue
@@ -504,14 +513,24 @@ func editRejected(kind operr.Kind) error {
 	return e
 }
 
-// applyEditsToFile edits a file that has no open buffer: the text read,
-// TextEdits applied against it in reverse order so earlier offsets stay
-// true, and written back with the BOM it had.
-func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
+func (a *App) applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
+	backend := a.fs()
+	if backend.remote {
+		data, err := backend.readRawBytes(a.wsCtx, path, 0)
+		if err != nil {
+			return err
+		}
+		out, err := applyEditsToBytes(data, edits, enc)
+		if err != nil {
+			return err
+		}
+		_, err = backend.writeAtomic(a.wsCtx, path, out)
 		return err
 	}
+	return applyEditsToFile(path, edits, enc)
+}
+
+func applyEditsToBytes(data []byte, edits []lsp.TextEdit, enc string) ([]byte, error) {
 	text := string(data)
 	bom := strings.HasPrefix(text, "\xef\xbb\xbf")
 	if bom {
@@ -524,7 +543,7 @@ func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
 	for i := len(sortEdits) - 1; i >= 0; i-- {
 		e := sortEdits[i]
 		if e.Start > len(text) || e.End > len(text) || e.Start > e.End {
-			return errors.New("an edit falls outside the file's text")
+			return nil, errors.New("an edit falls outside the file's text")
 		}
 		text = text[:e.Start] + e.Text + text[e.End:]
 	}
@@ -533,8 +552,23 @@ func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
 		out.WriteString("\xef\xbb\xbf")
 	}
 	out.WriteString(text)
+	return out.Bytes(), nil
+}
+
+// applyEditsToFile edits a file that has no open buffer: the text read,
+// TextEdits applied against it in reverse order so earlier offsets stay
+// true, and written back with the BOM it had.
+func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	out, err := applyEditsToBytes(data, edits, enc)
+	if err != nil {
+		return err
+	}
 	return atomicfile.WriteFile(path, func(w io.Writer) error {
-		_, err := w.Write(out.Bytes())
+		_, err := w.Write(out)
 		return err
 	})
 }

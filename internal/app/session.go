@@ -103,6 +103,9 @@ func (a *App) captureSession() {
 	}
 	workspace.Terminals, workspace.ActiveTerminal, workspace.PanelOpen = a.termSession()
 	if a.root == "" {
+		if a.isRemote() {
+			return
+		}
 		a.mergeStandaloneSession(workspace)
 		return
 	}
@@ -198,7 +201,7 @@ func standaloneActive(layout *config.Layout) (string, bool) {
 func (a *App) sessionBookmarks() []config.Bookmark {
 	var out []config.Bookmark
 	for _, bm := range a.bookmarks.List {
-		if filepath.IsAbs(bm.Path) {
+		if a.pathIsAbs(bm.Path) {
 			out = append(out, config.Bookmark{Path: bm.Path, Line: bm.Line})
 		}
 	}
@@ -230,7 +233,7 @@ func (a *App) restoreSession() {
 	a.git.changesClosed, a.git.stashesClosed, a.git.historyClosed, a.git.split, a.git.logSplit = s.ChangesClosed, s.StashesClosed, s.HistoryClosed, s.GitSplit, s.GitLogSplit
 	a.openRestoredTerminals(s)
 	for _, bm := range s.Bookmarks {
-		if filepath.IsAbs(bm.Path) && bm.Line >= 0 {
+		if a.pathIsAbs(bm.Path) && bm.Line >= 0 {
 			a.bookmarks.Add(nav.Bookmark{Path: bm.Path, Line: bm.Line})
 		}
 	}
@@ -258,7 +261,7 @@ func (a *App) restoreSession() {
 				a.restoreDiffTab(g, *tab.Diff)
 				continue
 			}
-			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !isMarkdown(tab.Path)) {
+			if (!tab.Untitled && !a.pathIsAbs(tab.Path)) || (tab.Untitled && !filepath.IsAbs(tab.Path)) || (tab.PreviewTab && !isMarkdown(tab.Path)) {
 				continue
 			}
 			// A stored path is input like any other: the file may have been
@@ -268,7 +271,7 @@ func (a *App) restoreSession() {
 			// splits it into two buffers of one file. Untitled drafts keep
 			// their synthetic path: nothing on disk spells it.
 			path := tab.Path
-			if !tab.Untitled {
+			if !tab.Untitled && !a.isRemote() {
 				path = workspace.DiskSpelling(tab.Path)
 			}
 			key := path
@@ -302,7 +305,7 @@ func (a *App) restoreSession() {
 			if tab.PreviewTab {
 				d := a.docs[path]
 				if d == nil {
-					d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+					d = &doc{path: path, uri: a.uriForDocPath(path), name: a.pathBase(path)}
 					a.docs[path] = d
 					a.loadDoc(d)
 				}
@@ -323,7 +326,7 @@ func (a *App) restoreSession() {
 		// restored tabs only under the same normalization. Diff tabs are
 		// keys, not paths, and stand as stored.
 		active := saved.Active
-		if active != "" && !isDiffTab(active) {
+		if active != "" && !isDiffTab(active) && !a.isRemote() {
 			active = workspace.DiskSpelling(active)
 		}
 		if saved.ActivePreview {
@@ -333,7 +336,7 @@ func (a *App) restoreSession() {
 			g.active = active
 		}
 		preview := saved.Preview
-		if preview != "" && !isDiffTab(preview) {
+		if preview != "" && !isDiffTab(preview) && !a.isRemote() {
 			if isMarkdownTab(preview) {
 				preview = markdownTab(workspace.DiskSpelling(tabPath(preview)))
 			} else {

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"io"
 	"os/exec"
 	"time"
 
@@ -49,6 +50,14 @@ func (h Handle) WithPolicy(p Policy) (Handle, error) {
 	return h, nil
 }
 func (h Handle) Run(ctx context.Context, exe, root string, k Kind, out *Output) error {
+	if out == nil {
+		return h.RunWriter(ctx, exe, root, k, nil)
+	}
+	return h.RunWriter(ctx, exe, root, k, out)
+}
+
+// RunWriter executes a Go task like Run, streaming combined stdout/stderr to out.
+func (h Handle) RunWriter(ctx context.Context, exe, root string, k Kind, out io.Writer) error {
 	now := h.now
 	if now == nil {
 		now = time.Now

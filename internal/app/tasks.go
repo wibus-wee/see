@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -51,7 +50,7 @@ func (a *App) runGoTask(kind tasks.Kind) {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	run := &taskRun{kind: kind, output: &tasks.Output{}, cancel: cancel, status: "taskRunning"}
 	a.task = run
-	gen, root, post := a.gen, a.root, a.post
+	gen, root, post, client, isRemote := a.gen, a.root, a.post, a.remoteClient(), a.isRemote()
 	var pending atomic.Bool
 	run.output.Changed = func() {
 		if pending.CompareAndSwap(false, true) {
@@ -60,12 +59,19 @@ func (a *App) runGoTask(kind tasks.Kind) {
 	}
 	go func() {
 		defer cancel()
-		err := shellpath.Wait(ctx)
-		if err == nil {
-			var executable string
-			executable, err = exec.LookPath("go")
+		var err error
+		if client != nil {
+			err = client.RunTask(ctx, root, kind, run.output)
+		} else if isRemote {
+			err = errors.New("remote host is disconnected")
+		} else {
+			err = shellpath.Wait(ctx)
 			if err == nil {
-				err = tasks.Run(ctx, executable, root, kind, run.output)
+				var executable string
+				executable, err = exec.LookPath("go")
+				if err == nil {
+					err = tasks.Run(ctx, executable, root, kind, run.output)
+				}
 			}
 		}
 		post.Post(func() {
@@ -118,7 +124,11 @@ func taskLocation(root, line string) (string, editor.Pos, bool) {
 }
 
 func (a *App) openTaskLocation(path string, pos editor.Pos) {
-	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+	missing := false
+	if _, isDir, err := a.fs().statStamp(a.wsCtx, path); err != nil || isDir {
+		missing = true
+	}
+	if missing {
 		rel, _ := filepath.Rel(a.root, path)
 		suffix := "/" + filepath.ToSlash(rel)
 		matched := ""

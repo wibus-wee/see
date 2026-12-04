@@ -108,6 +108,50 @@ type Match struct {
 	lineHash         [sha256.Size]byte
 }
 
+type wireMatch struct {
+	Line     int    `json:"line"`
+	Col      int    `json:"col"`
+	End      int    `json:"end"`
+	Preview  string `json:"preview"`
+	PreStart int    `json:"preStart"`
+	PreEnd   int    `json:"preEnd"`
+	LineHash []byte `json:"lineHash,omitempty"`
+}
+
+func (m Match) MarshalJSON() ([]byte, error) {
+	var zero [sha256.Size]byte
+	wm := wireMatch{
+		Line:     m.Line,
+		Col:      m.Col,
+		End:      m.End,
+		Preview:  m.Preview,
+		PreStart: m.PreStart,
+		PreEnd:   m.PreEnd,
+	}
+	if m.lineHash != zero {
+		wm.LineHash = m.lineHash[:]
+	}
+	return json.Marshal(wm)
+}
+
+func (m *Match) UnmarshalJSON(data []byte) error {
+	var wm wireMatch
+	if err := json.Unmarshal(data, &wm); err != nil {
+		return err
+	}
+	m.Line = wm.Line
+	m.Col = wm.Col
+	m.End = wm.End
+	m.Preview = wm.Preview
+	m.PreStart = wm.PreStart
+	m.PreEnd = wm.PreEnd
+	m.lineHash = [sha256.Size]byte{}
+	if len(wm.LineHash) == sha256.Size {
+		copy(m.lineHash[:], wm.LineHash)
+	}
+	return nil
+}
+
 // File is the matches in one file.
 type File struct {
 	Path    string

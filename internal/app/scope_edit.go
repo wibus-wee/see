@@ -127,7 +127,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 				g.active != active || g.eds[path] != st || a.docs[path] != d || d.path != path ||
 				d.uri != docURI || st.Buffer != d.buf ||
 				d.buf.Version() != snap.Version() || !slices.Equal(st.Selections(), selections) ||
-				a.serverFor(path) != m || !a.cfg.IsTrusted(root) ||
+				a.serverFor(path) != m || !a.cfg.IsTrusted(a.trustKeyForPath(root)) ||
 				client != nil && m.Current() != client {
 				return
 			}

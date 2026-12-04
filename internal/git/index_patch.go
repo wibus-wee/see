@@ -26,6 +26,9 @@ func PathChange(ctx context.Context, root, name string) (Change, error) {
 
 // ChangePatch returns a full-context, byte-preserving patch for one path.
 func ChangePatch(ctx context.Context, root, name string, staged, untracked bool) ([]byte, error) {
+	if r := runnerFromContext(ctx); r != nil {
+		return r.ChangePatch(ctx, root, name, staged, untracked)
+	}
 	args := []string{"-c", "diff.suppressBlankEmpty=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
 		"--src-prefix=a/", "--dst-prefix=b/", "--full-index", "--unified=2147483647"}
 	var env []string

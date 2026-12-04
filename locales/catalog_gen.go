@@ -12997,3 +12997,289 @@ func MsgResizePanes() string { return In(i18n.Locale()).MsgResizePanes() }
 func (msgs Messages) MsgResizePanes() string {
 	return Catalog.Format(msgs.locale, "msgResizePanes", nil)
 }
+
+// CommandOpenRemote says "Open Remote…"
+// in the language the app shows.
+func CommandOpenRemote() string { return In(i18n.Locale()).CommandOpenRemote() }
+
+// CommandOpenRemote says "Open Remote…"
+// in the language of msgs.
+func (msgs Messages) CommandOpenRemote() string {
+	return Catalog.Format(msgs.locale, "commandOpenRemote", nil)
+}
+
+// CommandReconnectRemote says "Reconnect Remote"
+// in the language the app shows.
+func CommandReconnectRemote() string { return In(i18n.Locale()).CommandReconnectRemote() }
+
+// CommandReconnectRemote says "Reconnect Remote"
+// in the language of msgs.
+func (msgs Messages) CommandReconnectRemote() string {
+	return Catalog.Format(msgs.locale, "commandReconnectRemote", nil)
+}
+
+// RemoteOpenTitle says "Open Remote"
+// in the language the app shows.
+func RemoteOpenTitle() string { return In(i18n.Locale()).RemoteOpenTitle() }
+
+// RemoteOpenTitle says "Open Remote"
+// in the language of msgs.
+func (msgs Messages) RemoteOpenTitle() string {
+	return Catalog.Format(msgs.locale, "remoteOpenTitle", nil)
+}
+
+// RemoteOpenDetail says "Open a remote folder or file over SSH"
+// in the language the app shows.
+func RemoteOpenDetail() string { return In(i18n.Locale()).RemoteOpenDetail() }
+
+// RemoteOpenDetail says "Open a remote folder or file over SSH"
+// in the language of msgs.
+func (msgs Messages) RemoteOpenDetail() string {
+	return Catalog.Format(msgs.locale, "remoteOpenDetail", nil)
+}
+
+// RemoteOpenMenu says "Open Remote…"
+// in the language the app shows.
+func RemoteOpenMenu() string { return In(i18n.Locale()).RemoteOpenMenu() }
+
+// RemoteOpenMenu says "Open Remote…"
+// in the language of msgs.
+func (msgs Messages) RemoteOpenMenu() string {
+	return Catalog.Format(msgs.locale, "remoteOpenMenu", nil)
+}
+
+// RemoteHostLabel says "SSH Host"
+// in the language the app shows.
+func RemoteHostLabel() string { return In(i18n.Locale()).RemoteHostLabel() }
+
+// RemoteHostLabel says "SSH Host"
+// in the language of msgs.
+func (msgs Messages) RemoteHostLabel() string {
+	return Catalog.Format(msgs.locale, "remoteHostLabel", nil)
+}
+
+// RemotePathLabel says "Remote Path"
+// in the language the app shows.
+func RemotePathLabel() string { return In(i18n.Locale()).RemotePathLabel() }
+
+// RemotePathLabel says "Remote Path"
+// in the language of msgs.
+func (msgs Messages) RemotePathLabel() string {
+	return Catalog.Format(msgs.locale, "remotePathLabel", nil)
+}
+
+// RemoteBinaryLabel says "Remote See Binary (optional)"
+// in the language the app shows.
+func RemoteBinaryLabel() string { return In(i18n.Locale()).RemoteBinaryLabel() }
+
+// RemoteBinaryLabel says "Remote See Binary (optional)"
+// in the language of msgs.
+func (msgs Messages) RemoteBinaryLabel() string {
+	return Catalog.Format(msgs.locale, "remoteBinaryLabel", nil)
+}
+
+// RemoteConnectButton says "Connect"
+// in the language the app shows.
+func RemoteConnectButton() string { return In(i18n.Locale()).RemoteConnectButton() }
+
+// RemoteConnectButton says "Connect"
+// in the language of msgs.
+func (msgs Messages) RemoteConnectButton() string {
+	return Catalog.Format(msgs.locale, "remoteConnectButton", nil)
+}
+
+// RemoteConnecting says "Connecting to {host}…"
+// in the language the app shows.
+func RemoteConnecting(host string) string { return In(i18n.Locale()).RemoteConnecting(host) }
+
+// RemoteConnecting says "Connecting to {host}…"
+// in the language of msgs.
+func (msgs Messages) RemoteConnecting(host string) string {
+	return Catalog.Format(msgs.locale, "remoteConnecting", map[string]any{"host": host})
+}
+
+// RemoteConnectFailed says "Could not connect to {host}: {reason}"
+// in the language the app shows.
+func RemoteConnectFailed(host string, reason string) string {
+	return In(i18n.Locale()).RemoteConnectFailed(host, reason)
+}
+
+// RemoteConnectFailed says "Could not connect to {host}: {reason}"
+// in the language of msgs.
+func (msgs Messages) RemoteConnectFailed(host string, reason string) string {
+	return Catalog.Format(msgs.locale, "remoteConnectFailed", map[string]any{"host": host, "reason": reason})
+}
+
+// RemoteDisconnectedBanner says "Disconnected from {host}."
+// in the language the app shows.
+func RemoteDisconnectedBanner(host string) string {
+	return In(i18n.Locale()).RemoteDisconnectedBanner(host)
+}
+
+// RemoteDisconnectedBanner says "Disconnected from {host}."
+// in the language of msgs.
+func (msgs Messages) RemoteDisconnectedBanner(host string) string {
+	return Catalog.Format(msgs.locale, "remoteDisconnectedBanner", map[string]any{"host": host})
+}
+
+// RemoteReconnect says "Reconnect"
+// in the language the app shows.
+func RemoteReconnect() string { return In(i18n.Locale()).RemoteReconnect() }
+
+// RemoteReconnect says "Reconnect"
+// in the language of msgs.
+func (msgs Messages) RemoteReconnect() string {
+	return Catalog.Format(msgs.locale, "remoteReconnect", nil)
+}
+
+// RemoteReconnected says "Reconnected to {host}."
+// in the language the app shows.
+func RemoteReconnected(host string) string { return In(i18n.Locale()).RemoteReconnected(host) }
+
+// RemoteReconnected says "Reconnected to {host}."
+// in the language of msgs.
+func (msgs Messages) RemoteReconnected(host string) string {
+	return Catalog.Format(msgs.locale, "remoteReconnected", map[string]any{"host": host})
+}
+
+// RemoteDeleteQuestion says "Permanently delete remote item"
+// in the language the app shows.
+func RemoteDeleteQuestion() string { return In(i18n.Locale()).RemoteDeleteQuestion() }
+
+// RemoteDeleteQuestion says "Permanently delete remote item"
+// in the language of msgs.
+func (msgs Messages) RemoteDeleteQuestion() string {
+	return Catalog.Format(msgs.locale, "remoteDeleteQuestion", nil)
+}
+
+// RemoteDelete says "Delete"
+// in the language the app shows.
+func RemoteDelete() string { return In(i18n.Locale()).RemoteDelete() }
+
+// RemoteDelete says "Delete"
+// in the language of msgs.
+func (msgs Messages) RemoteDelete() string {
+	return Catalog.Format(msgs.locale, "remoteDelete", nil)
+}
+
+// RemoteConnectedTip says "Connected over SSH to {host}"
+// in the language the app shows.
+func RemoteConnectedTip(host string) string { return In(i18n.Locale()).RemoteConnectedTip(host) }
+
+// RemoteConnectedTip says "Connected over SSH to {host}"
+// in the language of msgs.
+func (msgs Messages) RemoteConnectedTip(host string) string {
+	return Catalog.Format(msgs.locale, "remoteConnectedTip", map[string]any{"host": host})
+}
+
+// RemoteDisconnectedTip says "Disconnected from {host} — click to reconnect"
+// in the language the app shows.
+func RemoteDisconnectedTip(host string) string { return In(i18n.Locale()).RemoteDisconnectedTip(host) }
+
+// RemoteDisconnectedTip says "Disconnected from {host} — click to reconnect"
+// in the language of msgs.
+func (msgs Messages) RemoteDisconnectedTip(host string) string {
+	return Catalog.Format(msgs.locale, "remoteDisconnectedTip", map[string]any{"host": host})
+}
+
+// RemoteDropLocalUnsupported says "Dropping local files into a remote SSH workspace is not supported."
+// in the language the app shows.
+func RemoteDropLocalUnsupported() string { return In(i18n.Locale()).RemoteDropLocalUnsupported() }
+
+// RemoteDropLocalUnsupported says "Dropping local files into a remote SSH workspace is not supported."
+// in the language of msgs.
+func (msgs Messages) RemoteDropLocalUnsupported() string {
+	return Catalog.Format(msgs.locale, "remoteDropLocalUnsupported", nil)
+}
+
+// RemoteSaveTitle says "Save File on Remote Host"
+// in the language the app shows.
+func RemoteSaveTitle() string { return In(i18n.Locale()).RemoteSaveTitle() }
+
+// RemoteSaveTitle says "Save File on Remote Host"
+// in the language of msgs.
+func (msgs Messages) RemoteSaveTitle() string {
+	return Catalog.Format(msgs.locale, "remoteSaveTitle", nil)
+}
+
+// RemoteSavePathLabel says "Remote Path (relative to workspace)"
+// in the language the app shows.
+func RemoteSavePathLabel() string { return In(i18n.Locale()).RemoteSavePathLabel() }
+
+// RemoteSavePathLabel says "Remote Path (relative to workspace)"
+// in the language of msgs.
+func (msgs Messages) RemoteSavePathLabel() string {
+	return Catalog.Format(msgs.locale, "remoteSavePathLabel", nil)
+}
+
+// RemoteSaveButton says "Save"
+// in the language the app shows.
+func RemoteSaveButton() string { return In(i18n.Locale()).RemoteSaveButton() }
+
+// RemoteSaveButton says "Save"
+// in the language of msgs.
+func (msgs Messages) RemoteSaveButton() string {
+	return Catalog.Format(msgs.locale, "remoteSaveButton", nil)
+}
+
+// RemoteSSHConfigsLabel says "SSH Config (~/.ssh/config)"
+// in the language the app shows.
+func RemoteSSHConfigsLabel() string { return In(i18n.Locale()).RemoteSSHConfigsLabel() }
+
+// RemoteSSHConfigsLabel says "SSH Config (~/.ssh/config)"
+// in the language of msgs.
+func (msgs Messages) RemoteSSHConfigsLabel() string {
+	return Catalog.Format(msgs.locale, "remoteSSHConfigsLabel", nil)
+}
+
+// RemotePathLoading says "Loading remote paths…"
+// in the language the app shows.
+func RemotePathLoading() string { return In(i18n.Locale()).RemotePathLoading() }
+
+// RemotePathLoading says "Loading remote paths…"
+// in the language of msgs.
+func (msgs Messages) RemotePathLoading() string {
+	return Catalog.Format(msgs.locale, "remotePathLoading", nil)
+}
+
+// RemotePathTabHint says "Tab to complete"
+// in the language the app shows.
+func RemotePathTabHint() string { return In(i18n.Locale()).RemotePathTabHint() }
+
+// RemotePathTabHint says "Tab to complete"
+// in the language of msgs.
+func (msgs Messages) RemotePathTabHint() string {
+	return Catalog.Format(msgs.locale, "remotePathTabHint", nil)
+}
+
+// RemoteHintBinaryNotFound says "see was not found on {host}. Install see on the remote host or set Remote See Binary below."
+// in the language the app shows.
+func RemoteHintBinaryNotFound(host string) string {
+	return In(i18n.Locale()).RemoteHintBinaryNotFound(host)
+}
+
+// RemoteHintBinaryNotFound says "see was not found on {host}. Install see on the remote host or set Remote See Binary below."
+// in the language of msgs.
+func (msgs Messages) RemoteHintBinaryNotFound(host string) string {
+	return Catalog.Format(msgs.locale, "remoteHintBinaryNotFound", map[string]any{"host": host})
+}
+
+// RemoteHintAuthFailed says "SSH authentication failed for {host}. Check your SSH keys or ssh-agent."
+// in the language the app shows.
+func RemoteHintAuthFailed(host string) string { return In(i18n.Locale()).RemoteHintAuthFailed(host) }
+
+// RemoteHintAuthFailed says "SSH authentication failed for {host}. Check your SSH keys or ssh-agent."
+// in the language of msgs.
+func (msgs Messages) RemoteHintAuthFailed(host string) string {
+	return Catalog.Format(msgs.locale, "remoteHintAuthFailed", map[string]any{"host": host})
+}
+
+// RemoteHintUnreachable says "Could not reach {host}. Check the SSH host, network, or ~/.ssh/config."
+// in the language the app shows.
+func RemoteHintUnreachable(host string) string { return In(i18n.Locale()).RemoteHintUnreachable(host) }
+
+// RemoteHintUnreachable says "Could not reach {host}. Check the SSH host, network, or ~/.ssh/config."
+// in the language of msgs.
+func (msgs Messages) RemoteHintUnreachable(host string) string {
+	return Catalog.Format(msgs.locale, "remoteHintUnreachable", map[string]any{"host": host})
+}

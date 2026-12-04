@@ -247,3 +247,33 @@ func TestCaseVariantSameFileProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestPOSIXPathHelpers(t *testing.T) {
+	root := "/home/alice/proj"
+	if !WithinPOSIX(root, "/home/alice/proj") || !WithinPOSIX(root, "/home/alice/proj/sub/a.go") {
+		t.Fatal("WithinPOSIX rejected valid descendants")
+	}
+	if WithinPOSIX(root, "/home/alice/project/a.go") || WithinPOSIX(root, "/etc/passwd") {
+		t.Fatal("WithinPOSIX accepted paths outside root")
+	}
+	if got := RelPathPOSIX(root, "/home/alice/proj/sub/a.go"); got != "sub/a.go" {
+		t.Fatalf("RelPathPOSIX inside = %q, want sub/a.go", got)
+	}
+	if got := RelPathPOSIX(root, "/etc/passwd"); got != "/etc/passwd" {
+		t.Fatalf("RelPathPOSIX outside = %q, want /etc/passwd", got)
+	}
+	if got := DocPathPOSIX("/srv/link", "/var/real", "/var/real/dir/../a.go"); got != "/srv/link/a.go" {
+		t.Fatalf("DocPathPOSIX = %q, want /srv/link/a.go", got)
+	}
+	if got, err := JoinRelPOSIX(root, "sub/a.go"); err != nil || got != "/home/alice/proj/sub/a.go" {
+		t.Fatalf("JoinRelPOSIX valid = (%q, %v)", got, err)
+	}
+	if got, err := JoinRelPOSIX(root, `sub\a.go`); err != nil || got != "/home/alice/proj/sub/a.go" {
+		t.Fatalf("JoinRelPOSIX backslash = (%q, %v)", got, err)
+	}
+	for _, bad := range []string{"..", "../escape", "a/../../escape", "/etc/passwd", "a/..\x00/b"} {
+		if got, err := JoinRelPOSIX(root, bad); !errors.Is(err, ErrOutsideRoot) {
+			t.Fatalf("JoinRelPOSIX(%q) = (%q, %v), want ErrOutsideRoot", bad, got, err)
+		}
+	}
+}

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"see/locales"
 	"strings"
@@ -133,6 +132,7 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
+	backend, remotePOSIX := a.fs(), a.isRemotePOSIX()
 	go func() {
 		defer cancel()
 		c, err := m.Get(ctx)
@@ -149,12 +149,12 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		var location *hoverLocation
 		if cmd {
 			locs, err := c.Definition(ctx, d.uri, at)
-			targets, _ := targetsOf(locs)
+			targets, _ := targetsOfWith(locs, remotePOSIX)
 			if err != nil || len(targets) == 0 {
 				return
 			}
 			location = &hoverLocation{path: targets[0].path, line: targets[0].pos.Line + 1}
-			md = definitionPreview(targets[0])
+			md = definitionPreviewWithBackend(ctx, backend, targets[0])
 		} else {
 			text, rng, err := c.Hover(ctx, d.uri, at)
 			if err != nil || strings.TrimSpace(text) == "" {
@@ -350,7 +350,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 		a.hover.cancel()
 	}
 	a.hover.seq++
-	seq, gen, epoch := a.hover.seq, a.gen, a.hover.epoch
+	seq, gen, epoch, remotePOSIX := a.hover.seq, a.gen, a.hover.epoch, a.isRemotePOSIX()
 	a.quickHelpRequest, a.quickHelpSeq = st, seq
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
@@ -386,7 +386,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 			definitionCtx, cancelDefinition := context.WithTimeout(ctx, quickHelpDefinitionTimeout)
 			locations, _ := client.Definition(definitionCtx, d.uri, at)
 			cancelDefinition()
-			targets, _ := targetsOf(locations)
+			targets, _ := targetsOfWith(locations, remotePOSIX)
 			if len(targets) > 0 {
 				declared = &targets[0]
 			}
@@ -555,7 +555,11 @@ func hoverContent(c *ui.Context, md string, location *hoverLocation) {
 
 // definitionPreview reads the declaration and its surrounding lines as Markdown.
 func definitionPreview(t target) string {
-	data, err := os.ReadFile(t.path)
+	return definitionPreviewWithBackend(context.Background(), fsBackend{}, t)
+}
+
+func definitionPreviewWithBackend(ctx context.Context, backend fsBackend, t target) string {
+	data, err := backend.readRawBytes(ctx, t.path, (4<<20)+1)
 	if err != nil || len(data) > 4<<20 {
 		return ""
 	}

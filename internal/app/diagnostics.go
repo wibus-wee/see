@@ -12,15 +12,27 @@ import (
 )
 
 func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
+	remotePOSIX := a.isRemotePOSIX()
+	isRemote := a.isRemote()
 	return func(m *langserver.Server, report langserver.DiagnosticReport) {
-		path, err := uri.ToPath(report.URI)
+		var (
+			path string
+			err  error
+		)
+		if remotePOSIX {
+			path, err = uri.ToPOSIXPath(report.URI)
+		} else {
+			path, err = uri.ToPath(report.URI)
+		}
 		if err != nil {
 			return
 		}
 		// A server spells a path as it was given it, which need not be the
 		// disk's spelling; aligning it here, off the UI thread, is what
 		// makes its diagnostics land on the same document the user edits.
-		path = workspace.DiskSpelling(path)
+		if !isRemote {
+			path = workspace.DiskSpelling(path)
+		}
 		encoding := report.Client.Encoding()
 		var out []editor.Diagnostic
 		if report.Buffer != nil {
