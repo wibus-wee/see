@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -129,20 +130,22 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 		t.Fatalf("jump bar did not follow the jump: %q", h.tt.Texts())
 	}
 
-	// Show Document Items opens the innermost segment's menu from the keyboard.
+	// Show Document Items opens the current-file symbol picker from the keyboard.
 	moveTo(3, 3)
 	docItems := jumpShortcut(t, "Show Document Items")
 	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
 	h.tt.Frame()
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"Name"}) {
-		t.Fatalf("document items = %q", got)
+	g := h.a.focus
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != len(outlineSymbols()) {
+		t.Fatalf("document items did not open the full symbol picker: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
 	}
-	if err := h.tt.ChooseMenuItem("Name"); err != nil {
-		t.Fatal(err)
+	if !h.tt.HasText(outlineText("filterSymbols")) {
+		t.Fatalf("symbol picker has no filter field: %q", h.tt.Texts())
 	}
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if pos := st.CursorPos(); pos.Line != 3 || pos.Col != 1 {
-		t.Fatalf("cursor at %v after choosing Name", pos)
+	if pos := st.CursorPos(); pos.Line != 3 || pos.Col != 3 || !st.Focused() {
+		t.Fatalf("Escape changed editor position or focus: cursor=%v focused=%v", pos, st.Focused())
 	}
 
 	// Show Group Files lists the file's siblings, folders as submenus.
@@ -164,6 +167,345 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	}
 	if len(h.a.hist.Back) == 0 {
 		t.Fatal("jumping to a file left no way back")
+	}
+}
+
+func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	h.open("a.go")
+	st := h.a.activeEditor()
+	moveTo := func(line, col int) {
+		at := st.Buffer.Offset(editor.Pos{Line: line, Col: col})
+		st.Select(at, at)
+		h.tt.Frame()
+	}
+	moveTo(3, 3)
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	h.tt.Frame()
+	g := h.a.focus
+
+	if err := h.tt.Click("Name"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != 4 {
+		t.Fatalf("clicking the current symbol did not open all document items: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
+	}
+	h.tt.Type("elp")
+	h.tt.Frame()
+	if got := h.a.jumpSymbolMatches(g.jumpSymbolFilter); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("filter matches = %v for %q", got, g.jumpSymbolFilter)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != 8 || g.jumpSymbols {
+		t.Fatalf("Enter did not jump to the filtered symbol: cursor=%v pickerOpen=%v", pos, g.jumpSymbols)
+	}
+
+	moveTo(3, 3)
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	if !g.jumpSymbols || len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)) != 4 {
+		t.Fatalf("Control+6 did not open the same symbol picker: open=%v matches=%d", g.jumpSymbols, len(h.a.jumpSymbolMatches(g.jumpSymbolFilter)))
+	}
+	h.tt.Type("e")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if g.jumpSymbolSelection != 2 {
+		t.Fatalf("Down selected symbol %d, want 2", g.jumpSymbolSelection)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != 6 {
+		t.Fatalf("Enter after keyboard navigation moved to %v, want line 6", pos)
+	}
+
+	before := st.CursorPos()
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	h.tt.Type("Helper")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos != before || g.jumpSymbols || !st.Focused() {
+		t.Fatalf("Escape changed editor position or focus: before=%v after=%v pickerOpen=%v focused=%v", before, pos, g.jumpSymbols, st.Focused())
+	}
+}
+
+func TestJumpBarImmediateFilterWithNilEditorThemeAndDiagnostics(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	st := h.a.activeEditor()
+	d.diagnosticVersion = d.buf.Version()
+	d.diagnostics = []editor.Diagnostic{{Start: 0, Severity: editor.SeverityError, Message: "diagnostic"}}
+	st.Theme = nil
+	h.a.theme, h.a.edTheme = nil, nil
+	original := d.buf.String()
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Type("Helper")
+	g := h.a.focus
+	if !g.jumpSymbols || g.jumpSymbolFilter != "Helper" {
+		t.Fatalf("immediate input was not filtered: open=%v filter=%q", g.jumpSymbols, g.jumpSymbolFilter)
+	}
+	if d.buf.String() != original {
+		t.Fatal("immediate picker input changed the document")
+	}
+	if st.Theme != h.a.edTheme {
+		t.Fatalf("editor theme = %p, want app editor theme %p", st.Theme, h.a.edTheme)
+	}
+}
+
+func TestJumpBarOutsideDismissPreservesSearchFocus(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	filterLabel := commandLabel("files.filter")
+	if err := h.tt.Click(filterLabel); err != nil {
+		t.Fatalf("click file filter: %v", err)
+	}
+	if h.a.focus.jumpSymbols {
+		t.Fatal("clicking the file filter left the picker open")
+	}
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("outside click did not leave focus on the file filter")
+	}
+	original := d.buf.String()
+	h.tt.Type("focus")
+	if h.a.filter.query != "focus" {
+		t.Fatalf("file filter query = %q, want focus", h.a.filter.query)
+	}
+	if d.buf.String() != original {
+		t.Fatal("typing after outside dismissal changed the document")
+	}
+}
+
+func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
+	const fillerCount = 381
+	names := make([]string, 0, fillerCount+5)
+	for i := range fillerCount {
+		names = append(names, fmt.Sprintf("symbol%03d", i))
+	}
+	names = append(names, "retryDir", "releaseStandalonePath", "releaseStandalonePathIfIdle", "releaseStandalonePathWhen", "releaseStandalonePathAlias")
+	source := "package a\n" + strings.Repeat("\n", len(names)+2)
+	symbols := make([]lsp.DocumentSymbol, len(names))
+	for i, name := range names {
+		line := i + 1
+		symbols[i] = lsp.DocumentSymbol{
+			Name: name, Kind: 12, Position: lsp.Position{Line: line},
+			Range: lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line + 1}},
+		}
+	}
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.tt.SetSize(800, 600)
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	st := h.a.activeEditor()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	if h.a.navigator != navFiles {
+		t.Fatalf("navigator=%v, want the file tree", h.a.navigator)
+	}
+	current := symbols[fillerCount]
+	at := st.Buffer.Offset(editor.Pos{Line: current.Position.Line, Col: 0})
+	st.Select(at, at)
+	h.tt.Frame()
+	if err := h.tt.Click(current.Name); err != nil {
+		t.Fatalf("open picker from current symbol crumb: %v", err)
+	}
+	g := h.a.focus
+	if !g.jumpSymbols {
+		t.Fatal("clicking the current symbol crumb did not open the picker")
+	}
+	if !h.tt.Focused(outlineText("filterSymbols")) {
+		t.Fatal("picker input did not take focus when opened from the crumb")
+	}
+	filterLabel := commandLabel("files.filter")
+	filterBounds, found := h.tt.Find(filterLabel)
+	if !found || filterBounds.W <= 0 || filterBounds.H <= 0 {
+		t.Fatalf("file-tree Search field has no visible bounds: %+v found=%v", filterBounds, found)
+	}
+	x, y := filterBounds.X+filterBounds.W/2, filterBounds.Y+filterBounds.H/2
+	h.tt.Move(x, y)
+	h.tt.Press(x, y)
+	if g.jumpSymbols {
+		t.Fatal("outside pointer press did not dismiss the picker")
+	}
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("outside pointer press did not focus the file-tree Search field")
+	}
+	h.tt.Release(x, y)
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("releasing the outside pointer press lost file-tree Search focus")
+	}
+	h.tt.Advance(50 * time.Millisecond)
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("file-tree Search lost focus before typing")
+	}
+	original := d.buf.String()
+	h.tt.Type("jumpbar")
+	if h.a.filter.query != "jumpbar" {
+		t.Fatalf("file-tree Search query=%q, want jumpbar", h.a.filter.query)
+	}
+	if d.buf.String() != original {
+		t.Fatal("typing after outside pointer dismissal changed the document")
+	}
+}
+
+func TestJumpBarEnterUsesHighlightedSymbolAfterTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	g := h.a.focus
+	first := outlineSymbols()[0]
+	firstLabel := fmt.Sprintf("%s, line %d", first.Name, first.Position.Line+1)
+	h.tt.Key(0, ui.KeyTab)
+	if !h.tt.Focused(firstLabel) {
+		t.Fatalf("Tab did not focus first result %q", firstLabel)
+	}
+	h.tt.Key(0, ui.KeyDown)
+	selected := g.jumpSymbolSelection
+	if selected != 1 {
+		t.Fatalf("Down selected symbol %d, want symbol 1", selected)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	wantLine := outlineSymbols()[selected].Position.Line
+	if got := h.a.activeEditor().CursorPos().Line; got != wantLine {
+		t.Fatalf("Enter after Tab and Down jumped to line %d, want selected symbol line %d", got, wantLine)
+	}
+	if g.jumpSymbols {
+		t.Fatal("Enter left the picker open")
+	}
+	if d.buf.String() != outlineSource {
+		t.Fatal("choosing a symbol changed the document")
+	}
+}
+
+func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
+	const fillerCount = 381
+	names := make([]string, 0, fillerCount+5)
+	for i := range fillerCount {
+		names = append(names, fmt.Sprintf("symbol%03d", i))
+	}
+	names = append(names, "retryDir", "releaseStandalonePath", "releaseStandalonePathIfIdle", "releaseStandalonePathWhen", "releaseStandalonePathAlias")
+	source := "package a\n" + strings.Repeat("\n", len(names)+2)
+	symbols := make([]lsp.DocumentSymbol, len(names))
+	for i, name := range names {
+		line := i + 1
+		symbols[i] = lsp.DocumentSymbol{
+			Name: name, Kind: 12, Position: lsp.Position{Line: line},
+			Range: lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line + 1}},
+		}
+	}
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.tt.SetSize(800, 600)
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	h.open("a.go")
+	st := h.a.activeEditor()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	docItems := jumpShortcut(t, "Show Document Items")
+	assertRowBounds := func(label string) ui.Rect {
+		t.Helper()
+		rect, found := h.tt.Find(label)
+		if !found || rect.W < 400 || rect.H < 24 || rect.X < 0 || rect.Y < 0 || rect.X+rect.W > 800 || rect.Y+rect.H > 600 {
+			t.Fatalf("row %q is clipped or outside the 800×600 DIP window: rect=%+v found=%v, want at least 400×24 DIPs", label, rect, found)
+		}
+		return rect
+	}
+
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	g := h.a.focus
+	lateIndex := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "retryDir" })
+	if lateIndex < fillerCount {
+		t.Fatalf("retryDir index=%d, want at least %d", lateIndex, fillerCount)
+	}
+	for _, target := range []int{1, len(symbols) / 2, lateIndex} {
+		for g.jumpSymbolSelection < target {
+			h.tt.Key(0, ui.KeyDown)
+		}
+		h.tt.Frame()
+		first, last := g.jumpSymbolList.Visible()
+		symbol := h.a.outline.symbols[target]
+		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
+		rect := assertRowBounds(label)
+		if target < first || target > last {
+			t.Fatalf("selected row %d is outside visible range %d..%d: rect=%+v", target, first, last, rect)
+		}
+	}
+	late := h.a.outline.symbols[lateIndex]
+	lateLabel := fmt.Sprintf("%s, line %d", late.Name, late.Position.Line+1)
+	h.tt.Type("retryDir")
+	h.tt.Frame()
+	first, last := g.jumpSymbolList.Visible()
+	lateRect := assertRowBounds(lateLabel)
+	if first != 0 || last != 0 {
+		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v", first, last, lateRect)
+	}
+	if err := h.tt.Click(lateLabel); err != nil {
+		t.Fatalf("filtered singleton row is not clickable: %v", err)
+	}
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != late.Position.Line {
+		t.Fatalf("clicking retryDir moved to %v, want line %d", pos, late.Position.Line)
+	}
+
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	h.tt.Type("releaseStandalonePath")
+	h.tt.Frame()
+	first, last = g.jumpSymbolList.Visible()
+	if first != 0 || last != 3 {
+		t.Fatalf("releaseStandalonePath visible rows=%d..%d, want 0..3", first, last)
+	}
+	for _, row := range []string{
+		"releaseStandalonePath",
+		"releaseStandalonePathIfIdle",
+		"releaseStandalonePathWhen",
+		"releaseStandalonePathAlias",
+	} {
+		index := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == row })
+		symbol := h.a.outline.symbols[index]
+		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
+		assertRowBounds(label)
+	}
+	lastIndex := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "releaseStandalonePathAlias" })
+	lastSymbol := h.a.outline.symbols[lastIndex]
+	lastLabel := fmt.Sprintf("%s, line %d", lastSymbol.Name, lastSymbol.Position.Line+1)
+	if err := h.tt.Click(lastLabel); err != nil {
+		t.Fatalf("fourth filtered row is not clickable: %v", err)
+	}
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != lastSymbol.Position.Line {
+		t.Fatalf("clicking the fourth match moved to %v, want line %d", pos, lastSymbol.Position.Line)
 	}
 }
 
@@ -259,12 +601,11 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	if err := h.tt.Click(current); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Equal(got, []string{current, "Alternate"}) {
-		t.Fatalf("current symbol siblings = %q", got)
+	h.tt.Frame()
+	if !h.a.focus.jumpSymbols || len(h.a.jumpSymbolMatches(h.a.focus.jumpSymbolFilter)) != len(symbols) {
+		t.Fatalf("current symbol did not open the full picker: open=%v matches=%d", h.a.focus.jumpSymbols, len(h.a.jumpSymbolMatches(h.a.focus.jumpSymbolFilter)))
 	}
-	if err := h.tt.ChooseMenuItem(current); err != nil {
-		t.Fatal(err)
-	}
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)

@@ -73,7 +73,7 @@ func commandsFor(goos string) []command {
 		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navOutline }},
 		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navBookmarks }},
 		{"bookmark.toggle", "Toggle Bookmark", "Alt+Cmd+", "B", ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
-		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.focus.jumpSymbols = true }},
+		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
 		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) { a.focus.jumpFiles, a.focus.jumpFilesDirect = true, true }},
 		{"counterpart.next", "Next Counterpart", counterpartLabel, "↓", counterpartMods, ui.KeyDown, func(a *App) { a.switchCounterpart(1) }},
 		{"counterpart.previous", "Previous Counterpart", counterpartLabel, "↑", counterpartMods, ui.KeyUp, func(a *App) { a.switchCounterpart(-1) }},
@@ -247,7 +247,11 @@ func commandsFor(goos string) []command {
 			label = locales.CommandSelectLastTab()
 			id = "tab.selectLast"
 		}
-		cmds = append(cmds, command{id, label, "Cmd+", fmt.Sprint(n), ui.Cmd, ui.Key1 + ui.Key(n-1), func(a *App) { a.activateTabNumber(n) }})
+		tabMods := "Cmd+"
+		if goos != "darwin" && n == 6 {
+			tabMods = "Ctrl+Alt+"
+		}
+		cmds = append(cmds, command{id, label, tabMods, fmt.Sprint(n), ui.Cmd, ui.Key1 + ui.Key(n-1), func(a *App) { a.activateTabNumber(n) }})
 	}
 	cmds = append(cmds, foldingCommands()...)
 	for i := range cmds {
@@ -288,7 +292,7 @@ func editAllScopeShortcut(goos string) (string, string, ui.Modifiers, ui.Key) {
 }
 
 // jumpBarShortcuts are Xcode's Show Document Items (Control-6) and Show
-// Group Files (Control-5); Control and a digit select tabs elsewhere.
+// Group Files (Control-5).
 func jumpBarShortcuts() (string, string, ui.Modifiers, ui.Key, string, string, ui.Modifiers, ui.Key) {
 	return jumpBarShortcutsFor(runtime.GOOS)
 }
@@ -297,7 +301,7 @@ func jumpBarShortcutsFor(goos string) (string, string, ui.Modifiers, ui.Key, str
 	if goos == "darwin" {
 		return "Ctrl+", "6", ui.Ctrl, ui.Key6, "Ctrl+", "5", ui.Ctrl, ui.Key5
 	}
-	return "Ctrl+Shift+", ".", ui.Ctrl | ui.Shift, ui.KeyPeriod, "Ctrl+Shift+", ";", ui.Ctrl | ui.Shift, ui.KeySemicolon
+	return "Ctrl+", "6", ui.Ctrl, ui.Key6, "Ctrl+Shift+", ";", ui.Ctrl | ui.Shift, ui.KeySemicolon
 }
 
 func fileReplaceShortcut() (string, string, ui.Modifiers, ui.Key) {
