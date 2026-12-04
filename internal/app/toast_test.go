@@ -69,17 +69,41 @@ func TestEveryWindowShowsTheAppsToasts(t *testing.T) {
 }
 
 // A failure tells itself apart from a success at a glance, and not by
-// color alone: its rim takes the error color and it carries the warning
-// glyph, where a success keeps the popover's rim.
+// color alone: its badge carries the warning mark in the error color,
+// where a success's carries a checkmark. Every toast carries a badge, so
+// a success reads as an outcome rather than as a bare line of text, and
+// both keep the popover's rim: the color belongs to the badge.
 func TestFailureToastReadsAsOne(t *testing.T) {
 	for _, pal := range []*theme.Palette{&theme.Dark, &theme.Light} {
-		rim, warn := toastLook(ui.Toast{Type: "error"}, pal)
-		if rim != pal.Err || !warn {
-			t.Fatalf("a failure does not read as one: rim=%v warn=%v", rim, warn)
+		rim, badge := toastLook(ui.Toast{Type: "error"}, pal)
+		if badge != badgeError {
+			t.Fatalf("a failure does not read as one: badge=%v", badge)
 		}
-		rim, warn = toastLook(ui.Toast{Title: "Saved"}, pal)
-		if rim != pal.PopoverEdge || warn {
-			t.Fatalf("a success reads as a failure: rim=%v warn=%v", rim, warn)
+		if rim != pal.PopoverEdge {
+			t.Fatalf("a failure's rim is not the popover's: %v", rim)
+		}
+		rim, badge = toastLook(ui.Toast{Title: "Saved"}, pal)
+		if badge != badgeSuccess || rim != pal.PopoverEdge {
+			t.Fatalf("a success does not read as one: rim=%v badge=%v", rim, badge)
+		}
+	}
+}
+
+// The badge is cut out of a disc, not laid over it: the glyph is a hole
+// the pill's own glass shows through, so it must not be covered and the
+// disc around it must be.
+func TestToastBadgeCutsItsGlyphOut(t *testing.T) {
+	const size = float32(toastBadgeSize)
+	r := ui.Rect{X: 0, Y: 0, W: size, H: size}
+	for _, badge := range []toastBadge{badgeSuccess, badgeError} {
+		path := toastBadgePath(r, badge)
+		// A point inside the glyph, and one in the disc away from it: both
+		// marks run through the middle of the disc.
+		if path.Contains(size/2, size/2) {
+			t.Fatalf("badge %d: the glyph's middle is filled, not cut out", badge)
+		}
+		if !path.Contains(1, size/2) {
+			t.Fatalf("badge %d: the disc is not filled", badge)
 		}
 	}
 }
