@@ -388,7 +388,8 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group) {
 			ui.Text(c, outlineText("noMatchingSymbols")).TextColor(colors(c).Muted).FontSize(12).Padding(6, 10).FillWidth()
 			return
 		}
-		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).Grow(1).FillWidth().MaxHeight(440).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
+		listHeight := min(float32(len(matches))*36, 440)
+		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).FillWidth().Height(listHeight).MaxHeight(440).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
 			c := item.Context
 			i := matches[item.Index]
 			s := a.outline.symbols[i]

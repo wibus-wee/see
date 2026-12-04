@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -234,6 +235,97 @@ func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
 	h.tt.Frame()
 	if pos := st.CursorPos(); pos != before || g.jumpSymbols || !st.Focused() {
 		t.Fatalf("Escape changed editor position or focus: before=%v after=%v pickerOpen=%v focused=%v", before, pos, g.jumpSymbols, st.Focused())
+	}
+}
+
+func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
+	const fillerCount = 381
+	names := make([]string, 0, fillerCount+5)
+	for i := range fillerCount {
+		names = append(names, fmt.Sprintf("symbol%03d", i))
+	}
+	names = append(names, "retryDir", "releaseStandalonePath", "releaseStandalonePathIfIdle", "releaseStandalonePathWhen", "releaseStandalonePathAlias")
+	source := "package a\n" + strings.Repeat("\n", len(names)+2)
+	symbols := make([]lsp.DocumentSymbol, len(names))
+	for i, name := range names {
+		line := i + 1
+		symbols[i] = lsp.DocumentSymbol{
+			Name: name, Kind: 12, Position: lsp.Position{Line: line},
+			Range: lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line + 1}},
+		}
+	}
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	h.open("a.go")
+	st := h.a.activeEditor()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	docItems := jumpShortcut(t, "Show Document Items")
+
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	g := h.a.focus
+	lateIndex := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "retryDir" })
+	if lateIndex < fillerCount {
+		t.Fatalf("retryDir index=%d, want at least %d", lateIndex, fillerCount)
+	}
+	h.a.moveJumpSymbolSelection(g, lateIndex)
+	h.tt.Frame()
+	first, last := g.jumpSymbolList.Visible()
+	late := h.a.outline.symbols[lateIndex]
+	lateLabel := fmt.Sprintf("%s, line %d", late.Name, late.Position.Line+1)
+	lateRect, found := h.tt.Find(lateLabel)
+	if first == 0 || last < lateIndex || !found || lateRect.W <= 0 || lateRect.H <= 0 {
+		t.Fatalf("late row did not scroll into view: visible=%d..%d rect=%+v found=%v", first, last, lateRect, found)
+	}
+	h.tt.Type("retryDir")
+	h.tt.Frame()
+	first, last = g.jumpSymbolList.Visible()
+	lateRect, found = h.tt.Find(lateLabel)
+	if first != 0 || last != 0 || !found || lateRect.W <= 0 || lateRect.H <= 0 {
+		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v found=%v", first, last, lateRect, found)
+	}
+	if err := h.tt.Click(lateLabel); err != nil {
+		t.Fatalf("filtered singleton row is not clickable: %v", err)
+	}
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != late.Position.Line {
+		t.Fatalf("clicking retryDir moved to %v, want line %d", pos, late.Position.Line)
+	}
+
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	h.tt.Frame()
+	h.tt.Type("releaseStandalonePath")
+	h.tt.Frame()
+	first, last = g.jumpSymbolList.Visible()
+	if first != 0 || last != 3 {
+		t.Fatalf("releaseStandalonePath visible rows=%d..%d, want 0..3", first, last)
+	}
+	for _, row := range []string{
+		"releaseStandalonePath",
+		"releaseStandalonePathIfIdle",
+		"releaseStandalonePathWhen",
+		"releaseStandalonePathAlias",
+	} {
+		index := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == row })
+		symbol := h.a.outline.symbols[index]
+		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
+		rect, found := h.tt.Find(label)
+		if !found || rect.W <= 0 || rect.H <= 0 {
+			t.Fatalf("filtered row %q has no rendered bounds: rect=%+v found=%v", row, rect, found)
+		}
+	}
+	lastIndex := slices.IndexFunc(h.a.outline.symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "releaseStandalonePathAlias" })
+	lastSymbol := h.a.outline.symbols[lastIndex]
+	lastLabel := fmt.Sprintf("%s, line %d", lastSymbol.Name, lastSymbol.Position.Line+1)
+	if err := h.tt.Click(lastLabel); err != nil {
+		t.Fatalf("fourth filtered row is not clickable: %v", err)
+	}
+	h.tt.Frame()
+	if pos := st.CursorPos(); pos.Line != lastSymbol.Position.Line {
+		t.Fatalf("clicking the fourth match moved to %v, want line %d", pos, lastSymbol.Position.Line)
 	}
 }
 
