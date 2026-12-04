@@ -17,7 +17,13 @@ if args[0] == "release":
     print("See-arm64.dmg\nSee_amd64.deb")
 elif args[0] == "api":
     endpoint = args[1]
-    if endpoint == "repos/owner/repo/releases?per_page=100":
+    if endpoint == "repos/wibus-wee/see/pulls/123":
+        print("feature-opener")
+    elif endpoint == "repos/wibus-wee/see/pulls/42":
+        print("merge-pr-opener")
+    elif endpoint == "repos/wibus-wee/see/pulls/72":
+        raise SystemExit(1)
+    elif endpoint == "repos/owner/repo/releases?per_page=100":
         print(json.dumps([
             {"tag_name": "v1.2.0", "draft": True},
             {"tag_name": "v1.1.0", "draft": False},
@@ -59,21 +65,39 @@ class ContextTest(unittest.TestCase):
             git("commit", "-qm", "Feature", "--author", "Feature Author <feature@example.com>", "--allow-empty")
             git("switch", "-q", "-")
             git("merge", "-q", "--no-ff", "topic", "-m", "Merge pull request #42 from someone/topic")
+            git("commit", "-qm", "Unavailable PR (#72)", "--author", "Offline Author <offline@example.com>", "--allow-empty")
             git("commit", "-qm", "", "--allow-empty", "--allow-empty-message")
 
-            with patch("changelog.ROOT", Path(tmp)):
+            gh = Path(tmp, "gh")
+            gh.write_text(FAKE_GH)
+            gh.chmod(0o755)
+            path = f"{tmp}{os.pathsep}{os.environ['PATH']}"
+            with patch("changelog.ROOT", Path(tmp)), patch.dict(os.environ, PATH=path):
                 output = context(None, "HEAD")
+                offline_output = context(None, "HEAD", offline=True)
                 empty_range = context("v1.0.0", "v1.0.0")
 
             self.assertIn(
-                "Add file (#123)\nAuthor: Feature Author\nPull request: https://github.com/wibus-wee/see/pull/123",
+                "Add file (#123)\nAuthor: Feature Author\nPull request: https://github.com/wibus-wee/see/pull/123\n"
+                "PR author: @feature-opener",
                 output,
             )
             self.assertIn("changed.txt", output)
             self.assertIn("Mention #321 in a direct commit\nAuthor: Release Maintainer\n\nFixes #456", output)
             self.assertIn("Feature\nAuthor: Feature Author", output)
-            self.assertIn("Pull request: https://github.com/wibus-wee/see/pull/42", output)
-            self.assertEqual(output.count("Pull request:"), 2)
+            self.assertIn(
+                "Merge pull request #42 from someone/topic\nAuthor: Release Maintainer\n"
+                "Pull request: https://github.com/wibus-wee/see/pull/42\nPR author: @merge-pr-opener",
+                output,
+            )
+            self.assertIn(
+                "Unavailable PR (#72)\nAuthor: Offline Author\nPull request: https://github.com/wibus-wee/see/pull/72\n\n",
+                output,
+            )
+            self.assertEqual(output.count("Pull request:"), 3)
+            self.assertEqual(output.count("PR author:"), 2)
+            self.assertNotIn("PR author:", offline_output)
+            self.assertIn("Author: Feature Author\nPull request: https://github.com/wibus-wee/see/pull/123", offline_output)
             self.assertIn("(No commits in this range.)", empty_range)
 
 
@@ -97,7 +121,7 @@ class ReleaseNotesTest(unittest.TestCase):
             source = path / "notes.md"
             reviewed = (
                 "### Fixed\n\n"
-                "- Reviewed fix. — by QuentinHsu in [#42](https://github.com/owner/repo/pull/42)\n"
+                "- Reviewed fix. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#42](https://github.com/owner/repo/pull/42)\n"
                 "- Direct fix. — by Wibus Wu"
             )
             text = f"# Changelog\n\n## 1.2.0\n\n{reviewed}\n"

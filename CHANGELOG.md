@@ -6,16 +6,16 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Added
 
-- Review GitHub pull requests in See: navigate changed files, read conversations next to the code, and draft and submit reviews. — by Wibus Wu in [#201](https://github.com/wibus-wee/see/pull/201), [#202](https://github.com/wibus-wee/see/pull/202), and [#205](https://github.com/wibus-wee/see/pull/205)
-- Opt in to time tracking for coding and code review from Settings → WakaTime. — by Wibus Wu in [#208](https://github.com/wibus-wee/see/pull/208)
+- Review GitHub pull requests in See: navigate changed files, read conversations next to the code, and draft and submit reviews. — by [@wibus-wee](https://github.com/wibus-wee) in [#201](https://github.com/wibus-wee/see/pull/201), [#202](https://github.com/wibus-wee/see/pull/202), and [#205](https://github.com/wibus-wee/see/pull/205)
+- Opt in to time tracking for coding and code review from Settings → WakaTime. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208)
 
 ### Changed
 
-- Browse Settings by category in the sidebar, with separate panes for Code Intelligence and Beta Features. — by Wibus Wu in [#208](https://github.com/wibus-wee/see/pull/208)
+- Browse Settings by category in the sidebar, with separate panes for Code Intelligence and Beta Features. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208)
 
 ### Fixed
 
-- Apply mouse-wheel and trackpad scroll settings and the option to dim unfocused panes in the tabbed terminal. — by Wibus Wu in [#206](https://github.com/wibus-wee/see/pull/206)
+- Apply mouse-wheel and trackpad scroll settings and the option to dim unfocused panes in the tabbed terminal. — by [@wibus-wee](https://github.com/wibus-wee) in [#206](https://github.com/wibus-wee/see/pull/206)
 
 ## 0.3.15
 

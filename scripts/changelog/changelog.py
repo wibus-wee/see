@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PULLS_URL = "https://github.com/wibus-wee/see/pull"
+REPO = "wibus-wee/see"
 
 
 def git(*args):
@@ -38,7 +38,17 @@ def notes(text, version):
     return matches[0]
 
 
-def commit_context(record):
+def pull_request_author(number):
+    try:
+        return subprocess.run(
+            ["gh", "api", f"repos/{REPO}/pulls/{number}", "--hostname", "github.com", "--jq", ".user.login // empty"],
+            check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return ""
+
+
+def commit_context(record, offline):
     sha, _, payload = record.partition("\n")
     author, _, payload = payload.partition("\n")
     subject, _, details = payload.partition("\n")
@@ -47,13 +57,16 @@ def commit_context(record):
         r" \(#([1-9][0-9]*)\)$", subject
     )
     if pr:
-        lines.append(f"Pull request: {PULLS_URL}/{pr[1]}")
+        lines.append(f"Pull request: https://github.com/{REPO}/pull/{pr[1]}")
+        login = "" if offline else pull_request_author(pr[1])
+        if login:
+            lines.append(f"PR author: @{login}")
     if details.strip():
         lines.extend(("", details.strip("\n")))
     return "\n".join(lines)
 
 
-def context(base, end):
+def context(base, end, *, offline=False):
     if not base:
         try:
             base = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", end)
@@ -64,7 +77,7 @@ def context(base, end):
     if subprocess.run(["git", "merge-base", "--is-ancestor", base_id, end_id], cwd=ROOT).returncode:
         raise ValueError(f"{base} is not an ancestor of {end}")
     records = git("log", "--reverse", "--format=%x00%H%n%aN%n%s%n%b", "--stat", f"{base_id}..{end_id}")
-    history = "\n\n".join(commit_context(record) for record in records.split("\0")[1:])
+    history = "\n\n".join(commit_context(record, offline) for record in records.split("\0")[1:])
     return f"Base: {base} ({base_id})\nEnd: {end} ({end_id})\n\n{history or '(No commits in this range.)'}"
 
 
@@ -74,12 +87,13 @@ def main():
     evidence = commands.add_parser("context", help="collect commits since a version tag")
     evidence.add_argument("--from", dest="base", help="base commit or tag (excluded)")
     evidence.add_argument("--to", default="HEAD", help="end commit or tag (included)")
+    evidence.add_argument("--offline", action="store_true", help="skip GitHub author lookups")
     extract = commands.add_parser("notes", help="extract a reviewed version section")
     extract.add_argument("version")
     args = parser.parse_args()
     try:
         if args.command == "context":
-            print(context(args.base, args.to))
+            print(context(args.base, args.to, offline=args.offline))
         else:
             print(notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), args.version))
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
