@@ -10,7 +10,10 @@
 See is a desktop app for reading source code. Open a folder and you get its tree, tabs, search, symbols, diffs, and a terminal in one window — written in Go and built with [MyGo](https://github.com/egoist/mygo), drawn natively, with no web view in the stack.
 
 
-<img width="3344" height="2300" alt="See showing a Go project with the file navigator, a hex view, a Markdown preview and a terminal" src="resources/screenshot.webp" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/shots/hero-dark.webp">
+  <img width="1634" height="1054" alt="See showing a Go project with the file navigator, a hex view, a Markdown preview and a terminal" src="resources/screenshot.webp">
+</picture>
 
 
 ## Install
