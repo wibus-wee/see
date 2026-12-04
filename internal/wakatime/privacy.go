@@ -1,15 +1,18 @@
 package wakatime
 
 import (
+	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"gopkg.in/ini.v1"
 )
 
-var settingName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
+var cliINI = ini.LoadOptions{AllowPythonMultilineValues: true}
 
 // Project config can override both the API key and its destination. The pinned
 // CLI has no switch to disable that lookup, so don't report such entities.
@@ -43,64 +46,54 @@ func privacyConfig(dir, path string) (string, error) {
 	if !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
 		return "", errors.New("unsupported WakaTime configuration encoding")
 	}
-	var b strings.Builder
-	b.WriteString("[settings]\n")
-	raw = []byte(strings.TrimPrefix(string(raw), "\ufeff"))
-	settings, keep, section := false, false, false
-	for _, line := range strings.Split(string(raw), "\n") {
-		l := strings.TrimSpace(line)
-		if l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, ";") {
-			continue
-		}
-		if strings.HasPrefix(l, "[") && !strings.HasSuffix(l, "]") {
-			return "", errors.New("unsupported section header")
-		}
-		if strings.HasPrefix(l, "[") && strings.HasSuffix(l, "]") {
-			name := l[1 : len(l)-1]
-			if !settingName.MatchString(name) {
-				return "", errors.New("unsupported WakaTime section name")
+	src, err := ini.LoadSources(cliINI, raw)
+	if err != nil {
+		return "", err
+	}
+	out := ini.Empty(cliINI)
+	settings, err := out.NewSection("settings")
+	if err != nil {
+		return "", err
+	}
+	want := map[string]string{}
+	for _, sec := range src.Sections() {
+		for _, key := range sec.Keys() {
+			name := strings.ToLower(key.Name())
+			if name == "settings.import_cfg" || (strings.EqualFold(sec.Name(), "settings") && name == "import_cfg") {
+				if key.String() != "" {
+					return "", errors.New("imported WakaTime configuration not supported")
+				}
+				continue
 			}
-			section = true
-			settings = strings.EqualFold(name, "settings")
-			keep = false
-			continue
-		}
-		if !section {
-			return "", errors.New("expected WakaTime section")
-		}
-		if !settings {
-			continue
-		}
-		if line[0] == ' ' || line[0] == '\t' {
-			if strings.ContainsAny(l, "=:") {
-				return "", errors.New("ambiguous indented INI setting")
+			if !strings.EqualFold(sec.Name(), "settings") {
+				continue
 			}
-			if keep {
-				b.WriteString(line + "\n")
+			switch name {
+			case "hide_branch_names", "hide_branchnames", "hidebranchnames", "hide_dependencies", "hide_project_names", "hide_projectnames", "hideprojectnames", "hide_file_names", "hide_filenames", "hidefilenames", "hide_project_folder", "heartbeat_rate_limit_seconds", "exclude", "ignore", "include", "api_url", "exclude_unknown_project", "include_only_with_project_file", "offline":
+				v := key.String()
+				if _, exists := want[name]; exists {
+					return "", errors.New("ambiguous duplicate WakaTime setting")
+				}
+				want[name] = v
+				settings.Key(name).SetValue(v)
 			}
-			continue
 		}
-		k, value, ok := strings.Cut(l, "=")
-		if !ok {
-			return "", errors.New("unsupported INI syntax")
-		}
-		k = strings.ToLower(strings.TrimSpace(k))
-		if !settingName.MatchString(k) || strings.Contains(value, `"""`) || strings.Contains(value, "```") || strings.HasSuffix(strings.TrimSpace(value), `\`) {
-			return "", errors.New("ambiguous WakaTime configuration")
-		}
-		if k == "import_cfg" {
-			return "", errors.New("imported WakaTime configuration not supported")
-		}
-		keep = strings.HasPrefix(k, "hide_") || k == "hidebranchnames" || k == "hideprojectnames" || k == "hidefilenames" || k == "heartbeat_rate_limit_seconds" || k == "exclude" || k == "ignore" || k == "include" || k == "api_url" || k == "exclude_unknown_project" || k == "include_only_with_project_file" || k == "offline"
-		if keep {
-			b.WriteString(line + "\n")
-		}
+	}
+	var b bytes.Buffer
+	if _, err := out.WriteTo(&b); err != nil {
+		return "", err
+	}
+	// INI quoting must round-trip even for multiline regexes; never emit a
+	// changed privacy rule or a value that decodes as an additional setting.
+	check, err := ini.LoadSources(cliINI, b.Bytes())
+	if err != nil || len(check.Sections()) != 2 || len(check.Section(ini.DefaultSection).Keys()) != 0 || !maps.Equal(check.Section("settings").KeysHash(), want) {
+		return "", errors.New("cannot preserve WakaTime privacy settings")
 	}
 	f, err := os.CreateTemp(dir, "privacy-*.cfg")
 	if err != nil {
 		return "", err
 	}
-	_, err = f.WriteString(b.String())
+	_, err = f.Write(b.Bytes())
 	ce := f.Close()
 	if err == nil {
 		err = ce

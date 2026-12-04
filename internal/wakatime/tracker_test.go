@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/ini.v1"
 )
 
 func TestDisabled(t *testing.T) {
@@ -113,7 +115,7 @@ func TestPrivacyConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(data)
-	if strings.Contains(s, "other") || !strings.Contains(s, ".*generated.*") || !strings.Contains(s, "hide_file_names = true") || !strings.Contains(s, "https://example.invalid") {
+	if strings.Contains(s, "other") || !strings.Contains(s, ".*generated.*") || !strings.Contains(s, "hide_file_names") || !strings.Contains(s, "https://example.invalid") {
 		t.Fatal("privacy settings or credential isolation lost")
 	}
 	if err = os.WriteFile(filepath.Join(home, ".wakatime"), []byte("[settings]\napi_key = other"), 0600); err != nil {
@@ -139,15 +141,36 @@ func TestSelectionCannotFillSaveQueue(t *testing.T) {
 	t.Fatal("lost save")
 }
 
-func TestRejectAmbiguousPrivacySettings(t *testing.T) {
+func TestImportedPrivacySettingsFailClosed(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("WAKATIME_HOME", home)
-	for _, line := range []string{"  api_key = other", "  exclude = .*private.*", "\texclude: .*private.*", "\"exclude\" = .*private.*"} {
-		if err := os.WriteFile(filepath.Join(home, ".wakatime.cfg"), []byte("[settings]\nhide_file_names = true\n"+line), 0600); err != nil {
-			t.Fatal(err)
-		}
+	for _, src := range []string{"[Settings]\nImport_Cfg = privacy.cfg", "settings.import_cfg = elsewhere.cfg"} {
+		os.WriteFile(filepath.Join(home, ".wakatime.cfg"), []byte(src), 0600)
 		if _, err := privacyConfig(home, filepath.Join(home, "a")); err == nil {
-			t.Fatalf("accepted %q", line)
+			t.Fatal("ignored import")
 		}
+	}
+}
+func TestWindowsExcludesRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("WAKATIME_HOME", home)
+	raw := []byte("[Settings]\r\n api_key = other\r\nexclude =\r\n    ^C:\\\\private.*\r\n    ^D:\\\\generated.*\r\n")
+	src, err := ini.LoadSources(cliINI, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(home, ".wakatime.cfg"), raw, 0600)
+	p, err := privacyConfig(home, filepath.Join(home, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ini.LoadSources(cliINI, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.Section("settings")
+	v := s.Key("exclude").String()
+	if v != src.Section("Settings").Key("exclude").String() || !strings.Contains(v, "generated") || s.HasKey("api_key") {
+		t.Fatal("lost regex or copied credential")
 	}
 }
