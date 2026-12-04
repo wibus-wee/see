@@ -1,0 +1,26 @@
+package wakatime
+
+var digests = map[string]string{
+	"wakatime-cli-android-arm.zip":   "66cf32bae0fbf257920a4e1a9c401a9fc5d51c196b6b362af69e45396ac7d49c",
+	"wakatime-cli-android-arm64.zip": "3cca23d51e0595e8731885a2e4add155a9a689ad20b8d1bdc232ba6d261f8f69",
+	"wakatime-cli-darwin-amd64.zip":  "af2a8610d5d6c04445628db8ba150b950c0e985b9eb629ebc6d13f7480af969a",
+	"wakatime-cli-darwin-arm64.zip":  "8e51ccfc04e63537f58fb3657ad774d3d808888ac64a4cd61175701854c19779",
+	"wakatime-cli-freebsd-386.zip":   "4fcef158ac06aad75d607e8f2edf85fb81940e49ce552d032ab3c5d84f22d05a",
+	"wakatime-cli-freebsd-amd64.zip": "be1e18a805c087f27379fb393f9c1369bcfd14250aeeb8a33efce1e4f3cda16c",
+	"wakatime-cli-freebsd-arm.zip":   "f200ceefaba2f2b186937c96730a300d6b819868c05e67d07fe94325b94a156e",
+	"wakatime-cli-linux-386.zip":     "f24e48e8143e00f7e6c499bf3298b5428bee5406a93d979e85372040f4489913",
+	"wakatime-cli-linux-amd64.zip":   "a9845bb801197e53d11e6b09ba5f24e8d2acf55a9f495a82c64385ea3fa2a96e",
+	"wakatime-cli-linux-arm.zip":     "495fa188cd33b3c0e8e4c82520bca7389837af3d525ab44654f1676bad973d63",
+	"wakatime-cli-linux-arm64.zip":   "fbe0001da9bf8f92f7e23086d0c0ab2d0fcc0109d8698db34fef284d836f377d",
+	"wakatime-cli-linux-riscv64.zip": "b7d4132be81bc2871fb384fe4817b3b4c65d64c52f41fb24df441b7f2c274cfc",
+	"wakatime-cli-netbsd-386.zip":    "c5de789631d513bc3593a858e7fcb4a16b1e1e4655cf3b0ab4d051fe03c5d782",
+	"wakatime-cli-netbsd-amd64.zip":  "eb33b2b7989bd64b91f38dcb8cfa2d7d2a78a4651c040d12e2ecce4e59bd0920",
+	"wakatime-cli-netbsd-arm.zip":    "89e14119b6885d1cda63d9bd48bae29a5fa7456879740dbe71749af9639a1956",
+	"wakatime-cli-openbsd-386.zip":   "65a880de805e928216f606490aa43468a4af682047a2091278ffc5217c46a690",
+	"wakatime-cli-openbsd-amd64.zip": "5a511d61fb09c5e0e9a156512d1ab5a1b67077f81cae71ad7c90f0c3cd55f20a",
+	"wakatime-cli-openbsd-arm.zip":   "508e47cbcb9463582d83a976fec63ed87988d2ea714f0504c339901ae9dcb35f",
+	"wakatime-cli-openbsd-arm64.zip": "17150fc9a85209ea7785f7837b7b6110c0b11defa039dd73b5a5d3afb9837f3e",
+	"wakatime-cli-windows-386.zip":   "cbec228f754c6aec43a1937c6ef4504e294545d0d5d3563caac4448529bcccf6",
+	"wakatime-cli-windows-amd64.zip": "018ea0172c2f40dca9097c5195af326c96ba849ec43aae78110b31034c6eba1b",
+	"wakatime-cli-windows-arm64.zip": "3ce1346c93ea2e5c1fc48a97f6320b690c48865876a27035a88faffd8307f9ef",
+}
