@@ -278,6 +278,7 @@ func (a *App) goToChange(dir int) {
 			v.state.SetSelectedLines(editor.DiffLineRange{}, false)
 		}
 		v.state.GoToHunk(nextHunk(i, inside, n, dir))
+		a.recordActiveTab(a.focus)
 		return
 	}
 	d := a.docs[a.focus.active]
@@ -304,6 +305,7 @@ func (a *App) goToChange(dir int) {
 		i = j
 	}
 	st.GoTo(editor.Pos{Line: min(hunks[nextHunk(i, inside, len(hunks), dir)].NewStart, d.buf.LineCount()-1)})
+	a.recordSourceOpen(d)
 }
 
 // nextHunk is the hunk to go to from hunk i: i + 1 for a next change, i

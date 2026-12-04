@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
 	"see/internal/prreview"
 	"strings"
 )
@@ -66,7 +67,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 	for _, f := range files[start:end] {
 		lang := editor.LanguageFor(f.path)
 		folded := "\x00fold:" + f.path
-		ui.Column(c.Key(f.path)).FillWidth().Border(1, colors(c).Hairline).Children(func() {
+		a.activityRegion(ui.Column(c.Key(f.path)), a.reviewActivityPath(v, f.path), true).FillWidth().Border(1, colors(c).Hairline).Children(func() {
 			ui.Row(c).FillWidth().Background(colors(c).Toolbar).AlignItems(ui.Center).Padding(9, 12).Gap(8).Children(func() {
 				disclosure := "▾"
 				if v.expanded[folded] {

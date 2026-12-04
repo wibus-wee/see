@@ -216,6 +216,7 @@ func (a *App) prNavigation(c *ui.Context, v *pullRequestReview, width float32, c
 							}
 							v.selected = item.path
 							v.jump = item.path
+							a.recordWakaTime(a.reviewActivityPath(v, item.path), true, false)
 							if compact {
 								v.showNavigation = false
 							}

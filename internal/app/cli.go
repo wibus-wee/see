@@ -34,7 +34,7 @@ func (a *App) openCLIPath(path string) {
 	root := filepath.Dir(path)
 	a.openWorkspace(root)
 	if a.root == root {
-		a.openFile(path, nil)
+		a.recordSourceOpen(a.openFile(path, nil))
 	}
 }
 
@@ -43,6 +43,6 @@ func (a *App) openCLIPath(path string) {
 func (a *App) revealCLIPath(path string) {
 	a.showWelcome = false
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-		a.openFile(path, nil)
+		a.recordSourceOpen(a.openFile(path, nil))
 	}
 }

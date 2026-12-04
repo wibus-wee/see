@@ -471,6 +471,7 @@ func (a *App) reopenClosedTab() {
 	}
 	if g.has(key) {
 		a.activateIn(g, key)
+		a.recordActiveTab(g)
 		return
 	}
 	if e.markdown {
@@ -480,7 +481,7 @@ func (a *App) reopenClosedTab() {
 		}
 		return
 	}
-	a.openIn(g, e.path, goTo{pos: e.pos})
+	a.recordSourceOpen(a.openIn(g, e.path, goTo{pos: e.pos}))
 	if e.scrollY > 0 {
 		if st := g.eds[e.path]; st != nil {
 			st.SetScrollY(e.scrollY)

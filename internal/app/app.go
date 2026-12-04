@@ -286,6 +286,7 @@ type dirState struct {
 // doc is an open document, one per path, shared by the groups showing
 // it: its buffer and how loading it went.
 type doc struct {
+	activityOnLoad  bool
 	path, uri, name string
 	untitled        bool
 	cache           *draftCache
@@ -1566,6 +1567,8 @@ func (a *App) finishDocLoading(d *doc) {
 
 // loaded takes a document's file as read.
 func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, err error) {
+	requested := d.activityOnLoad
+	d.activityOnLoad = false
 	a.finishDocLoading(d)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && d.buf != nil {
@@ -1623,6 +1626,9 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 		a.showLoaded(g, d)
 	}
 	a.finishPendingPreview(d)
+	if requested {
+		a.recordSourceOpen(d)
+	}
 }
 
 // snapEquals reports whether a snapshot holds text, a chunk at a time,
@@ -1731,6 +1737,7 @@ func (a *App) here() (nav.Entry, bool) {
 func (a *App) userOpen(path string) {
 	a.cancelNav()
 	d := a.openFile(path, nil)
+	a.recordSourceOpen(d)
 	if d != nil {
 		d.previewOpened, d.focusOnLoad = false, false
 	}
@@ -1768,6 +1775,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			a.userActivateIn(g, path)
 		} else {
 			a.activateIn(g, path)
+			a.recordSourceOpen(a.docs[path])
 		}
 		a.focusImage = ""
 		return
@@ -1777,7 +1785,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			if focusEditor {
 				a.userOpen(path)
 			} else {
-				a.openIn(other, path, goTo{})
+				a.recordSourceOpen(a.openIn(other, path, goTo{}))
 			}
 			a.focusImage = ""
 			return
@@ -1808,6 +1816,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	}
 	path = d.path
 	if d.loading && d.buf == nil && g.has(outgoing) {
+		a.recordSourceOpen(d)
 		g.pendingPreview = &previewTransition{doc: d, outgoing: outgoing, replaced: old, replaceable: replaceable, focusSeq: g.focusSeq, focusEditor: focusEditor}
 		if !focusEditor {
 			d.previewOpened = true
@@ -1826,6 +1835,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	}
 	g.preview = path
 	a.activateIn(g, path)
+	a.recordSourceOpen(d)
 	a.showLoaded(g, d)
 	if focusEditor {
 		if st := g.eds[path]; st != nil {
@@ -1859,8 +1869,10 @@ func (a *App) userActivateIn(g *group, path string) {
 	if path == g.active && g == a.focus {
 		return
 	}
+
 	a.cancelNav()
 	a.activateIn(g, path)
+	a.recordActiveTab(g)
 	a.focusImage = ""
 	if isImagePath(path) {
 		a.focusImage = path
@@ -1878,7 +1890,7 @@ func (a *App) goBack() {
 	}
 	if to, ok := a.hist.GoBack(cur); ok {
 		a.cancelNav()
-		a.openFile(to.Path, &editor.Pos{Line: to.Line, Col: to.ByteColumn})
+		a.recordSourceOpen(a.openFile(to.Path, &editor.Pos{Line: to.Line, Col: to.ByteColumn}))
 	}
 }
 
@@ -1890,7 +1902,7 @@ func (a *App) goForward() {
 	}
 	if to, ok := a.hist.GoForward(cur); ok {
 		a.cancelNav()
-		a.openFile(to.Path, &editor.Pos{Line: to.Line, Col: to.ByteColumn})
+		a.recordSourceOpen(a.openFile(to.Path, &editor.Pos{Line: to.Line, Col: to.ByteColumn}))
 	}
 }
 
@@ -2094,7 +2106,7 @@ func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
 	a.choices = nil
 	a.hist.Push(from)
 	pos := t.pos
-	a.openIn(g, t.path, goTo{lsp: &pos, enc: enc})
+	a.recordSourceOpen(a.openIn(g, t.path, goTo{lsp: &pos, enc: enc}))
 }
 
 // trust records that the user trusts the workspace to run language servers in.

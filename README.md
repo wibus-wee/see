@@ -118,6 +118,8 @@ In **Settings → General**, paste your [WakaTime API key](https://wakatime.com/
 
 In trusted workspaces, reading and editing source count as coding; saving a changed file marks a write. Reading a file diff counts as code reviewing. Activity on the same file and in the same category is limited to one heartbeat every two minutes, except for writes. An idle window sends no periodic heartbeats.
 
+See honors exclusion and name-hiding rules in the user’s `[settings]` section of `.wakatime.cfg`. To avoid using the wrong account or destination, it skips files under project-level `.wakatime` configurations and does not report when the user configuration uses `import_cfg`.
+
 ### Markdown preview
 
 For a Markdown file, use the preview button in the editor bar or **Cmd+Shift+V** to open a preview tab, and drag that tab to an editor edge to read it beside the source. The preview uses the current buffer, so unsaved edits show up in it.

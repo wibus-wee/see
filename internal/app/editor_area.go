@@ -273,7 +273,7 @@ func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
 		if s != sideNone {
 			target = a.splitBeside(g, s)
 		}
-		a.openIn(target, v.path, goTo{})
+		a.recordSourceOpen(a.openIn(target, v.path, goTo{}))
 		return
 	}
 	a.moveTab(v.from, v.path, g, s, at)
@@ -324,6 +324,7 @@ func (a *App) groupContent(c *ui.Context, g *group) {
 			// as the revision comparison's.
 			ui.Column(c).Fill().Children(func() {
 				view := editor.DiffView(c, v.state).Grow(1).FillWidth()
+				a.diffActivity(view, v.state, a.tabFile(g, g.active))
 				if a.focusGroupTarget == g {
 					view.Focus()
 				}
@@ -335,6 +336,7 @@ func (a *App) groupContent(c *ui.Context, g *group) {
 			return
 		}
 		view := editor.DiffView(c, v.state).Grow(1).FillWidth()
+		a.diffActivity(view, v.state, a.tabFile(g, g.active))
 		if a.focusGroupTarget == g {
 			view.Focus()
 		}
@@ -580,7 +582,20 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 			}
 		}
 		origin := ui.Point{X: bounds.X, Y: bounds.Y}
+		var activity *editorActivity
+		if a.activityEnabled() && !d.untitled {
+			activity = ui.Local(ed, "source-activity", func() editorActivity { return editorActivity{} })
+			if activity.changed(st) {
+				a.recordWakaTime(d.path, false, false)
+			}
+		}
 		st.OnInput = func(ev ui.InputEvent) bool {
+			if activity != nil {
+				activity.before(st, ev)
+				if ev.Kind == ui.InputScroll && ev.DX != 0 && !ev.Momentum {
+					a.recordWakaTime(d.path, false, false)
+				}
+			}
 			if g.colorPreview != nil && (ev.Kind == ui.InputScroll || ev.Kind == ui.InputZoom) {
 				g.dismissColorPreview()
 			}

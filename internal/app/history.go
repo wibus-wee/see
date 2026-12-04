@@ -43,6 +43,7 @@ type gitHistory struct {
 
 // commitView is a commit's details, in a tab or under the log.
 type commitView struct {
+	root         string
 	commit       git.Commit
 	details      git.CommitDetails
 	message      git.Message
@@ -549,6 +550,7 @@ func (a *App) loadCommitViewWhen(v *commitView, valid func() bool) {
 			if valid != nil && !valid() {
 				return
 			}
+			v.root = root
 			v.loading, v.details, v.message, v.files = false, d, msg, files
 			v.filesLoaded = err == nil
 			if err != nil {
@@ -573,6 +575,7 @@ func (a *App) loadCommitFilesView(v *commitView) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
+			v.root = root
 			v.files, v.filesLoaded, v.filesLoading = files, true, false
 		})
 	}()
@@ -584,6 +587,7 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 	key := commitFileTab(hash, f.Path)
 	if g.has(key) && g.diffs[key] != nil {
 		a.activateIn(g, key)
+		a.recordActiveTab(g)
 		return
 	}
 	a.git.diffSeq++
@@ -623,6 +627,7 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 			}
 			g.addTab(key, at)
 			a.activateIn(g, key)
+			a.recordActiveTab(g)
 		})
 	}()
 }

@@ -132,6 +132,7 @@ func (a *App) openMarkdownTab(g *group) {
 		g.addTab(key, at)
 	}
 	a.activateIn(g, key)
+	a.recordSourceOpen(a.docs[path])
 	a.showLoaded(g, a.docs[path])
 }
 
@@ -168,7 +169,7 @@ func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
 	if a.focusGroupTarget == nil && scroll.FocusWithin() && a.focus != g {
 		a.observeFocusedGroup(g)
 	}
-	scroll.Children(func() {
+	a.activityRegion(scroll, d.path, false).Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(32, 40, 64, 40).Children(func() {
 			markdown.View(c, d.markdownText, d.markdownOptions).FillWidth().MaxWidth(850)
 		})

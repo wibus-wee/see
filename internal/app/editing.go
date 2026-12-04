@@ -417,6 +417,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						if claimed {
 							finishStandalonePathWrite(a, d, path)
 						}
+						a.recordWakaTime(path, false, true)
 						old := d.path
 						removeDraft(d)
 						delete(a.docs, old)
@@ -562,6 +563,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDoc(d, overwrite) }})
 		return false
 	}
+	a.recordWakaTime(d.path, false, true)
 	d.seq++ // an older asynchronous read must not replace the saved text
 	a.finishDocLoading(d)
 	d.buf.MarkSaved()
