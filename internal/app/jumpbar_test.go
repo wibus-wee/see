@@ -267,6 +267,36 @@ func TestJumpBarImmediateFilterWithNilEditorThemeAndDiagnostics(t *testing.T) {
 	}
 }
 
+func TestJumpBarOutsideDismissPreservesSearchFocus(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
+	h.a.lsp = serverOf(h.a.root, client)
+	defer h.a.lsp.StopWait(time.Second)
+	d := h.open("a.go")
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
+	docItems := jumpShortcut(t, "Show Document Items")
+	h.tt.Key(docItems.shortcutMods, docItems.shortcutKey)
+	filterLabel := commandLabel("files.filter")
+	if err := h.tt.Click(filterLabel); err != nil {
+		t.Fatalf("click file filter: %v", err)
+	}
+	if h.a.focus.jumpSymbols {
+		t.Fatal("clicking the file filter left the picker open")
+	}
+	if !h.tt.Focused(filterLabel) {
+		t.Fatal("outside click did not leave focus on the file filter")
+	}
+	original := d.buf.String()
+	h.tt.Type("focus")
+	if h.a.filter.query != "focus" {
+		t.Fatalf("file filter query = %q, want focus", h.a.filter.query)
+	}
+	if d.buf.String() != original {
+		t.Fatal("typing after outside dismissal changed the document")
+	}
+}
+
 func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	const fillerCount = 381
 	names := make([]string, 0, fillerCount+5)

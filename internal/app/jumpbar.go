@@ -274,7 +274,7 @@ func (a *App) jumpSymbolPickerCrumb(c *ui.Context, g *group, key any, label stri
 		popoverRoom := jumpSymbolPopoverRoom(viewport, anchor.Bounds())
 		popover := ui.Popover(c, anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(c, g, popoverRoom) })
 		if popover.Dismissed() {
-			a.closeJumpSymbolPicker(g, true)
+			a.closeJumpSymbolPicker(g, false)
 		}
 	}
 }
@@ -389,7 +389,8 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group, maxHeight float32) {
 		g.jumpSymbolList.ScrollIntoView(selected)
 		g.jumpSymbolListSelection = g.jumpSymbolSelection
 	}
-	ui.Column(c).Width(460).MaxHeight(maxHeight).Padding(8).Gap(6).Children(func() {
+	picker := ui.Column(c).Width(460).MaxHeight(maxHeight).Padding(8).Gap(6)
+	picker.Children(func() {
 		ui.Row(c).FillWidth().Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
 			ui.Text(c, filepath.Base(a.outline.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
@@ -431,4 +432,7 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group, maxHeight float32) {
 			})
 		})
 	})
+	if picker.Shortcut(0, ui.KeyEscape) {
+		a.closeJumpSymbolPicker(g, true)
+	}
 }
