@@ -26,6 +26,7 @@ type gitWorkingCopy struct {
 	err                                            string
 	loading                                        bool
 	pending                                        bool
+	read                                           bool
 	busy                                           bool
 	merging                                        bool
 	closed                                         bool
@@ -385,6 +386,7 @@ func (a *App) updateGitWorkingCopy(root string, state git.State, err error, coun
 	}
 	workingCopy.refreshSeq++
 	workingCopy.loading = false
+	workingCopy.read = true
 	workingCopy.changes, workingCopy.merging = state.Changes, state.Merging
 	workingCopy.err = ""
 	if err != nil {
@@ -396,6 +398,24 @@ func (a *App) updateGitWorkingCopy(root string, state git.State, err error, coun
 		workingCopy.counts = [2]map[string]git.FileStat{state.Staged, state.Unstaged}
 	}
 	workingCopy.pruneSelection()
+}
+
+// refreshUnreadGitWorkingCopies reads the groups discovery has not read
+// yet. Selection refreshes only its own repository; this is how the first
+// scan still populates the repositories beside it without rereading them
+// on every later selection.
+func (a *App) refreshUnreadGitWorkingCopies() {
+	if !a.showsRepositoryChanges() {
+		return
+	}
+	for _, root := range a.workingCopyRoots() {
+		if sameDirectory(root, a.git.root) {
+			continue
+		}
+		if workingCopy := a.workingCopyAt(root); workingCopy != nil && !workingCopy.read {
+			a.refreshGitWorkingCopy(root)
+		}
+	}
 }
 
 func (a *App) refreshGitWorkingCopies() {
@@ -430,6 +450,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 				return
 			}
 			workingCopy.loading = false
+			workingCopy.read = true
 			a.noteGitDirs(state.Root, state)
 			workingCopy.changes, workingCopy.merging = state.Changes, state.Merging
 			workingCopy.err = ""

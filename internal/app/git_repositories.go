@@ -281,7 +281,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.history = gitHistory{all: history.all, seq: history.seq + 1, list: history.list, stale: true}
 	a.reconcileGitWorkingCopies()
 	if root != "" {
-		a.refreshGit()
+		a.refreshSelectedGit()
 	}
 }
 
