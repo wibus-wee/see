@@ -2,7 +2,7 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
-## Unreleased
+## 0.3.16
 
 ### Added
 
@@ -10,15 +10,22 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 - Opt in to time tracking for coding and code review from Settings → WakaTime. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208)
 - List the selected repository's Git worktrees under **Worktrees** on the Repositories page, with each checkout's branch, detached commit, lock, and missing state; open one in a window of its own, copy its path, reveal the folder, or remove it while keeping its branch. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#197](https://github.com/wibus-wee/see/pull/197)
 - Show each worktree's changes in **Working Copy → Changes** beside the repository's own, folded until opened, with its own staging, commit and discard, instead of opening the worktree as another project. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#197](https://github.com/wibus-wee/see/pull/197)
-- Offer to initialize a Git repository from **Working Copy** when the opened folder is not one yet.
+- Offer to initialize a Git repository from **Working Copy** when the opened folder is not one yet. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#216](https://github.com/wibus-wee/see/pull/216)
+- Use SourceKit-LSP for Swift code navigation and diagnostics. — by [@wibus-wee](https://github.com/wibus-wee) in [#212](https://github.com/wibus-wee/see/pull/212)
+- Open a searchable current-file symbol picker from the Jump Bar with Ctrl+6. — by Wibus Wu
+- Browse the Outline as a collapsible symbol tree, with an optional Group by Type mode that nests Go methods under their receiver type. — by Wibus Wu
+- Ring when an agent finishes in a terminal: a toast and alert sound while the window is focused, or an audible notification when it is not. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#193](https://github.com/wibus-wee/see/pull/193)
 
 ### Changed
 
-- Browse Settings by category in the sidebar, with separate panes for Code Intelligence and Beta Features. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208)
+- Browse Settings by category in the sidebar, with separate panes for Code Intelligence and Beta Features; panes use material sections, interactive previews, and navigation motion. — by [@wibus-wee](https://github.com/wibus-wee) in [#208](https://github.com/wibus-wee/see/pull/208) and [#215](https://github.com/wibus-wee/see/pull/215)
+- Give success, note, and failure toasts a consistent glass-pill look with type badges across all windows. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#214](https://github.com/wibus-wee/see/pull/214)
 
 ### Fixed
 
 - Apply mouse-wheel and trackpad scroll settings and the option to dim unfocused panes in the tabbed terminal. — by [@wibus-wee](https://github.com/wibus-wee) in [#206](https://github.com/wibus-wee/see/pull/206)
+- Keep terminal bells visible as in-app toasts when the window is focused, even with desktop notifications off. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#193](https://github.com/wibus-wee/see/pull/193)
+- Fit toolbar controls in narrow windows. — by Wibus Wu
 
 ## 0.3.15
 
