@@ -1,0 +1,103 @@
+package app
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"see/locales"
+)
+
+// The Git navigator's folds narrow by one step per level: Changes holds
+// each checkout, a checkout holds its sections, and a section holds its
+// files. A regression here once left a checkout wider than the Changes
+// head that folds it.
+func TestGitFoldRowsNestInsideTheirParents(t *testing.T) {
+	h, root, linked := worktreeChangesHarness(t)
+	worktree := filepath.Base(linked) + " topic"
+	if err := h.tt.Click(worktree); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+
+	button := func(name string) ui.AccessInfo {
+		t.Helper()
+		info, ok := h.tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("no button named %q among %v", name, h.tt.AccessAll())
+		}
+		return info
+	}
+	changes := button(locales.MsgChanges())
+	checkout := button(h.a.gitRepositoryLabel(root))
+	second := button(worktree)
+	section := button(locales.MsgUnstagedChanges())
+
+	if changes.Bounds.X != gitFoldInset(0) {
+		t.Errorf("Changes starts at %v, want %v", changes.Bounds.X, gitFoldInset(0))
+	}
+	if checkout.Bounds.X != gitFoldInset(1) || second.Bounds.X != gitFoldInset(1) {
+		t.Errorf("checkouts start at %v and %v, want %v", checkout.Bounds.X, second.Bounds.X, gitFoldInset(1))
+	}
+	if section.Bounds.X != gitFoldInset(2) {
+		t.Errorf("a checkout's section starts at %v, want %v", section.Bounds.X, gitFoldInset(2))
+	}
+	if !(changes.Bounds.X < checkout.Bounds.X && checkout.Bounds.X < section.Bounds.X) {
+		t.Fatalf("folds do not nest: Changes %v, checkout %v, section %v",
+			changes.Bounds.X, checkout.Bounds.X, section.Bounds.X)
+	}
+
+	// A head's actions stand on the head's own line, inside its row: the
+	// strip they share, not rows of their own.
+	rowRight := checkout.Bounds.X + checkout.Bounds.W
+	for _, name := range []string{locales.MsgStageAllChanges(), locales.MsgDiscardAllChanges()} {
+		action := button(name)
+		if abs(center(action)-center(section)) > 0.5 {
+			t.Errorf("%q stands at %v, off the section's line %v", name, center(action), center(section))
+		}
+		if action.Bounds.X < section.Bounds.X || action.Bounds.X+action.Bounds.W > rowRight {
+			t.Errorf("%q stands outside its section's row: action %v, row %v..%v", name, action.Bounds, section.Bounds.X, rowRight)
+		}
+	}
+}
+
+// Without checkouts to group, sections still step in from Changes and
+// their files step in from them.
+func TestGitChangesFilesStepInFromTheirSection(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	writeFile(t, root, "a.txt", "changed\n")
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.navigator = navGit
+	h.a.git.historyClosed = true
+	h.tt.Frame()
+
+	for _, want := range []struct {
+		name string
+		x    float32
+	}{
+		{locales.MsgChanges(), gitFoldInset(0)},
+		{locales.MsgUnstagedChanges(), gitFoldInset(1)},
+	} {
+		info, ok := h.tt.AccessByRole(ui.RoleButton, want.name)
+		if !ok {
+			t.Fatalf("no button named %q among %v", want.name, h.tt.AccessAll())
+		}
+		if info.Bounds.X != want.x {
+			t.Errorf("%q starts at %v, want %v", want.name, info.Bounds.X, want.x)
+		}
+	}
+	file, ok := h.tt.AccessByRole(ui.RoleButton, "Unstaged diff: a.txt")
+	if !ok {
+		t.Fatalf("no changed file row among %v", h.tt.AccessAll())
+	}
+	section, _ := h.tt.AccessByRole(ui.RoleButton, locales.MsgUnstagedChanges())
+	if file.Bounds.X <= section.Bounds.X {
+		t.Errorf("a file starts at %v, not inside its section at %v", file.Bounds.X, section.Bounds.X)
+	}
+}
+
+func center(info ui.AccessInfo) float32 {
+	return info.Bounds.Y + info.Bounds.H/2
+}

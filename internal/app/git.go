@@ -1210,7 +1210,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 				ui.Column(c).FillWidth().Children(func() {
 					if !a.git.changesClosed {
 						if a.git.stashing {
-							a.stashBar(c)
+							a.stashBar(c, 0)
 						}
 						if a.git.branchDiffMode == compareBaseMode {
 							if conflicts > 0 {
@@ -1227,13 +1227,13 @@ func (a *App) gitNavigator(c *ui.Context) {
 									Padding(gitSidebarEmptyInset, gitSidebarTextInset).SingleLine().Ellipsis("…").MinWidth(0)
 							}
 							if conflicts > 0 {
-								a.gitSection(c, "git-section:conflicted", gitConflictText("gitConflictedFiles"), conflicts, &a.git.conflictedClosed, nil)
+								a.gitSection(c, "git-section:conflicted", gitConflictText("gitConflictedFiles"), conflicts, &a.git.conflictedClosed, 1, nil)
 								if !a.git.conflictedClosed {
-									a.gitChangeRows(c, a.git.root, nil, a.git.changes, gitChangeTreeSection{conflicted: true})
+									a.gitChangeRows(c, a.git.root, nil, a.git.changes, gitChangeTreeSection{conflicted: true}, gitChangesInset)
 								}
 							}
 							if staged > 0 {
-								a.gitSection(c, "git-section:staged", locales.MsgStagedChanges(), staged, &a.git.stagedClosed, func() {
+								a.gitSection(c, "git-section:staged", locales.MsgStagedChanges(), staged, &a.git.stagedClosed, 1, func() {
 									a.gitSectionActions(c, a.git.root, nil, a.git.changes, true, a.git.busy)
 								})
 							}
@@ -1241,7 +1241,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 								a.gitRows(c, true)
 							}
 							if unstaged > 0 {
-								a.gitSection(c, "git-section:unstaged", locales.MsgUnstagedChanges(), unstaged, &a.git.unstagedClosed, func() {
+								a.gitSection(c, "git-section:unstaged", locales.MsgUnstagedChanges(), unstaged, &a.git.unstagedClosed, 1, func() {
 									a.gitSectionActions(c, a.git.root, nil, a.git.changes, false, a.git.busy)
 								})
 							}
@@ -1250,7 +1250,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 							}
 						}
 					}
-					a.stashRows(c)
+					a.stashRows(c, 1)
 				})
 			})
 			if !a.git.changesClosed && a.git.branchDiffMode == uncommittedMode &&
@@ -1294,7 +1294,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 // gitRows lists the staged or unstaged changes as a tree of files and
 // folders, folders first and each level in name order.
 func (a *App) gitRows(c *ui.Context, staged bool) {
-	a.gitChangeRows(c, a.git.root, nil, a.git.changes, gitChangeTreeSection{staged: staged})
+	a.gitChangeRows(c, a.git.root, nil, a.git.changes, gitChangeTreeSection{staged: staged}, gitChangesInset)
 }
 
 // gitChangeTreeSection is the section of changes a tree shows: staged,
@@ -1320,29 +1320,29 @@ func (s gitChangeTreeSection) includes(ch git.Change) bool {
 	return gitChangeInSection(ch, s.staged)
 }
 
-func (a *App) gitChangeRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection) {
+func (a *App) gitChangeRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection, rowInset float32) {
 	if a.git.changesFlat {
-		a.gitChangeListRows(c, root, workingCopy, changes, section)
+		a.gitChangeListRows(c, root, workingCopy, changes, section, rowInset)
 		return
 	}
-	a.gitChangeTreeRows(c, root, workingCopy, changes, section)
+	a.gitChangeTreeRows(c, root, workingCopy, changes, section, rowInset)
 }
 
-func (a *App) gitChangeListRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection) {
+func (a *App) gitChangeListRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection, rowInset float32) {
 	for _, change := range changes {
 		if !section.includes(change) {
 			continue
 		}
 		name := filepath.Base(change.Path)
 		if section.conflicted {
-			a.gitConflictRowIn(c, root, workingCopy, change, 0, name, true)
+			a.gitConflictRowIn(c, root, workingCopy, change, rowInset, 0, name, true)
 		} else {
-			a.gitRowIn(c, root, workingCopy, change, section.staged, 0, name, true)
+			a.gitRowIn(c, root, workingCopy, change, section.staged, rowInset, 0, name, true)
 		}
 	}
 }
 
-func (a *App) gitChangeTreeRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection) {
+func (a *App) gitChangeTreeRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, changes []git.Change, section gitChangeTreeSection, rowInset float32) {
 	folded := a.git.foldedChanges
 	if workingCopy != nil {
 		folded = workingCopy.foldedChanges
@@ -1365,9 +1365,9 @@ func (a *App) gitChangeTreeRows(c *ui.Context, root string, workingCopy *gitWork
 	}, func(node *pathTreeNode[git.Change], depth int) {
 		if node.leaf {
 			if section.conflicted {
-				a.gitConflictRowIn(c, root, workingCopy, node.item, depth, node.name, false)
+				a.gitConflictRowIn(c, root, workingCopy, node.item, rowInset, depth, node.name, false)
 			} else {
-				a.gitRowIn(c, root, workingCopy, node.item, section.staged, depth, node.name, false)
+				a.gitRowIn(c, root, workingCopy, node.item, section.staged, rowInset, depth, node.name, false)
 			}
 			return
 		}
@@ -1385,7 +1385,7 @@ func (a *App) gitChangeTreeRows(c *ui.Context, root string, workingCopy *gitWork
 				}
 			}
 		}
-		a.gitFolderRow(c, "git-folder:"+foldedKey, node.name, node.path, depth, closed, busy, discard, func() {
+		a.gitFolderRow(c, "git-folder:"+foldedKey, node.name, node.path, rowInset, depth, closed, busy, discard, func() {
 			a.toggleGitChangeFolder(workingCopy, foldedKey)
 		})
 	})
@@ -1406,9 +1406,9 @@ func (a *App) toggleGitChangeFolder(workingCopy *gitWorkingCopy, key string) {
 	}
 }
 
-func (a *App) gitFolderRow(c *ui.Context, key, name, path string, depth int, closed, busy bool, discard, toggle func()) {
+func (a *App) gitFolderRow(c *ui.Context, key, name, path string, rowInset float32, depth int, closed, busy bool, discard, toggle func()) {
 	row := ui.Row(c.Key(key)).FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(gitChangesInset, depth)).
+		PaddingStart(treeInset(rowInset, depth)).
 		Gap(4).Radius(4).AlignItems(ui.Center)
 	if row.Hovered() {
 		row.Background(colors(c).Pill)
@@ -1448,8 +1448,8 @@ func gitFileNameAndPath(c *ui.Context, path, oldPath string, fontSize float32) {
 	})
 }
 
-func (a *App) gitSection(c *ui.Context, key, name string, count int, closed *bool, actions func()) {
-	a.gitDisclosureRow(c, key, name, count, closed, actions, gitSidebarRowHeight, gitSectionInset, sidebarInset, false)
+func (a *App) gitSection(c *ui.Context, key, name string, count int, closed *bool, level int, actions func()) {
+	a.gitFoldRow(c.Key(key), gitFoldRowOptions{level: level, title: name, count: count, closed: *closed, actions: actions, toggle: func() { *closed = !*closed }})
 }
 
 // gitChangesViewButton switches the changes between a tree of folders
@@ -1493,7 +1493,7 @@ func (a *App) gitSectionActions(c *ui.Context, root string, workingCopy *gitWork
 	}
 }
 
-func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, staged bool, depth int, name string, showPath bool) {
+func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, staged bool, rowInset float32, depth int, name string, showPath bool) {
 	label, action := locales.MsgUnstaged(), locales.MsgStage()
 	if staged {
 		label, action = locales.MsgStaged(), locales.MsgUnstage()
@@ -1506,7 +1506,7 @@ func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, 
 	changeKey := gitChangeKey(staged, ch.Path)
 	tabKey := a.gitChangeTabKey(root, ch, staged)
 	container := ui.Row(c.Key(fmt.Sprintf("%t:%s", staged, ch.Path))).FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(gitChangesInset, depth)).Gap(2).Radius(4).AlignItems(ui.Center)
+		PaddingStart(treeInset(rowInset, depth)).Gap(2).Radius(4).AlignItems(ui.Center)
 	hovered := container.Hovered()
 	if selected[changeKey] {
 		container.Background(colors(c).SelectedRow)

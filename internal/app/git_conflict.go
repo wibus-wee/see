@@ -39,12 +39,12 @@ func (a *App) gitConflictTabKey(root, path string) string {
 	return conflictTab(path)
 }
 
-func (a *App) gitConflictRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, depth int, name string, showPath bool) {
+func (a *App) gitConflictRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
 	label := fmt.Sprintf(gitConflictText("gitResolveFile"), ch.Path)
 	tabKey := a.gitConflictTabKey(root, ch.Path)
 	row := ui.ButtonBase(c.Key(tabKey)).Label(label).
 		FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(gitChangesInset, depth)).Radius(4)
+		PaddingStart(treeInset(rowInset, depth)).Radius(4)
 	if a.focus.active == tabKey {
 		row.Background(colors(c).SelectedRow)
 	} else if row.Hovered() {

@@ -28,7 +28,7 @@ func (a *App) endStash() {
 
 // stashBar is the message field directly under Changes while stashing,
 // with Stash and Cancel at its end.
-func (a *App) stashBar(c *ui.Context) {
+func (a *App) stashBar(c *ui.Context, level int) {
 	can := !a.git.busy && len(a.git.changes) > 0
 	stash := func() {
 		if !can {
@@ -40,7 +40,7 @@ func (a *App) stashBar(c *ui.Context) {
 			a.endStash()
 		})
 	}
-	ui.Row(c).Shrink(0).FillWidth().Padding(gitSidebarEmptyInset, sidebarInset).Children(func() {
+	ui.Row(c).Shrink(0).FillWidth().Padding(gitSidebarEmptyInset, sidebarInset, gitSidebarEmptyInset, gitFoldInset(level)).Children(func() {
 		ui.Row(c).FillWidth().Height(gitSidebarComposerHeight).Radius(4).Background(colors(c).Pill).Padding(0, 3, 0, gitSidebarTextOffset).Gap(2).AlignItems(ui.Center).Children(func() {
 			in := ui.TextInput(c.Key("git-stash-message"), &a.git.stashMessage).Placeholder(locales.MsgStashMessageOptional()).Label(locales.MsgStashMessage()).
 				FontSize(gitSidebarRowLabelSize).Grow(1).Background(ui.Transparent).BorderWidth(0).Padding(0).AutoFocus()
@@ -68,23 +68,23 @@ func (a *App) stashBar(c *ui.Context) {
 
 // stashRows are the stashes under the changes, as Xcode's Stashed
 // Changes: newest first, each opening its changes as a commit does.
-func (a *App) stashRows(c *ui.Context) {
+func (a *App) stashRows(c *ui.Context, level int) {
 	if len(a.git.stashes) == 0 {
 		return
 	}
-	a.gitCompactSectionHeader(c, locales.MsgStashedChanges(), len(a.git.stashes), &a.git.stashesClosed, func() {})
+	a.gitCompactSectionHeader(c, locales.MsgStashedChanges(), len(a.git.stashes), &a.git.stashesClosed, level, func() {})
 	if a.git.stashesClosed {
 		return
 	}
 	now := time.Now()
 	for _, s := range a.git.stashes {
-		a.stashRow(c, s, now)
+		a.stashRow(c, s, now, level)
 	}
 }
 
-func (a *App) stashRow(c *ui.Context, s git.Stash, now time.Time) {
+func (a *App) stashRow(c *ui.Context, s git.Stash, now time.Time, level int) {
 	row := ui.Row(c.Key("stash:"+s.EntryKey())).FillWidth().Height(gitSidebarRowHeight).
-		Padding(0, sidebarInset+gitSidebarTreeIndent).Radius(4).AlignItems(ui.Center)
+		Padding(0, gitFoldInset(level-1)+gitSidebarTreeIndent).Radius(4).AlignItems(ui.Center)
 	hovered := row.Hovered()
 	if a.focus.active == commitTab(s.Hash) {
 		row.Background(colors(c).SelectedRow)

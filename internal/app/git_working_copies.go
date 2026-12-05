@@ -165,7 +165,7 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 					for _, root := range a.workingCopyRoots() {
 						workingCopy := a.workingCopyAt(root)
 						if workingCopy != nil {
-							a.gitWorkingCopyGroup(c, root, workingCopy)
+							a.gitWorkingCopyGroup(c, root, workingCopy, 1)
 						}
 					}
 				})
@@ -198,7 +198,7 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 	}
 }
 
-func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWorkingCopy) {
+func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWorkingCopy, level int) {
 	staged, unstaged := 0, 0
 	for _, change := range workingCopy.changes {
 		if gitChangeInSection(change, true) {
@@ -224,7 +224,7 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 		icon = icWorktree
 	}
 	ui.Column(c.Key("changes-repository:" + root)).FillWidth().Children(func() {
-		repoDisclosure(c.Key("repository-header"), 0, label, icon, workingCopy.closed, func() {
+		a.repoDisclosure(c.Key("repository-header"), level, label, icon, workingCopy.closed, func() {
 			workingCopy.closed = !workingCopy.closed
 		}, func() {
 			busy := workingCopy.busy || root == a.git.root && a.git.busy
@@ -256,48 +256,49 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 				conflicts++
 			}
 		}
-		a.gitWorkingCopyCommitBar(c, root, workingCopy, staged, conflicts > 0)
+		a.gitWorkingCopyCommitBar(c, root, workingCopy, staged, conflicts > 0, level)
 		if workingCopy.err != "" {
-			ui.Text(c, workingCopy.err).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset)
+			ui.Text(c, workingCopy.err).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset, 0, gitFoldInset(level))
 		}
 		if root == a.git.root && a.git.stashing {
-			a.stashBar(c)
+			a.stashBar(c, level)
 		}
 		if workingCopy.loading && len(workingCopy.changes) == 0 {
-			ui.Row(c).Height(gitSidebarRowHeight).Padding(0, sidebarInset+gitSidebarTreeIndent).Gap(5).Children(func() {
+			ui.Row(c).Height(gitSidebarRowHeight).Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent).Gap(5).Children(func() {
 				ui.Spinner(c).FontSize(10)
 				ui.Text(c, locales.GitRefreshingChanges()).FontSize(gitSidebarRowLabelSize).TextColor(colors(c).Muted)
 			})
 		}
 		if len(workingCopy.changes) == 0 && !workingCopy.loading && workingCopy.err == "" {
 			ui.Text(c, locales.MsgNoChanges()).FontSize(gitSidebarRowLabelSize).TextColor(colors(c).Muted).
-				Padding(gitSidebarEmptyInset, sidebarInset+gitSidebarTreeIndent).SingleLine().Ellipsis("…").MinWidth(0)
+				Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent).SingleLine().Ellipsis("…").MinWidth(0)
 		}
 		busy := workingCopy.busy || root == a.git.root && a.git.busy
+		rowInset := gitFoldRowInset(level + 1)
 		if conflicts > 0 {
-			a.gitSection(c, "git-section:"+root+":conflicted", gitConflictText("gitConflictedFiles"), conflicts, &workingCopy.conflictedClosed, nil)
+			a.gitSection(c, "git-section:"+root+":conflicted", gitConflictText("gitConflictedFiles"), conflicts, &workingCopy.conflictedClosed, level+1, nil)
 			if !workingCopy.conflictedClosed {
-				a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{conflicted: true})
+				a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{conflicted: true}, rowInset)
 			}
 		}
 		if staged > 0 {
-			a.gitSection(c, "git-section:"+root+":staged", locales.MsgStagedChanges(), staged, &workingCopy.stagedClosed, func() {
+			a.gitSection(c, "git-section:"+root+":staged", locales.MsgStagedChanges(), staged, &workingCopy.stagedClosed, level+1, func() {
 				a.gitSectionActions(c, root, workingCopy, workingCopy.changes, true, busy)
 			})
 			if !workingCopy.stagedClosed {
-				a.gitWorkingCopyRows(c, root, workingCopy, true)
+				a.gitWorkingCopyRows(c, root, workingCopy, true, rowInset)
 			}
 		}
 		if unstaged > 0 {
-			a.gitSection(c, "git-section:"+root+":unstaged", locales.MsgUnstagedChanges(), unstaged, &workingCopy.unstagedClosed, func() {
+			a.gitSection(c, "git-section:"+root+":unstaged", locales.MsgUnstagedChanges(), unstaged, &workingCopy.unstagedClosed, level+1, func() {
 				a.gitSectionActions(c, root, workingCopy, workingCopy.changes, false, busy)
 			})
 			if !workingCopy.unstagedClosed {
-				a.gitWorkingCopyRows(c, root, workingCopy, false)
+				a.gitWorkingCopyRows(c, root, workingCopy, false, rowInset)
 			}
 		}
 		if root == a.git.root {
-			a.stashRows(c)
+			a.stashRows(c, level+1)
 		}
 	})
 }
@@ -316,11 +317,11 @@ func (a *App) gitWorktreeAt(root string) (git.Worktree, bool) {
 	return git.Worktree{}, false
 }
 
-func (a *App) gitWorkingCopyRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged bool) {
-	a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged})
+func (a *App) gitWorkingCopyRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged bool, rowInset float32) {
+	a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged}, rowInset)
 }
 
-func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged int, conflicted bool) {
+func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
 	if conflicted {
 		return
 	}
@@ -340,7 +341,7 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 		tip = gitConflictText("gitCommitMerge")
 	}
 	ui.Column(c).Shrink(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Padding(0, sidebarInset).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Padding(0, sidebarInset, 0, gitFoldInset(level)).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Radius(gitSidebarRowHeight/2).Background(c.Theme().Surface).
 				Padding(0, 3, 0, gitSidebarTreeIndent+gitSidebarTextOffset).Gap(4).AlignItems(ui.Center).Children(func() {
 				in := ui.TextInput(c.Key("git-commit-message:"+root), &workingCopy.message).Placeholder(placeholder).Label(locales.MsgCommitMessage()).

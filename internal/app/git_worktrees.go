@@ -84,7 +84,7 @@ func (a *App) syncGitWorktrees() {
 // page: the repository's own checkout and the ones git worktree add made.
 func (a *App) gitWorktreesNavigator(c *ui.Context) {
 	v := &a.git.repositoryView
-	repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icWorktree, v.worktreesClosed,
+	a.repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icWorktree, v.worktreesClosed,
 		func() { v.worktreesClosed = !v.worktreesClosed }, func() {
 			if glyphButton(c, icRefresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).Clicked() {
 				a.markGitWorktreesStale()
@@ -98,14 +98,14 @@ func (a *App) gitWorktreesNavigator(c *ui.Context) {
 	w := &a.git.worktrees
 	switch {
 	case w.err != "":
-		ui.Text(c, w.err).FontSize(11).TextColor(colors(c).Err).Padding(2, 17+2*12).SingleLine().Ellipsis("…")
+		ui.Text(c, w.err).FontSize(11).TextColor(colors(c).Err).Padding(2, gitLeafInset(1)).SingleLine().Ellipsis("…")
 	case w.loading && len(w.list) == 0:
-		ui.Row(c).Height(gitSidebarRowHeight).Padding(2, 17+2*12).Gap(5).Children(func() {
+		ui.Row(c).Height(gitSidebarRowHeight).Padding(2, gitLeafInset(1)).Gap(5).Children(func() {
 			ui.Spinner(c).FontSize(10)
 			ui.Text(c, locales.GitScanningWorktrees()).FontSize(11).TextColor(colors(c).Muted)
 		})
 	case len(w.list) == 0:
-		repoEmpty(c.Key("no-worktrees"), 2, locales.GitNoWorktrees())
+		repoEmpty(c.Key("no-worktrees"), 1, locales.GitNoWorktrees())
 	default:
 		for _, worktree := range w.list {
 			a.gitWorktreeRow(c, worktree)
@@ -129,7 +129,7 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 	}
 	row := ui.ButtonBase(c.Key("worktree:"+worktree.Path)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).
 		AlignItems(ui.Center).Label(label).Tooltip(worktree.Path).Gap(5).Radius(5).
-		Padding(0, 6, 0, 17+2*12).KeepFocus()
+		Padding(0, sidebarInset+6, 0, gitLeafInset(1)).KeepFocus()
 	switch {
 	case current:
 		row.Description(locales.GitCurrentBranch(branch))

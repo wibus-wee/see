@@ -199,63 +199,93 @@ func (a *App) gitHistoryHeader(c *ui.Context) {
 // VS Code's views': an arrow and its title, which a click folds and
 // unfolds, a count when not negative, and actions at its end.
 func (a *App) gitSectionHeader(c *ui.Context, title string, count int, closed *bool, actions func()) {
-	a.gitSectionHeaderStyle(c, title, count, closed, actions, true)
+	a.gitFoldRow(c.Key(title), gitFoldRowOptions{
+		level: 0, title: title, count: count, closed: *closed, main: true, actions: actions,
+		toggle: func() {
+			*closed = !*closed
+			if closed == &a.git.historyClosed && !*closed {
+				a.syncHistory()
+			}
+		},
+	})
 }
 
-func (a *App) gitCompactSectionHeader(c *ui.Context, title string, count int, closed *bool, actions func()) {
-	a.gitSectionHeaderStyle(c, title, count, closed, actions, false)
+// gitCompactSectionHeader is a section head inside a view's own header:
+// one level in, and softer than the view's title.
+func (a *App) gitCompactSectionHeader(c *ui.Context, title string, count int, closed *bool, level int, actions func()) {
+	a.gitFoldRow(c.Key(title), gitFoldRowOptions{
+		level: level, title: title, count: count, closed: *closed, actions: actions,
+		toggle: func() { *closed = !*closed },
+	})
 }
 
-func (a *App) gitSectionHeaderStyle(c *ui.Context, title string, count int, closed *bool, actions func(), main bool) {
-	height, inset := float32(gitSidebarGroupHeaderHeight), float32(sidebarInset+gitSidebarTreeIndent)
-	if main {
-		height, inset = float32(gitSidebarMainHeaderHeight), float32(sidebarInset)
+// gitFoldRowOptions is one foldable head of the Git navigator.
+type gitFoldRowOptions struct {
+	level   int // nesting depth; each level folds inside the last
+	title   string
+	count   int // negative hides the count
+	closed  bool
+	toggle  func()
+	main    bool    // a view's own header, over the sections it holds
+	icon    *ui.SVG // a repository's or a section's leading icon
+	actions func()
+}
+
+// gitFoldRow draws a foldable head: its level sets how far in it stands,
+// so the width of its row falls by a step per level and a child folds
+// inside its parent. The whole strip before the actions toggles it, and
+// the row, its actions included, shows one hover, as a source list's
+// rows do.
+func (a *App) gitFoldRow(c *ui.Context, o gitFoldRowOptions) {
+	height := float32(gitSidebarGroupHeaderHeight)
+	if o.main {
+		height = gitSidebarMainHeaderHeight
 	}
-	a.gitDisclosureRow(c, title, title, count, closed, actions, height, inset, inset, main)
-}
-
-// gitDisclosureRow is a foldable section head: the whole width before its
-// actions toggles it, and the row, actions included, shows one hover, as
-// a source list's rows do.
-func (a *App) gitDisclosureRow(c *ui.Context, key, title string, count int, closed *bool, actions func(), height, start, end float32, main bool) {
-	ui.Row(c.Key(key)).Shrink(0).FillWidth().Height(height).PaddingStart(start).PaddingEnd(end).Children(func() {
+	inset := gitFoldInset(o.level)
+	ui.Row(c).Shrink(0).FillWidth().Height(height).PaddingStart(inset).PaddingEnd(sidebarInset).Children(func() {
 		row := ui.Row(c).FillWidth().Height(height).Gap(2).AlignItems(ui.Center).Radius(5)
 		if row.Hovered() {
 			row.Background(colors(c).Pill)
 		}
 		row.Children(func() {
-			// The title starts at the header's inset, as a tree row's does,
-			// and the button grows to the actions so the whole strip folds it.
-			b := ui.ButtonBase(c).Label(title).Expanded(!*closed).Height(height).Grow(1).MinWidth(0).
+			// The title starts inside the row's inset, and the button
+			// grows to the actions so the whole strip folds it.
+			b := ui.ButtonBase(c).Label(o.title).Expanded(!o.closed).Height(height).Grow(1).MinWidth(0).
 				Padding(0, 4, 0, 0).Radius(5).Gap(gitSidebarColumnGap).AlignItems(ui.Center).Justify(ui.Start).KeepFocus()
-			if count >= 0 {
-				// The badge is drawn inside the button, whose label hides its
-				// text from assistive technology; the count is its description.
-				b.Description(fmt.Sprint(count))
+			if o.count >= 0 {
+				// The badge is drawn inside the button, whose label hides
+				// its text from assistive technology; the count is its
+				// description.
+				b.Description(fmt.Sprint(o.count))
 			}
 			b.OnClick(func() {
-				*closed = !*closed
-				if closed == &a.git.historyClosed && !*closed {
-					a.syncHistory()
+				if o.toggle != nil {
+					o.toggle()
 				}
 			})
 			turn := float32(90)
-			if *closed {
+			if o.closed {
 				turn = 0
 			}
 			b.Children(func() {
 				ui.Box(c).Size(gitSidebarIconColumn, 12).Shrink(0).Center().Children(func() {
 					symbolIcon(c, icChevron, 9, colors(c).Dim).Rotate(turn)
 				})
-				if main {
-					gitSidebarMainLabel(c, title)
-				} else {
-					gitSidebarGroupLabel(c, title)
+				if o.icon != nil {
+					symbolIcon(c, o.icon, 13, colors(c).Muted)
 				}
-				gitSidebarCount(c, count)
+				switch {
+				case o.main:
+					gitSidebarMainLabel(c, o.title)
+				case o.level <= 1:
+					gitSidebarRepositoryLabel(c, o.title)
+				default:
+					gitSidebarGroupLabel(c, o.title)
+				}
+				gitSidebarCount(c, o.count)
 			})
-			if actions != nil {
-				actions()
+			if o.actions != nil {
+				o.actions()
 			}
 		})
 	})
