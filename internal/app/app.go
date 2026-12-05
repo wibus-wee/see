@@ -1164,7 +1164,7 @@ func (a *App) refreshDir(dir string) {
 // refreshAll reads every loaded directory and open document again, for
 // when watching is not possible.
 func (a *App) refreshAll() {
-	a.refreshGit()
+	a.refreshGitForUser()
 	a.invalidateHover()
 	for dir := range a.dirs {
 		a.refreshDir(dir)

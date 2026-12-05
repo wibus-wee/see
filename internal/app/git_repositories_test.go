@@ -42,7 +42,6 @@ func TestGitRepositoriesNavigator(t *testing.T) {
 	gitRun(t, root, "update-ref", "refs/remotes/origin/release/next", "HEAD")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.git.autoFetch = false
 	for _, label := range []string{locales.MsgGitNavigator(), locales.GitRepositories()} {
 		if err := h.tt.Click(label); err != nil {
 			t.Fatal(err)
@@ -83,7 +82,6 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 	gitRun(t, root, "update-ref", "refs/remotes/origin/topic", "HEAD")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.git.autoFetch = false
 	for _, label := range []string{locales.MsgGitNavigator(), locales.GitRepositories()} {
 		if err := h.tt.Click(label); err != nil {
 			t.Fatal(err)

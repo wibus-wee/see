@@ -14,7 +14,6 @@ import (
 func openGitNavigatorWithoutRepository(t *testing.T, root string) *harness {
 	t.Helper()
 	h := newHarness(t, root)
-	h.a.git.autoFetch = false
 	h.a.navigator = navGit
 	h.readGit()
 	if h.a.git.root != "" || h.a.git.err == "" {
@@ -60,7 +59,6 @@ func TestGitInitializesWorkspaceWithAutoDiscover(t *testing.T) {
 	pinGitEnv(t)
 	root := writeTree(t, map[string]string{"a.txt": "a\n"})
 	h := newHarnessWithConfig(t, root, &config.Config{ConfirmClose: true, GitAutoDiscover: true})
-	h.a.git.autoFetch = false
 	h.a.navigator = navGit
 	h.a.scanGitRepositories()
 	h.settle(func() bool { return h.a.git.repositoriesLoaded && !h.a.git.repositoryScanLoading })

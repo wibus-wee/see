@@ -222,7 +222,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		return
 	}
 	if len(evs) > 0 {
-		a.refreshGit()
+		a.scheduleGitRefreshForWorkspaceEvents(root, evs)
 		a.invalidateHover()
 	}
 	dirs := map[string]bool{}

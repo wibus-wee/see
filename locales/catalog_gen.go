@@ -776,6 +776,28 @@ func (msgs Messages) AutoDiscoverGitRepositoriesDescription() string {
 	return Catalog.Format(msgs.locale, "autoDiscoverGitRepositoriesDescription", nil)
 }
 
+// AutoFetchGitRepositories says "Fetch Git remotes automatically"
+// in the language the app shows.
+func AutoFetchGitRepositories() string { return In(i18n.Locale()).AutoFetchGitRepositories() }
+
+// AutoFetchGitRepositories says "Fetch Git remotes automatically"
+// in the language of msgs.
+func (msgs Messages) AutoFetchGitRepositories() string {
+	return Catalog.Format(msgs.locale, "autoFetchGitRepositories", nil)
+}
+
+// AutoFetchGitRepositoriesDescription says "Check for incoming commits every two minutes in the background."
+// in the language the app shows.
+func AutoFetchGitRepositoriesDescription() string {
+	return In(i18n.Locale()).AutoFetchGitRepositoriesDescription()
+}
+
+// AutoFetchGitRepositoriesDescription says "Check for incoming commits every two minutes in the background."
+// in the language of msgs.
+func (msgs Messages) AutoFetchGitRepositoriesDescription() string {
+	return Catalog.Format(msgs.locale, "autoFetchGitRepositoriesDescription", nil)
+}
+
 // GitScanningRepositories says "Looking for Git repositories…"
 // in the language the app shows.
 func GitScanningRepositories() string { return In(i18n.Locale()).GitScanningRepositories() }

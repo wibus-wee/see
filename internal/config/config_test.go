@@ -276,3 +276,29 @@ func TestFailedSavePreservesPreviousSettingsAndCanRetry(t *testing.T) {
 		t.Fatal("save could not recover after staging failure")
 	}
 }
+
+func TestGitAutoFetchChoicePersists(t *testing.T) {
+	c := Load("")
+	if !c.GitAutoFetchEnabled() {
+		t.Fatal("zero configuration disables auto-fetch")
+	}
+	c.SetGitAutoFetch(false)
+	if c.GitAutoFetchEnabled() {
+		t.Fatal("explicit false still enables auto-fetch")
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	c.SetPath(path)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := Load(path); loaded.GitAutoFetchEnabled() {
+		t.Fatal("explicit false did not persist")
+	}
+	c.SetGitAutoFetch(true)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := Load(path); !loaded.GitAutoFetchEnabled() || loaded.GitAutoFetch == nil {
+		t.Fatalf("explicit true did not persist: %+v", loaded.GitAutoFetch)
+	}
+}

@@ -73,6 +73,8 @@
   "renderDocCommentsDescription": "Format documentation inline; move the caret into a comment to edit its source.",
   "autoDiscoverGitRepositories": "Discover nested Git repositories",
   "autoDiscoverGitRepositoriesDescription": "Search one folder level below the opened folder. Files and Search stay rooted at the opened folder.",
+  "autoFetchGitRepositories": "Fetch Git remotes automatically",
+  "autoFetchGitRepositoriesDescription": "Check for incoming commits every two minutes in the background.",
   "gitScanningRepositories": "Looking for Git repositories…",
   "gitNoRepositoriesFound": "No Git repositories found in this folder.",
   "gitSelectRepositoryToSeeChanges": "Select a repository to see its changes.",

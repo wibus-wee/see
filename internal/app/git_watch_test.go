@@ -1,0 +1,197 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo"
+)
+
+type controlledWatch struct {
+	events chan []mygo.FileEvent
+}
+
+func (w *controlledWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
+	select {
+	case evs := <-w.events:
+		return evs, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (w *controlledWatch) Close() error { return nil }
+
+type controlledWatches struct {
+	mu     sync.Mutex
+	byRoot map[string]*controlledWatch
+}
+
+func (c *controlledWatches) start(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
+	w := &controlledWatch{events: make(chan []mygo.FileEvent, 8)}
+	c.mu.Lock()
+	c.byRoot[canonicalDiskPath(root)] = w
+	c.mu.Unlock()
+	return w, nil
+}
+
+func (c *controlledWatches) at(root string) *controlledWatch {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.byRoot[canonicalDiskPath(root)]
+}
+
+func installControlledWatches(t *testing.T) *controlledWatches {
+	t.Helper()
+	watches := &controlledWatches{byRoot: map[string]*controlledWatch{}}
+	old := watchFiles
+	watchFiles = watches.start
+	t.Cleanup(func() { watchFiles = old })
+	return watches
+}
+
+func TestGitMetadataEventRefreshesRepository(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0
+	})
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+
+	writeFile(t, root, "a.txt", "changed\n")
+	gitRun(t, root, "add", "a.txt")
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "index"}}
+	h.settle(func() bool {
+		return len(h.a.git.changes) == 1 && h.a.git.changes[0].Path == "a.txt" && h.a.git.changes[0].Index == 'M'
+	})
+}
+
+func TestGitMetadataWorktreeEventReloadsWorktrees(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+	h.a.markGitWorktreesStale()
+	h.a.syncGitWorktrees()
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	before := len(h.a.git.worktrees.list)
+
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitRun(t, root, "worktree", "add", "-q", linked, "-b", "linked")
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileCreate, Path: "worktrees/linked", IsDir: true}}
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) == before+1 })
+}
+
+func TestGitWorkingTreeWatchRefreshesOutsideWorktree(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	worktree := filepath.Join(t.TempDir(), "feature")
+	gitRun(t, root, "worktree", "add", "-q", "-b", "feature", worktree)
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
+	h.a.markGitWorktreesStale()
+	h.a.syncGitWorktrees()
+	h.settle(func() bool {
+		return !h.a.git.worktrees.loading && h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil
+	})
+	h.settle(func() bool { return watches.at(worktree) != nil })
+	watch := watches.at(worktree)
+	if watch == nil {
+		t.Fatal("no outside worktree watch")
+	}
+
+	writeFile(t, worktree, "a.txt", "changed\n")
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "a.txt"}}
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(worktree)
+		return workingCopy != nil && len(workingCopy.changes) == 1 && workingCopy.changes[0].Path == "a.txt"
+	})
+}
+
+func TestGitMetadataEventKinds(t *testing.T) {
+	for _, test := range []struct {
+		path                 string
+		shared, worktreeList bool
+	}{
+		{"index", false, false},
+		{"HEAD", false, false},
+		{"refs/heads/main", true, false},
+		{"packed-refs", true, false},
+		{"info/exclude", true, false},
+		{"worktrees", true, true},
+		{"worktrees/feature", true, true},
+	} {
+		if got := gitMetadataSharedEvent(test.path); got != test.shared {
+			t.Errorf("gitMetadataSharedEvent(%q) = %v, want %v", test.path, got, test.shared)
+		}
+		if got := gitMetadataWorktreeListEvent(test.path); got != test.worktreeList {
+			t.Errorf("gitMetadataWorktreeListEvent(%q) = %v, want %v", test.path, got, test.worktreeList)
+		}
+	}
+}
+
+func TestGitMetadataIgnore(t *testing.T) {
+	for _, test := range []struct {
+		path   string
+		dir    bool
+		ignore bool
+	}{
+		{"objects", true, true},
+		{"objects/ab", true, true},
+		{"logs", true, true},
+		{"hooks", true, true},
+		{"refs", true, false},
+		{"refs/heads/main", false, false},
+		{"worktrees", true, false},
+		{"worktrees/feature", true, false},
+		{"worktrees/feature/index", false, true},
+		{"info", true, false},
+		{"info/exclude", false, false},
+		{"info/refs", false, true},
+		{"index", false, false},
+		{"MERGE_HEAD", false, false},
+		{"index.lock", false, true},
+		{"modules", true, true},
+	} {
+		if got := gitMetadataIgnore(test.path, test.dir); got != test.ignore {
+			t.Errorf("gitMetadataIgnore(%q, %v) = %v, want %v", test.path, test.dir, got, test.ignore)
+		}
+	}
+}
+
+func TestGitCheckoutRootForPathChoosesTheContainingCheckout(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	first := filepath.Join(workspaceRoot, "first")
+	second := filepath.Join(workspaceRoot, "second")
+	for _, root := range []string{first, second} {
+		if err := os.Mkdir(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarness(t, workspaceRoot)
+	h.a.cfg.GitAutoDiscover = true
+	h.a.git.repositories = []string{first, second}
+	h.a.git.repositoriesLoaded = true
+	h.a.git.root = first
+
+	if got := h.a.gitCheckoutRootForPath(filepath.Join(second, "a.txt")); !sameDirectory(got, second) {
+		t.Fatalf("checkout for second file = %q, want %q", got, second)
+	}
+	if got := h.a.gitCheckoutRootForPath(filepath.Join(workspaceRoot, "outside.txt")); got != "" {
+		t.Fatalf("checkout outside every repository = %q", got)
+	}
+}

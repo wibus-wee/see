@@ -161,7 +161,7 @@ func (a *App) navigatorBar(c *ui.Context) {
 					}
 					switch a.navigator {
 					case navGit:
-						a.refreshGit()
+						a.refreshGitForUser()
 					case navProblems:
 						a.startProjectDiagnostics()
 					}

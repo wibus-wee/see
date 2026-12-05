@@ -27,6 +27,10 @@ type gitState struct {
 	repositoryScanLoading  bool
 	repositoryScanSeq      uint64
 	workingCopies          map[string]*gitWorkingCopy
+	metadataWatches        map[string]*gitMetadataWatch
+	metadataDirs           map[string]gitMetadataDirs
+	workingTreeWatches     map[string]*gitWorkingTreeWatch
+	refreshTimers          map[string]*time.Timer
 	refreshSeq             uint64
 	scopeSeq               uint64
 	head                   string // HEAD's commit, so committed versions are read again only when it moves
@@ -67,7 +71,6 @@ type gitState struct {
 	remotes       []string
 	web           string // the web page of the repository, or ""
 	syncing       string // what talks to the remote now: Fetching, Pulling, Pushing
-	autoFetch     bool
 	autoFetching  bool
 	lastFetch     time.Time
 	fetchFailures int // background fetches in a row that could not reach a remote
@@ -287,15 +290,21 @@ func (a *App) startGit() {
 	if watchFiles == nil {
 		return
 	}
-	a.git.autoFetch = true
 	if a.gitRepositorySelectionEnabled() {
 		a.scanGitRepositories()
 	} else {
 		a.refreshGit()
 	}
+	a.startGitAutoFetch()
+}
+
+// startGitAutoFetch keeps the remote check itself periodic. Repository
+// status is event-driven; this timer exists only because a remote can
+// change without any local filesystem event.
+func (a *App) startGitAutoFetch() {
 	ctx, gen := a.wsCtx, a.gen
 	go func() {
-		t := time.NewTicker(5 * time.Second)
+		t := time.NewTicker(gitFetchInterval)
 		defer t.Stop()
 		for {
 			select {
@@ -304,10 +313,7 @@ func (a *App) startGit() {
 			case <-t.C:
 				a.post.Post(func() {
 					if a.gen == gen {
-						if a.gitRepositorySelectionEnabled() {
-							a.scanGitRepositories()
-						}
-						a.refreshGit()
+						a.maybeFetchGit(time.Now())
 					}
 				})
 			}
@@ -315,11 +321,41 @@ func (a *App) startGit() {
 	}()
 }
 
+// refreshGitForUser is what opening the Git panel or asking for a full
+// refresh reads: repository membership again where discovery is on, then
+// the status of what it finds.
+func (a *App) refreshGitForUser() {
+	if a.gitRepositorySelectionEnabled() {
+		a.scanGitRepositories()
+		return
+	}
+	a.refreshGit()
+}
+
 func (a *App) refreshGit() {
 	if a.root == "" || a.wsCtx == nil {
 		return
 	}
 	a.refreshGitWorkingCopies()
+	a.refreshSelectedGit()
+}
+
+// refreshGitRepositoryCheckouts reads the selected repository and the
+// worktrees sharing its refs, not unrelated repositories discovery shows
+// beside it.
+func (a *App) refreshGitRepositoryCheckouts() {
+	a.refreshSelectedGit()
+	for _, worktree := range a.git.worktrees.list {
+		if !worktree.Bare && !worktree.Prunable && !sameDirectory(worktree.Path, a.git.root) {
+			a.refreshGitWorkingCopy(worktree.Path)
+		}
+	}
+}
+
+func (a *App) refreshSelectedGit() {
+	if a.root == "" || a.wsCtx == nil {
+		return
+	}
 	root := a.root
 	if a.gitRepositorySelectionEnabled() {
 		if !a.git.repositoriesLoaded {
@@ -331,6 +367,7 @@ func (a *App) refreshGit() {
 			return
 		}
 	}
+	a.cancelScheduledGitRefresh(root)
 	if a.git.loading || a.git.busy && !a.git.autoFetching {
 		a.git.pending = true
 		return
@@ -368,6 +405,7 @@ func (a *App) refreshGit() {
 			}
 			a.git.root, a.git.branch, a.git.changes, a.git.head = s.Root, s.Branch, s.Changes, s.Head
 			a.git.merging = s.Merging
+			a.noteGitDirs(s.Root, s)
 			a.updateGitWorkingCopy(s.Root, s, err, counting)
 			a.git.branchFingerprint = branchFingerprint
 			a.git.stashes = stashes
@@ -405,7 +443,7 @@ func (a *App) refreshGit() {
 			}
 			if a.git.pending {
 				a.git.pending = false
-				a.refreshGit()
+				a.refreshSelectedGit()
 			}
 			a.maybeFetchGit(time.Now())
 			a.refreshBranchDiffs()
@@ -553,10 +591,9 @@ func (a *App) scanGitRepositories() {
 			}
 			if selected != a.git.root {
 				a.selectGitRepository(selected)
-			} else if selected != "" {
+			} else {
 				a.refreshGit()
 			}
-			a.refreshGitWorkingCopies()
 		})
 	}()
 }

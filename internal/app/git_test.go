@@ -1193,8 +1193,8 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	t.Cleanup(h.a.wsCancel)
 	h.a.navigator = navGit
 	h.a.fail("an unacknowledged error")
-	h.a.git.autoFetch = true
-	h.readGit() // the same status refresh used by the periodic poll
+	h.a.cfg.SetGitAutoFetch(true)
+	h.readGit() // the status refresh auto-fetch follows
 	h.clearFeedback()
 	h.settle(func() bool { return !h.a.git.history.loading && !h.a.git.history.stale })
 	if h.a.git.behind != 1 || !h.tt.HasText("↓1") || !h.tt.HasText("incoming work") || !h.tt.HasText("↓") {
@@ -1280,11 +1280,32 @@ func TestExternalGitRefsRefreshHistoryWithoutMovingHead(t *testing.T) {
 	}
 }
 
+func TestGitAutoFetchWithoutRefChangesSkipsStatusRefresh(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
+	bare := t.TempDir()
+	gitRun(t, bare, "init", "-q", "--bare")
+	gitRun(t, root, "remote", "add", "origin", bare)
+	gitRun(t, root, "push", "-qu", "origin", "main")
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.a.cfg.SetGitAutoFetch(true)
+	h.readGit()
+	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
+	before := h.a.git.refreshSeq
+
+	h.a.git.lastFetch = time.Now().Add(-gitFetchInterval)
+	h.a.maybeFetchGit(time.Now())
+	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
+	if h.a.git.refreshSeq != before {
+		t.Fatal("unchanged fetch refreshed repository status")
+	}
+}
+
 func TestGitAutoFetchFailureRetriesAndDiscoversRemotes(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.a.git.autoFetch = true
+	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.lastFetch.IsZero() {
 		t.Fatal("fetched a repository without remotes")
@@ -1327,7 +1348,7 @@ func TestGitAutoFetchStandsDownOffline(t *testing.T) {
 	gitRun(t, root, "remote", "add", "origin", "https://127.0.0.1:1/r.git")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.a.git.autoFetch = true
+	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.offline || h.a.git.fetchFailures != 0 {
 		t.Fatalf("unreachable remote: offline %v, failures %d", h.a.git.offline, h.a.git.fetchFailures)

@@ -72,8 +72,12 @@ type State struct {
 	// Root is the repository's top level; Branch the name HEAD names, or
 	// HEAD's short hash detached. Head is HEAD's commit, "" without one.
 	Root, Branch, Head string
-	Changes            []Change
-	Merging            bool
+	// GitDir is the checkout's metadata directory, and CommonDir the
+	// metadata the repository's worktrees share. They differ in a linked
+	// worktree and are the same in the repository's own checkout.
+	GitDir, CommonDir string
+	Changes           []Change
+	Merging           bool
 	// Upstream is the branch HEAD's tracks, and Ahead and Behind how far
 	// apart they are; "" without one.
 	Upstream      string
@@ -106,11 +110,32 @@ func Read(ctx context.Context, dir string) (root, branch string, changes []Chang
 // deletes besides.
 func Sync(ctx context.Context, dir string, counts bool) (State, error) {
 	var s State
-	out, err := Command(ctx, dir, "rev-parse", "--show-toplevel")
+	out, err := Command(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
+	if err == nil {
+		if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); len(lines) == 3 {
+			s.Root = filepath.Clean(lines[0])
+			s.GitDir = filepath.Clean(lines[1])
+			s.CommonDir = filepath.Clean(lines[2])
+		} else {
+			err = fmt.Errorf("unexpected rev-parse output: %s", strings.TrimSpace(string(out)))
+		}
+	}
 	if err != nil {
+		// Git before --path-format reports the same paths relatively.
+		out, err = Command(ctx, dir, "rev-parse", "--show-toplevel")
+		if err == nil {
+			s.Root = filepath.Clean(strings.TrimSpace(string(out)))
+			if dirs, dirsErr := Command(ctx, s.Root, "rev-parse", "--git-dir", "--git-common-dir"); dirsErr == nil {
+				if lines := strings.Split(strings.TrimSpace(string(dirs)), "\n"); len(lines) == 2 {
+					s.GitDir = absoluteGitPath(s.Root, lines[0])
+					s.CommonDir = absoluteGitPath(s.Root, lines[1])
+				}
+			}
+		}
+	}
+	if s.Root == "" {
 		return s, err
 	}
-	s.Root = filepath.Clean(strings.TrimSpace(string(out)))
 	out, err = Command(ctx, s.Root, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
 	if err != nil {
 		return s, err
@@ -236,6 +261,14 @@ func v1Status(c byte) byte {
 		return ' '
 	}
 	return c
+}
+
+func absoluteGitPath(root, p string) string {
+	p = strings.TrimSpace(p)
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	return filepath.Clean(filepath.Join(root, p))
 }
 
 func shortHash(head string) string {

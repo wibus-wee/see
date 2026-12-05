@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,10 @@ func TestWorktreesListsCheckouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	linkedState, err := Sync(ctx, linked, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved := func(path string) string {
 		t.Helper()
 		if real, err := filepath.EvalSymlinks(path); err == nil {
@@ -34,6 +39,14 @@ func TestWorktreesListsCheckouts(t *testing.T) {
 	}
 	if len(worktrees) != 3 {
 		t.Fatalf("worktrees = %+v", worktrees)
+	}
+	gitdirFile, err := os.ReadFile(filepath.Join(linked, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGitDir := resolved(strings.TrimSpace(strings.TrimPrefix(string(gitdirFile), "gitdir: ")))
+	if linkedState.GitDir != wantGitDir || linkedState.CommonDir != filepath.Join(resolved(root), ".git") {
+		t.Fatalf("linked metadata dirs = %q, %q; want %q, %q", linkedState.GitDir, linkedState.CommonDir, wantGitDir, filepath.Join(resolved(root), ".git"))
 	}
 	main := worktrees[0]
 	if !main.Main || main.Branch != "main" || main.Detached || resolved(main.Path) != resolved(root) {
