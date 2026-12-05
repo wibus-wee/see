@@ -188,7 +188,7 @@ func TestGitCheckoutRootForPathChoosesTheContainingCheckout(t *testing.T) {
 	h.a.git.repositoriesLoaded = true
 	h.a.git.root = first
 
-	if got := h.a.gitCheckoutRootForPath(filepath.Join(second, "a.txt")); !sameDirectory(got, second) {
+	if got := h.a.gitCheckoutRootForPath(filepath.Join(canonicalDiskPath(second), "a.txt")); !sameDirectory(got, second) {
 		t.Fatalf("checkout for second file = %q, want %q", got, second)
 	}
 	if got := h.a.gitCheckoutRootForPath(filepath.Join(workspaceRoot, "outside.txt")); got != "" {
