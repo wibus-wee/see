@@ -69,6 +69,8 @@ func symbolName(icon *ui.SVG) string {
 		return "rectangle.bottomthird.inset.filled"
 	case icHammer:
 		return "hammer"
+	case icBell:
+		return "bell"
 	case icGear:
 		return "gearshape"
 	case icLines:
