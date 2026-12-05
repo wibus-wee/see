@@ -90,8 +90,7 @@ func (a *App) openBookmark(bm nav.Bookmark) {
 
 // bookmarksNavigator is the navigator's pane: a filter and the marks.
 func (a *App) bookmarksNavigator(c *ui.Context) {
-	ui.Column(c).FillWidth().Padding(8, 10).Gap(6).Children(func() {
-		ui.Text(c, bookmarkText("bookmarksTitle")).Bold()
+	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.SearchField(c, &a.bookmarksUI.query).Label(bookmarkText("filterBookmarks")).Placeholder(bookmarkText("filterBookmarks")).FillWidth()
 	})
 	rows := a.filteredBookmarks()

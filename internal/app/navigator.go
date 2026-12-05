@@ -53,12 +53,20 @@ func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 	}
 }
 
+// navigatorContentTop is the space every navigator keeps under the
+// selector bar, so switching views never jumps the content up or down.
+const navigatorContentTop float32 = 8
+
 // navigatorContent draws one navigator without its selector bar. The right
 // sidebar uses the same views after a user moves one there.
 func (a *App) navigatorContent(c *ui.Context, navigator int) {
 	switch navigator {
 	case navGit:
-		a.gitNavigator(c)
+		// Every navigator starts its content the same distance under the
+		// selector bar, so switching views never jumps the content.
+		ui.Column(c).Grow(1).FillWidth().Padding(navigatorContentTop, 0, 0, 0).Children(func() {
+			a.gitNavigator(c)
+		})
 	case navProblems:
 		a.problemsNavigator(c)
 	case navOutline:
@@ -236,7 +244,7 @@ const (
 )
 
 func (a *App) treeHeading(c *ui.Context) {
-	ui.Row(c).FillWidth().Padding(4, 12, 4, sidebarInset+6).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Padding(navigatorContentTop, 12, 4, sidebarInset+6).Gap(6).AlignItems(ui.Center).Children(func() {
 		if a.isCodeWorkspace() || len(a.workspaceFolders) > 1 {
 			symbolIcon(c, icLayers, 15, colors(c).Muted)
 		} else {
@@ -629,7 +637,7 @@ func (a *App) dirError(c *ui.Context, dir string, err error) {
 // the matches by file, found with ripgrep.
 func (a *App) findNavigator(c *ui.Context) {
 	f := &a.find
-	ui.Column(c).FillWidth().Padding(8, 10).Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 			field := ui.SearchField(c, &f.opts.Query).Label(locales.MsgFindInWorkspace()).Grow(1).MinWidth(0).Bind(&f.field)
 			if f.focus {
