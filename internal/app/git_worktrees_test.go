@@ -29,7 +29,7 @@ func worktreeRepo(t *testing.T) (root, linked, detached string) {
 func (h *harness) showRepositories() {
 	h.t.Helper()
 	h.a.navigator = navGit
-	h.a.git.repositoryView.page = 1
+	h.a.git.repositoryView.open = true
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
 	h.tt.Frame()
@@ -57,7 +57,8 @@ func TestGitWorktreesNavigatorListsCheckouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.tt.HasText("linked worktree") {
+	header, _ := h.tt.AccessByRole(ui.RoleButton, locales.GitRepositoryWorktrees())
+	if header.Expanded || h.tt.HasText(h.a.gitRepositoryLabel(root)+" main") {
 		t.Fatal("worktree rows remain after folding their section")
 	}
 }
@@ -82,8 +83,8 @@ func TestGitWorktreeRowShowsItsChanges(t *testing.T) {
 	if opened != "" {
 		t.Fatalf("choosing a worktree opened the project %q", opened)
 	}
-	if h.a.git.repositoryView.page != 0 {
-		t.Fatalf("choosing a worktree did not show the Working Copy page: %d", h.a.git.repositoryView.page)
+	if h.a.git.repositoryView.open {
+		t.Fatal("choosing a worktree left the repository tree open over its changes")
 	}
 	if !h.tt.HasText("Unstaged diff: a.txt") {
 		t.Fatalf("choosing a worktree did not unfold its changes: %q", h.tt.Texts())
@@ -328,7 +329,9 @@ func TestGitWorktreeRemoveSkipsTheMainCheckout(t *testing.T) {
 
 func (a *App) showWorktreesForTest() {
 	a.navigator = navGit
-	a.git.repositoryView.page = 1
+	a.git.repositoryView.open = true
+	// Fold Changes so a checkout's name names only its Worktrees row.
+	a.git.changesClosed = true
 }
 
 // The same relative path changed in two checkouts is two diffs: each tab

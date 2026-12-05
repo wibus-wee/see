@@ -1163,14 +1163,9 @@ func (a *App) gitNavigator(c *ui.Context) {
 		a.gitNavigatorEmpty(c, msg)
 		return
 	}
-	a.gitNavigatorTabs(c)
-	if a.git.repositoryView.page == 1 {
-		a.gitRepositories(c)
-		return
-	}
 	// The checkouts decide whether Changes groups them; they are read
 	// here too, off the UI thread, so a repository with worktrees shows
-	// them without the Repositories page being opened first.
+	// them without the Repositories section being opened first.
 	if a.git.root != "" {
 		a.syncGitWorktrees()
 	}
@@ -1178,6 +1173,13 @@ func (a *App) gitNavigator(c *ui.Context) {
 		a.gitWorkingCopiesNavigator(c)
 		return
 	}
+	history := func() {
+		a.gitHistoryHeader(c)
+		if !a.git.historyClosed {
+			a.historyNavigator(c)
+		}
+	}
+	repositories := func() { a.gitRepositoriesSection(c) }
 	if a.git.root == "" {
 		msg := locales.GitLookingForRepository()
 		switch {
@@ -1188,7 +1190,13 @@ func (a *App) gitNavigator(c *ui.Context) {
 		case a.gitRepositorySelectionEnabled() && len(a.git.repositories) > 0:
 			msg = locales.GitSelectRepositoryToSeeChanges()
 		}
-		a.gitNavigatorEmpty(c, msg)
+		changes := func() {
+			ui.Column(c).Grow(1).FillWidth().Children(func() {
+				a.gitChangesHeader(c)
+				a.gitNavigatorEmpty(c, msg)
+			})
+		}
+		a.layoutGitSections(c, &a.git.split, changes, history, repositories)
 		return
 	}
 	staged, unstaged, conflicts := 0, 0, 0
@@ -1259,34 +1267,59 @@ func (a *App) gitNavigator(c *ui.Context) {
 			}
 		})
 	}
-	history := func() {
-		a.gitHistoryHeader(c)
-		if !a.git.historyClosed {
-			a.historyNavigator(c)
-		}
-	}
 	if conflicts == 0 {
 		a.git.conflictSplit = 0
 	}
+	split := &a.git.split
+	if conflicts > 0 {
+		if a.git.conflictSplit <= 0 {
+			a.git.conflictSplit = max(a.git.split, 62)
+		}
+		split = &a.git.conflictSplit
+	}
+	a.layoutGitSections(c, split, changes, history, repositories)
+}
+
+// layoutGitSections stacks Changes, History and Repositories as folds:
+// the open one shares the navigator's height with Changes, and the
+// closed ones keep their heads at the foot of the section above. The
+// repository tree takes the place of History while it is open, so the
+// two long lists never squeeze each other into a strip.
+func (a *App) layoutGitSections(c *ui.Context, split *float32, changes, history, repositories func()) {
+	v := &a.git.repositoryView
+	if v.open {
+		a.git.historyClosed = true
+	}
+	pane := func(draw func()) {
+		ui.Column(c).Fill().Children(draw)
+	}
+	if !a.git.historyClosed && *split <= 0 {
+		*split = 40
+	}
 	switch {
 	case !a.git.historyClosed:
-		if a.git.split <= 0 {
-			a.git.split = 40
-		}
-		split := &a.git.split
-		if conflicts > 0 {
-			if a.git.conflictSplit <= 0 {
-				a.git.conflictSplit = max(a.git.split, 62)
-			}
-			split = &a.git.conflictSplit
-		}
 		ui.SplitVerticalPercent(c, split,
-			func() { ui.Column(c).Fill().Children(changes) },
-			func() { ui.Column(c).Fill().Children(history) }).Grow(1).FillWidth()
+			func() { pane(changes) },
+			func() {
+				pane(func() {
+					history()
+					a.gitRepositoriesHeader(c)
+				})
+			}).Grow(1).FillWidth()
+	case v.open:
+		ui.SplitVerticalPercent(c, split,
+			func() { pane(changes) },
+			func() {
+				pane(func() {
+					history()
+					repositories()
+				})
+			}).Grow(1).FillWidth()
 	default:
 		ui.Column(c).Grow(1).FillWidth().Children(func() {
 			changes()
 			history()
+			a.gitRepositoriesHeader(c)
 		})
 	}
 }

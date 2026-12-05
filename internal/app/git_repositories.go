@@ -22,7 +22,8 @@ var (
 )
 
 type repositoryNavigator struct {
-	page                                                  int
+	open                                                  bool
+	historyWasOpen                                        bool
 	rootClosed, branchesClosed, tagsClosed, remotesClosed bool
 	worktreesClosed                                       bool
 	closedRemotes                                         map[string]bool
@@ -34,27 +35,37 @@ type gitTagDialog struct {
 	saving                           bool
 }
 
-func (a *App) gitNavigatorTabs(c *ui.Context) {
-	page := &a.git.repositoryView.page
-	ui.Row(c).FillWidth().Shrink(0).Padding(0, sidebarInset, 4, sidebarInset).Children(func() {
-		tabs := ui.TabsBase(c, page, 2)
-		tabs.List.FillWidth().Height(gitSidebarTabsHeight).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			for i, label := range []string{locales.GitRepositoryChanges(), locales.GitRepositories()} {
-				tab := tabs.Tab(i).Height(18).Padding(0, 5).Radius(3).Label(label)
-				active := i == *page
-				textColor := c.Theme().Text
-				if active {
-					textColor = ui.RGB(255, 255, 255)
-					tab.Background(c.Theme().Accent)
+// gitRepositoriesHeader folds the repository tree, as Changes and
+// History fold theirs.
+func (a *App) gitRepositoriesHeader(c *ui.Context) {
+	v := &a.git.repositoryView
+	a.gitFoldRow(c.Key(locales.GitRepositories()), gitFoldRowOptions{
+		level: 0, title: locales.GitRepositories(), count: -1, closed: !v.open, main: true,
+		toggle: func() {
+			v.open = !v.open
+			if v.open {
+				v.historyWasOpen = !a.git.historyClosed
+				a.git.historyClosed = true
+				if a.git.root != "" {
+					a.syncGitWorktrees()
 				}
-				tab.TextColor(textColor)
-				tab.Children(func() {
-					ui.Text(c, label).FontSize(gitSidebarGroupLabelSize).FontWeight(400).TextColor(textColor).
-						SingleLine().Ellipsis("…").MinWidth(0)
-				})
+				return
 			}
-		})
+			if v.historyWasOpen {
+				v.historyWasOpen = false
+				a.git.historyClosed = false
+				a.syncHistory()
+			}
+		},
 	})
+}
+
+func (a *App) gitRepositoriesSection(c *ui.Context) {
+	a.gitRepositoriesHeader(c)
+	if !a.git.repositoryView.open {
+		return
+	}
+	a.gitRepositories(c)
 }
 
 func (a *App) gitRepositories(c *ui.Context) {
@@ -297,7 +308,7 @@ func (a *App) closeGitRepositoryTabs() {
 }
 
 // repoDisclosure is a repository, or a group of its refs, as a head of
-// the Repositories page: one level deeper than its container, so it
+// the Repositories section: one level deeper than its container, so it
 // folds inside it.
 func (a *App) repoDisclosure(c *ui.Context, level int, title string, icon *ui.SVG, closed bool, toggle func(), actions func()) {
 	a.gitFoldRow(c, gitFoldRowOptions{
@@ -438,7 +449,7 @@ func (a *App) gitNavigatorEmpty(c *ui.Context, msg string) {
 
 // gitRepositoryMissing reports whether looking for the workspace's
 // repository finished without finding one. A workspace of several folders
-// offers each folder on the Repositories page instead, so only a
+// offers each folder in the Repositories section instead, so only a
 // single-folder workspace gets the initializing button.
 func (a *App) gitRepositoryMissing() bool {
 	if a.git.root != "" || a.root == "" || a.wsCtx == nil || len(a.workspaceFolders) > 1 {

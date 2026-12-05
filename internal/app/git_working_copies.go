@@ -120,7 +120,7 @@ func (a *App) workingCopyAt(root string) *gitWorkingCopy {
 
 func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 	// The changes list groups the repository's checkouts, so the list is
-	// read here as on the Repositories page.
+	// read here as in the Repositories section.
 	a.syncGitWorktrees()
 	changes := func() {
 		count := 0
@@ -183,19 +183,7 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 			}
 		}
 	}
-	if !a.git.historyClosed {
-		if a.git.split <= 0 {
-			a.git.split = 40
-		}
-		ui.SplitVerticalPercent(c, &a.git.split,
-			func() { ui.Column(c).Fill().Children(changes) },
-			func() { ui.Column(c).Fill().Children(history) }).Grow(1).FillWidth()
-	} else {
-		ui.Column(c).Grow(1).FillWidth().Children(func() {
-			changes()
-			history()
-		})
-	}
+	a.layoutGitSections(c, &a.git.split, changes, history, func() { a.gitRepositoriesSection(c) })
 }
 
 func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWorkingCopy, level int) {

@@ -142,7 +142,7 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 		if current || row.Hovered() {
 			row.Background(c.Theme().Accent.Alpha(0.12))
 		}
-		// Choosing a checkout shows its changes in the Working Copy page
+		// Choosing a checkout shows its changes in the Changes section
 		// rather than opening it as another project: the window keeps its
 		// list of projects, and the worktree's files stay where they are.
 		row.OnClick(func() {
@@ -190,7 +190,7 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 // revealGitWorktreeChanges shows the checkout's changes in the Working
 // Copy page, unfolded, as choosing its row does.
 func (a *App) revealGitWorktreeChanges(root string) {
-	a.git.repositoryView.page = 0
+	a.git.repositoryView.open = false
 	a.git.changesClosed = false
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
 		workingCopy.closed, workingCopy.closedSet = false, true

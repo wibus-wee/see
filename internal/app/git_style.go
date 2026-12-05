@@ -21,7 +21,6 @@ const (
 	gitSidebarMainHeaderHeight  = 28
 	gitSidebarGroupHeaderHeight = 26
 	gitSidebarRowHeight         = 26
-	gitSidebarTabsHeight        = 22
 	gitSidebarMainLabelSize     = 12
 	gitSidebarGroupLabelSize    = 11
 	gitSidebarRowLabelSize      = 12

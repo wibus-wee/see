@@ -135,28 +135,58 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 	h.a.deleteConfirm.actions[1].fn()
 }
 
-func TestGitRepositoriesTabsUseKeyboardAndSelectedState(t *testing.T) {
+func TestGitRepositoriesFoldExpandsUnderChanges(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
 	h := newHarness(t, root)
 	h.readGit()
 	h.a.navigator = navGit
-	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
-	if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); !ok {
-		t.Fatal("Git navigator tabs are not exposed as a tab list")
+
+	if h.a.git.repositoryView.open {
+		t.Fatal("Repositories starts open")
 	}
-	working, ok := h.tt.AccessByRole(ui.RoleTab, locales.GitRepositoryChanges())
-	if !ok || !working.Selected {
-		t.Fatalf("Working Copy is not exposed as the selected tab: %+v (%v)", working, ok)
+	header, ok := h.tt.AccessByRole(ui.RoleButton, locales.GitRepositories())
+	if !ok || header.Expanded {
+		t.Fatalf("Repositories is not a folded button: %+v (%v)", header, ok)
 	}
-	if err := h.tt.Click(locales.GitRepositoryChanges()); err != nil {
+	if err := h.tt.Click(locales.GitRepositories()); err != nil {
 		t.Fatal(err)
 	}
-	h.tt.Key(0, ui.KeyRight)
 	h.tt.Frame()
-	repositories, ok := h.tt.AccessByRole(ui.RoleTab, locales.GitRepositories())
-	if h.a.git.repositoryView.page != 1 || !ok || !repositories.Selected {
-		t.Fatalf("Right did not select Repositories through tab navigation: page %d, tab %+v (%v)", h.a.git.repositoryView.page, repositories, ok)
+	header, _ = h.tt.AccessByRole(ui.RoleButton, locales.GitRepositories())
+	if !h.a.git.repositoryView.open || !header.Expanded {
+		t.Fatalf("clicking Repositories did not unfold it: open %v, header %+v", h.a.git.repositoryView.open, header)
+	}
+	if !h.tt.HasText(locales.GitRepositoryBranches()) {
+		t.Fatalf("the repository tree is missing after unfolding: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.GitRepositories()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.git.repositoryView.open {
+		t.Fatal("clicking Repositories did not fold the repository tree away")
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, locales.GitRepositoryBranches()); ok {
+		t.Fatal("the repository tree remains after folding Repositories")
+	}
+	if h.a.git.historyClosed {
+		t.Fatal("folding Repositories did not bring History back")
+	}
+
+	// Unfolding History folds Repositories, so the two long lists never
+	// squeeze each other into a strip.
+	if err := h.tt.Click(locales.GitRepositories()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgHistory()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.git.repositoryView.open || h.a.git.historyClosed {
+		t.Fatalf("unfolding History did not fold Repositories: repos %v, history closed %v",
+			h.a.git.repositoryView.open, h.a.git.historyClosed)
 	}
 }
 
@@ -183,6 +213,10 @@ func TestChildGitRepositoryDiscoveryIsOptInAndSelectionStaysExplicit(t *testing.
 		}
 		h.tt.Frame()
 	}
+	// Fold Changes so a repository's name names its choice, not its
+	// working copy group above it.
+	h.a.git.changesClosed = true
+	h.tt.Frame()
 	if err := h.tt.Click("frontend"); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +297,7 @@ func TestCodeWorkspaceSelectsEachConfiguredRepositoryWithoutNestedDiscovery(t *t
 	}
 
 	h.a.navigator = navGit
-	h.a.git.repositoryView.page = 1
+	h.a.git.repositoryView.open = true
 	h.tt.Frame()
 	if err := h.tt.Click("Backend"); err != nil {
 		t.Fatalf("select backend repository: %v; text=%q", err, h.tt.Texts())

@@ -177,21 +177,31 @@ func (a *App) gitChangesHeader(c *ui.Context) {
 // the choice of every branch or HEAD's at its end.
 func (a *App) gitHistoryHeader(c *ui.Context) {
 	h := &a.git.history
-	a.gitSectionHeader(c, locales.MsgHistory(), -1, &a.git.historyClosed, func() {
-		if h.loading {
-			ui.Spinner(c).FontSize(10)
-		}
-		tip := locales.MsgShowEveryBranch()
-		if h.all {
-			tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
-		}
-		if glyphToggle(c, icBranches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
-			h.all, h.stale = !h.all, true
-			a.syncHistory()
-		}
-		if glyphButton(c, icGit, locales.MsgShowLog(), locales.MsgShowTheLogInATab(), false, false).Clicked() {
-			a.openGitLog()
-		}
+	a.gitFoldRow(c.Key(locales.MsgHistory()), gitFoldRowOptions{
+		level: 0, title: locales.MsgHistory(), count: -1, closed: a.git.historyClosed, main: true,
+		toggle: func() {
+			a.git.historyClosed = !a.git.historyClosed
+			if !a.git.historyClosed {
+				a.git.repositoryView.open = false
+				a.syncHistory()
+			}
+		},
+		actions: func() {
+			if h.loading {
+				ui.Spinner(c).FontSize(10)
+			}
+			tip := locales.MsgShowEveryBranch()
+			if h.all {
+				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
+			}
+			if glyphToggle(c, icBranches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
+				h.all, h.stale = !h.all, true
+				a.syncHistory()
+			}
+			if glyphButton(c, icGit, locales.MsgShowLog(), locales.MsgShowTheLogInATab(), false, false).Clicked() {
+				a.openGitLog()
+			}
+		},
 	})
 }
 
