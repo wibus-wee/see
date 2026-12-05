@@ -146,6 +146,8 @@ type settingsState struct {
 	motionDir           settingsNavigationDirection
 	jobWasRunning       bool
 	toolFinds           map[string]toolFind
+	loginKnown          bool
+	loginOpen           bool
 }
 
 // toolFind is what looking for one tool told Settings once: its path or
@@ -175,6 +177,19 @@ func (s *settingsState) toolFindFor(id string, find func() (string, error), mana
 	return f
 }
 
+// openAtLogin answers whether See starts at login, cached for the pane
+// visit as the tool lookups are: the answer is a round trip to the login
+// items service, which scrolling would pay for every frame. Setting it
+// through the switch keeps the answer in step, and navigating refreshes
+// it as the tool lookups refresh.
+func (s *settingsState) openAtLogin() bool {
+	if !s.loginKnown {
+		s.loginOpen = mygo.App.OpenAtLogin()
+		s.loginKnown = true
+	}
+	return s.loginOpen
+}
+
 func (s *settingsState) sectionPane() string {
 	pane, _, _ := strings.Cut(s.pane, "/")
 	return pane
@@ -198,6 +213,7 @@ func (a *App) settingsGo(pane string) {
 	}
 	s.fontOpen = false
 	s.toolFinds = nil
+	s.loginKnown = false
 	s.motionDir = a.settingsDirectionFor(s.pane, pane, false)
 	s.back = append(s.back, s.pane)
 	s.forward = nil
@@ -815,14 +831,16 @@ func (a *App) generalPane(c *ui.Context) {
 	card(c,
 		func() {
 			labeled(c, locales.MsgOpenAtLogin(), locales.MsgStartSeeWhenYouLogIn())
-			open := mygo.App.OpenAtLogin()
+			open := s.openAtLogin()
 			if ui.Switch(c, &open).Label(locales.MsgOpenAtLogin()).Changed() {
 				if err := mygo.App.SetOpenAtLogin(open); err != nil {
 					// Put the switch back where the system still is, and say
 					// why the change did not take.
-					open = mygo.App.OpenAtLogin()
+					s.loginKnown = false
+					open = s.openAtLogin()
 					a.fail(locales.MsgCouldNotChangeStartAtLogin() + err.Error())
 				} else {
+					s.loginKnown, s.loginOpen = true, open
 					a.settingsChanged()
 				}
 			}
