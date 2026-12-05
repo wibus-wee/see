@@ -120,11 +120,11 @@ func (a *App) relatedList(c *ui.Context, ch *defChoices, collapsed map[string]bo
 			file.Background(colors(c).Pill)
 		}
 		file.Children(func() {
-			arrow := "▾"
+			turn := float32(90)
 			if collapsed[path] {
-				arrow = "▸"
+				turn = 0
 			}
-			ui.Text(c, arrow).TextColor(colors(c).Muted)
+			symbolIcon(c, icons.Chevron, 9, colors(c).Muted).Rotate(turn)
 			ui.Text(c, filepath.Base(path)).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			ui.Text(c, a.workspacePath(filepath.Dir(path))).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Grow(1).Shrink(1)
 			ui.Text(c, fmt.Sprint(len(visible))).FontSize(11).TextColor(colors(c).Muted)
@@ -464,7 +464,7 @@ func (a *App) referencesView(c *ui.Context) {
 			if clock.Hovered() {
 				clock.Background(pal.Pill)
 			}
-			clock.Children(func() { symbolIcon(c, icClock, 13, pal.Muted) })
+			clock.Children(func() { symbolIcon(c, icons.Clock, 13, pal.Muted) })
 			clock.Menu(func(m *ui.Menu) {
 				if len(rl.runs) == 0 {
 					m.Item(locales.MsgNoRecentLists()).Disabled(true)
@@ -578,5 +578,3 @@ func referenceCount(ch *defChoices, filter string) (n, files int) {
 	}
 	return n, files
 }
-
-var icClock = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`))

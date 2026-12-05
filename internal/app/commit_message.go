@@ -99,7 +99,7 @@ func (a *App) commitMeta(c *ui.Context, v *commitView) {
 	cm, d := v.commit, v.details
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Text(c, cm.Short).FontSize(12).TextColor(colors(c).Muted).Selectable().Tooltip(cm.Hash)
-		if glyphButton(c, icCopy, locales.MsgCopyCommitHash(), locales.MsgCopyCommitHash(), false, false).Clicked() {
+		if glyphButton(c, icons.Copy, locales.MsgCopyCommitHash(), locales.MsgCopyCommitHash(), false, false).Clicked() {
 			c.Services().WriteClipboard(cm.Hash)
 			a.flash(locales.MsgCopied() + cm.Short + ".")
 		}
@@ -109,7 +109,7 @@ func (a *App) commitMeta(c *ui.Context, v *commitView) {
 }
 
 func (a *App) commitOpenInTabButton(c *ui.Context, cm git.Commit) {
-	if glyphButton(c, icOpenInTab, locales.MsgOpenInTab(), locales.MsgOpenInTab(), false, false).Clicked() {
+	if glyphButton(c, icons.OpenInTab, locales.MsgOpenInTab(), locales.MsgOpenInTab(), false, false).Clicked() {
 		a.openCommit(cm)
 	}
 }
@@ -120,7 +120,7 @@ func (a *App) commitHostButton(c *ui.Context, cm git.Commit) {
 		return
 	}
 	label := locales.Catalog.Format(i18n.Locale(), "editorContextOpenOnHost", map[string]any{"host": hostName(a.git.web)})
-	if glyphButton(c, icLink, label, label, false, false).Clicked() {
+	if glyphButton(c, icons.Link, label, label, false, false).Clicked() {
 		c.Services().OpenURL(link)
 	}
 }
@@ -197,7 +197,7 @@ func (a *App) commitSignatureBadge(c *ui.Context, sig git.CommitSignature) {
 	badge := ui.Row(c).Height(18).Padding(0, 6).Radius(4).Gap(4).AlignItems(ui.Center).Shrink(0).
 		Background(colors(c).Pill).Label(label)
 	badge.Children(func() {
-		symbolIcon(c, icKey, 11, colors(c).Muted)
+		symbolIcon(c, icons.Key, 11, colors(c).Muted)
 		ui.Text(c, label).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
 	})
 }

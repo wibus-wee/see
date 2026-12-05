@@ -241,6 +241,6 @@ func (a *App) toast(c *ui.Context, t ui.Toast, maxWidth float32) {
 		if close.Hovered() {
 			close.Background(pal.SelectedRow)
 		}
-		close.Children(func() { symbolIcon(c, icClose, 9, pal.Muted) })
+		close.Children(func() { symbolIcon(c, icons.Close, 9, pal.Muted) })
 	})
 }

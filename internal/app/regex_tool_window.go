@@ -110,7 +110,7 @@ func (a *App) regexToolTitlebar(c *ui.Context, p *regexPlayground, bounds ui.Rec
 		}
 		close := ui.ButtonBase(c.Key("regex-tool-close")).Label(locales.Close()).Tooltip(locales.Close()).Size(28, 26).Shrink(0).KeepFocus().Center().Cursor(ui.CursorPointer)
 		close.Children(func() {
-			ui.Text(c, "×").FontSize(16)
+			symbolIcon(c, icons.Close, 14, colors(c).Text)
 		})
 		if close.Clicked() {
 			a.closeRegexPlayground(p)

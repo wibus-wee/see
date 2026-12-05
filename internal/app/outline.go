@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -258,13 +257,9 @@ func (a *App) outlineNavigator(c *ui.Context) {
 			view.suppressFollow = true
 		}
 	}
-	ui.Column(c).FillWidth().Padding(8, 10).Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
-			if o.shown.path != "" {
-				ui.Text(c, filepath.Base(o.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
-			}
-			ui.Box(c).Grow(1)
+			ui.SearchField(c, &o.query).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).Grow(1).MinWidth(0)
 			if o.loading && len(o.symbols) > 0 {
 				ui.Text(c, outlineText("outlineUpdating")).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
 			} else if len(o.symbols) > 0 {
@@ -272,7 +267,6 @@ func (a *App) outlineNavigator(c *ui.Context) {
 			}
 			a.outlineOptions(c)
 		})
-		ui.SearchField(c, &o.query).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth()
 	})
 	if len(o.symbols) == 0 {
 		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
@@ -300,6 +294,7 @@ func (a *App) outlineNavigator(c *ui.Context) {
 		selected = &view.filteredRow
 	}
 	state.Indent = 14
+	state.Prefix = outlinePrefix(c, 14)
 	state.List.Selected = selected
 	if len(display.roots) == 0 {
 		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
@@ -339,7 +334,7 @@ func (a *App) outlineOptions(c *ui.Context) {
 		button.Background(colors(c).Pill)
 	}
 	button.Children(func() {
-		symbolIcon(c, icEllipsis, 14, colors(c).Muted)
+		symbolIcon(c, icons.Ellipsis, 14, colors(c).Muted)
 	})
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		label := outlineText("outlineGroupByType")

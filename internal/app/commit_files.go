@@ -154,9 +154,9 @@ func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
 					ui.Text(c, fmt.Sprintf("−%d", stat.del)).FontSize(11).TextColor(a.gitStatusColor('D'))
 				}
 				if folded {
-					symbolIcon(c, icChangeDown, 10, colors(c).Muted)
+					symbolIcon(c, icons.ChangeDown, 10, colors(c).Muted)
 				} else {
-					symbolIcon(c, icChangeUp, 10, colors(c).Muted)
+					symbolIcon(c, icons.ChangeUp, 10, colors(c).Muted)
 				}
 			})
 			if folded {

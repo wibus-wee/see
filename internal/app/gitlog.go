@@ -158,7 +158,7 @@ func (a *App) gitLogContent(c *ui.Context, g *group, v *gitLogView) {
 						cl.Background(colors(c).Separator)
 					}
 					cl.OnClick(func() { a.openWholeLog() })
-					cl.Children(func() { symbolIcon(c, icClose, 9, colors(c).Muted) })
+					cl.Children(func() { symbolIcon(c, icons.Close, 9, colors(c).Muted) })
 				})
 			}
 			ui.TextInput(c, &v.query).Label(locales.MsgFilterCommits()).Placeholder(locales.MsgFilterBySubjectAuthorBranchOrHash()).
@@ -184,7 +184,7 @@ func (a *App) gitLogContent(c *ui.Context, g *group, v *gitLogView) {
 			if h.all {
 				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
 			}
-			if glyphToggle(c, icBranches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
+			if glyphToggle(c, icons.Branches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
 				h.all, h.stale = !h.all, true
 				a.syncHistory()
 			}
@@ -194,8 +194,8 @@ func (a *App) gitLogContent(c *ui.Context, g *group, v *gitLogView) {
 			}
 			jump.Children(func() {
 				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icCommitArrow, 12, colors(c).Muted)
-					symbolIcon(c, icChevron, 8, colors(c).Dim)
+					symbolIcon(c, icons.CommitArrow, 12, colors(c).Muted)
+					symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
 				})
 			})
 			jump.Menu(func(m *ui.Menu) {

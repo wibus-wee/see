@@ -70,7 +70,7 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 			sidebarHeader.Background(colors(c).Toolbar).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
 		}
 		sidebarHeader.Children(func() {
-			if a.root != "" && glassToolbarButton(c, icSidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), !a.sidebarOff).Clicked() {
+			if a.root != "" && glassToolbarButton(c, icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), !a.sidebarOff).Clicked() {
 				a.sidebarOff = !a.sidebarOff
 			}
 		})
@@ -78,12 +78,12 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 			BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline).Children(func() {
 			if directToggles {
 				ui.Row(c.Key("history")).Height(32).Radius(16).Padding(0, 3).AlignItems(ui.Center).Shrink(0).Material(glass.Glass{}).Children(func() {
-					back := iconButtonWithState(c, icBack, locales.MsgBack(), locales.MsgBack(), false, len(a.hist.Back) == 0, 13)
+					back := iconButtonWithState(c, icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(a.hist.Back) == 0, 13)
 					if back.Clicked() {
 						a.goBack()
 					}
 					ui.Box(c).Size(1, 16).Background(colors(c).Separator)
-					fwd := iconButtonWithState(c, icForward, locales.MsgForward(), locales.MsgForward(), false, len(a.hist.Forward) == 0, 13)
+					fwd := iconButtonWithState(c, icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(a.hist.Forward) == 0, 13)
 					if fwd.Clicked() {
 						a.goForward()
 					}
@@ -111,25 +111,25 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 			}
 			if allActions {
 				ui.Row(c.Key("splits")).Height(32).Radius(16).Padding(0, 3).AlignItems(ui.Center).Shrink(0).Material(glass.Glass{}).Children(func() {
-					if iconButton(c, icSplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).Clicked() {
+					if iconButton(c, icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).Clicked() {
 						a.splitActive(sideRight)
 					}
-					if iconButton(c, icSplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).Clicked() {
+					if iconButton(c, icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).Clicked() {
 						a.splitActive(sideBottom)
 					}
 				})
 				logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
-				logButton := glassToolbarButton(c.Key("log"), icGit, locales.MsgShowLog(),
+				logButton := glassToolbarButton(c.Key("log"), icons.Git, locales.MsgShowLog(),
 					locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
 				if logButton.Clicked() {
 					a.openGitLog()
 				}
 			}
 			if directToggles {
-				if glassToolbarButton(c.Key("terminal"), icPanel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.term.open).Clicked() {
+				if glassToolbarButton(c.Key("terminal"), icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.term.open).Clicked() {
 					a.toggleTerminal()
 				}
-				inspectorButton := glassToolbarButton(c.Key("inspector"), icInspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen())
+				inspectorButton := glassToolbarButton(c.Key("inspector"), icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen())
 				ui.DragOver[*navigatorDrag](inspectorButton)
 				if drag, ok := ui.Drop[*navigatorDrag](inspectorButton); ok {
 					a.moveNavigatorRight(drag.navigator)
@@ -170,7 +170,7 @@ func (a *App) quickButton(c *ui.Context, showLabel bool) ui.Element {
 	}
 	quick.Children(func() {
 		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icSearch, 15, colors(c).Text)
+			symbolIcon(c, icons.SearchSolid, 15, colors(c).Text)
 			if showLabel {
 				ui.Text(c, locales.MsgOpenQuickly()).FontSize(12).SingleLine().Shrink(1)
 			}
@@ -186,7 +186,7 @@ func (a *App) toolbarMore(c *ui.Context, directToggles, projectIcon bool) {
 	label := toolbarMoreLabel()
 	button := ui.ButtonBase(c.Key("more")).Label(label).Tooltip(label).Size(toolbarButtonWidth, toolbarButtonWidth).
 		Radius(16).Center().Shrink(0).KeepFocus().Material(glass.Glass{Interactive: true})
-	button.Children(func() { symbolIcon(c, icEllipsis, 16, colors(c).Text) })
+	button.Children(func() { symbolIcon(c, icons.Ellipsis, 16, colors(c).Text) })
 	anchor := button.Bounds()
 	if !directToggles {
 		ui.DragOver[*navigatorDrag](button)
@@ -258,12 +258,12 @@ func (a *App) projectTitle(c *ui.Context, iconOnly bool) {
 	}
 	b.Children(func() {
 		if iconOnly {
-			symbolIcon(c, icFolder, 16, colors(c).Text)
+			symbolIcon(c, icons.Folder, 16, colors(c).Text)
 			return
 		}
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.workspaceTitle()).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			symbolIcon(c, icChevron, 9, colors(c).Dim).Shrink(0)
+			symbolIcon(c, icons.Chevron, 9, colors(c).Dim).Shrink(0)
 		})
 	})
 }
@@ -454,7 +454,7 @@ func (a *App) activityView(c *ui.Context) {
 			if stop.Hovered() {
 				stop.Background(colors(c).Pill)
 			}
-			stop.Children(func() { symbolIcon(c, icStop, 10, colors(c).Muted) })
+			stop.Children(func() { symbolIcon(c, icons.Stop, 10, colors(c).Muted) })
 			if stop.Clicked() {
 				a.stopGoTask()
 			}
@@ -475,7 +475,7 @@ func (a *App) activityView(c *ui.Context) {
 				if stop.Hovered() {
 					stop.Background(colors(c).Pill)
 				}
-				stop.Children(func() { symbolIcon(c, icStop, 10, colors(c).Muted) })
+				stop.Children(func() { symbolIcon(c, icons.Stop, 10, colors(c).Muted) })
 				if stop.Clicked() {
 					a.find.cancel()
 				}

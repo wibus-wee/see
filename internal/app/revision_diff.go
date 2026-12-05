@@ -155,7 +155,7 @@ func (a *App) revisionContent(c *ui.Context, g *group, v *gitDiffTab) {
 	r, p := v.revision, colors(c)
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().Height(32).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icClock, 14, c.Theme().Accent)
+			symbolIcon(c, icons.Clock, 14, c.Theme().Accent)
 			ui.Text(c, localHistoryText("revisionTitle")).FontSize(12).Bold()
 			ui.Text(c, "· "+filepath.Base(r.path)).FontSize(12).TextColor(p.Muted).SingleLine().Ellipsis("…").Shrink(1)
 			ui.Box(c).Grow(1)
@@ -205,10 +205,14 @@ func (a *App) revisionContent(c *ui.Context, g *group, v *gitDiffTab) {
 				target = localHistoryText("localHistoryCurrentUnsaved")
 			}
 			ui.Text(c, "→ "+target).FontSize(11).SingleLine()
-			if ui.Button(c, "‹").Label(localHistoryText("revisionOlder")).Tooltip(localHistoryText("revisionOlder")).Disabled(r.selected+1 >= len(r.commits)).Clicked() {
+			older := ui.ButtonBase(c).Label(localHistoryText("revisionOlder")).Tooltip(localHistoryText("revisionOlder")).Size(24, 24).Center().Radius(5).Disabled(r.selected+1 >= len(r.commits))
+			older.Children(func() { symbolIcon(c, icons.Back, 14, colors(c).Muted) })
+			if older.Clicked() {
 				a.selectRevision(v, r.selected+1)
 			}
-			if ui.Button(c, "›").Label(localHistoryText("revisionNewer")).Tooltip(localHistoryText("revisionNewer")).Disabled(r.selected <= 0).Clicked() {
+			newer := ui.ButtonBase(c).Label(localHistoryText("revisionNewer")).Tooltip(localHistoryText("revisionNewer")).Size(24, 24).Center().Radius(5).Disabled(r.selected <= 0)
+			newer.Children(func() { symbolIcon(c, icons.Forward, 14, colors(c).Muted) })
+			if newer.Clicked() {
 				a.selectRevision(v, r.selected-1)
 			}
 			ui.Box(c).Grow(1)

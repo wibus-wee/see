@@ -28,15 +28,6 @@ import (
 	"see/locales"
 )
 
-var (
-	icBell    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16c2-2 2-4 2-7a5 5 0 0 1 10 0c0 3 0 5 2 7H5zm5 3a2 2 0 0 0 4 0"/></svg>`))
-	icGear    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`))
-	icLines   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 6h14M5 10h9M5 14h14M5 18h7"/></svg>`))
-	icFlask   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v6l-6 10a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7 15h10"/></svg>`))
-	icSparkle = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5z"/><path d="M18.5 15c.3 2 1.2 2.9 3.2 3.2-2 .3-2.9 1.2-3.2 3.2-.3-2-1.2-2.9-3.2-3.2 2-.3 2.9-1.2 3.2-3.2z"/></svg>`))
-	icCommand = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zm0 0h6M9 9v6m6-6V6.5A2.5 2.5 0 1 1 17.5 9H15zm0 0v6m0 0v2.5a2.5 2.5 0 1 0 2.5-2.5H15zm0 0H9m0 0v2.5A2.5 2.5 0 1 1 6.5 15H9z"/></svg>`))
-)
-
 type settingsPane struct {
 	id       string
 	title    func() string
@@ -59,26 +50,28 @@ type settingsSection struct {
 	panes []settingsPane
 }
 
-var settingsSections = []settingsSection{
-	{locales.SettingsApplication, []settingsPane{
-		{"general", locales.General, icSidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
-		{"notifications", locales.Notifications, icBell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
-		{"shortcuts", locales.Shortcuts, icCommand, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
-	}},
-	{locales.SettingsWorkspace, []settingsPane{
-		{"editor", locales.Editor, icLines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
-		{"intelligence", locales.CodeIntelligence, icSparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
-		{"search", locales.Search, icSearch, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
-		{"terminal", locales.Terminal, icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
-	}},
-	{locales.SettingsIntegrations, []settingsPane{
-		{"wakatime", func() string { return "WakaTime" }, icClock, ui.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
-	}},
-	{locales.SettingsMaintenance, []settingsPane{
-		{"beta", locales.BetaFeatures, icFlask, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
-		{"advanced", locales.Advanced, icGear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
-		{"about", locales.About, nil, ui.Transparent, "see version about"},
-	}},
+func settingsSections() []settingsSection {
+	return []settingsSection{
+		{locales.SettingsApplication, []settingsPane{
+			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
+			{"shortcuts", locales.Shortcuts, icons.Command, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
+		}},
+		{locales.SettingsWorkspace, []settingsPane{
+			{"editor", locales.Editor, icons.Lines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
+			{"intelligence", locales.CodeIntelligence, icons.Sparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+			{"search", locales.Search, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
+			{"terminal", locales.Terminal, icons.Terminal, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
+		}},
+		{locales.SettingsIntegrations, []settingsPane{
+			{"wakatime", func() string { return "WakaTime" }, icons.Clock, ui.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
+		}},
+		{locales.SettingsMaintenance, []settingsPane{
+			{"beta", locales.BetaFeatures, icons.Flask, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+			{"advanced", locales.Advanced, icons.Gear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
+			{"about", locales.About, nil, ui.Transparent, "see version about"},
+		}},
+	}
 }
 
 // visibleSettings drives both the sidebar and keyboard navigation. Matching a
@@ -89,7 +82,7 @@ func (a *App) visibleSettings(query string) iter.Seq2[string, settingsPane] {
 	// A test may build an App without its settings, as settingsStep's do.
 	hidden := a.cfg != nil && a.cfg.HideDevPane
 	return func(yield func(string, settingsPane) bool) {
-		for _, section := range append(slices.Clone(settingsSections), devSettingsSections(hidden)...) {
+		for _, section := range append(slices.Clone(settingsSections()), devSettingsSections(hidden)...) {
 			title := section.title()
 			for _, p := range section.panes {
 				if p.id == "beta" && len(config.ActiveBetaFeatures()) == 0 {
@@ -578,13 +571,13 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 					a.settingsGo("search")
 				}
 			}).Children(func() { ui.Text(c, title).TextColor(theme.Of(c).Muted) })
-			symbolIcon(c, icForward, 12, theme.Of(c).Muted)
+			symbolIcon(c, icons.Forward, 12, theme.Of(c).Muted)
 			title = locales.MsgWhatIsSearched()
 		}
 		ui.Text(c, title).FontSize(16).Bold().SingleLine().Grow(1).Shrink(1).Ellipsis("…")
-		back := iconButtonWithState(c, icBack, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
+		back := iconButtonWithState(c, icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
 		back.OnClick(s.goBack)
-		fwd := iconButtonWithState(c, icForward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
+		fwd := iconButtonWithState(c, icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
 		fwd.OnClick(func() {
 			s.back = append(s.back, s.pane)
 			target := s.forward[len(s.forward)-1]
@@ -1180,7 +1173,7 @@ func settingHint(c *ui.Context, label, detail string) {
 		info := ui.ButtonBase(c).Size(22, 22).Center().Label(label + ": " + detail).Tooltip(detail)
 		open := ui.Local(info, "open", func() bool { return false })
 		info.OnClick(func() { *open = !*open }).Children(func() {
-			ui.Text(c, "ⓘ").FontSize(13).TextColor(theme.Of(c).Muted)
+			symbolIcon(c, icons.Info, 14, theme.Of(c).Muted)
 		})
 		ui.Popover(c, info, open, func() { ui.Text(c, detail).MaxWidth(240).Padding(8, 10) })
 	})
@@ -1459,7 +1452,7 @@ func (a *App) searchPane(c *ui.Context) {
 		installLabel: locales.MsgInstallRipgrep(), removeLabel: locales.MsgRemoveManagedRipgrep(),
 		hint: search.InstallHint(),
 	}
-	statusCard(c, icSearch, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep", status, func() { a.toolButtons(c, r) })
+	statusCard(c, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep", status, func() { a.toolButtons(c, r) })
 	a.toolNote(c, r)
 	link := ui.ButtonBase(c).Row().FillWidth().Padding(10, 14).Radius(10).Gap(8).AlignItems(ui.Center).Label(locales.MsgWhatIsSearched())
 	fill := theme.Of(c).SettingsCard
@@ -1467,9 +1460,9 @@ func (a *App) searchPane(c *ui.Context) {
 		fill = fill.Mix(theme.Of(c).Text, 0.05)
 	}
 	link.Background(fill).OnClick(func() { a.settingsGo("search/scope") }).Children(func() {
-		iconTile(c, icSearch, ui.RGB(0xdd, 0x32, 0xb5), 20)
+		iconTile(c, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), 20)
 		ui.Text(c, locales.MsgWhatIsSearched()).Grow(1)
-		symbolIcon(c, icForward, 12, theme.Of(c).Muted)
+		symbolIcon(c, icons.Forward, 12, theme.Of(c).Muted)
 	})
 }
 
@@ -1487,7 +1480,7 @@ func (a *App) searchScopePane(c *ui.Context) {
 	heading(c, locales.MsgIgnoredFolders())
 	var rows []func()
 	for _, name := range workspace.IgnoredNames() {
-		rows = append(rows, func() { symbolIcon(c, icFolder, 16, theme.Of(c).Folder); ui.Text(c, name) })
+		rows = append(rows, func() { symbolIcon(c, icons.Folder, 16, theme.Of(c).Folder); ui.Text(c, name) })
 	}
 	card(c, rows...)
 }
@@ -1715,7 +1708,7 @@ func plural(n int) string {
 func (a *App) terminalPane(c *ui.Context) {
 	s := &a.settings
 	a.initFontValues()
-	statusCard(c, icPrompt, ui.RGB(0x2c, 0x2c, 0x2e), shellName(),
+	statusCard(c, icons.Terminal, ui.RGB(0x2c, 0x2c, 0x2e), shellName(),
 		"Terminals run your login shell in the open folder, with Ghostty's emulator.", nil)
 	a.cfg.ExternalTerminal = externalTerminalName(a.cfg.ExternalTerminal)
 	heading(c, locales.MsgExternalTerminal())
@@ -1970,7 +1963,7 @@ func (a *App) externalTerminalPicker(c *ui.Context) {
 		if icon := a.settings.terminalIcons[name]; icon != nil {
 			ui.Image(c, icon).Size(18, 18).Shrink(0)
 		} else {
-			symbolIcon(c, icPrompt, 18, theme.Of(c).Muted).Shrink(0)
+			symbolIcon(c, icons.Terminal, 18, theme.Of(c).Muted).Shrink(0)
 		}
 		display := name
 		if name == "Custom App" && a.cfg.ExternalTerminalPath != "" {
@@ -1980,7 +1973,7 @@ func (a *App) externalTerminalPicker(c *ui.Context) {
 	}
 	sel.Trigger.Label(locales.MsgExternalTerminalApp()).Gap(8).Padding(6, 10).Radius(8).Background(t.Surface).Border(1, t.Border).AlignItems(ui.Center).Children(func() {
 		label(a.cfg.ExternalTerminal)
-		symbolIcon(c, icChevron, 10, theme.Of(c).Muted)
+		symbolIcon(c, icons.Chevron, 10, theme.Of(c).Muted)
 	})
 	sel.Trigger.OnChange(a.settingsChanged)
 	sel.Popup(func(panel ui.Element) {

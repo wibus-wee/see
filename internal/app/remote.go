@@ -16,12 +16,6 @@ import (
 // Fetch, Pull and Push, as Xcode's Source Control menu, and how far the
 // branch is from the one it tracks, as Peek counts incoming commits.
 
-var (
-	icReviewPR = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M6 8v8m12 0V9a3 3 0 0 0-3-3h-3m2.5-2.5L12 6l2.5 2.5"/></svg>`))
-	icPull     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14M6 12l6 6 6-6"/></svg>`))
-	icPush     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V6M6 12l6-6 6 6"/></svg>`))
-)
-
 // syncGit runs a command that talks to a remote, one at a time, saying
 // what it does in the toolbar.
 func (a *App) syncGit(doing, done string, args ...string) {
@@ -154,7 +148,7 @@ func (a *App) syncButtons(c *ui.Context) {
 	if a.git.behind > 0 {
 		pull = locales.Catalog.Format(i18n.Locale(), "msgPullDIncomingCommits", map[string]any{"count": a.git.behind, "tracks": tracks})
 	}
-	if countButton(c, icPull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").Clicked() {
+	if countButton(c, icons.Pull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").Clicked() {
 		a.gitPull()
 	}
 	push := locales.MsgPush() + tracks
@@ -164,7 +158,7 @@ func (a *App) syncButtons(c *ui.Context) {
 	case a.git.upstream == "":
 		push = locales.Catalog.Format(i18n.Locale(), "msgPushSToTheRemoteS", map[string]any{"branch": a.git.branch, "remote": a.git.remotes[0]})
 	}
-	if countButton(c, icPush, locales.MsgPush(), push, a.git.ahead, a.git.busy).Clicked() {
+	if countButton(c, icons.Push, locales.MsgPush(), push, a.git.ahead, a.git.busy).Clicked() {
 		a.gitPush()
 	}
 }

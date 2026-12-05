@@ -427,12 +427,12 @@ func (a *App) branchButton(c *ui.Context) {
 	})
 	b.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icGit, 11, colors(c).Muted).Shrink(0)
+			symbolIcon(c, icons.Git, 11, colors(c).Muted).Shrink(0)
 			ui.Text(c, a.git.branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			if s := aheadBehind(a.git.ahead, a.git.behind); s != "" {
 				ui.Text(c, s).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
 			}
-			symbolIcon(c, icChevron, 8, colors(c).Dim).Shrink(0)
+			symbolIcon(c, icons.Chevron, 8, colors(c).Dim).Shrink(0)
 		})
 	})
 }
@@ -481,7 +481,7 @@ func (a *App) branchPickerPanel(c *ui.Context) {
 		panel.OnClick(func() {})
 		panel.Children(func() {
 			ui.Row(c).Padding(4, 6).Gap(6).AlignItems(ui.Center).Children(func() {
-				symbolIcon(c, icSearch, 14, colors(c).Muted)
+				symbolIcon(c, icons.Search, 14, colors(c).Muted)
 				placeholder, label := locales.MsgFilterOrNameANewBranch(), locales.MsgFilterBranches()
 				if p.compare {
 					placeholder, label = branchDiffText("gitSearchBaseBranch"), branchDiffText("gitChooseBaseBranch")
@@ -769,14 +769,14 @@ func (a *App) branchRow(c *ui.Context, items []branchItem, i int, hoveredBranch 
 	}
 	row.Children(func() {
 		if it.create != "" {
-			symbolIcon(c, icPlus, 13, text)
+			symbolIcon(c, icons.Plus, 13, text)
 			ui.Text(c, locales.MsgCreateBranch()+it.create+"”").FontSize(13).TextColor(text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			return
 		}
 		b := it.branch
 		check := ui.Box(c).Size(13, 13).Shrink(0)
 		if b.Current {
-			check.Children(func() { symbolIcon(c, icCheck, 13, text) })
+			check.Children(func() { symbolIcon(c, icons.Check, 13, text) })
 		}
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
 			ui.Text(c, b.Name).FontSize(13).TextColor(text).SingleLine().Ellipsis("…")

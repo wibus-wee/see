@@ -220,7 +220,7 @@ func (a *App) diffLinkButton(c *ui.Context, v *gitDiffTab, t diffLinkTarget) {
 	}
 	b.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icLink, 11, colors(c).Muted)
+			symbolIcon(c, icons.Link, 11, colors(c).Muted)
 			ui.Text(c, label).FontSize(11).TextColor(colors(c).Text).SingleLine()
 		})
 	})

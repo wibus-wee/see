@@ -148,19 +148,16 @@ func TestRegexToolTitlebarControlsAlignAtOppositeEdges(t *testing.T) {
 	h, _, _ := openRegexToolHarness(t)
 	drag, dragFound := h.tt.Find(locales.RegexToolTitlebar())
 	title, titleFound := h.tt.Find(locales.RegexPlaygroundTitle())
-	close, closeFound := h.tt.Find(locales.Close())
-	glyph, glyphFound := h.tt.Find("×")
-	if !dragFound || !titleFound || !closeFound || !glyphFound {
-		t.Fatalf("titlebar controls missing: drag=%v title=%v close=%v glyph=%v", dragFound, titleFound, closeFound, glyphFound)
+	close, closeFound := h.tt.AccessByRole(ui.RoleButton, locales.Close())
+	if !dragFound || !titleFound || !closeFound {
+		t.Fatalf("titlebar controls missing: drag=%v title=%v close=%v", dragFound, titleFound, closeFound)
 	}
 	if title.X > drag.X+1 {
 		t.Fatalf("title is not left-aligned within the draggable area: title=%+v drag=%+v", title, drag)
 	}
 	centerY := func(r ui.Rect) float32 { return r.Y + r.H/2 }
-	if math.Abs(float64(centerY(title)-centerY(close))) > 1 ||
-		math.Abs(float64(glyph.X+glyph.W/2-(close.X+close.W/2))) > 1 ||
-		math.Abs(float64(centerY(glyph)-centerY(close))) > 1 {
-		t.Fatalf("titlebar controls are not centered: title=%+v close=%+v glyph=%+v", title, close, glyph)
+	if math.Abs(float64(centerY(title)-centerY(close.Bounds))) > 1 {
+		t.Fatalf("titlebar controls are not centered: title=%+v close=%+v", title, close.Bounds)
 	}
 }
 

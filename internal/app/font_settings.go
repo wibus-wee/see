@@ -120,7 +120,7 @@ func (a *App) fontOption(c *ui.Context, family, label string, selected, terminal
 			}
 			ui.Text(c, label).Grow(1).SingleLine().TextColor(col)
 			if selected {
-				symbolIcon(c, icCheck, 12, col)
+				symbolIcon(c, icons.Check, 12, col)
 			}
 		})
 	})

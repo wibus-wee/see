@@ -668,7 +668,7 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 			}
 			var pin *peekAction
 			if ch.title == "references" {
-				pin = &peekAction{icon: icPin, label: commandLabel("references.pin"), tip: commandLabel("references.pin"), do: func() { a.pinReferences(ch) }}
+				pin = &peekAction{icon: icons.Pin, label: commandLabel("references.pin"), tip: commandLabel("references.pin"), do: func() { a.pinReferences(ch) }}
 			}
 			a.editorPeekAction(c, bounds, st, ch.from.Line, fmt.Sprintf("%d %s", len(ch.locs), referenceTitle(ch.title)), closeLabel, 264, false,
 				pin, func() { a.choices = nil }, func() { a.relatedView(c, ch) })
@@ -880,7 +880,7 @@ func (a *App) editorPeekSizedContent(c *ui.Context, bounds ui.Rect, st *editor.S
 						act.do()
 					}
 				}
-				if glyphButton(c, icClose, closeLabel, locales.MsgClose(), false, false).Clicked() {
+				if glyphButton(c, icons.Close, closeLabel, locales.MsgClose(), false, false).Clicked() {
 					close()
 				}
 			})

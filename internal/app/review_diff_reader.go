@@ -69,11 +69,13 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 		folded := "\x00fold:" + f.path
 		a.activityRegion(ui.Column(c.Key(f.path)), a.reviewActivityPath(v, f.path), true).FillWidth().Border(1, colors(c).Hairline).Children(func() {
 			ui.Row(c).FillWidth().Background(colors(c).Toolbar).AlignItems(ui.Center).Padding(9, 12).Gap(8).Children(func() {
-				disclosure := "▾"
+				turn := float32(90)
 				if v.expanded[folded] {
-					disclosure = "▸"
+					turn = 0
 				}
-				ui.ButtonBase(c).Size(20, 20).Center().Children(func() { ui.Text(c, disclosure).FontSize(12) }).Label(prText("prDiffFold")).OnClick(func() {
+				ui.ButtonBase(c).Size(20, 20).Center().Children(func() {
+					symbolIcon(c, icons.Chevron, 10, colors(c).Muted).Rotate(turn)
+				}).Label(prText("prDiffFold")).OnClick(func() {
 					if v.expanded == nil {
 						v.expanded = map[string]bool{}
 					}
@@ -216,7 +218,7 @@ func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Threa
 					if open {
 						turn = 90
 					}
-					symbolIcon(c, icChevron, 9, p.Muted).Rotate(turn)
+					symbolIcon(c, icons.Chevron, 9, p.Muted).Rotate(turn)
 					if len(t.Comments) > 0 {
 						m := t.Comments[0]
 						a.personAvatar(c, m.Author.Login, "", 16)
@@ -282,7 +284,7 @@ func (a *App) prThreadAction(c *ui.Context, v *pullRequestReview, t prreview.Thr
 	}
 	btn.Children(func() {
 		if !t.IsResolved {
-			symbolIcon(c, icCheck, 11, colors(c).Muted)
+			symbolIcon(c, icons.Check, 11, colors(c).Muted)
 		}
 		ui.Text(c, act).FontSize(11).TextColor(colors(c).Muted)
 	})

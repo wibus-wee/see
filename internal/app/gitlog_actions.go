@@ -98,7 +98,7 @@ func (a *App) jumpToDatePanel(c *ui.Context) {
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.Children(func() {
 				ui.Row(c).Padding(4, 8).Gap(8).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icSearch, 16, colors(c).Muted)
+					symbolIcon(c, icons.Search, 16, colors(c).Muted)
 					in := ui.TextInput(c, &j.query).Label(logText("gitLogJumpToDate")).Placeholder("2006-01-02").
 						FontSize(16).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
 					switch {

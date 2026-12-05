@@ -17,8 +17,6 @@ import (
 
 const prReadingWidth = 1000
 
-var icReviewDiscussion = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.5 2.5h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-5l-4 3v-3h-1v-7a1 1 0 0 1 1-1Z"/></svg>`))
-
 type prReviewPresentation struct {
 	fileFilter                                                  string
 	navTree                                                     []*pathTreeNode[reviewFile]
@@ -101,18 +99,18 @@ func (a *App) prHeading(c *ui.Context, v *pullRequestReview, compact bool) {
 	ui.Column(c).FillWidth().Gap(7).Children(func() {
 		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
 			if compact {
-				if glyphButton(c, icSidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).Clicked() {
+				if glyphButton(c, icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).Clicked() {
 					v.showNavigation = !v.showNavigation
 				}
 			}
-			symbolIcon(c, icReviewPR, 14, c.Theme().Accent)
+			symbolIcon(c, icons.ReviewPR, 14, c.Theme().Accent)
 			ui.Button(c, fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Height(25).FontSize(12).Tooltip(prText("prChoose")).OnClick(func() { v.choosing = true; v.numberText = "" })
 			ui.Box(c).Grow(1)
 			a.prThreadPicker(c, v)
 			if len(v.state.Drafts) > 0 {
 				ui.Button(c, fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Height(28).FontSize(12).OnClick(func() { v.draftsOpen = !v.draftsOpen; v.submitting = false; v.anchor = prreview.Draft{} })
 			}
-			if glyphButton(c, icRefresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).Clicked() {
+			if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).Clicked() {
 				v.numberText = strconv.Itoa(r.Number)
 				a.loadPullRequestReview(v)
 			}
@@ -193,7 +191,7 @@ func (a *App) prNavigation(c *ui.Context, v *pullRequestReview, width float32, c
 								ui.Box(c).Grow(1)
 								f := item.item
 								if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
-									symbolIcon(c, icCheck, 11, p.Muted)
+									symbolIcon(c, icons.Check, 11, p.Muted)
 								}
 								status := byte('M')
 								switch {
@@ -245,7 +243,7 @@ func (a *App) prScopePicker(c *ui.Context, v *pullRequestReview) {
 	}
 	picker.Children(func() {
 		ui.Text(c, prText(keys[v.scope])).FontSize(12).TextColor(p.Muted)
-		symbolIcon(c, icChevron, 8, p.Muted).Rotate(90)
+		symbolIcon(c, icons.Chevron, 8, p.Muted).Rotate(90)
 	})
 	picker.PopoverMenuButton(func(m *ui.Menu) {
 		for i, k := range keys {
@@ -271,7 +269,7 @@ func (a *App) prThreadPicker(c *ui.Context, v *pullRequestReview) {
 		b.Background(colors(c).Pill)
 	}
 	b.Children(func() {
-		symbolIcon(c, icReviewDiscussion, 14, colors(c).Muted)
+		symbolIcon(c, icons.ReviewDiscussion, 14, colors(c).Muted)
 		ui.Text(c, strconv.Itoa(len(unresolved))).FontSize(12).TextColor(colors(c).Muted)
 	})
 	b.PopoverMenuButton(func(m *ui.Menu) {

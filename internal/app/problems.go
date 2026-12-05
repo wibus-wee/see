@@ -254,8 +254,7 @@ func (a *App) startProblemServer(path string) {
 }
 
 func (a *App) problemsNavigator(c *ui.Context) {
-	ui.Column(c).FillWidth().Padding(8, 10).Gap(6).Children(func() {
-		ui.Text(c, problemText("problemsList")).Bold()
+	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.SearchField(c, &a.problems.query).Label(problemText("filterProblems")).Placeholder(problemText("filterProblems")).FillWidth()
 		ui.Text(c, problemText("problemsProject")).FontSize(11).TextColor(colors(c).Muted).FillWidth()
 	})

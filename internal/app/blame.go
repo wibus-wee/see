@@ -167,7 +167,7 @@ func (a *App) blameHoverContent(c *ui.Context, b git.BlameLine) {
 				ui.Text(c, b.Short).FontSize(13).TextColor(c.Theme().Accent).SingleLine().Shrink(0)
 				ui.Row(c).Grow(1).AlignItems(ui.Center).Justify(ui.End).Gap(3).Children(func() {
 					ui.Text(c, logText("blameViewInGitLog")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-					symbolIcon(c, icChevron, 8, colors(c).Muted)
+					symbolIcon(c, icons.Chevron, 8, colors(c).Muted)
 				})
 			})
 		})
