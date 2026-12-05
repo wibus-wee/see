@@ -931,6 +931,7 @@ func TestInitialDiscoveryReadsChildRepositoriesBesideTheSelectedWorkspaceReposit
 	cfg := config.Load(filepath.Join(t.TempDir(), "settings.json"))
 	cfg.GitAutoDiscover = true
 	h := newHarnessWithConfig(t, workspace, cfg)
+	workspace = canonicalDiskPath(workspace)
 	h.a.refreshGitDiscovery()
 	h.settle(func() bool {
 		childCopy := h.a.git.workingCopies[child]
