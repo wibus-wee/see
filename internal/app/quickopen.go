@@ -14,7 +14,6 @@ import (
 
 	"see/internal/operr"
 	"see/internal/proc"
-
 )
 
 // quickOpenPanel searches files, or commands when the query starts with >.
@@ -34,7 +33,7 @@ func (a *App) quickOpenPanel(c *ui.Context) {
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.Children(func() {
 				ui.Row(c).Padding(4, 8).Gap(8).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icSearch, 20, colors(c).Muted)
+					symbolIcon(c, icons.SearchSolid, 18, colors(c).Muted)
 					in := ui.TextInput(c, &q.query).Label(locales.MsgOpenQuickly()).Placeholder(locales.MsgOpenQuickly()).FontSize(20).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
 					// The field has the keyboard: it takes the list's keys.
 					switch {

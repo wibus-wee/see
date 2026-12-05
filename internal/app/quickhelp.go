@@ -334,10 +334,10 @@ func (a *App) inspectorHeader(c *ui.Context) {
 			ui.Text(c, inspectorText("inspectorStale")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
 		}
 		ui.Box(c).Grow(1)
-		if glyphButton(c, icRefresh, inspectorText("inspectorRefresh"), inspectorText("inspectorRefresh"), false, !in.hasSubject).Clicked() {
+		if glyphButton(c, icons.Refresh, inspectorText("inspectorRefresh"), inspectorText("inspectorRefresh"), false, !in.hasSubject).Clicked() {
 			a.refreshInspector()
 		}
-		pin := glyphToggle(c, icPin, inspectorText("inspectorPin"), inspectorText("inspectorPinTip"), in.pinned, !in.hasSubject)
+		pin := glyphToggle(c, icons.Pin, inspectorText("inspectorPin"), inspectorText("inspectorPinTip"), in.pinned, !in.hasSubject)
 		if pin.Clicked() {
 			a.pinInspector()
 		}
@@ -397,7 +397,7 @@ func (a *App) inspectorBody(c *ui.Context) {
 // "No Quick Help" state: a dim icon over a muted explanation.
 func (a *App) inspectorEmpty(c *ui.Context, text string) {
 	ui.Column(c).FillWidth().Grow(1).Center().Padding(0, 20).Gap(8).Children(func() {
-		symbolIcon(c, icDocQuestion, 32, colors(c).Dim)
+		symbolIcon(c, icons.DocQuestion, 32, colors(c).Dim)
 		ui.Text(c, text).FontSize(12).TextColor(colors(c).Muted).TextAlign(ui.Center).FillWidth()
 	})
 }
@@ -472,10 +472,10 @@ func (a *App) inspectorDocButton(c *ui.Context) {
 		}
 		row.Children(func() {
 			ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-				symbolIcon(c, icExternal, 13, colors(c).Muted)
+				symbolIcon(c, icons.External, 13, colors(c).Muted)
 				ui.Text(c, inspectorText("inspectorOpenDocs")).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				ui.Box(c).Grow(1)
-				symbolIcon(c, icChevron, 9, colors(c).Dim)
+				symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 			})
 		})
 		row.OnClick(func() { a.openDocLink(u) })
@@ -518,7 +518,7 @@ func (a *App) inspectorSourceRow(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				fileIcon(c, filepath.Base(t.path), 15)
 				ui.Text(c, line).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-				symbolIcon(c, icChevron, 9, colors(c).Dim)
+				symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 			})
 		})
 		row.OnClick(func() {
@@ -544,9 +544,9 @@ func (a *App) inspectorActions(c *ui.Context) {
 		label string
 		kind  string
 	}{
-		{icCallers, inspectorText("inspectorCallers"), "callers"},
-		{icChain, inspectorText("inspectorReferences"), "references"},
-		{icLayers, inspectorText("inspectorImplementations"), "implementation"},
+		{icons.Callers, inspectorText("inspectorCallers"), "callers"},
+		{icons.Chain, inspectorText("inspectorReferences"), "references"},
+		{icons.Layers, inspectorText("inspectorImplementations"), "implementation"},
 	}
 	inspectorSection(c, locales.MsgRelatedItems(), func() {
 		for i, act := range acts {
@@ -565,7 +565,7 @@ func (a *App) inspectorActions(c *ui.Context) {
 					symbolIcon(c, act.icon, 13, colors(c).Muted)
 					ui.Text(c, act.label).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					ui.Box(c).Grow(1)
-					symbolIcon(c, icChevron, 9, colors(c).Dim)
+					symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 				})
 			})
 			row.OnClick(func() { a.inspectorAction(act.kind) })

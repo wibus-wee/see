@@ -73,8 +73,8 @@ func (a *App) branchDiffModePicker(c *ui.Context) {
 	selectMode.Trigger.Label(selected).Tooltip(locales.Catalog.Format(i18n.Locale(), "msgCurrentModeSClickToChangeComparisonMode", map[string]any{"mode": selected})).Padding(2, 5).Radius(6).Gap(4).AlignItems(ui.Center).KeepFocus()
 	selectMode.Trigger.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icDiffSplit, 14, iconColor).Shrink(0)
-			symbolIcon(c, icChevron, 9, colors(c).Muted).Shrink(0)
+			symbolIcon(c, icons.DiffSplit, 14, iconColor).Shrink(0)
+			symbolIcon(c, icons.Chevron, 9, colors(c).Muted).Shrink(0)
 		})
 	})
 	selectMode.Popup(func(panel ui.Element) {
@@ -420,7 +420,7 @@ func (a *App) branchDiffContent(c *ui.Context, g *group, v *branchDiffView) {
 							if v.collapsed[f.Path] {
 								turn = 0
 							}
-							symbolIcon(c, icChevron, 9, colors(c).Muted).Rotate(turn)
+							symbolIcon(c, icons.Chevron, 9, colors(c).Muted).Rotate(turn)
 							fileIcon(c, filepath.Base(f.Path), 14)
 							name := filepath.ToSlash(f.Path)
 							if f.OldPath != "" {
@@ -484,7 +484,7 @@ func (a *App) branchDiffStatusBar(c *ui.Context, g *group, v *branchDiffView) {
 		base.Children(func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, branchDiffText("gitBase")+" "+v.baseName).FontSize(11).TextColor(palette.Text.Mix(baseTint, 0.22)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				symbolIcon(c, icChevron, 9, palette.Muted)
+				symbolIcon(c, icons.Chevron, 9, palette.Muted)
 			})
 		})
 		if base.Clicked() {
@@ -501,7 +501,7 @@ func (a *App) branchDiffStatusBar(c *ui.Context, g *group, v *branchDiffView) {
 			ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(11).TextColor(a.gitStatusColor('A')).SingleLine()
 			ui.Text(c, fmt.Sprintf("−%d", deleted)).FontSize(11).TextColor(a.gitStatusColor('D')).SingleLine()
 		}
-		refresh := glyphButton(c, icRefresh, branchDiffText("gitRefreshComparison"), branchDiffText("gitRefreshComparison"), false, v.loading)
+		refresh := glyphButton(c, icons.Refresh, branchDiffText("gitRefreshComparison"), branchDiffText("gitRefreshComparison"), false, v.loading)
 		if refresh.Clicked() {
 			a.loadBranchDiff(v, true)
 		}

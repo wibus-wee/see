@@ -9,12 +9,12 @@ import (
 )
 
 func TestSystemSymbolsLoad(t *testing.T) {
-	icons := []*ui.SVG{icAdd, icFolder, icNewFolder, folderIcon, openIcon, reopenIcon,
-		icSearch, icSidebar, icSplitH, icSplitV, icBack, icForward, icClose, icMinus,
-		icRefresh, icGit, icCollapse, icMarkdown, icRelated, icChevron, icPanel,
-		icHammer, icBell, icGear, icLines, icSparkle, icCommand, icPlus, icTrash,
-		icMaximize, icRestore, icPrompt, icLink, icCheck, icKey, icOpenInTab}
-	for _, icon := range icons {
+	symbols := []*ui.SVG{icons.Add, icons.Folder, icons.NewFolder, icons.WelcomeFolder, icons.WelcomeOpen, icons.WelcomeReopen,
+		icons.Search, icons.Sidebar, icons.SplitH, icons.SplitV, icons.Back, icons.Forward, icons.Close, icons.Minus,
+		icons.Refresh, icons.Git, icons.Collapse, icons.Markdown, icons.Related, icons.Chevron, icons.Panel,
+		icons.Hammer, icons.Bell, icons.Gear, icons.Lines, icons.Sparkle, icons.Command, icons.Plus, icons.Trash,
+		icons.Maximize, icons.Restore, icons.Prompt, icons.Link, icons.Check, icons.Key, icons.OpenInTab}
+	for _, icon := range symbols {
 		name := symbolName(icon)
 		if name == "" {
 			t.Fatal("missing system symbol name")
@@ -27,9 +27,14 @@ func TestSystemSymbolsLoad(t *testing.T) {
 }
 
 func TestSystemSymbolRendersWithTint(t *testing.T) {
+	old := icons
+	defer useAppIcons(old)
+	set := old
+	set.SystemSymbols = true
+	useAppIcons(set)
 	view := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			symbolIcon(c, icSearch, 32, ui.RGB(200, 20, 20))
+			symbolIcon(c, icons.Search, 32, ui.RGB(200, 20, 20))
 		})
 	}, 40, 40)
 	img := view.Image()

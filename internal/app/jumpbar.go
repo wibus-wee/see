@@ -141,7 +141,7 @@ func (a *App) jumpToFile(g *group, p string) {
 func jumpBarOverflowButton(c *ui.Context, open *bool, build func(m *ui.Menu)) {
 	b := ui.ButtonBase(c.Key("jumpbar-overflow")).Label("Jump Bar overflow").Size(26, 20).Radius(10).Center().Background(colors(c).Pill)
 	b.Children(func() {
-		ui.Text(c, "…").FontSize(13).Bold().TextColor(colors(c).Muted).SingleLine()
+		symbolIcon(c, icons.Ellipsis, 14, colors(c).Muted)
 	})
 	options := ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel}
 	if open != nil {
@@ -216,10 +216,10 @@ func (a *App) jumpSymbolAncestors(c *ui.Context, g *group) {
 	if len(path) < 2 {
 		return
 	}
-	symbolIcon(c, icChevron, 9, colors(c).Dim)
+	symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 	for k, i := range path[:len(path)-1] {
 		if k > 0 {
-			symbolIcon(c, icChevron, 9, colors(c).Dim)
+			symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 		}
 		parent := -1
 		if k > 0 {
@@ -243,7 +243,7 @@ func (a *App) jumpCurrentSymbol(c *ui.Context, g *group, width float32, capped b
 		currentCrumb.MaxWidth(width)
 	}
 	currentCrumb.Children(func() {
-		symbolIcon(c, icChevron, 9, colors(c).Dim)
+		symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 		if len(path) == 0 {
 			a.jumpSymbolPickerCrumb(c, g, "symbol-none", outlineText("jumpNoSelection"), width, capped, func() {
 				ui.Text(c, outlineText("jumpNoSelection")).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Grow(1)

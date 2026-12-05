@@ -113,9 +113,9 @@ func (a *App) inspectorTabs(c *ui.Context) {
 			parts.Track.Border(1, t.Border)
 		}
 		segments := []inspectorSegment{
-			{icPage, inspectorText("inspectorFileShort"), inspectorText("inspectorFileTip")},
-			{icClock, inspectorText("inspectorHistoryShort"), inspectorText("inspectorHistoryTip")},
-			{icQuestion, inspectorText("inspectorQuickHelpShort"), inspectorText("inspectorQuickHelpTip")},
+			{icons.Page, inspectorText("inspectorFileShort"), inspectorText("inspectorFileTip")},
+			{icons.Clock, inspectorText("inspectorHistoryShort"), inspectorText("inspectorHistoryTip")},
+			{icons.Question, inspectorText("inspectorQuickHelpShort"), inspectorText("inspectorQuickHelpTip")},
 		}
 		if a.rightNavigator != navNone {
 			icon, label := navigatorViewSpec(a.rightNavigator)
@@ -180,7 +180,7 @@ func (a *App) inspectorFileDoc() *doc {
 func (a *App) inspectorFilePage(c *ui.Context) {
 	d := a.inspectorFileDoc()
 	if d == nil || d.untitled || strings.HasPrefix(d.path, diffTabPrefix) {
-		a.inspectorPlaceholder(c, icPage, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
 		return
 	}
 	ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&a.inspector.fileScroll).
@@ -217,10 +217,10 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 				}
 				row.Children(func() {
 					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						symbolIcon(c, icFolder, 13, colors(c).Muted)
+						symbolIcon(c, icons.Folder, 13, colors(c).Muted)
 						ui.Text(c, loc).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 						ui.Box(c).Grow(1)
-						symbolIcon(c, icExternal, 9, colors(c).Dim)
+						symbolIcon(c, icons.External, 9, colors(c).Dim)
 					})
 				})
 				row.OnClick(func() {
@@ -360,15 +360,15 @@ func (a *App) inspectorHistoryPage(c *ui.Context) {
 	a.syncInspectorHistory()
 	switch {
 	case a.git.root == "":
-		a.inspectorPlaceholder(c, icClock, inspectorText("inspectorNotRepo"))
+		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNotRepo"))
 	case a.inspectorFileDoc() == nil:
-		a.inspectorPlaceholder(c, icPage, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
 	case h.loading && len(h.commits) == 0:
 		ui.Column(c).Grow(1).FillWidth().Center().Children(func() { ui.Spinner(c) })
 	case h.err != "":
-		a.inspectorPlaceholder(c, icClock, h.err)
+		a.inspectorPlaceholder(c, icons.Clock, h.err)
 	case len(h.commits) == 0:
-		a.inspectorPlaceholder(c, icClock, inspectorText("inspectorNoHistory"))
+		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNoHistory"))
 	default:
 		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&h.scroll).
 			Label(inspectorText("inspectorHistoryPane")).Children(func() {
@@ -397,7 +397,7 @@ func (a *App) inspectorHistoryPage(c *ui.Context) {
 								if compare.Hovered() {
 									compare.Background(colors(c).Pill)
 								}
-								compare.Children(func() { symbolIcon(c, icReplaceMatch, 12, colors(c).Muted) })
+								compare.Children(func() { symbolIcon(c, icons.ReplaceMatch, 12, colors(c).Muted) })
 								if compare.Clicked() {
 									a.compareInspectorRevision(cm.Hash)
 								}

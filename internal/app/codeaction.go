@@ -268,7 +268,7 @@ func (a *App) codeActionLightbulb(c *ui.Context, g *group, d *doc, st *editor.St
 			b.Background(colors(c).Pill)
 		}
 		b.OnClick(func() { a.codeActionAtPoint(g, d, st, true) })
-		symbolIcon(c, icLightbulb, size*0.7, c.Theme().Accent).Absolute().Left(x + size*0.05).Top(y + size*0.05).PassThrough()
+		symbolIcon(c, icons.Lightbulb, size*0.7, c.Theme().Accent).Absolute().Left(x + size*0.05).Top(y + size*0.05).PassThrough()
 	})
 }
 

@@ -148,7 +148,7 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 				if workingCopy := a.workingCopyAt(a.git.root); workingCopy != nil {
 					busy = busy || workingCopy.busy
 				}
-				if glyphButton(c, icRefresh, locales.MsgRefresh(), tip, false, busy).Clicked() {
+				if glyphButton(c, icons.Refresh, locales.MsgRefresh(), tip, false, busy).Clicked() {
 					if a.git.root != "" && a.hasRemote() {
 						a.fetchAndRefresh()
 					} else if a.git.root != "" {
@@ -201,7 +201,7 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 	}
 	worktree, isWorktree := a.gitWorktreeAt(root)
 	label := a.gitRepositoryLabel(root)
-	icon := icGit
+	icon := icons.Git
 	if isWorktree {
 		label = filepath.Base(worktree.Path)
 		if worktree.Branch != "" {
@@ -209,7 +209,7 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 		} else if short := worktree.ShortHead(); short != "" {
 			label += " " + short
 		}
-		icon = icWorktree
+		icon = icons.Worktree
 	}
 	ui.Column(c.Key("changes-repository:" + root)).FillWidth().Children(func() {
 		a.repoDisclosure(c.Key("repository-header"), level, label, icon, workingCopy.closed, func() {
@@ -220,10 +220,10 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 				// A worktree's own actions stay reachable while its
 				// changes are folded.
 				current := sameDirectory(worktree.Path, a.git.root)
-				if glyphButton(c, icGitOpen, locales.GitWorktreeOpen(), locales.GitWorktreeOpen(), false, current).Clicked() {
+				if glyphButton(c, icons.GitOpen, locales.GitWorktreeOpen(), locales.GitWorktreeOpen(), false, current).Clicked() {
 					a.openGitWorktree(worktree.Path)
 				}
-				if glyphButton(c, icTrash, locales.GitWorktreeRemove(), locales.GitWorktreeRemove(), false, busy || current).Clicked() {
+				if glyphButton(c, icons.Trash, locales.GitWorktreeRemove(), locales.GitWorktreeRemove(), false, busy || current).Clicked() {
 					a.confirmRemoveGitWorktree(worktree)
 				}
 				return
@@ -231,7 +231,7 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 			if workingCopy.closed {
 				return
 			}
-			if root == a.git.root && len(workingCopy.changes) > 0 && glyphButton(c, icStash, locales.MsgStash(), locales.MsgStash(), false, busy || a.git.stashing).Clicked() {
+			if root == a.git.root && len(workingCopy.changes) > 0 && glyphButton(c, icons.Stash, locales.MsgStash(), locales.MsgStash(), false, busy || a.git.stashing).Clicked() {
 				a.beginStash()
 			}
 		})
@@ -343,7 +343,7 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 					b.Background(c.Theme().Accent)
 					color = ui.RGB(0xff, 0xff, 0xff)
 				}
-				b.Children(func() { symbolIcon(c, icCommitArrow, 12, color) })
+				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
 				b.OnClick(commit)
 			})
 		})

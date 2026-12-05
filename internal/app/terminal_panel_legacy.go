@@ -92,19 +92,19 @@ func (a *App) legacyTermList(c *ui.Context) {
 			small := func(icon *ui.SVG, label, tip string) bool {
 				return iconButton(c, icon, label, tip, false).Padding(3).Clicked()
 			}
-			if small(icPlus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")") {
+			if small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")") {
 				a.newTerminalTab()
 			}
-			if small(icSplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")") {
+			if small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")") {
 				a.splitTerminal(false)
 			}
-			if tab := tp.active; tab != nil && small(icTrash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal()) {
+			if tab := tp.active; tab != nil && small(icons.Trash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal()) {
 				a.closePane(tab.active)
 			}
 			ui.Box(c).Grow(1)
-			maxIcon, maxTip := icMaximize, locales.MsgMaximizeThePanel()
+			maxIcon, maxTip := icons.Maximize, locales.MsgMaximizeThePanel()
 			if tp.maximized {
-				maxIcon, maxTip = icRestore, locales.MsgRestoreThePanel()
+				maxIcon, maxTip = icons.Restore, locales.MsgRestoreThePanel()
 			}
 			compact := func(icon *ui.SVG, label, tip string) bool {
 				b := ui.ButtonBase(c).Label(label).Tooltip(tip).Size(22, 22).Radius(6).Shrink(0).KeepFocus().Center()
@@ -123,16 +123,16 @@ func (a *App) legacyTermList(c *ui.Context) {
 					}
 				}
 			}
-			if compact(icClose, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")") {
+			if compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")") {
 				tp.open, tp.maximized = false, false
 			}
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 4, 4, 4).Gap(1).Children(func() {
-				a.legacyPanelRow(c, "output", panelOutput, locales.MsgOutput(), icLines)
-				a.legacyPanelRow(c, "tasks", panelTasks, taskMessage("tasksTitle"), icHammer)
-				a.legacyPanelRow(c, "references", panelReferences, locales.MsgReferences(), icPin)
-				a.legacyPanelRow(c, "calls", panelCalls, a.hierarchyText(""), icRelated)
+				a.legacyPanelRow(c, "output", panelOutput, locales.MsgOutput(), icons.Output)
+				a.legacyPanelRow(c, "tasks", panelTasks, taskMessage("tasksTitle"), icons.Tasks)
+				a.legacyPanelRow(c, "references", panelReferences, locales.MsgReferences(), icons.References)
+				a.legacyPanelRow(c, "calls", panelCalls, a.hierarchyText(""), icons.Hierarchy)
 				for i, tab := range tp.tabs {
 					a.legacyTermTabRows(c, i, tab)
 				}
@@ -198,7 +198,7 @@ func (a *App) legacyTermPaneRow(c *ui.Context, i, j int, tab *termTab, p *termPa
 			}
 			ui.Text(c, branch).FontSize(16).TextColor(colors(c).Muted)
 		}
-		symbolIcon(c, icPrompt, 16, colors(c).Muted)
+		symbolIcon(c, icons.Prompt, 16, colors(c).Muted)
 		if p.attention {
 			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
 		}
@@ -212,14 +212,14 @@ func (a *App) legacyTermPaneRow(c *ui.Context, i, j int, tab *termTab, p *termPa
 		}
 		if hovered {
 			split := ui.ButtonBase(c).Label(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Size(20, 20).Radius(3).Center().KeepFocus()
-			split.Children(func() { symbolIcon(c, icSplitH, 16, colors(c).Muted) })
+			split.Children(func() { symbolIcon(c, icons.SplitH, 16, colors(c).Muted) })
 			split.OnClick(func() {
 				tp.active, tab.active = tab, p
 				tp.view = panelTerminal
 				a.splitTerminal(false)
 			})
 			cl := ui.ButtonBase(c).Label(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Size(20, 20).Radius(3).Center().KeepFocus()
-			cl.Children(func() { symbolIcon(c, icTrash, 16, colors(c).Muted) })
+			cl.Children(func() { symbolIcon(c, icons.Trash, 16, colors(c).Muted) })
 			cl.OnClick(func() { a.closePane(p) })
 		}
 	})

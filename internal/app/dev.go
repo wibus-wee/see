@@ -40,7 +40,7 @@ func devPanes(hidden bool) []settingsPane {
 		return nil
 	}
 	return []settingsPane{
-		{"dev", func() string { return "Dev" }, icSparkle, ui.RGB(0x30, 0xd1, 0x58), "dev toast feedback 开发 测试 提示"},
+		{"dev", func() string { return "Dev" }, icons.Sparkle, ui.RGB(0x30, 0xd1, 0x58), "dev toast feedback 开发 测试 提示"},
 	}
 }
 
@@ -182,7 +182,7 @@ func (a *App) devToastPreviews(c *ui.Context) {
 						ui.Text(c, pv.action).FontSize(12).FontWeight(600).TextColor(c.Theme().Accent)
 					})
 				}
-				toastCloseLook(ui.Box(c), pal).Children(func() { symbolIcon(c, icClose, 9, pal.Muted) })
+				toastCloseLook(ui.Box(c), pal).Children(func() { symbolIcon(c, icons.Close, 9, pal.Muted) })
 			})
 			toastPillLook(preview, pal, width)
 		}

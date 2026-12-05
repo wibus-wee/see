@@ -10,8 +10,6 @@ import (
 	"see/locales"
 )
 
-var icStash = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20"/><path d="M6 5.5h12l2 8v5H4v-5z"/><path d="M12 7.5v4.5m-2-2 2 2 2-2"/></svg>`))
-
 // beginStash shows the field that names a stash under the commit field,
 // as Xcode's Stash Changes sheet, in the navigator.
 func (a *App) beginStash() {
@@ -50,7 +48,7 @@ func (a *App) stashBar(c *ui.Context, level int) {
 			case in.Shortcut(0, ui.KeyEscape):
 				a.endStash()
 			}
-			if glyphButton(c, icClose, locales.MsgCancelStash(), locales.Cancel(), false, false).Clicked() {
+			if glyphButton(c, icons.Close, locales.MsgCancelStash(), locales.Cancel(), false, false).Clicked() {
 				a.endStash()
 			}
 			tip := locales.Catalog.Format(i18n.Locale(), "msgStashDChanges", map[string]any{"count": len(a.git.changes)})
@@ -60,7 +58,7 @@ func (a *App) stashBar(c *ui.Context, level int) {
 				b.Background(c.Theme().Accent)
 				color = ui.RGB(0xff, 0xff, 0xff)
 			}
-			b.Children(func() { symbolIcon(c, icStash, 12, color) })
+			b.Children(func() { symbolIcon(c, icons.Stash, 12, color) })
 			b.OnClick(stash)
 		})
 	})
@@ -122,7 +120,7 @@ func (a *App) stashRow(c *ui.Context, s git.Stash, now time.Time, level int) {
 				Grow(1).Shrink(1).MinWidth(0).Padding(0).Radius(4)
 			b.Children(func() {
 				ui.Row(c).FillWidth().Gap(gitSidebarColumnGap).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icStash, gitSidebarIconColumn, colors(c).Muted)
+					symbolIcon(c, icons.Stash, gitSidebarIconColumn, colors(c).Muted)
 					ui.Text(c, s.Message).FontSize(gitSidebarRowLabelSize).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				})
 			})
@@ -130,10 +128,10 @@ func (a *App) stashRow(c *ui.Context, s git.Stash, now time.Time, level int) {
 			ui.Box(c).Width(gitSidebarStashActionWidth).Height(gitSidebarRowHeight).Shrink(0).Children(func() {
 				if hovered {
 					ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Gap(2).AlignItems(ui.Center).Children(func() {
-						if glyphButton(c, icStash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).Clicked() {
+						if glyphButton(c, icons.Stash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).Clicked() {
 							a.applyStash(s, false)
 						}
-						if glyphButton(c, icTrash, locales.Catalog.Format(i18n.Locale(), "msgDropStashS", map[string]any{"message": s.Message}), locales.MsgDropStash(), false, a.git.busy).Clicked() {
+						if glyphButton(c, icons.Trash, locales.Catalog.Format(i18n.Locale(), "msgDropStashS", map[string]any{"message": s.Message}), locales.MsgDropStash(), false, a.git.busy).Clicked() {
 							a.dropStash(s)
 						}
 					})

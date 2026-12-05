@@ -389,7 +389,7 @@ func (a *App) localHistoryContent(c *ui.Context, g *group, v *gitDiffTab) {
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).FillWidth().Height(32).Padding(0, 12).Gap(8).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-			symbolIcon(c, icClock, 14, c.Theme().Accent)
+			symbolIcon(c, icons.Clock, 14, c.Theme().Accent)
 			ui.Text(c, localHistoryText("localHistoryTab")).FontSize(12).Bold()
 			ui.Text(c, "·").TextColor(colors(c).Dim)
 			ui.Text(c, filepath.Base(lh.path)).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…")
@@ -455,7 +455,7 @@ func (a *App) localHistoryStatusBar(c *ui.Context, g *group, v *gitDiffTab) {
 		picker.Children(func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, selectedLabel).FontSize(11).TextColor(palette.Text).SingleLine().Ellipsis("…")
-				symbolIcon(c, icChevron, 9, palette.Muted)
+				symbolIcon(c, icons.Chevron, 9, palette.Muted)
 			})
 		})
 		picker.PopoverMenuButton(func(menu *ui.Menu) {

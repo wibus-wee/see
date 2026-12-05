@@ -321,9 +321,9 @@ func (a *App) gitConflictToolbar(c *ui.Context, v *gitDiffTab, openFile func()) 
 		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
 		if len(m.choices) > 0 {
 			prev, next := gitConflictText("gitConflictPrevious"), gitConflictText("gitConflictNext")
-			glyphButton(c, icChangeUp, prev, prev, false, m.saving || m.at == 0).
+			glyphButton(c, icons.ChangeUp, prev, prev, false, m.saving || m.at == 0).
 				OnClick(func() { a.selectGitConflict(v, m.at-1) })
-			glyphButton(c, icChangeDown, next, next, false, m.saving || m.at+1 == len(m.choices)).
+			glyphButton(c, icons.ChangeDown, next, next, false, m.saving || m.at+1 == len(m.choices)).
 				OnClick(func() { a.selectGitConflict(v, m.at+1) })
 			ui.Text(c, fmt.Sprintf(gitConflictText("gitConflictPosition"), m.at+1, len(m.choices))).FontSize(12).Bold().SingleLine()
 			ui.Text(c, fmt.Sprintf(gitConflictText("gitConflictLine"), m.file.Hunks[m.at].Line)).FontSize(11).TextColor(colors(c).Muted).
@@ -335,9 +335,9 @@ func (a *App) gitConflictToolbar(c *ui.Context, v *gitDiffTab, openFile func()) 
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		}
 		open := gitConflictText("gitConflictOpenFile")
-		glyphButton(c, icGitOpen, open, open, false, m.saving).OnClick(openFile)
+		glyphButton(c, icons.GitOpen, open, open, false, m.saving).OnClick(openFile)
 		reload := gitConflictText("gitConflictReload")
-		glyphButton(c, icRefresh, reload, reload, false, m.saving).OnClick(func() { a.loadGitConflict(v) })
+		glyphButton(c, icons.Refresh, reload, reload, false, m.saving).OnClick(func() { a.loadGitConflict(v) })
 		save := gitConflictText("gitConflictSave")
 		if m.saving {
 			save = gitConflictText("gitConflictSaving")

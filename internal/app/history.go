@@ -144,7 +144,7 @@ func (a *App) gitChangesHeader(c *ui.Context) {
 		}
 	}
 	a.gitSectionHeader(c, locales.MsgChanges(), count, &a.git.changesClosed, func() {
-		if glyphButton(c, icReviewPR, commandLabel("git.reviewPullRequest"), commandLabel("git.reviewPullRequest"), false, a.git.root == "").Clicked() {
+		if glyphButton(c, icons.ReviewPR, commandLabel("git.reviewPullRequest"), commandLabel("git.reviewPullRequest"), false, a.git.root == "").Clicked() {
 			a.openPullRequestReview()
 		}
 		a.branchDiffModePicker(c)
@@ -152,7 +152,7 @@ func (a *App) gitChangesHeader(c *ui.Context) {
 			return
 		}
 		a.gitChangesViewButton(c)
-		if len(a.git.changes) > 0 && glyphButton(c, icStash, locales.MsgStashChanges(), locales.MsgStashChanges()+"…", a.git.stashing, a.git.busy).Clicked() {
+		if len(a.git.changes) > 0 && glyphButton(c, icons.Stash, locales.MsgStashChanges(), locales.MsgStashChanges()+"…", a.git.stashing, a.git.busy).Clicked() {
 			if a.git.stashing {
 				a.endStash()
 			} else {
@@ -167,7 +167,7 @@ func (a *App) gitChangesHeader(c *ui.Context) {
 		if a.hasRemote() {
 			tip = locales.MsgFetchAndRefreshStatus()
 		}
-		if glyphButton(c, icRefresh, locales.MsgRefresh(), tip, false, a.git.busy).Clicked() {
+		if glyphButton(c, icons.Refresh, locales.MsgRefresh(), tip, false, a.git.busy).Clicked() {
 			a.fetchAndRefresh()
 		}
 	})
@@ -194,11 +194,11 @@ func (a *App) gitHistoryHeader(c *ui.Context) {
 			if h.all {
 				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
 			}
-			if glyphToggle(c, icBranches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
+			if glyphToggle(c, icons.Branches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
 				h.all, h.stale = !h.all, true
 				a.syncHistory()
 			}
-			if glyphButton(c, icGit, locales.MsgShowLog(), locales.MsgShowTheLogInATab(), false, false).Clicked() {
+			if glyphButton(c, icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab(), false, false).Clicked() {
 				a.openGitLog()
 			}
 		},
@@ -279,7 +279,7 @@ func (a *App) gitFoldRow(c *ui.Context, o gitFoldRowOptions) {
 			}
 			b.Children(func() {
 				ui.Box(c).Size(gitSidebarIconColumn, 12).Shrink(0).Center().Children(func() {
-					symbolIcon(c, icChevron, 9, colors(c).Dim).Rotate(turn)
+					symbolIcon(c, icons.Chevron, 9, colors(c).Dim).Rotate(turn)
 				})
 				if o.icon != nil {
 					symbolIcon(c, o.icon, 13, colors(c).Muted)

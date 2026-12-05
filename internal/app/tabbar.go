@@ -160,16 +160,16 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				}
 				cl := ui.ButtonBase(c).Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Size(16, 16).Radius(4).Center().KeepFocus()
 				if hovered || active {
-					cl.Children(func() { symbolIcon(c, icClose, 10, colors(c).Muted) })
+					cl.Children(func() { symbolIcon(c, icons.Close, 10, colors(c).Muted) })
 					if cl.Hovered() {
 						cl.Background(colors(c).Pill)
 					}
 				}
 				cl.OnClick(func() { a.closeTab(g, p) })
 				if diff != nil && diff.search != nil {
-					symbolIcon(c, icSearch, 13, colors(c).Muted)
+					symbolIcon(c, icons.Search, 13, colors(c).Muted)
 				} else if diff != nil && diff.page() {
-					symbolIcon(c, icGit, 13, colors(c).Muted)
+					symbolIcon(c, icons.Git, 13, colors(c).Muted)
 				} else {
 					fileIcon(c, d.name, 13)
 				}
@@ -206,7 +206,7 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 			if button.Hovered() {
 				button.Background(colors(c).Pill)
 			}
-			button.Children(func() { symbolIcon(c, icSplitH, 14, colors(c).Muted) })
+			button.Children(func() { symbolIcon(c, icons.SplitH, 14, colors(c).Muted) })
 			button.OnClick(func() { a.maximized = nil })
 		}
 	})
@@ -228,23 +228,23 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			repositoryLabel = a.gitRepositoryLabel(a.git.root)
 		}
 		ui.Text(c, repositoryLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine()
-		symbolIcon(c, icChevron, 9, colors(c).Dim)
+		symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 		label := v.label()
 		if v.search != nil {
-			symbolIcon(c, icSearch, 12, colors(c).Muted)
+			symbolIcon(c, icons.Search, 12, colors(c).Muted)
 			ui.Text(c, "“"+v.search.opts.Query+"”").FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			ui.Text(c, v.search.summary()).FontSize(12).TextColor(colors(c).Muted).SingleLine()
 			label = ""
 		} else if v.branch != nil {
-			symbolIcon(c, icGit, 12, colors(c).Muted)
+			symbolIcon(c, icons.Git, 12, colors(c).Muted)
 			ui.Text(c, branchDiffText("gitSince")+" "+v.branch.baseName).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 			label = ""
 		} else if v.log != nil {
-			symbolIcon(c, icGit, 12, colors(c).Muted)
+			symbolIcon(c, icons.Git, 12, colors(c).Muted)
 			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			label = ""
 		} else if v.commit != nil {
-			symbolIcon(c, icGit, 12, colors(c).Muted)
+			symbolIcon(c, icons.Git, 12, colors(c).Muted)
 			ui.Text(c, v.rev).FontSize(12).SingleLine()
 			ui.Text(c, v.name).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			label = ""
@@ -261,7 +261,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			if a.cfg.HideWhitespaceChanges {
 				tip = diffWhitespaceText("msgShowWhitespaceChanges")
 			}
-			if glyphToggle(c.Key("diff-whitespace"), icDiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).Clicked() {
+			if glyphToggle(c.Key("diff-whitespace"), icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).Clicked() {
 				a.toggleDiffWhitespace()
 			}
 		}
@@ -270,7 +270,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			if a.cfg.DiffShowUnchanged {
 				unchangedTip = locales.MsgCollapseUnchangedDiffLines()
 			}
-			if glyphToggle(c.Key("diff-unchanged"), icDiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).Clicked() {
+			if glyphToggle(c.Key("diff-unchanged"), icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).Clicked() {
 				a.toggleDiffUnchanged()
 			}
 			hunks := v.state.Hunks()
@@ -278,20 +278,20 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 				i, _ := v.state.CurrentHunk()
 				ui.Text(c, fmt.Sprintf("%d / %d", max(0, i)+1, len(hunks))).FontSize(11).TextColor(colors(c).Muted).SingleLine()
 			}
-			if glyphButton(c, icChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).Clicked() {
+			if glyphButton(c, icons.ChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).Clicked() {
 				a.setFocusedGroup(g)
 				a.goToChange(-1)
 			}
-			if glyphButton(c, icChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).Clicked() {
+			if glyphButton(c, icons.ChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).Clicked() {
 				a.setFocusedGroup(g)
 				a.goToChange(1)
 			}
 			if v.partial != nil && len(hunks) > 0 {
 				a.gitDiffPartButton(c, v, hunks)
 			}
-			icon, label, tip := icDiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
+			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
 			if a.cfg.DiffUnified {
-				icon, label, tip = icDiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
+				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
 			}
 			if glyphButton(c, icon, label, tip, false, false).Clicked() {
 				a.toggleDiffLayout()
@@ -302,7 +302,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 			if v.branch != nil {
 				label = locales.MsgClose() + v.name
 			}
-			if glyphButton(c, icClose, label, locales.MsgCloseDiff(), false, false).Clicked() {
+			if glyphButton(c, icons.Close, label, locales.MsgCloseDiff(), false, false).Clicked() {
 				a.closeTab(g, g.active)
 			}
 		}
@@ -576,7 +576,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		if related.Hovered() || related.Pressed() || g.relatedOpen {
 			related.Background(colors(c).Pill)
 		}
-		related.Children(func() { symbolIcon(c, icRelated, 14, colors(c).Muted) })
+		related.Children(func() { symbolIcon(c, icons.Related, 14, colors(c).Muted) })
 		related.PopoverMenuButton(func(menu *ui.Menu) {
 			a.addCounterpartsMenu(menu, g)
 			menu.Separator()
@@ -618,7 +618,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 					for i := layout.firstFile; i < len(parts); i++ {
 						part := parts[i]
 						if layout.rootVisible || i > layout.firstFile {
-							symbolIcon(c, icChevron, 9, colors(c).Dim)
+							symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 						}
 						last := i == len(parts)-1
 						children := func() {
@@ -698,7 +698,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 				if isMarkdownTab(tab) {
 					name += " " + locales.MsgPreview()
 				}
-				if glyphButton(c, icClose, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
+				if glyphButton(c, icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
 					a.closeTab(g, tab)
 				}
 			}
@@ -707,7 +707,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 				if g.hexPreview[p] {
 					label, tip = locales.MsgFileText(), locales.MsgShowFile()
 				}
-				if glyphToggle(c, icHex, label, tip, g.hexPreview[p], false).Clicked() {
+				if glyphToggle(c, icons.Hex, label, tip, g.hexPreview[p], false).Clicked() {
 					if g.hexPreview == nil {
 						g.hexPreview = map[string]bool{}
 					}
@@ -719,7 +719,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 				if g.markdownPreview[p] || isMarkdownTab(tab) {
 					label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
 				}
-				if glyphToggle(c, icMarkdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
+				if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
 					a.setFocusedGroup(g)
 					if isMarkdownTab(tab) || g.markdownPreview[p] {
 						delete(g.markdownPreview, p)

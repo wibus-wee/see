@@ -16,7 +16,7 @@ func settingsSearchPreview(c *ui.Context) {
 	query := ui.Local(panel, "query", func() string { return "" })
 	panel.Children(func() {
 		ui.Row(c).FillWidth().MaxWidth(360).AlignItems(ui.Center).Padding(8, 14).Gap(8).Radius(20).Background(p.Popover).Border(1, p.PopoverEdge).Children(func() {
-			symbolIcon(c, icSearch, 16, p.Muted)
+			symbolIcon(c, icons.Search, 16, p.Muted)
 			in := ui.TextInput(c, query).Grow(1).MinWidth(0).Label(locales.MsgOpenQuickly()).Placeholder(locales.SearchPreviewHint()).Background(ui.Transparent).BorderWidth(0)
 			if in.Shortcut(0, ui.KeyEscape) {
 				*query = ""

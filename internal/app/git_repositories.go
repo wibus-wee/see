@@ -13,14 +13,6 @@ import (
 	"see/locales"
 )
 
-var (
-	icGitTag     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="0.8"/></svg>`))
-	icGitRemote  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>`))
-	icGitCurrent = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg>`))
-	// icWorktree is stacked checkouts, as git worktree add makes them.
-	icWorktree = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="7" rx="2"/><path d="M6 14h12M6 17.5h9"/><path d="M10.5 21h3"/></svg>`))
-)
-
 type repositoryNavigator struct {
 	open                                                  bool
 	historyWasOpen                                        bool
@@ -93,17 +85,17 @@ func (a *App) gitRepositories(c *ui.Context) {
 				ui.Text(c, locales.GitNoRepositoryFound()).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset+8, 0, sidebarInset)
 				return
 			}
-			a.repoDisclosure(c.Key("root"), 0, a.gitRepositoryLabel(a.git.root), icGit, v.rootClosed,
+			a.repoDisclosure(c.Key("root"), 0, a.gitRepositoryLabel(a.git.root), icons.Git, v.rootClosed,
 				func() { v.rootClosed = !v.rootClosed }, nil)
 			if v.rootClosed {
 				return
 			}
-			a.repoDisclosure(c.Key("branches"), 1, locales.GitRepositoryBranches(), icBranches, v.branchesClosed,
+			a.repoDisclosure(c.Key("branches"), 1, locales.GitRepositoryBranches(), icons.Branches, v.branchesClosed,
 				func() { v.branchesClosed = !v.branchesClosed }, nil)
 			if !v.branchesClosed {
 				for _, ref := range repo.Branches {
 					current := ref.Name == repo.Current
-					a.repositoryRef(c, 1, ref, icBranches, current, func(m *ui.Menu) {
+					a.repositoryRef(c, 1, ref, icons.Branches, current, func(m *ui.Menu) {
 						if m.Item(locales.GitSwitchToBranch()).Disabled(current || a.git.busy).Chosen() {
 							ctx, root := a.wsCtx, a.git.root
 							a.runBranchJob(locales.GitSwitchedToBranch(ref.Name), func() error {
@@ -121,16 +113,16 @@ func (a *App) gitRepositories(c *ui.Context) {
 					repoEmpty(c.Key("no-branches"), 1, locales.GitNoBranches())
 				}
 			}
-			a.repoDisclosure(c.Key("tags"), 1, locales.GitRepositoryTags(), icGitTag, v.tagsClosed,
+			a.repoDisclosure(c.Key("tags"), 1, locales.GitRepositoryTags(), icons.GitTag, v.tagsClosed,
 				func() { v.tagsClosed = !v.tagsClosed }, func() {
 					label := locales.GitCreateTagAction()
-					if glyphButton(c, icAdd, label, label, false, a.git.busy || a.git.head == "").Clicked() {
+					if glyphButton(c, icons.Add, label, label, false, a.git.busy || a.git.head == "").Clicked() {
 						a.openCreateTag(a.git.head, a.git.branch)
 					}
 				})
 			if !v.tagsClosed {
 				for _, ref := range repo.Tags {
-					a.repositoryRef(c, 1, ref, icGitTag, false, func(m *ui.Menu) {
+					a.repositoryRef(c, 1, ref, icons.GitTag, false, func(m *ui.Menu) {
 						if m.Item(locales.GitDeleteTagAction()).Disabled(a.git.busy).Chosen() {
 							a.confirmDelete(locales.GitDeleteTagAction(), locales.GitDeleteTagQuestion(ref.Name), locales.GitDeletedTag(ref.Name),
 								func(ctx context.Context, root string) error { return git.DeleteTag(ctx, root, ref.Name) })
@@ -142,12 +134,12 @@ func (a *App) gitRepositories(c *ui.Context) {
 				}
 			}
 			a.gitWorktreesNavigator(c)
-			a.repoDisclosure(c.Key("remotes"), 1, locales.GitRepositoryRemotes(), icGitRemote, v.remotesClosed,
+			a.repoDisclosure(c.Key("remotes"), 1, locales.GitRepositoryRemotes(), icons.GitRemote, v.remotesClosed,
 				func() { v.remotesClosed = !v.remotesClosed }, nil)
 			if !v.remotesClosed {
 				for _, remote := range repo.Remotes {
 					closed := v.closedRemotes[remote.Name]
-					a.repoDisclosure(c.Key("remote:"+remote.Name), 2, remote.Name, icGitRemote, closed, func() {
+					a.repoDisclosure(c.Key("remote:"+remote.Name), 2, remote.Name, icons.GitRemote, closed, func() {
 						if v.closedRemotes == nil {
 							v.closedRemotes = make(map[string]bool)
 						}
@@ -155,7 +147,7 @@ func (a *App) gitRepositories(c *ui.Context) {
 					}, nil)
 					if !closed {
 						for _, ref := range remote.Branches {
-							a.repositoryRef(c, 2, ref, icBranches, false, func(m *ui.Menu) {
+							a.repositoryRef(c, 2, ref, icons.Branches, false, func(m *ui.Menu) {
 								if m.Item(locales.GitDeleteRemoteBranchAction()).Disabled(a.git.busy).Chosen() {
 									remoteName, branch := remote.Name, ref.Name
 									a.confirmDelete(locales.GitDeleteRemoteBranchAction(), locales.GitDeleteRemoteBranchQuestion(branch, remoteName), locales.GitDeletedRemoteBranch(branch, remoteName),
@@ -190,10 +182,10 @@ func (a *App) gitRepositoryChoice(c *ui.Context, root string) {
 			row.Background(colors(c).Pill)
 		}
 		row.Children(func() {
-			symbolIcon(c, icGit, 13, colors(c).Muted)
+			symbolIcon(c, icons.Git, 13, colors(c).Muted)
 			ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
 			if selected {
-				symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+				symbolIcon(c, icons.GitCurrent, 13, c.Theme().Accent)
 			}
 		})
 	})
@@ -346,7 +338,7 @@ func (a *App) repositoryRef(c *ui.Context, level int, ref git.Ref, icon *ui.SVG,
 			symbolIcon(c, icon, 13, color)
 			ui.Text(c, ref.Name).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
 			if current {
-				symbolIcon(c, icGitCurrent, 13, color)
+				symbolIcon(c, icons.GitCurrent, 13, color)
 			}
 		})
 	})

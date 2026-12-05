@@ -84,9 +84,9 @@ func (a *App) syncGitWorktrees() {
 // page: the repository's own checkout and the ones git worktree add made.
 func (a *App) gitWorktreesNavigator(c *ui.Context) {
 	v := &a.git.repositoryView
-	a.repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icWorktree, v.worktreesClosed,
+	a.repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
 		func() { v.worktreesClosed = !v.worktreesClosed }, func() {
-			if glyphButton(c, icRefresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).Clicked() {
+			if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).Clicked() {
 				a.markGitWorktreesStale()
 				a.syncGitWorktrees()
 			}
@@ -167,7 +167,7 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 			}
 		})
 		row.Children(func() {
-			symbolIcon(c, icWorktree, 13, colors(c).Muted)
+			symbolIcon(c, icons.Worktree, 13, colors(c).Muted)
 			ui.Text(c, name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			if branch != "" {
 				ui.Text(c, branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().
@@ -178,10 +178,10 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 			case worktree.Prunable:
 				ui.Text(c, locales.GitWorktreePrunable()).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
 			case worktree.Locked:
-				symbolIcon(c, icKey, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
+				symbolIcon(c, icons.Key, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
 			}
 			if current {
-				symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+				symbolIcon(c, icons.GitCurrent, 13, c.Theme().Accent)
 			}
 		})
 	})

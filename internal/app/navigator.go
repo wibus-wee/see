@@ -39,17 +39,17 @@ type navigatorSegment struct {
 func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 	switch navigator {
 	case navFind:
-		return icNavSearch, locales.MsgFindNavigator()
+		return icons.SearchSolid, locales.MsgFindNavigator()
 	case navGit:
-		return icNavGit, locales.MsgGitNavigator()
+		return icons.NavGit, locales.MsgGitNavigator()
 	case navProblems:
-		return icNavProblems, problemText("problemsList")
+		return icons.NavProblems, problemText("problemsList")
 	case navOutline:
-		return icNavOutline, outlineText("outlineTitle")
+		return icons.NavOutline, outlineText("outlineTitle")
 	case navBookmarks:
-		return icNavBookmark, bookmarkText("bookmarksTitle")
+		return icons.NavBookmark, bookmarkText("bookmarksTitle")
 	default:
-		return icFolder, locales.MsgProjectNavigator()
+		return icons.Folder, locales.MsgProjectNavigator()
 	}
 }
 
@@ -246,7 +246,7 @@ const (
 func (a *App) treeHeading(c *ui.Context) {
 	ui.Row(c).FillWidth().Padding(navigatorContentTop, 12, 4, sidebarInset+6).Gap(6).AlignItems(ui.Center).Children(func() {
 		if a.isCodeWorkspace() || len(a.workspaceFolders) > 1 {
-			symbolIcon(c, icLayers, 15, colors(c).Muted)
+			symbolIcon(c, icons.Layers, 15, colors(c).Muted)
 		} else {
 			folderGlyph(c, true, 15)
 		}
@@ -259,21 +259,21 @@ func (a *App) treeHeading(c *ui.Context) {
 			ui.Text(c, detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		}
 		ui.Box(c).Grow(1)
-		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() && glyphButton(c, icFolder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).Clicked() {
+		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() && glyphButton(c, icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).Clicked() {
 			a.addWorkspaceFolderDialog()
 		}
-		if glyphButton(c, icAdd, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).Clicked() {
+		if glyphButton(c, icons.Add, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).Clicked() {
 			a.beginEntry(a.entryTarget(), false)
 		}
-		if glyphButton(c, icNewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).Clicked() {
+		if glyphButton(c, icons.NewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).Clicked() {
 			a.beginEntry(a.entryTarget(), true)
 		}
-		if glyphButton(c, icCollapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).Clicked() {
+		if glyphButton(c, icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).Clicked() {
 			a.tree.Open.Clear()
 			a.reveal = ""
 			a.treeRow = -1
 		}
-		if glyphButton(c, icRefresh, locales.MsgRefresh(), locales.MsgReadTheFoldersAgain(), false, false).Clicked() {
+		if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgReadTheFoldersAgain(), false, false).Clicked() {
 			a.refreshAll()
 		}
 	})
@@ -378,6 +378,7 @@ func (a *App) fileTree(c *ui.Context, roots []string) {
 		}
 	}
 	a.tree.Indent = treeRowStep
+	a.tree.Prefix = outlinePrefix(c, treeRowStep)
 	tree := ui.Outline(c, &a.tree, roots, a.children, func(p string) { a.treeItem(c, p) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.Files())
 	a.tree.List.Handle.OnShortcut(c, ui.Cmd, ui.KeyC, func() {
 		if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
@@ -508,7 +509,7 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		}
 		if e.Link {
 			t.Italic()
-			symbolIcon(c, icLink, 11, colors(c).Dim)
+			symbolIcon(c, icons.Link, 11, colors(c).Dim)
 		}
 		if d := a.docs[p]; d != nil && d.gone {
 			t.Strikethrough()
@@ -696,6 +697,7 @@ func (a *App) findNavigator(c *ui.Context) {
 		roots[i] = findKey{path: r.Path, match: -1}
 	}
 	f.tree.Indent = 6
+	f.tree.Prefix = outlinePrefix(c, 6)
 	list := ui.Outline(c, &f.tree, roots, a.findChildren, func(k findKey) { a.findRow(c, k) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.MsgFindResults())
 	if list.Submitted() && f.row >= 0 && f.row < f.tree.Rows() {
 		a.openMatch(f.tree.Item(f.row))
@@ -708,7 +710,7 @@ func (a *App) savedFindMenu(c *ui.Context) {
 	queries := a.cfg.SavedFindQueries[a.workspaceID]
 	saved := slices.Contains(queries, current)
 	label := locales.MsgSavedFindQueries()
-	glyphButton(c.Key("saved-find-queries"), icBookmark, label, label, saved, a.workspaceID == "" || f.replacing).
+	glyphButton(c.Key("saved-find-queries"), icons.Bookmark, label, label, saved, a.workspaceID == "" || f.replacing).
 		Size(24, 24).Center().PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(320)
 		action := locales.MsgSaveFindQuery()
@@ -809,7 +811,7 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 			if b.Hovered() {
 				b.Background(colors(c).Pill)
 			}
-			b.Children(func() { symbolIcon(c, icReplaceMatch, 14, colors(c).Muted) })
+			b.Children(func() { symbolIcon(c, icons.ReplaceMatch, 14, colors(c).Muted) })
 		}
 	})
 }

@@ -415,6 +415,7 @@ func (a *App) callsPanel(c *ui.Context) {
 		return
 	}
 	cs.tree.Indent = 12
+	cs.tree.Prefix = outlinePrefix(c, 12)
 	ui.SplitPercent(c.Key("call-hierarchy-panes"), &cs.split, func() {
 		ui.Column(c).FillHeight().Clip().Children(func() {
 			if cs.preview != nil {

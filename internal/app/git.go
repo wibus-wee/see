@@ -1458,7 +1458,7 @@ func (a *App) gitFolderRow(c *ui.Context, key, name, path string, rowInset float
 				treeLabel(c, treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: 15, FontSize: gitSidebarRowLabelSize})
 			})
 			if row.Hovered() && discard != nil {
-				if glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).Clicked() {
+				if glyphButton(c, icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).Clicked() {
 					discard()
 				}
 			}
@@ -1489,9 +1489,9 @@ func (a *App) gitSection(c *ui.Context, key, name string, count int, closed *boo
 // gitChangesViewButton switches the changes between a tree of folders
 // and a flat list.
 func (a *App) gitChangesViewButton(c *ui.Context) {
-	icon, label := icList, locales.MsgListView()
+	icon, label := icons.List, locales.MsgListView()
 	if a.git.changesFlat {
-		icon, label = icOutline, locales.MsgTreeView()
+		icon, label = icons.Outline, locales.MsgTreeView()
 	}
 	if glyphButton(c, icon, label, label, false, false).Clicked() {
 		a.git.changesFlat = !a.git.changesFlat
@@ -1509,15 +1509,15 @@ func (a *App) gitSectionActions(c *ui.Context, root string, workingCopy *gitWork
 		}
 	}
 	if staged {
-		if glyphButton(c, icMinus, locales.MsgUnstageAllChanges(), locales.MsgUnstageAllChanges(), false, busy).Clicked() {
+		if glyphButton(c, icons.Minus, locales.MsgUnstageAllChanges(), locales.MsgUnstageAllChanges(), false, busy).Clicked() {
 			stage(true)
 		}
 		return
 	}
-	if glyphButton(c, icPlus, locales.MsgStageAllChanges(), locales.MsgStageAllChanges(), false, busy).Clicked() {
+	if glyphButton(c, icons.Plus, locales.MsgStageAllChanges(), locales.MsgStageAllChanges(), false, busy).Clicked() {
 		stage(false)
 	}
-	if glyphButton(c, icGitDiscard, locales.MsgDiscardAllChanges(), locales.MsgDiscardAllChanges(), false, busy).Clicked() {
+	if glyphButton(c, icons.GitDiscard, locales.MsgDiscardAllChanges(), locales.MsgDiscardAllChanges(), false, busy).Clicked() {
 		targets := gitChangesInSection(changes, false)
 		if workingCopy != nil {
 			a.discardGitWorkingCopyChanges(root, targets)
@@ -1592,10 +1592,10 @@ func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, 
 				}
 			})
 			if hovered {
-				if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') && glyphButton(c, icGitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).Clicked() {
+				if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') && glyphButton(c, icons.GitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).Clicked() {
 					a.openGitFileIn(root, ch)
 				}
-				if !staged && !ch.Conflicted() && glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).Clicked() {
+				if !staged && !ch.Conflicted() && glyphButton(c, icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).Clicked() {
 					if selected[gitChangeKey(false, ch.Path)] {
 						var targets []git.Change
 						for _, c2 := range changes {
@@ -1628,9 +1628,9 @@ func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, 
 					}
 				}
 				if !ch.Conflicted() {
-					icon := icPlus
+					icon := icons.Plus
 					if staged {
-						icon = icMinus
+						icon = icons.Minus
 					}
 					if glyphButton(c, icon, action+" "+ch.Path, action, false, busy).Clicked() {
 						targets := []git.Change{ch}
@@ -1738,7 +1738,7 @@ func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
 					b.Background(c.Theme().Accent)
 					color = ui.RGB(0xff, 0xff, 0xff)
 				}
-				b.Children(func() { symbolIcon(c, icCommitArrow, 12, color) })
+				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
 				b.OnClick(commit)
 			})
 		})

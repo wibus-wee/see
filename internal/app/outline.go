@@ -294,6 +294,7 @@ func (a *App) outlineNavigator(c *ui.Context) {
 		selected = &view.filteredRow
 	}
 	state.Indent = 14
+	state.Prefix = outlinePrefix(c, 14)
 	state.List.Selected = selected
 	if len(display.roots) == 0 {
 		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
@@ -333,7 +334,7 @@ func (a *App) outlineOptions(c *ui.Context) {
 		button.Background(colors(c).Pill)
 	}
 	button.Children(func() {
-		symbolIcon(c, icEllipsis, 14, colors(c).Muted)
+		symbolIcon(c, icons.Ellipsis, 14, colors(c).Muted)
 	})
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		label := outlineText("outlineGroupByType")

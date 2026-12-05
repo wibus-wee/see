@@ -14,9 +14,56 @@ import (
 // terminal reports, and a title that is still the shell's is the shell.
 
 // termProgram is how a program shows.
+type termGlyph uint8
+
+const (
+	glyphNone termGlyph = iota
+	glyphTerminal
+	glyphGlobe
+	glyphActivity
+	glyphCode
+	glyphBox
+	glyphCpu
+	glyphDatabase
+	glyphDiff
+	glyphZoomIn
+	glyphAllPanes
+	glyphGit
+)
+
+// icon resolves the glyph through the active set, so a theme restyles the
+// terminal tiles too.
+func (g termGlyph) icon() *ui.SVG {
+	switch g {
+	case glyphTerminal:
+		return icons.Terminal
+	case glyphGlobe:
+		return icons.Network
+	case glyphActivity:
+		return icons.Activity
+	case glyphCode:
+		return icons.Code
+	case glyphBox:
+		return icons.Package
+	case glyphCpu:
+		return icons.Chip
+	case glyphDatabase:
+		return icons.Database
+	case glyphDiff:
+		return icons.Diff
+	case glyphZoomIn:
+		return icons.Expand
+	case glyphAllPanes:
+		return icons.Grid
+	case glyphGit:
+		return icons.Git
+	}
+	return nil
+}
+
 type termProgram struct {
 	Name  string
-	Glyph *ui.SVG
+	Glyph termGlyph
 	// TileBg and TileFg color the tile the tab shows; TileBorder
 	// outlines tiles too pale for the window.
 	TileBg, TileFg ui.Color
@@ -25,57 +72,44 @@ type termProgram struct {
 }
 
 var (
-	tpTerminal = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>`))
-	tpGlobe    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.7 3.8 9S14.5 18.5 12 21M12 3C9.5 5.5 8.2 8.7 8.2 12s1.3 6.5 3.8 9"/></svg>`))
-	tpActivity = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>`))
-	tpCode     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>`))
-	tpBox      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8 8 4.6v9.2l-8 4.6-8-4.6V7.4l8-4.6Z"/><path d="m4.4 7.6 7.6 4.4 7.6-4.4M12 12v9.2"/></svg>`))
-	tpCpu      = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg>`))
-	tpDatabase = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>`))
-	tpDiff     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 4v8M2 8h8M16 16h6M5 20h.01M5 15h.01M9 20h.01"/></svg>`))
-	tpZoomIn   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6"/></svg>`))
-	tpAllPanes = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1.7"/><rect x="13" y="3" width="8" height="8" rx="1.7"/><rect x="3" y="13" width="8" height="8" rx="1.7"/><rect x="13" y="13" width="8" height="8" rx="1.7"/></svg>`))
-)
-
-var (
-	tpShellTile = termProgram{Glyph: tpTerminal, TileBg: ui.Hex("#1d2420"), TileFg: ui.Hex("#5fd38d"), Shell: true}
+	tpShellTile = termProgram{Glyph: glyphTerminal, TileBg: ui.Hex("#1d2420"), TileFg: ui.Hex("#5fd38d"), Shell: true}
 	tpPrograms  = map[string]termProgram{
-		"vim":       {Name: "Vim", Glyph: tpCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"nvim":      {Name: "Neovim", Glyph: tpCode, TileBg: ui.Hex("#2b7a3d"), TileFg: ui.Hex("#ffffff")},
-		"vi":        {Name: "Vim", Glyph: tpCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"view":      {Name: "Vim", Glyph: tpCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"emacs":     {Name: "Emacs", Glyph: tpCode, TileBg: ui.Hex("#7f5ab6"), TileFg: ui.Hex("#ffffff")},
-		"hx":        {Name: "Helix", Glyph: tpCode, TileBg: ui.Hex("#281733"), TileFg: ui.Hex("#c7a3f5")},
-		"lazygit":   {Name: "Git Changes", Glyph: tpDiff, TileBg: ui.Hex("#3f8f4f"), TileFg: ui.Hex("#ffffff")},
-		"tig":       {Name: "Git Log", Glyph: icGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
-		"git":       {Name: "Git", Glyph: icGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
-		"node":      {Name: "Node", Glyph: tpBox, TileBg: ui.Hex("#5fa04e"), TileFg: ui.Hex("#ffffff")},
-		"bun":       {Name: "Bun", Glyph: tpBox, TileBg: ui.Hex("#fbf0df"), TileFg: ui.Hex("#3b2a20"), TileBorder: true},
-		"deno":      {Name: "Deno", Glyph: tpBox, TileBg: ui.Hex("#1b1b1b"), TileFg: ui.Hex("#ffffff")},
-		"npm":       {Name: "npm", Glyph: tpBox, TileBg: ui.Hex("#cb3837"), TileFg: ui.Hex("#ffffff")},
-		"pnpm":      {Name: "pnpm", Glyph: tpBox, TileBg: ui.Hex("#f69220"), TileFg: ui.Hex("#ffffff")},
-		"yarn":      {Name: "Yarn", Glyph: tpBox, TileBg: ui.Hex("#2c8ebb"), TileFg: ui.Hex("#ffffff")},
-		"python":    {Name: "Python", Glyph: tpCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"python3":   {Name: "Python", Glyph: tpCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"ipython":   {Name: "Python", Glyph: tpCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"ruby":      {Name: "Ruby", Glyph: tpCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
-		"irb":       {Name: "Ruby", Glyph: tpCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
-		"go":        {Name: "Go", Glyph: tpCode, TileBg: ui.Hex("#00add8"), TileFg: ui.Hex("#ffffff")},
-		"cargo":     {Name: "Cargo", Glyph: tpCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
-		"rustc":     {Name: "Rust", Glyph: tpCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
-		"make":      {Name: "Make", Glyph: tpCpu, TileBg: ui.Hex("#6b7280"), TileFg: ui.Hex("#ffffff")},
-		"docker":    {Name: "Docker", Glyph: tpBox, TileBg: ui.Hex("#2496ed"), TileFg: ui.Hex("#ffffff")},
-		"ssh":       {Name: "SSH", Glyph: tpGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
-		"mosh":      {Name: "Mosh", Glyph: tpGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
-		"htop":      {Name: "Activity", Glyph: tpActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"btop":      {Name: "Activity", Glyph: tpActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"top":       {Name: "Activity", Glyph: tpActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"tmux":      {Name: "tmux", Glyph: tpTerminal, TileBg: ui.Hex("#1bb91f"), TileFg: ui.Hex("#ffffff")},
-		"psql":      {Name: "PostgreSQL", Glyph: tpDatabase, TileBg: ui.Hex("#336791"), TileFg: ui.Hex("#ffffff")},
-		"mysql":     {Name: "MySQL", Glyph: tpDatabase, TileBg: ui.Hex("#00758f"), TileFg: ui.Hex("#ffffff")},
-		"redis-cli": {Name: "Redis", Glyph: tpDatabase, TileBg: ui.Hex("#d82c20"), TileFg: ui.Hex("#ffffff")},
-		"less":      {Name: "Pager", Glyph: tpCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
-		"man":       {Name: "Pager", Glyph: tpCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
+		"vim":       {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
+		"nvim":      {Name: "Neovim", Glyph: glyphCode, TileBg: ui.Hex("#2b7a3d"), TileFg: ui.Hex("#ffffff")},
+		"vi":        {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
+		"view":      {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
+		"emacs":     {Name: "Emacs", Glyph: glyphCode, TileBg: ui.Hex("#7f5ab6"), TileFg: ui.Hex("#ffffff")},
+		"hx":        {Name: "Helix", Glyph: glyphCode, TileBg: ui.Hex("#281733"), TileFg: ui.Hex("#c7a3f5")},
+		"lazygit":   {Name: "Git Changes", Glyph: glyphDiff, TileBg: ui.Hex("#3f8f4f"), TileFg: ui.Hex("#ffffff")},
+		"tig":       {Name: "Git Log", Glyph: glyphGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
+		"git":       {Name: "Git", Glyph: glyphGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
+		"node":      {Name: "Node", Glyph: glyphBox, TileBg: ui.Hex("#5fa04e"), TileFg: ui.Hex("#ffffff")},
+		"bun":       {Name: "Bun", Glyph: glyphBox, TileBg: ui.Hex("#fbf0df"), TileFg: ui.Hex("#3b2a20"), TileBorder: true},
+		"deno":      {Name: "Deno", Glyph: glyphBox, TileBg: ui.Hex("#1b1b1b"), TileFg: ui.Hex("#ffffff")},
+		"npm":       {Name: "npm", Glyph: glyphBox, TileBg: ui.Hex("#cb3837"), TileFg: ui.Hex("#ffffff")},
+		"pnpm":      {Name: "pnpm", Glyph: glyphBox, TileBg: ui.Hex("#f69220"), TileFg: ui.Hex("#ffffff")},
+		"yarn":      {Name: "Yarn", Glyph: glyphBox, TileBg: ui.Hex("#2c8ebb"), TileFg: ui.Hex("#ffffff")},
+		"python":    {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
+		"python3":   {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
+		"ipython":   {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
+		"ruby":      {Name: "Ruby", Glyph: glyphCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
+		"irb":       {Name: "Ruby", Glyph: glyphCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
+		"go":        {Name: "Go", Glyph: glyphCode, TileBg: ui.Hex("#00add8"), TileFg: ui.Hex("#ffffff")},
+		"cargo":     {Name: "Cargo", Glyph: glyphCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
+		"rustc":     {Name: "Rust", Glyph: glyphCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
+		"make":      {Name: "Make", Glyph: glyphCpu, TileBg: ui.Hex("#6b7280"), TileFg: ui.Hex("#ffffff")},
+		"docker":    {Name: "Docker", Glyph: glyphBox, TileBg: ui.Hex("#2496ed"), TileFg: ui.Hex("#ffffff")},
+		"ssh":       {Name: "SSH", Glyph: glyphGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
+		"mosh":      {Name: "Mosh", Glyph: glyphGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
+		"htop":      {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
+		"btop":      {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
+		"top":       {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
+		"tmux":      {Name: "tmux", Glyph: glyphTerminal, TileBg: ui.Hex("#1bb91f"), TileFg: ui.Hex("#ffffff")},
+		"psql":      {Name: "PostgreSQL", Glyph: glyphDatabase, TileBg: ui.Hex("#336791"), TileFg: ui.Hex("#ffffff")},
+		"mysql":     {Name: "MySQL", Glyph: glyphDatabase, TileBg: ui.Hex("#00758f"), TileFg: ui.Hex("#ffffff")},
+		"redis-cli": {Name: "Redis", Glyph: glyphDatabase, TileBg: ui.Hex("#d82c20"), TileFg: ui.Hex("#ffffff")},
+		"less":      {Name: "Pager", Glyph: glyphCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
+		"man":       {Name: "Pager", Glyph: glyphCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
 	}
 )
 
@@ -101,7 +135,7 @@ func termProgramFor(title, shell string) termProgram {
 		p.Name = shell
 		return p
 	}
-	return termProgram{Name: strings.ToValidUTF8(name, ""), Glyph: tpTerminal, TileBg: termHashColor(name), TileFg: ui.Hex("#ffffff")}
+	return termProgram{Name: strings.ToValidUTF8(name, ""), Glyph: glyphTerminal, TileBg: termHashColor(name), TileFg: ui.Hex("#ffffff")}
 }
 
 // titleFields splits a title into the lowercase words a program may name:

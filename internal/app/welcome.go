@@ -22,14 +22,7 @@ import (
 // The welcome window, after Xcode's: the app's icon, name and actions on
 // the left, the folders opened lately on the right.
 
-var (
-	appIcon      = assets.Icon
-	folderIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.2h7.4A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>`))
-	documentIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6.5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/></svg>`))
-	openIcon     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.2h7.4A2.5 2.5 0 0 1 21 9.7V11"/><path d="M3 7.5v10A2.5 2.5 0 0 0 5.5 20h12.2a2 2 0 0 0 1.9-1.4l1.8-5.6a1.5 1.5 0 0 0-1.4-2H8.3a2 2 0 0 0-1.9 1.4L4 19.5"/></svg>`))
-	reopenIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`))
-	cloneIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="7" r="2.4"/><path d="M6 7.4v9.2M18 9.4c0 4.8-6 3.6-8.4 7.2"/></svg>`))
-)
+var appIcon = assets.Icon
 
 // welcomeClone is the Clone Repository dialog of the welcome window: the
 // address and the folder to clone into, and while git runs its error.
@@ -92,14 +85,14 @@ func (a *App) welcomeIntro(c *ui.Context) {
 				}
 				ui.Box(c).Height(6)
 				ui.Column(c).Gap(2).Width(300).Children(func() {
-					a.welcomeAction(c, documentIcon, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
-					a.welcomeAction(c, openIcon, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
-					a.welcomeAction(c, openIcon, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), false, a.openFolderDialog)
-					a.welcomeAction(c, cloneIcon, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", false, func() {
+					a.welcomeAction(c, icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
+					a.welcomeAction(c, icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
+					a.welcomeAction(c, icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), false, a.openFolderDialog)
+					a.welcomeAction(c, icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", false, func() {
 						a.clone = welcomeClone{open: true}
 					})
 					if last := a.lastFolder(); last != "" {
-						a.welcomeAction(c, reopenIcon, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", false, func() { a.openRecent(last) })
+						a.welcomeAction(c, icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", false, func() { a.openRecent(last) })
 					}
 				})
 				if a.welcomeNote != "" {
@@ -211,7 +204,7 @@ func (a *App) recentRow(c *ui.Context, p string, forget *string, clear *bool) {
 		}
 	})
 	row.Children(func() {
-		symbolIcon(c, folderIcon, 22, colors(c).Folder)
+		symbolIcon(c, icons.WelcomeFolder, 22, colors(c).Folder)
 		ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
 			ui.Text(c, filepath.Base(p)).FontSize(13).Bold().TextColor(colors(c).Text).SingleLine().Ellipsis("…").TruncateMiddle()
 			ui.Text(c, tildePath(filepath.Dir(p))).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle()
