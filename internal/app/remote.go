@@ -25,7 +25,7 @@ func (a *App) syncGit(doing, done string, args ...string) {
 const gitFetchInterval = 2 * time.Minute
 
 func (a *App) maybeFetchGit(now time.Time) {
-	if !a.git.autoFetch || a.git.busy || a.git.loading || !a.hasRemote() ||
+	if !a.cfg.GitAutoFetchEnabled() || a.git.busy || a.git.loading || !a.hasRemote() ||
 		!a.git.lastFetch.IsZero() && now.Sub(a.git.lastFetch) < gitFetchInterval {
 		return
 	}
@@ -62,7 +62,17 @@ func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
 			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 		}
+		var beforeRefs string
+		var beforeRefsErr error
+		if background {
+			beforeRefs, beforeRefsErr = git.Refs(ctx, root)
+		}
 		_, err := git.Network(ctx, root, args...)
+		refsChanged := true
+		if background && err == nil && beforeRefsErr == nil {
+			afterRefs, afterRefsErr := git.Refs(ctx, root)
+			refsChanged = afterRefsErr != nil || afterRefs != beforeRefs
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
@@ -89,8 +99,9 @@ func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
 				if background {
 					// The status read that follows reports newly incoming
 					// commits; a fetch of the user's does not, they are
-					// already looking.
-					a.git.fetchNotified = true
+					// already looking. One whose refs did not move has no
+					// status change to read at all.
+					a.git.fetchNotified = refsChanged
 				} else {
 					a.flash(done)
 					a.git.history.stale = true
@@ -100,8 +111,9 @@ func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
 					a.refreshAll()
 				}
 			}
-			a.refreshGit()
-			a.refreshGitWorkingCopies()
+			if !background || err == nil && refsChanged {
+				a.refreshGitRepositoryCheckouts()
+			}
 		})
 	}()
 }

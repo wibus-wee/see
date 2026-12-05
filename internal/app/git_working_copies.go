@@ -25,6 +25,7 @@ type gitWorkingCopy struct {
 	message                                        string
 	err                                            string
 	loading                                        bool
+	pending                                        bool
 	busy                                           bool
 	merging                                        bool
 	closed                                         bool
@@ -353,6 +354,8 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 func (a *App) reconcileGitWorkingCopies() {
 	if !a.gitRepositorySelectionEnabled() && !a.selectedRepositoryHasWorktrees() {
 		a.git.workingCopies = nil
+		a.reconcileGitMetadataWatches()
+		a.reconcileGitWorkingTreeWatches()
 		return
 	}
 	roots := a.workingCopyRoots()
@@ -371,6 +374,8 @@ func (a *App) reconcileGitWorkingCopies() {
 	if workingCopy := a.workingCopyAt(a.git.root); workingCopy != nil && !workingCopy.loading {
 		workingCopy.changes, workingCopy.counts, workingCopy.merging = a.git.changes, a.git.counts, a.git.merging
 	}
+	a.reconcileGitMetadataWatches()
+	a.reconcileGitWorkingTreeWatches()
 }
 
 func (a *App) updateGitWorkingCopy(root string, state git.State, err error, counting bool) {
@@ -405,8 +410,13 @@ func (a *App) refreshGitWorkingCopies() {
 }
 
 func (a *App) refreshGitWorkingCopy(root string) {
+	a.cancelScheduledGitRefresh(root)
 	workingCopy := a.workingCopyAt(root)
-	if workingCopy == nil || workingCopy.loading || a.wsCtx == nil {
+	if workingCopy == nil || a.wsCtx == nil {
+		return
+	}
+	if workingCopy.loading {
+		workingCopy.pending = true
 		return
 	}
 	workingCopy.loading = true
@@ -420,10 +430,13 @@ func (a *App) refreshGitWorkingCopy(root string) {
 				return
 			}
 			workingCopy.loading = false
+			a.noteGitDirs(state.Root, state)
 			workingCopy.changes, workingCopy.merging = state.Changes, state.Merging
 			workingCopy.err = ""
 			if err != nil {
 				workingCopy.err = err.Error()
+				a.markGitWorktreesStale()
+				a.syncGitWorktrees()
 			} else {
 				a.refreshGitWorkingDiffs(root, state.Changes)
 			}
@@ -431,6 +444,10 @@ func (a *App) refreshGitWorkingCopy(root string) {
 				workingCopy.counts = [2]map[string]git.FileStat{state.Staged, state.Unstaged}
 			}
 			workingCopy.pruneSelection()
+			if workingCopy.pending {
+				workingCopy.pending = false
+				a.refreshGitWorkingCopy(root)
+			}
 		})
 	}()
 }

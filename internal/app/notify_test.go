@@ -240,7 +240,7 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 	gitRun(t, root, "push", "-qu", "origin", "main")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.a.git.autoFetch = true
+	h.a.cfg.SetGitAutoFetch(true)
 	h.a.cfg.DockBadge, h.a.cfg.BounceDock = true, true
 	idle := func() bool { return !h.a.git.busy && !h.a.git.loading }
 	h.readGit() // settles the repository; the interval is fresh

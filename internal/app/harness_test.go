@@ -123,6 +123,9 @@ func newMultiRootHarnessWithConfig(t *testing.T, root string, cfg *config.Config
 
 func newHarnessWithConfig(t *testing.T, root string, cfg *config.Config) *harness {
 	t.Helper()
+	if cfg.GitAutoFetch == nil {
+		cfg.SetGitAutoFetch(false)
+	}
 	h := &harness{t: t, q: make(chan func(), 1024), fc: &fakeClient{enc: lsp.UTF16}, host: &fakeHost{}}
 	h.a = newApp(cfg)
 	t.Cleanup(func() { releaseStandalonePaths(h.a) })

@@ -778,6 +778,11 @@ func (a *App) generalPane(c *ui.Context) {
 				a.gitAutoDiscoverSettingChanged()
 			}
 		},
+		func() {
+			settingHint(c, locales.AutoFetchGitRepositories(), locales.AutoFetchGitRepositoriesDescription())
+			enabled := a.cfg.GitAutoFetchEnabled()
+			ui.Switch(c, &enabled).Label(locales.AutoFetchGitRepositories()).OnClick(func() { a.cfg.SetGitAutoFetch(!enabled); a.settingsChanged() })
+		},
 
 		func() {
 			labeled(c, locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -14,18 +13,12 @@ import (
 	"see/locales"
 )
 
-// gitWorktreeRefreshInterval is how long the checkouts read stay as they
-// are while they show: adding or removing one writes .git/worktrees,
-// which the workspace watch never reports, so the list is read again in
-// the background at this rate, and at once when the user asks.
-const gitWorktreeRefreshInterval = 10 * time.Second
-
 // gitWorktrees are the checkouts of the selected repository, as git
 // worktree list names them: its own, then the ones added.
 type gitWorktrees struct {
 	list    []git.Worktree
 	root    string // the repository the list is of
-	readAt  time.Time
+	read    bool   // the list was read for root once
 	seq     uint64
 	loading bool
 	stale   bool
@@ -51,7 +44,7 @@ func (a *App) syncGitWorktrees() {
 	if root == "" || a.wsCtx == nil || w.loading {
 		return
 	}
-	if !w.stale && w.root == root && !w.readAt.IsZero() && time.Since(w.readAt) < gitWorktreeRefreshInterval {
+	if !w.stale && w.root == root && w.read {
 		return
 	}
 	w.loading, w.stale, w.err, w.root = true, false, "", root
@@ -64,7 +57,7 @@ func (a *App) syncGitWorktrees() {
 				return
 			}
 			before := a.workingCopyRoots()
-			w.loading, w.readAt = false, time.Now()
+			w.loading, w.read = false, true
 			if err != nil {
 				w.list, w.err = nil, err.Error()
 			} else {

@@ -86,6 +86,7 @@ type Config struct {
 	DiffShowUnchanged    bool                 `json:"diffShowUnchanged,omitempty"` // unchanged lines shown rather than folded
 	GitStatus            bool                 `json:"gitStatus,omitempty"`
 	GitAutoDiscover      bool                 `json:"gitAutoDiscover,omitempty"`
+	GitAutoFetch         *bool                `json:"gitAutoFetch,omitempty"` // nil uses the default, on
 	HiddenNames          string               `json:"hiddenNames"`
 	ConfirmClose         bool                 `json:"confirmClose,omitempty"`
 	KeepAwake            string               `json:"keepAwake,omitempty"`
@@ -539,6 +540,18 @@ func (c *Config) SetPath(p string) { c.path = p }
 
 // Path is where this configuration is saved.
 func (c *Config) Path() string { return c.path }
+
+// GitAutoFetchEnabled reports whether background fetches run. The zero
+// configuration means enabled; only an explicit false turns them off.
+func (c *Config) GitAutoFetchEnabled() bool {
+	return c.GitAutoFetch == nil || *c.GitAutoFetch
+}
+
+// SetGitAutoFetch records the user's auto-fetch choice.
+func (c *Config) SetGitAutoFetch(enabled bool) {
+	c.GitAutoFetch = new(bool)
+	*c.GitAutoFetch = enabled
+}
 
 // SoftWrapForLanguage returns the language override or the global default.
 func (c *Config) SoftWrapForLanguage(language string) bool {
