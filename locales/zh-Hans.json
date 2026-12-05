@@ -1325,6 +1325,8 @@
   "gitLogTitle": "Git 日志",
   "gitLookingForRepository": "正在查找 Git 仓库…",
   "gitNoRepositoryFound": "未找到 Git 仓库，或 Git 不可用。",
+  "gitInitializeRepository": "初始化 Git 仓库",
+  "gitInitializedRepository": "已初始化 Git 仓库。",
   "gitStashedChanges": "已贮藏更改。",
   "gitRemote": "远程",
   "relativeFullDate": "{date} {weekday} {time}",

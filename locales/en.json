@@ -1325,6 +1325,8 @@
   "gitLogTitle": "Git Log",
   "gitLookingForRepository": "Looking for a Git repository…",
   "gitNoRepositoryFound": "No Git repository found, or Git is unavailable.",
+  "gitInitializeRepository": "Initialize Git Repository",
+  "gitInitializedRepository": "Initialized a Git repository.",
   "gitStashedChanges": "Stashed changes.",
   "gitRemote": "Remote",
   "relativeFullDate": "{weekday}, {date} at {time}",

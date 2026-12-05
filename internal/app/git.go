@@ -42,6 +42,7 @@ type gitState struct {
 	decor                  map[string]byte
 	err                    string
 	loading, pending, busy bool
+	initializing           bool // the workspace's folder is becoming a repository
 	merging                bool
 	diffSeq                uint64
 	resolvingPath          string
@@ -1159,7 +1160,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 		if a.git.err != "" {
 			msg = locales.GitNoRepositoryFound()
 		}
-		ui.Text(c, msg).TextColor(colors(c).Muted).FontSize(12).Padding(12, 10).Tooltip(a.git.err)
+		a.gitNavigatorEmpty(c, msg)
 		return
 	}
 	a.gitNavigatorTabs(c)
@@ -1179,13 +1180,15 @@ func (a *App) gitNavigator(c *ui.Context) {
 	}
 	if a.git.root == "" {
 		msg := locales.GitLookingForRepository()
-		if a.gitRepositorySelectionEnabled() && len(a.git.repositories) > 0 {
+		switch {
+		case a.git.err != "":
+			msg = locales.GitNoRepositoryFound()
+		case a.gitRepositorySelectionEnabled() && a.git.repositoriesLoaded && len(a.git.repositories) == 0:
+			msg = locales.GitNoRepositoriesFound()
+		case a.gitRepositorySelectionEnabled() && len(a.git.repositories) > 0:
 			msg = locales.GitSelectRepositoryToSeeChanges()
 		}
-		if a.git.err != "" {
-			msg = locales.GitNoRepositoryFound()
-		}
-		ui.Text(c, msg).TextColor(colors(c).Muted).FontSize(12).Padding(12, 10).Tooltip(a.git.err)
+		a.gitNavigatorEmpty(c, msg)
 		return
 	}
 	staged, unstaged, conflicts := 0, 0, 0

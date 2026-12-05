@@ -3996,6 +3996,26 @@ func (msgs Messages) OutlineTitle() string {
 	return Catalog.Format(msgs.locale, "outlineTitle", nil)
 }
 
+// OutlineOptions says "Outline options"
+// in the language the app shows.
+func OutlineOptions() string { return In(i18n.Locale()).OutlineOptions() }
+
+// OutlineOptions says "Outline options"
+// in the language of msgs.
+func (msgs Messages) OutlineOptions() string {
+	return Catalog.Format(msgs.locale, "outlineOptions", nil)
+}
+
+// OutlineGroupByType says "Group by type"
+// in the language the app shows.
+func OutlineGroupByType() string { return In(i18n.Locale()).OutlineGroupByType() }
+
+// OutlineGroupByType says "Group by type"
+// in the language of msgs.
+func (msgs Messages) OutlineGroupByType() string {
+	return Catalog.Format(msgs.locale, "outlineGroupByType", nil)
+}
+
 // FilterSymbols says "Filter Symbols"
 // in the language the app shows.
 func FilterSymbols() string { return In(i18n.Locale()).FilterSymbols() }
@@ -4224,6 +4244,16 @@ func OutlineKindStruct() string { return In(i18n.Locale()).OutlineKindStruct() }
 // in the language of msgs.
 func (msgs Messages) OutlineKindStruct() string {
 	return Catalog.Format(msgs.locale, "outlineKindStruct", nil)
+}
+
+// OutlineKindType says "type"
+// in the language the app shows.
+func OutlineKindType() string { return In(i18n.Locale()).OutlineKindType() }
+
+// OutlineKindType says "type"
+// in the language of msgs.
+func (msgs Messages) OutlineKindType() string {
+	return Catalog.Format(msgs.locale, "outlineKindType", nil)
 }
 
 // OutlineKindTypeParameter says "type parameter"
@@ -4904,6 +4934,16 @@ func Editor() string { return In(i18n.Locale()).Editor() }
 // in the language of msgs.
 func (msgs Messages) Editor() string {
 	return Catalog.Format(msgs.locale, "editor", nil)
+}
+
+// ToolbarMoreActions says "More Toolbar Actions"
+// in the language the app shows.
+func ToolbarMoreActions() string { return In(i18n.Locale()).ToolbarMoreActions() }
+
+// ToolbarMoreActions says "More Toolbar Actions"
+// in the language of msgs.
+func (msgs Messages) ToolbarMoreActions() string {
+	return Catalog.Format(msgs.locale, "toolbarMoreActions", nil)
 }
 
 // Terminal says "Terminal"
@@ -13406,6 +13446,26 @@ func GitNoRepositoryFound() string { return In(i18n.Locale()).GitNoRepositoryFou
 // in the language of msgs.
 func (msgs Messages) GitNoRepositoryFound() string {
 	return Catalog.Format(msgs.locale, "gitNoRepositoryFound", nil)
+}
+
+// GitInitializeRepository says "Initialize Git Repository"
+// in the language the app shows.
+func GitInitializeRepository() string { return In(i18n.Locale()).GitInitializeRepository() }
+
+// GitInitializeRepository says "Initialize Git Repository"
+// in the language of msgs.
+func (msgs Messages) GitInitializeRepository() string {
+	return Catalog.Format(msgs.locale, "gitInitializeRepository", nil)
+}
+
+// GitInitializedRepository says "Initialized a Git repository."
+// in the language the app shows.
+func GitInitializedRepository() string { return In(i18n.Locale()).GitInitializedRepository() }
+
+// GitInitializedRepository says "Initialized a Git repository."
+// in the language of msgs.
+func (msgs Messages) GitInitializedRepository() string {
+	return Catalog.Format(msgs.locale, "gitInitializedRepository", nil)
 }
 
 // GitStashedChanges says "Stashed changes."
