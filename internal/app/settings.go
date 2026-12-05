@@ -144,6 +144,35 @@ type settingsState struct {
 	terminalIcons       map[string]*ui.Bitmap
 	betaDrafts          map[string]*string
 	motionDir           settingsNavigationDirection
+	jobWasRunning       bool
+	toolFinds           map[string]toolFind
+}
+
+// toolFind is what looking for one tool told Settings once: its path or
+// why it was not found, and whether See's own copy is there. Pane builds
+// repeat while their transitions play, and a lookup is a filesystem walk
+// of several milliseconds, so one pane visit looks once rather than once
+// per frame.
+type toolFind struct {
+	path    string
+	err     error
+	managed bool
+}
+
+// toolFindFor answers a tool lookup, cached for the pane visit. Navigating
+// and a finished install or removal clear the cache, so the answer the
+// pane then shows is fresh.
+func (s *settingsState) toolFindFor(id string, find func() (string, error), managed func() bool) toolFind {
+	if s.toolFinds == nil {
+		s.toolFinds = map[string]toolFind{}
+	}
+	if f, ok := s.toolFinds[id]; ok {
+		return f
+	}
+	path, err := find()
+	f := toolFind{path: path, err: err, managed: managed()}
+	s.toolFinds[id] = f
+	return f
 }
 
 func (s *settingsState) sectionPane() string {
@@ -168,6 +197,7 @@ func (a *App) settingsGo(pane string) {
 		return
 	}
 	s.fontOpen = false
+	s.toolFinds = nil
 	s.motionDir = a.settingsDirectionFor(s.pane, pane, false)
 	s.back = append(s.back, s.pane)
 	s.forward = nil
@@ -394,6 +424,12 @@ func (a *App) settingsView(c *ui.Context) {
 	if s.pane == "" {
 		s.pane = "general"
 	}
+	if a.serverJob {
+		s.jobWasRunning = true
+	} else if s.jobWasRunning {
+		s.jobWasRunning = false
+		s.toolFinds = nil
+	}
 	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent)
 	} else {
@@ -474,49 +510,17 @@ func (a *App) settingsStep(q string, up bool) {
 	a.settingsGo(ids[i])
 }
 
-// sidebarPillIdent is the one identity the settings sidebar's selection
-// pill carries from row to row, so that the element appearing in the row
-// chosen now comes from where the pill was rather than growing out of
-// nothing, as SwiftUI's matchedGeometryEffect and System Settings' sliding
-// selection do.
-type sidebarPillIdent struct{}
-
-// sidebarPillTransition moves the pill, its size included, with a spring
-// that goes a little past where it lands, and fades the copy it leaves
-// behind so that a quick change of rows shows one pill moving rather than
-// two. Colors animate no part of it: the row's hover and press tints
-// follow the pointer at once, and the pill keeps one color, so nothing of
-// the sidebar shows the color-crossfade look a transitioned row background
-// has. Reduced motion shows the pill where it goes at once.
-var sidebarPillTransition = ui.ElementTransition{
-	Animation: &ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.08}},
-	Match:     sidebarPillIdent{},
-	Exit:      &ui.Motion{Opacity: 0},
-}
-
-// sidebarPill is the one rounded pill standing for the sidebar's
-// selection: absolute in its row so that it takes no room, behind the
-// row's content as the first child, and deaf to the pointer so that the
-// row keeps its clicks.
-func sidebarPill(c *ui.Context) {
-	ui.Box(c).Absolute().Fill().Radius(7).Background(theme.Of(c).SelectedRow).IgnoreInput(true).Transition(sidebarPillTransition)
-}
-
 func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element {
-	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Role(ui.RoleRow).AccessSelected(chosen)
+	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Role(ui.RoleRow).AccessSelected(chosen).
+		Transition(ui.ElementTransition{Colors: true, Duration: 90 * time.Millisecond})
 	switch {
 	case chosen:
-		// The selection is the pill's: the row itself stays untinted.
+		row.Background(theme.Of(c).SelectedRow)
 	case row.Pressed():
 		row.Background(theme.Of(c).Pill.Mix(theme.Of(c).Text, 0.08))
 	case row.Hovered():
 		row.Background(theme.Of(c).Pill)
 	}
-	row.Children(func() {
-		if chosen {
-			sidebarPill(c)
-		}
-	})
 	row.OnClick(fn)
 	return row
 }
@@ -1215,32 +1219,33 @@ func (a *App) notificationsPane(c *ui.Context) {
 func (a *App) intelligencePane(c *ui.Context) {
 	heading(c, locales.LanguageServers())
 	ui.Text(c, locales.IntelligenceDescription()).FontSize(12).TextColor(theme.Of(c).Muted).Padding(0, 4, 4, 4)
-	goPath, goErr := findGopls(a.root)
-	tsPath, tsErr := languages.FindTypeScript(a.root)
-	clangPath, clangErr := languages.FindClangd(a.root)
-	swiftPath, swiftErr := languages.FindSourceKitLSP(a.root)
-	cmakePath, cmakeErr := languages.FindCMakeServer(a.root)
+	s := &a.settings
+	goFind := s.toolFindFor("gopls", func() (string, error) { return findGopls(a.root) }, managedGoplsExists)
+	tsFind := s.toolFindFor("typescript", func() (string, error) { return languages.FindTypeScript(a.root) }, languages.ManagedTypeScriptExists)
+	clangFind := s.toolFindFor("clangd", func() (string, error) { return languages.FindClangd(a.root) }, func() bool { return false })
+	swiftFind := s.toolFindFor("sourcekit-lsp", func() (string, error) { return languages.FindSourceKitLSP(a.root) }, func() bool { return false })
+	cmakeFind := s.toolFindFor("cmake", func() (string, error) { return languages.FindCMakeServer(a.root) }, func() bool { return false })
 	ui.Column(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(0, 14).Children(func() {
 		a.toolRow(c.Key("go"), toolRow{
 			id: "gopls", language: "Go", server: "gopls",
-			path: goPath, findErr: goErr, state: a.lspState, serverErr: a.lspErr, retry: a.retryLSP,
-			managed: managedGoplsExists(), install: a.installManagedGopls, remove: a.removeManagedGopls,
+			path: goFind.path, findErr: goFind.err, state: a.lspState, serverErr: a.lspErr, retry: a.retryLSP,
+			managed: goFind.managed, install: a.installManagedGopls, remove: a.removeManagedGopls,
 			installLabel: locales.MsgInstallGopls(), removeLabel: locales.MsgRemoveManagedGopls(), hint: goplsInstallCommand(),
 		})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
 		a.toolRow(c.Key("typescript"), toolRow{
 			id: "typescript", language: "TypeScript & JavaScript", server: "tsrs",
-			path: tsPath, findErr: tsErr, state: a.tsState, serverErr: a.tsErr, retry: a.retryTypeScriptLSP,
-			managed: languages.ManagedTypeScriptExists(), install: a.installManagedTypeScript, remove: a.removeManagedTypeScript,
+			path: tsFind.path, findErr: tsFind.err, state: a.tsState, serverErr: a.tsErr, retry: a.retryTypeScriptLSP,
+			managed: tsFind.managed, install: a.installManagedTypeScript, remove: a.removeManagedTypeScript,
 			installLabel: locales.MsgInstallTypeScriptJavaScript(), removeLabel: locales.MsgRemoveManagedTypeScriptServer(),
 			hint: "npm install -g tsrs@0.20.1-ts7.1.0-beta",
 		})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("clangd"), toolRow{id: "clangd", language: "C / C++ / Objective-C", server: "clangd", path: clangPath, findErr: clangErr, state: a.clangState, serverErr: a.clangErr, retry: a.retryClangd, hint: "https://clangd.llvm.org/installation"})
+		a.toolRow(c.Key("clangd"), toolRow{id: "clangd", language: "C / C++ / Objective-C", server: "clangd", path: clangFind.path, findErr: clangFind.err, state: a.clangState, serverErr: a.clangErr, retry: a.retryClangd, hint: "https://clangd.llvm.org/installation"})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("swift"), toolRow{id: "sourcekit-lsp", language: "Swift", server: "sourcekit-lsp", path: swiftPath, findErr: swiftErr, state: a.swiftState, serverErr: a.swiftErr, retry: a.retrySwiftLSP, hint: "https://www.swift.org/install/"})
+		a.toolRow(c.Key("swift"), toolRow{id: "sourcekit-lsp", language: "Swift", server: "sourcekit-lsp", path: swiftFind.path, findErr: swiftFind.err, state: a.swiftState, serverErr: a.swiftErr, retry: a.retrySwiftLSP, hint: "https://www.swift.org/install/"})
 		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("cmake"), toolRow{id: "cmake", language: "CMake", server: "cmake-language-server", path: cmakePath, findErr: cmakeErr, state: a.cmakeState, serverErr: a.cmakeErr, retry: a.retryCMake, hint: "pip install cmake-language-server"})
+		a.toolRow(c.Key("cmake"), toolRow{id: "cmake", language: "CMake", server: "cmake-language-server", path: cmakeFind.path, findErr: cmakeFind.err, state: a.cmakeState, serverErr: a.cmakeErr, retry: a.retryCMake, hint: "pip install cmake-language-server"})
 		for i, spec := range a.customLSPSpecs {
 			ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
 			st := struct {
@@ -1251,10 +1256,10 @@ func (a *App) intelligencePane(c *ui.Context) {
 				st = s
 			}
 			idx := i
-			customPath, customErr := languages.FindConfigured(a.root, spec)
+			customFind := s.toolFindFor("custom-"+spec.Name, func() (string, error) { return languages.FindConfigured(a.root, spec) }, func() bool { return false })
 			a.toolRow(c.Key("custom-"+spec.Name), toolRow{
 				id: spec.Name, language: customLanguageLabel(spec), server: spec.Name,
-				path: customPath, findErr: customErr, state: st.state, serverErr: st.err,
+				path: customFind.path, findErr: customFind.err, state: st.state, serverErr: st.err,
 				retry: func() { a.retryCustomLSP(idx) },
 				hint:  strings.Join(spec.Command, " "),
 			})
@@ -1420,7 +1425,8 @@ func (a *App) toolNote(c *ui.Context, r toolRow) {
 
 func (a *App) searchPane(c *ui.Context) {
 	settingsSearchPreview(c)
-	rg, err := findRipgrep(a.root)
+	rgFind := a.settings.toolFindFor("ripgrep", func() (string, error) { return findRipgrep(a.root) }, managedRipgrepExists)
+	rg, err := rgFind.path, rgFind.err
 	status := "Finds text in the workspace · " + tildePath(rg)
 	if err != nil {
 		status = "Not installed: Open Quickly lists files without it"
@@ -1431,7 +1437,7 @@ func (a *App) searchPane(c *ui.Context) {
 	r := toolRow{
 		id: "ripgrep", language: "ripgrep", server: "ripgrep",
 		path: rg, findErr: err, state: langserver.Off,
-		managed: managedRipgrepExists(), install: a.installManagedRipgrep, remove: a.removeManagedRipgrep,
+		managed: rgFind.managed, install: a.installManagedRipgrep, remove: a.removeManagedRipgrep,
 		installLabel: locales.MsgInstallRipgrep(), removeLabel: locales.MsgRemoveManagedRipgrep(),
 		hint: search.InstallHint(),
 	}
