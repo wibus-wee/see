@@ -39,15 +39,15 @@ type navigatorSegment struct {
 func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 	switch navigator {
 	case navFind:
-		return icSearch, locales.MsgFindNavigator()
+		return icNavSearch, locales.MsgFindNavigator()
 	case navGit:
-		return icGit, locales.MsgGitNavigator()
+		return icNavGit, locales.MsgGitNavigator()
 	case navProblems:
-		return icProblems, problemText("problemsList")
+		return icNavProblems, problemText("problemsList")
 	case navOutline:
-		return icOutline, outlineText("outlineTitle")
+		return icNavOutline, outlineText("outlineTitle")
 	case navBookmarks:
-		return icBookmark, bookmarkText("bookmarksTitle")
+		return icNavBookmark, bookmarkText("bookmarksTitle")
 	default:
 		return icFolder, locales.MsgProjectNavigator()
 	}
