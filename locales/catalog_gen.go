@@ -13458,6 +13458,26 @@ func (msgs Messages) GitNoRepositoryFound() string {
 	return Catalog.Format(msgs.locale, "gitNoRepositoryFound", nil)
 }
 
+// GitInitializeRepository says "Initialize Git Repository"
+// in the language the app shows.
+func GitInitializeRepository() string { return In(i18n.Locale()).GitInitializeRepository() }
+
+// GitInitializeRepository says "Initialize Git Repository"
+// in the language of msgs.
+func (msgs Messages) GitInitializeRepository() string {
+	return Catalog.Format(msgs.locale, "gitInitializeRepository", nil)
+}
+
+// GitInitializedRepository says "Initialized a Git repository."
+// in the language the app shows.
+func GitInitializedRepository() string { return In(i18n.Locale()).GitInitializedRepository() }
+
+// GitInitializedRepository says "Initialized a Git repository."
+// in the language of msgs.
+func (msgs Messages) GitInitializedRepository() string {
+	return Catalog.Format(msgs.locale, "gitInitializedRepository", nil)
+}
+
 // GitStashedChanges says "Stashed changes."
 // in the language the app shows.
 func GitStashedChanges() string { return In(i18n.Locale()).GitStashedChanges() }

@@ -426,6 +426,60 @@ func (a *App) submitTag(q *gitTagDialog) {
 	}()
 }
 
+// gitNavigatorEmpty is the Git navigator before a repository is known:
+// what it is doing, and, once looking found none, the offer to make the
+// workspace's folder one.
+func (a *App) gitNavigatorEmpty(c *ui.Context, msg string) {
+	ui.Column(c).Padding(12, 10).Gap(8).Children(func() {
+		ui.Text(c, msg).TextColor(colors(c).Muted).FontSize(12).Tooltip(a.git.err)
+		if !a.gitRepositoryMissing() {
+			return
+		}
+		ui.Button(c, locales.GitInitializeRepository()).FontSize(12).Height(26).Padding(2, 10).
+			Tooltip(a.root).Disabled(a.git.initializing).OnClick(a.initGitRepository)
+	})
+}
+
+// gitRepositoryMissing reports whether looking for the workspace's
+// repository finished without finding one. A workspace of several folders
+// offers each folder on the Repositories page instead, so only a
+// single-folder workspace gets the initializing button.
+func (a *App) gitRepositoryMissing() bool {
+	if a.git.root != "" || a.root == "" || a.wsCtx == nil || len(a.workspaceFolders) > 1 {
+		return false
+	}
+	if a.gitRepositorySelectionEnabled() {
+		return a.git.repositoriesLoaded && len(a.git.repositories) == 0
+	}
+	return !a.git.loading && a.git.err != ""
+}
+
+// initGitRepository makes the workspace's folder a repository, so a
+// project opened without version control gets it from the Git navigator
+// and its changes show there once discovery reads it.
+func (a *App) initGitRepository() {
+	if a.git.initializing || !a.gitRepositoryMissing() || a.wsCtx == nil {
+		return
+	}
+	a.git.initializing = true
+	ctx, root, gen := a.wsCtx, a.root, a.gen
+	go func() {
+		err := git.Init(ctx, root)
+		a.post.Post(func() {
+			if a.gen != gen {
+				return
+			}
+			a.git.initializing = false
+			if err != nil {
+				a.fail(locales.MsgGit() + err.Error())
+				return
+			}
+			a.flash(locales.GitInitializedRepository())
+			a.refreshGitDiscovery()
+		})
+	}()
+}
+
 func (a *App) cherryPick(cm git.Commit) {
 	if a.git.busy || a.git.root == "" {
 		return
