@@ -50,6 +50,13 @@ func gitLeafInset(level int) float32 {
 	return gitFoldRowInset(level) + 5
 }
 
+// gitInsetRow lays a sidebar row in from the edges: its background, hover
+// and selection start at inset and stop at the sidebar's inset, so a row
+// never looks wider than the fold that holds it.
+func gitInsetRow(c *ui.Context, inset float32, children func()) {
+	ui.Row(c).FillWidth().Shrink(0).PaddingStart(inset).PaddingEnd(sidebarInset).Children(children)
+}
+
 func gitSidebarCount(c *ui.Context, count int) {
 	if count <= 0 {
 		return

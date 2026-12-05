@@ -170,19 +170,21 @@ func (a *App) gitRepositories(c *ui.Context) {
 func (a *App) gitRepositoryChoice(c *ui.Context, root string) {
 	label := a.gitRepositoryLabel(root)
 	selected := root == a.git.root
-	row := ui.ButtonBase(c.Key("repository:"+root)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
-		MarginX(sidebarInset).Label(label).Tooltip(root).Gap(5).Radius(5).Padding(0, 6).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
-	if selected {
-		row.Background(c.Theme().Accent.Alpha(0.12))
-	} else if row.Hovered() {
-		row.Background(colors(c).Pill)
-	}
-	row.Children(func() {
-		symbolIcon(c, icGit, 13, colors(c).Muted)
-		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
+	gitInsetRow(c, sidebarInset, func() {
+		row := ui.ButtonBase(c.Key("repository:"+root)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
+			Label(label).Tooltip(root).Gap(5).Radius(5).Padding(0, 6).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
 		if selected {
-			symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+			row.Background(c.Theme().Accent.Alpha(0.12))
+		} else if row.Hovered() {
+			row.Background(colors(c).Pill)
 		}
+		row.Children(func() {
+			symbolIcon(c, icGit, 13, colors(c).Muted)
+			ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
+			if selected {
+				symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+			}
+		})
 	})
 }
 
@@ -314,26 +316,28 @@ func (a *App) repositoryRef(c *ui.Context, level int, ref git.Ref, icon *ui.SVG,
 	if current {
 		label = locales.GitCurrentBranch(ref.Name)
 	}
-	row := ui.ButtonBase(c.Key(ref.FullName)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
-		Label(label).Tooltip(label).Gap(5).Radius(5).Padding(0, sidebarInset+6, 0, gitLeafInset(level)).KeepFocus().
-		OnClick(func() {
-			if h := &a.git.history; !current && !h.all {
-				h.all, h.stale = true, true
-			}
-			a.revealLogRef(ref.FullName + "^{commit}")
-		})
-	if current || row.Hovered() {
-		row.Background(color.Alpha(0.12))
-	}
-	if menu != nil {
-		row.ContextMenu(menu)
-	}
-	row.Children(func() {
-		symbolIcon(c, icon, 13, color)
-		ui.Text(c, ref.Name).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
-		if current {
-			symbolIcon(c, icGitCurrent, 13, color)
+	gitInsetRow(c, gitFoldRowInset(level), func() {
+		row := ui.ButtonBase(c.Key(ref.FullName)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
+			Label(label).Tooltip(label).Gap(5).Radius(5).Padding(0, 6, 0, 5).KeepFocus().
+			OnClick(func() {
+				if h := &a.git.history; !current && !h.all {
+					h.all, h.stale = true, true
+				}
+				a.revealLogRef(ref.FullName + "^{commit}")
+			})
+		if current || row.Hovered() {
+			row.Background(color.Alpha(0.12))
 		}
+		if menu != nil {
+			row.ContextMenu(menu)
+		}
+		row.Children(func() {
+			symbolIcon(c, icon, 13, color)
+			ui.Text(c, ref.Name).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
+			if current {
+				symbolIcon(c, icGitCurrent, 13, color)
+			}
+		})
 	})
 }
 

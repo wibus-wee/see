@@ -42,37 +42,38 @@ func (a *App) gitConflictTabKey(root, path string) string {
 func (a *App) gitConflictRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
 	label := fmt.Sprintf(gitConflictText("gitResolveFile"), ch.Path)
 	tabKey := a.gitConflictTabKey(root, ch.Path)
-	row := ui.ButtonBase(c.Key(tabKey)).Label(label).
-		FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(rowInset, depth)).Radius(4)
-	if a.focus.active == tabKey {
-		row.Background(colors(c).SelectedRow)
-	} else if row.Hovered() {
-		row.Background(colors(c).Pill)
-	}
-	row.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-			if showPath {
-				fileIcon(c, name, 15)
-				gitFileNameAndPath(c, ch.Path, "", gitSidebarRowLabelSize)
-			} else {
-				treeArrowSpace(c)
-				treeLabel(c, treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
-			}
-			ui.Box(c).Grow(1)
-			ui.Text(c, "!").FontSize(11).FontWeight(600).TextColor(a.gitStatusColor('!')).Padding(0, 3).Shrink(0)
-		})
-	})
-	row.OnClick(func() {
-		if workingCopy != nil {
-			workingCopy.selected = nil
-			workingCopy.selectionAnchor = ""
-			a.showGitWorkingCopyDiff(root, ch, false, a.focus, sideNone, len(a.focus.order), workingCopy)
-		} else {
-			a.git.selected = nil
-			a.git.selectionAnchor = ""
-			a.showGitDiff(ch, false)
+	gitInsetRow(c, treeInset(rowInset, depth), func() {
+		row := ui.ButtonBase(c.Key(tabKey)).Label(label).
+			FillWidth().Height(gitSidebarRowHeight).Radius(4)
+		if a.focus.active == tabKey {
+			row.Background(colors(c).SelectedRow)
+		} else if row.Hovered() {
+			row.Background(colors(c).Pill)
 		}
+		row.Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+				if showPath {
+					fileIcon(c, name, 15)
+					gitFileNameAndPath(c, ch.Path, "", gitSidebarRowLabelSize)
+				} else {
+					treeArrowSpace(c)
+					treeLabel(c, treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+				}
+				ui.Box(c).Grow(1)
+				ui.Text(c, "!").FontSize(11).FontWeight(600).TextColor(a.gitStatusColor('!')).Padding(0, 3).Shrink(0)
+			})
+		})
+		row.OnClick(func() {
+			if workingCopy != nil {
+				workingCopy.selected = nil
+				workingCopy.selectionAnchor = ""
+				a.showGitWorkingCopyDiff(root, ch, false, a.focus, sideNone, len(a.focus.order), workingCopy)
+			} else {
+				a.git.selected = nil
+				a.git.selectionAnchor = ""
+				a.showGitDiff(ch, false)
+			}
+		})
 	})
 }
 

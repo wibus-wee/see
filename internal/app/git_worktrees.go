@@ -127,61 +127,63 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 	if branch != "" {
 		label += " " + branch
 	}
-	row := ui.ButtonBase(c.Key("worktree:"+worktree.Path)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).
-		AlignItems(ui.Center).Label(label).Tooltip(worktree.Path).Gap(5).Radius(5).
-		Padding(0, sidebarInset+6, 0, gitLeafInset(1)).KeepFocus()
-	switch {
-	case current:
-		row.Description(locales.GitCurrentBranch(branch))
-	case worktree.Prunable:
-		row.Description(locales.GitWorktreePrunable())
-	case worktree.Locked:
-		row.Description(locales.GitWorktreeLocked())
-	}
-	if current || row.Hovered() {
-		row.Background(c.Theme().Accent.Alpha(0.12))
-	}
-	// Choosing a checkout shows its changes in the Working Copy page
-	// rather than opening it as another project: the window keeps its
-	// list of projects, and the worktree's files stay where they are.
-	row.OnClick(func() {
-		if !worktree.Prunable {
-			a.revealGitWorktreeChanges(worktree.Path)
-		}
-	})
-	services := c.Services()
-	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).Chosen() {
-			a.openGitWorktree(worktree.Path)
-		}
-		if m.Item(locales.MsgCopyPath()).Chosen() {
-			services.WriteClipboard(worktree.Path)
-		}
-		if !worktree.Prunable && m.Item(showInFolderLabel()).Chosen() {
-			mygo.Shell.ShowItemInFolder(worktree.Path)
-		}
-		m.Separator()
-		if m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).Chosen() {
-			a.confirmRemoveGitWorktree(worktree)
-		}
-	})
-	row.Children(func() {
-		symbolIcon(c, icWorktree, 13, colors(c).Muted)
-		ui.Text(c, name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-		if branch != "" {
-			ui.Text(c, branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().
-				Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
-		}
-		ui.Box(c).Grow(1)
+	gitInsetRow(c, gitFoldRowInset(1), func() {
+		row := ui.ButtonBase(c.Key("worktree:"+worktree.Path)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).
+			AlignItems(ui.Center).Label(label).Tooltip(worktree.Path).Gap(5).Radius(5).
+			Padding(0, 6, 0, 5).KeepFocus()
 		switch {
+		case current:
+			row.Description(locales.GitCurrentBranch(branch))
 		case worktree.Prunable:
-			ui.Text(c, locales.GitWorktreePrunable()).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+			row.Description(locales.GitWorktreePrunable())
 		case worktree.Locked:
-			symbolIcon(c, icKey, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
+			row.Description(locales.GitWorktreeLocked())
 		}
-		if current {
-			symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+		if current || row.Hovered() {
+			row.Background(c.Theme().Accent.Alpha(0.12))
 		}
+		// Choosing a checkout shows its changes in the Working Copy page
+		// rather than opening it as another project: the window keeps its
+		// list of projects, and the worktree's files stay where they are.
+		row.OnClick(func() {
+			if !worktree.Prunable {
+				a.revealGitWorktreeChanges(worktree.Path)
+			}
+		})
+		services := c.Services()
+		row.ContextMenu(func(m *ui.Menu) {
+			if m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).Chosen() {
+				a.openGitWorktree(worktree.Path)
+			}
+			if m.Item(locales.MsgCopyPath()).Chosen() {
+				services.WriteClipboard(worktree.Path)
+			}
+			if !worktree.Prunable && m.Item(showInFolderLabel()).Chosen() {
+				mygo.Shell.ShowItemInFolder(worktree.Path)
+			}
+			m.Separator()
+			if m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).Chosen() {
+				a.confirmRemoveGitWorktree(worktree)
+			}
+		})
+		row.Children(func() {
+			symbolIcon(c, icWorktree, 13, colors(c).Muted)
+			ui.Text(c, name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			if branch != "" {
+				ui.Text(c, branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().
+					Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
+			}
+			ui.Box(c).Grow(1)
+			switch {
+			case worktree.Prunable:
+				ui.Text(c, locales.GitWorktreePrunable()).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+			case worktree.Locked:
+				symbolIcon(c, icKey, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
+			}
+			if current {
+				symbolIcon(c, icGitCurrent, 13, c.Theme().Accent)
+			}
+		})
 	})
 }
 

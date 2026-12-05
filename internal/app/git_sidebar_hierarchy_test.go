@@ -98,6 +98,57 @@ func TestGitChangesFilesStepInFromTheirSection(t *testing.T) {
 	}
 }
 
+// Under a repository, the rows its folds hold — branches, tags, worktrees
+// — step in and stop at the sidebar's inset, so their selection never runs
+// wider than the fold above them.
+func TestGitRepositoryRowsFoldInsideTheirSection(t *testing.T) {
+	root, _, _ := worktreeRepo(t)
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+
+	button := func(name string) ui.AccessInfo {
+		t.Helper()
+		info, ok := h.tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("no button named %q among %v", name, h.tt.AccessAll())
+		}
+		return info
+	}
+	checkout := button(h.a.gitRepositoryLabel(root))
+	branches := button(locales.GitRepositoryBranches())
+	branch := button(locales.GitCurrentBranch("main"))
+	worktrees := button(locales.GitRepositoryWorktrees())
+	worktree := button(h.a.gitRepositoryLabel(root) + " main")
+
+	for _, want := range []struct {
+		name string
+		info ui.AccessInfo
+		x    float32
+	}{
+		{locales.GitRepositoryBranches(), branches, gitFoldInset(1)},
+		{locales.GitCurrentBranch("main"), branch, gitFoldRowInset(1)},
+		{locales.GitRepositoryWorktrees(), worktrees, gitFoldInset(1)},
+		{"the repository's own worktree", worktree, gitFoldRowInset(1)},
+	} {
+		if want.info.Bounds.X != want.x {
+			t.Errorf("%q starts at %v, want %v", want.name, want.info.Bounds.X, want.x)
+		}
+	}
+	right := checkout.Bounds.X + checkout.Bounds.W
+	for _, leaf := range []ui.AccessInfo{branch, worktree} {
+		if leaf.Bounds.X <= branches.Bounds.X {
+			t.Errorf("a leaf starts at %v, not inside its section at %v", leaf.Bounds.X, branches.Bounds.X)
+		}
+		if leaf.Bounds.X+leaf.Bounds.W != right {
+			t.Errorf("a leaf ends at %v, want the sidebar's inset %v", leaf.Bounds.X+leaf.Bounds.W, right)
+		}
+	}
+	if branch.Bounds.W >= branches.Bounds.W {
+		t.Errorf("a branch row is %v wide, not narrower than its section's %v", branch.Bounds.W, branches.Bounds.W)
+	}
+}
+
 func center(info ui.AccessInfo) float32 {
 	return info.Bounds.Y + info.Bounds.H/2
 }

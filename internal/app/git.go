@@ -1407,28 +1407,29 @@ func (a *App) toggleGitChangeFolder(workingCopy *gitWorkingCopy, key string) {
 }
 
 func (a *App) gitFolderRow(c *ui.Context, key, name, path string, rowInset float32, depth int, closed, busy bool, discard, toggle func()) {
-	row := ui.Row(c.Key(key)).FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(rowInset, depth)).
-		Gap(4).Radius(4).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(colors(c).Pill)
-	}
-	row.Children(func() {
-		// The tree item is the button, so its actions are siblings and stay
-		// in the accessibility tree; a tree item's children are tree rows.
-		b := ui.ButtonBase(c).Label(name).Description(filepath.ToSlash(path)).
-			Role(ui.RoleTreeItem).Level(depth + 1).Expanded(!closed).
-			Grow(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Start).
-			Gap(4).Padding(0).KeepFocus().OnClick(toggle)
-		b.Children(func() {
-			treeChevron(c, !closed)
-			treeLabel(c, treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: 15, FontSize: gitSidebarRowLabelSize})
-		})
-		if row.Hovered() && discard != nil {
-			if glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).Clicked() {
-				discard()
-			}
+	gitInsetRow(c, treeInset(rowInset, depth), func() {
+		row := ui.Row(c.Key(key)).FillWidth().Height(gitSidebarRowHeight).
+			Gap(4).Radius(4).AlignItems(ui.Center)
+		if row.Hovered() {
+			row.Background(colors(c).Pill)
 		}
+		row.Children(func() {
+			// The tree item is the button, so its actions are siblings and stay
+			// in the accessibility tree; a tree item's children are tree rows.
+			b := ui.ButtonBase(c).Label(name).Description(filepath.ToSlash(path)).
+				Role(ui.RoleTreeItem).Level(depth + 1).Expanded(!closed).
+				Grow(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Start).
+				Gap(4).Padding(0).KeepFocus().OnClick(toggle)
+			b.Children(func() {
+				treeChevron(c, !closed)
+				treeLabel(c, treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+			})
+			if row.Hovered() && discard != nil {
+				if glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).Clicked() {
+					discard()
+				}
+			}
+		})
 	})
 }
 
@@ -1505,107 +1506,70 @@ func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, 
 	}
 	changeKey := gitChangeKey(staged, ch.Path)
 	tabKey := a.gitChangeTabKey(root, ch, staged)
-	container := ui.Row(c.Key(fmt.Sprintf("%t:%s", staged, ch.Path))).FillWidth().Height(gitSidebarRowHeight).
-		PaddingStart(treeInset(rowInset, depth)).Gap(2).Radius(4).AlignItems(ui.Center)
-	hovered := container.Hovered()
-	if selected[changeKey] {
-		container.Background(colors(c).SelectedRow)
-	} else if len(selected) == 0 && a.focus.active == tabKey {
-		container.Background(colors(c).SelectedRow)
-	} else if hovered {
-		container.Background(colors(c).Pill)
-	}
-	container.Children(func() {
-		row := ui.ButtonBase(c).Label(label+locales.MsgDiff()+ch.Path).Tooltip(ch.Path).Grow(1).Shrink(1).MinWidth(0).Padding(2, 0).Radius(4)
-		row.Drag(&tabDrag{change: &ch, staged: staged, root: root})
-		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				if showPath {
-					fileIcon(c, name, 15)
-					gitFileNameAndPath(c, ch.Path, "", gitSidebarRowLabelSize)
+	gitInsetRow(c, treeInset(rowInset, depth), func() {
+		container := ui.Row(c.Key(fmt.Sprintf("%t:%s", staged, ch.Path))).FillWidth().Height(gitSidebarRowHeight).
+			Gap(2).Radius(4).AlignItems(ui.Center)
+		hovered := container.Hovered()
+		if selected[changeKey] {
+			container.Background(colors(c).SelectedRow)
+		} else if len(selected) == 0 && a.focus.active == tabKey {
+			container.Background(colors(c).SelectedRow)
+		} else if hovered {
+			container.Background(colors(c).Pill)
+		}
+		container.Children(func() {
+			row := ui.ButtonBase(c).Label(label+locales.MsgDiff()+ch.Path).Tooltip(ch.Path).Grow(1).Shrink(1).MinWidth(0).Padding(2, 0).Radius(4)
+			row.Drag(&tabDrag{change: &ch, staged: staged, root: root})
+			row.Children(func() {
+				ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+					if showPath {
+						fileIcon(c, name, 15)
+						gitFileNameAndPath(c, ch.Path, "", gitSidebarRowLabelSize)
+					} else {
+						treeArrowSpace(c)
+						treeLabel(c, treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+					}
+				})
+			})
+			mods := row.ClickModifiers()
+			row.OnClick(func() {
+				if ch.Conflicted() {
+					if workingCopy != nil {
+						workingCopy.selected = nil
+						workingCopy.selectionAnchor = ""
+						a.showGitWorkingCopyDiff(root, ch, false, a.focus, sideNone, len(a.focus.order), workingCopy)
+					} else {
+						a.git.selected = nil
+						a.git.selectionAnchor = ""
+						a.showGitDiff(ch, false)
+					}
+					return
+				}
+				if workingCopy != nil {
+					workingCopy.selectChange(changeKey, mods)
 				} else {
-					treeArrowSpace(c)
-					treeLabel(c, treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+					a.git.selectChange(changeKey, mods)
+				}
+				if mods&(ui.Cmd|ui.Ctrl|ui.Shift) == 0 {
+					if workingCopy != nil {
+						a.showGitWorkingCopyDiff(root, ch, staged, a.focus, sideNone, len(a.focus.order), workingCopy)
+					} else {
+						a.showGitDiff(ch, staged)
+					}
 				}
 			})
-		})
-		mods := row.ClickModifiers()
-		row.OnClick(func() {
-			if ch.Conflicted() {
-				if workingCopy != nil {
-					workingCopy.selected = nil
-					workingCopy.selectionAnchor = ""
-					a.showGitWorkingCopyDiff(root, ch, false, a.focus, sideNone, len(a.focus.order), workingCopy)
-				} else {
-					a.git.selected = nil
-					a.git.selectionAnchor = ""
-					a.showGitDiff(ch, false)
+			if hovered {
+				if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') && glyphButton(c, icGitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).Clicked() {
+					a.openGitFileIn(root, ch)
 				}
-				return
-			}
-			if workingCopy != nil {
-				workingCopy.selectChange(changeKey, mods)
-			} else {
-				a.git.selectChange(changeKey, mods)
-			}
-			if mods&(ui.Cmd|ui.Ctrl|ui.Shift) == 0 {
-				if workingCopy != nil {
-					a.showGitWorkingCopyDiff(root, ch, staged, a.focus, sideNone, len(a.focus.order), workingCopy)
-				} else {
-					a.showGitDiff(ch, staged)
-				}
-			}
-		})
-		if hovered {
-			if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') && glyphButton(c, icGitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).Clicked() {
-				a.openGitFileIn(root, ch)
-			}
-			if !staged && !ch.Conflicted() && glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).Clicked() {
-				if selected[gitChangeKey(false, ch.Path)] {
-					var targets []git.Change
-					for _, c2 := range changes {
-						if selected[gitChangeKey(false, c2.Path)] {
-							targets = append(targets, c2)
-						}
-					}
-					seen := map[string]bool{}
-					var uniq []git.Change
-					for _, t := range targets {
-						if seen[t.Path] {
-							continue
-						}
-						seen[t.Path] = true
-						uniq = append(uniq, t)
-					}
-					if len(uniq) > 1 {
-						if workingCopy != nil {
-							a.discardGitWorkingCopyChanges(root, uniq)
-						} else {
-							a.discardGitChanges(uniq)
-						}
-						return
-					}
-				}
-				if workingCopy != nil {
-					a.discardGitWorkingCopyChange(root, ch)
-				} else {
-					a.discardGitChange(ch)
-				}
-			}
-			if !ch.Conflicted() {
-				icon := icPlus
-				if staged {
-					icon = icMinus
-				}
-				if glyphButton(c, icon, action+" "+ch.Path, action, false, busy).Clicked() {
-					targets := []git.Change{ch}
-					if selected[changeKey] {
+				if !staged && !ch.Conflicted() && glyphButton(c, icGitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).Clicked() {
+					if selected[gitChangeKey(false, ch.Path)] {
+						var targets []git.Change
 						for _, c2 := range changes {
-							if selected[gitChangeKey(staged, c2.Path)] {
+							if selected[gitChangeKey(false, c2.Path)] {
 								targets = append(targets, c2)
 							}
 						}
-						// de-duplicate
 						seen := map[string]bool{}
 						var uniq []git.Change
 						for _, t := range targets {
@@ -1615,31 +1579,70 @@ func (a *App) gitRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, 
 							seen[t.Path] = true
 							uniq = append(uniq, t)
 						}
-						targets = uniq
+						if len(uniq) > 1 {
+							if workingCopy != nil {
+								a.discardGitWorkingCopyChanges(root, uniq)
+							} else {
+								a.discardGitChanges(uniq)
+							}
+							return
+						}
 					}
 					if workingCopy != nil {
-						a.stageGitWorkingCopyChanges(root, staged, targets)
+						a.discardGitWorkingCopyChange(root, ch)
 					} else {
-						a.stageGitChanges(staged, targets)
+						a.discardGitChange(ch)
+					}
+				}
+				if !ch.Conflicted() {
+					icon := icPlus
+					if staged {
+						icon = icMinus
+					}
+					if glyphButton(c, icon, action+" "+ch.Path, action, false, busy).Clicked() {
+						targets := []git.Change{ch}
+						if selected[changeKey] {
+							for _, c2 := range changes {
+								if selected[gitChangeKey(staged, c2.Path)] {
+									targets = append(targets, c2)
+								}
+							}
+							// de-duplicate
+							seen := map[string]bool{}
+							var uniq []git.Change
+							for _, t := range targets {
+								if seen[t.Path] {
+									continue
+								}
+								seen[t.Path] = true
+								uniq = append(uniq, t)
+							}
+							targets = uniq
+						}
+						if workingCopy != nil {
+							a.stageGitWorkingCopyChanges(root, staged, targets)
+						} else {
+							a.stageGitChanges(staged, targets)
+						}
 					}
 				}
 			}
-		}
-		status := ch.Work
-		if staged {
-			status = ch.Index
-		}
-		if status == '?' {
-			status = 'U'
-		}
-		if !hovered {
-			if workingCopy != nil {
-				a.lineCountsIn(c, ch.Path, staged, workingCopy.counts)
-			} else {
-				a.lineCounts(c, ch.Path, staged)
+			status := ch.Work
+			if staged {
+				status = ch.Index
 			}
-		}
-		ui.Text(c, string(status)).FontSize(11).TextColor(a.gitStatusColor(status)).Padding(0, 4).SingleLine().Shrink(0)
+			if status == '?' {
+				status = 'U'
+			}
+			if !hovered {
+				if workingCopy != nil {
+					a.lineCountsIn(c, ch.Path, staged, workingCopy.counts)
+				} else {
+					a.lineCounts(c, ch.Path, staged)
+				}
+			}
+			ui.Text(c, string(status)).FontSize(11).TextColor(a.gitStatusColor(status)).Padding(0, 4).SingleLine().Shrink(0)
+		})
 	})
 }
 

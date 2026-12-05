@@ -83,60 +83,62 @@ func (a *App) stashRows(c *ui.Context, level int) {
 }
 
 func (a *App) stashRow(c *ui.Context, s git.Stash, now time.Time, level int) {
-	row := ui.Row(c.Key("stash:"+s.EntryKey())).FillWidth().Height(gitSidebarRowHeight).
-		Padding(0, gitFoldInset(level-1)+gitSidebarTreeIndent).Radius(4).AlignItems(ui.Center)
-	hovered := row.Hovered()
-	if a.focus.active == commitTab(s.Hash) {
-		row.Background(colors(c).SelectedRow)
-	} else if hovered {
-		row.Background(colors(c).Pill)
-	}
-	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.MsgShowStashedChanges()).Chosen() {
-			a.openStash(s)
+	gitInsetRow(c, gitFoldRowInset(level), func() {
+		row := ui.Row(c.Key("stash:" + s.EntryKey())).FillWidth().Height(gitSidebarRowHeight).
+			Radius(4).AlignItems(ui.Center)
+		hovered := row.Hovered()
+		if a.focus.active == commitTab(s.Hash) {
+			row.Background(colors(c).SelectedRow)
+		} else if hovered {
+			row.Background(colors(c).Pill)
 		}
-		m.Separator()
-		if m.Item(locales.MsgApplyStashedChanges()).Disabled(a.git.busy).Chosen() {
-			a.applyStash(s, false)
-		}
-		if m.Item(locales.MsgApplyAndDropStash()).Disabled(a.git.busy).Chosen() {
-			a.applyStash(s, true)
-		}
-		m.Separator()
-		if m.Item(locales.MsgCopyStashMessage()).Chosen() {
-			c.Services().WriteClipboard(s.Message)
-		}
-		m.Separator()
-		if m.Item(locales.MsgDropStash()).Disabled(a.git.busy).Chosen() {
-			a.dropStash(s)
-		}
-	})
-	row.Children(func() {
-		detail := s.Ref()
-		if s.Branch != "" {
-			detail += " · " + s.Branch
-		}
-		detail += " · " + relativeTime(s.Date, now)
-		b := ui.ButtonBase(c).Label(locales.MsgStash() + ": " + s.Message).Tooltip(s.Message + " · " + detail).Description(detail).
-			Grow(1).Shrink(1).MinWidth(0).Padding(0).Radius(4)
-		b.Children(func() {
-			ui.Row(c).FillWidth().Gap(gitSidebarColumnGap).AlignItems(ui.Center).Children(func() {
-				symbolIcon(c, icStash, gitSidebarIconColumn, colors(c).Muted)
-				ui.Text(c, s.Message).FontSize(gitSidebarRowLabelSize).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			})
-		})
-		b.OnClick(func() { a.openStash(s) })
-		ui.Box(c).Width(gitSidebarStashActionWidth).Height(gitSidebarRowHeight).Shrink(0).Children(func() {
-			if hovered {
-				ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Gap(2).AlignItems(ui.Center).Children(func() {
-					if glyphButton(c, icStash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).Clicked() {
-						a.applyStash(s, false)
-					}
-					if glyphButton(c, icTrash, locales.Catalog.Format(i18n.Locale(), "msgDropStashS", map[string]any{"message": s.Message}), locales.MsgDropStash(), false, a.git.busy).Clicked() {
-						a.dropStash(s)
-					}
-				})
+		row.ContextMenu(func(m *ui.Menu) {
+			if m.Item(locales.MsgShowStashedChanges()).Chosen() {
+				a.openStash(s)
 			}
+			m.Separator()
+			if m.Item(locales.MsgApplyStashedChanges()).Disabled(a.git.busy).Chosen() {
+				a.applyStash(s, false)
+			}
+			if m.Item(locales.MsgApplyAndDropStash()).Disabled(a.git.busy).Chosen() {
+				a.applyStash(s, true)
+			}
+			m.Separator()
+			if m.Item(locales.MsgCopyStashMessage()).Chosen() {
+				c.Services().WriteClipboard(s.Message)
+			}
+			m.Separator()
+			if m.Item(locales.MsgDropStash()).Disabled(a.git.busy).Chosen() {
+				a.dropStash(s)
+			}
+		})
+		row.Children(func() {
+			detail := s.Ref()
+			if s.Branch != "" {
+				detail += " · " + s.Branch
+			}
+			detail += " · " + relativeTime(s.Date, now)
+			b := ui.ButtonBase(c).Label(locales.MsgStash() + ": " + s.Message).Tooltip(s.Message + " · " + detail).Description(detail).
+				Grow(1).Shrink(1).MinWidth(0).Padding(0).Radius(4)
+			b.Children(func() {
+				ui.Row(c).FillWidth().Gap(gitSidebarColumnGap).AlignItems(ui.Center).Children(func() {
+					symbolIcon(c, icStash, gitSidebarIconColumn, colors(c).Muted)
+					ui.Text(c, s.Message).FontSize(gitSidebarRowLabelSize).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				})
+			})
+			b.OnClick(func() { a.openStash(s) })
+			ui.Box(c).Width(gitSidebarStashActionWidth).Height(gitSidebarRowHeight).Shrink(0).Children(func() {
+				if hovered {
+					ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Gap(2).AlignItems(ui.Center).Children(func() {
+						if glyphButton(c, icStash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).Clicked() {
+							a.applyStash(s, false)
+						}
+						if glyphButton(c, icTrash, locales.Catalog.Format(i18n.Locale(), "msgDropStashS", map[string]any{"message": s.Message}), locales.MsgDropStash(), false, a.git.busy).Clicked() {
+							a.dropStash(s)
+						}
+					})
+				}
+			})
 		})
 	})
 }
