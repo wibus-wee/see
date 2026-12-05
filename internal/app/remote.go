@@ -19,7 +19,7 @@ import (
 // syncGit runs a command that talks to a remote, one at a time, saying
 // what it does in the toolbar.
 func (a *App) syncGit(doing, done string, args ...string) {
-	a.runSyncGit(doing, done, false, args...)
+	a.runSyncGit(doing, done, false, false, args...)
 }
 
 const gitFetchInterval = 2 * time.Minute
@@ -45,10 +45,10 @@ func (a *App) maybeFetchGit(now time.Time) {
 			return
 		}
 	}
-	a.runSyncGit("Fetching…", "", true, "fetch", "--all", "--prune")
+	a.runSyncGit("Fetching…", "", true, false, "fetch", "--all", "--prune")
 }
 
-func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
+func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...string) {
 	if a.git.busy || a.git.root == "" {
 		return
 	}
@@ -62,17 +62,7 @@ func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
 			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 		}
-		var beforeRefs string
-		var beforeRefsErr error
-		if background {
-			beforeRefs, beforeRefsErr = git.Refs(ctx, root)
-		}
 		_, err := git.Network(ctx, root, args...)
-		refsChanged := true
-		if background && err == nil && beforeRefsErr == nil {
-			afterRefs, afterRefsErr := git.Refs(ctx, root)
-			refsChanged = afterRefsErr != nil || afterRefs != beforeRefs
-		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
@@ -97,28 +87,30 @@ func (a *App) runSyncGit(doing, done string, background bool, args ...string) {
 			} else {
 				a.git.fetchFailures, a.git.offline = 0, false
 				if background {
-					// The status read that follows reports newly incoming
-					// commits; a fetch of the user's does not, they are
-					// already looking. One whose refs did not move has no
-					// status change to read at all.
-					a.git.fetchNotified = refsChanged
+					// A fetch that moves refs produces the metadata event whose
+					// status read reports incoming commits. One that moves none
+					// produces no status refresh at all.
+					a.git.fetchNotified = true
 				} else {
 					a.flash(done)
-					a.git.history.stale = true
 					a.clearNotifyIncoming()
 				}
 				if args[0] == "pull" && !a.watching {
 					a.refreshAll()
 				}
 			}
-			if !background || err == nil && refsChanged {
-				a.refreshGitRepositoryCheckouts()
+			if refresh {
+				a.refreshGit()
 			}
 		})
 	}()
 }
 
-func (a *App) gitFetch() { a.syncGit("Fetching…", "Fetched.", "fetch", "--all", "--prune") }
+func (a *App) gitFetch() { a.gitFetchAfter(false) }
+
+func (a *App) gitFetchAfter(refresh bool) {
+	a.runSyncGit("Fetching…", "Fetched.", false, refresh, "fetch", "--all", "--prune")
+}
 
 // gitPull brings the branch up to its upstream without a merge commit,
 // as Peek's one-click pull: one that would need a merge says so.
@@ -182,7 +174,7 @@ func (a *App) hasRemote() bool { return len(a.git.remotes) > 0 || a.git.upstream
 func (a *App) fetchAndRefresh() {
 	a.git.history.stale = true
 	if a.hasRemote() {
-		a.gitFetch()
+		a.gitFetchAfter(true)
 		return
 	}
 	a.refreshGit()

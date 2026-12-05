@@ -340,18 +340,6 @@ func (a *App) refreshGit() {
 	a.refreshSelectedGit()
 }
 
-// refreshGitRepositoryCheckouts reads the selected repository and the
-// worktrees sharing its refs, not unrelated repositories discovery shows
-// beside it.
-func (a *App) refreshGitRepositoryCheckouts() {
-	a.refreshSelectedGit()
-	for _, worktree := range a.git.worktrees.list {
-		if !worktree.Bare && !worktree.Prunable && !sameDirectory(worktree.Path, a.git.root) {
-			a.refreshGitWorkingCopy(worktree.Path)
-		}
-	}
-}
-
 func (a *App) refreshSelectedGit() {
 	if a.root == "" || a.wsCtx == nil {
 		return
@@ -591,6 +579,7 @@ func (a *App) scanGitRepositories() {
 			}
 			if selected != a.git.root {
 				a.selectGitRepository(selected)
+				a.refreshUnreadGitWorkingCopies()
 			} else {
 				a.refreshGit()
 			}

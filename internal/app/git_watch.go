@@ -159,7 +159,7 @@ func gitMetadataIgnore(rel string, isDir bool) bool {
 	case "objects", "logs", "hooks", "rr-cache":
 		return true
 	case "refs":
-		return false
+		return strings.HasSuffix(rel, ".lock")
 	case "worktrees":
 		return len(parts) > 2
 	case "info":

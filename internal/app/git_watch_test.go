@@ -156,6 +156,7 @@ func TestGitMetadataIgnore(t *testing.T) {
 		{"hooks", true, true},
 		{"refs", true, false},
 		{"refs/heads/main", false, false},
+		{"refs/remotes/origin/HEAD.lock", false, true},
 		{"worktrees", true, false},
 		{"worktrees/feature", true, false},
 		{"worktrees/feature/index", false, true},
@@ -194,4 +195,56 @@ func TestGitCheckoutRootForPathChoosesTheContainingCheckout(t *testing.T) {
 	if got := h.a.gitCheckoutRootForPath(filepath.Join(workspaceRoot, "outside.txt")); got != "" {
 		t.Fatalf("checkout outside every repository = %q", got)
 	}
+}
+
+func TestGitFetchReliesOnMetadataEventsForStatusRefresh(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	bare := t.TempDir()
+	gitRun(t, bare, "init", "-q", "--bare")
+	gitRun(t, root, "remote", "add", "origin", bare)
+	gitRun(t, root, "push", "-qu", "origin", "main")
+	other := t.TempDir()
+	gitRun(t, other, "clone", "-q", "-b", "main", bare, ".")
+	writeFile(t, other, "incoming.txt", "incoming\n")
+	gitRun(t, other, "add", ".")
+	gitRun(t, other, "commit", "-qm", "incoming")
+	gitRun(t, other, "push", "-q", "origin", "main")
+
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+	refreshes := h.a.git.refreshSeq
+
+	h.a.gitFetch()
+	h.settle(func() bool { return !h.a.git.busy })
+	if h.a.git.refreshSeq != refreshes {
+		t.Fatalf("fetch completion started its own status refresh: before=%d after=%d", refreshes, h.a.git.refreshSeq)
+	}
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "refs/remotes/origin/main"}}
+	h.settle(func() bool { return h.a.git.refreshSeq == refreshes+1 && !h.a.git.loading })
+	if h.a.git.behind != 1 {
+		t.Fatalf("metadata refresh after fetch behind=%d, want 1", h.a.git.behind)
+	}
+}
+
+func TestFetchAndRefreshScansAfterAQuietFetch(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	bare := t.TempDir()
+	gitRun(t, bare, "init", "-q", "--bare")
+	gitRun(t, root, "remote", "add", "origin", bare)
+	gitRun(t, root, "push", "-qu", "origin", "main")
+
+	installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
+	refreshes := h.a.git.refreshSeq
+
+	h.a.fetchAndRefresh()
+	h.settle(func() bool { return h.a.git.refreshSeq == refreshes+1 && !h.a.git.busy && !h.a.git.loading })
 }

@@ -2,8 +2,11 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo"
 
 	"see/internal/tasks"
 )
@@ -238,6 +241,7 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 	gitRun(t, bare, "init", "-q", "--bare")
 	gitRun(t, root, "remote", "add", "origin", bare)
 	gitRun(t, root, "push", "-qu", "origin", "main")
+	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
 	h.a.cfg.SetGitAutoFetch(true)
@@ -263,6 +267,12 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 	h.a.git.lastFetch = time.Now().Add(-gitFetchInterval)
 	h.readGit()
 	h.settle(idle)
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "refs/remotes/origin/main"}}
+	h.settle(func() bool { return !h.a.git.loading && h.a.git.behind == 1 })
 	if h.a.git.behind != 1 {
 		t.Fatalf("fetch found no incoming commit: behind=%d", h.a.git.behind)
 	}

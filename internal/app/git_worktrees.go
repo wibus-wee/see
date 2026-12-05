@@ -63,11 +63,18 @@ func (a *App) syncGitWorktrees() {
 			} else {
 				w.list, w.err = list, ""
 			}
-			// The changes list groups each checkout: the ones added or
-			// removed show with the next read of their status.
-			if !slices.Equal(before, a.workingCopyRoots()) {
+			// The changes list groups each checkout. Only a checkout the
+			// list adds needs a status read; the repositories discovery
+			// shows beside this one already have events of their own.
+			after := a.workingCopyRoots()
+			if !slices.Equal(before, after) {
 				a.reconcileGitWorkingCopies()
-				a.refreshGitWorkingCopies()
+				for _, root := range after {
+					if sameDirectory(root, a.git.root) || slices.ContainsFunc(before, func(old string) bool { return sameDirectory(old, root) }) {
+						continue
+					}
+					a.refreshGitWorkingCopy(root)
+				}
 			}
 		})
 	}()

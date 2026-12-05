@@ -900,3 +900,43 @@ func TestGitLogTagAndCherryPickActions(t *testing.T) {
 		return h.a.focus.diffs[gitLogTab].log.selected == head
 	})
 }
+
+func TestSelectingDiscoveredRepositoryDoesNotRefreshUnrelatedRepositories(t *testing.T) {
+	workspace := t.TempDir()
+	frontend := nestedGitRepo(t, filepath.Join(workspace, "frontend"), "frontend.txt", "base\n", "changed\n")
+	backend := nestedGitRepo(t, filepath.Join(workspace, "backend"), "backend.txt", "base\n", "changed\n")
+	cfg := config.Load(filepath.Join(t.TempDir(), "settings.json"))
+	cfg.GitAutoDiscover = true
+	h := newHarnessWithConfig(t, workspace, cfg)
+	h.a.refreshGitDiscovery()
+	h.settle(func() bool {
+		front := h.a.git.workingCopies[frontend]
+		back := h.a.git.workingCopies[backend]
+		return h.a.git.repositoriesLoaded && front != nil && back != nil && !front.loading && !back.loading
+	})
+	front := h.a.git.workingCopies[frontend]
+	frontRefreshes := front.refreshSeq
+
+	h.a.selectGitRepository(backend)
+	h.settle(func() bool { return h.a.git.root == backend && !h.a.git.loading })
+	if front.refreshSeq != frontRefreshes {
+		t.Fatalf("selecting backend refreshed unrelated frontend: before=%d after=%d", frontRefreshes, front.refreshSeq)
+	}
+}
+
+func TestInitialDiscoveryReadsChildRepositoriesBesideTheSelectedWorkspaceRepository(t *testing.T) {
+	workspace := gitRepo(t, map[string]string{"root.txt": "base\n"})
+	writeFile(t, workspace, "root.txt", "changed\n")
+	child := nestedGitRepo(t, filepath.Join(workspace, "child"), "child.txt", "base\n", "changed\n")
+	cfg := config.Load(filepath.Join(t.TempDir(), "settings.json"))
+	cfg.GitAutoDiscover = true
+	h := newHarnessWithConfig(t, workspace, cfg)
+	h.a.refreshGitDiscovery()
+	h.settle(func() bool {
+		childCopy := h.a.git.workingCopies[child]
+		return h.a.git.repositoriesLoaded && h.a.git.root == workspace && childCopy != nil && !childCopy.loading
+	})
+	if got := h.a.git.workingCopies[child].changes; len(got) != 1 || got[0].Path != "child.txt" {
+		t.Fatalf("initial discovery did not read child repository beside the selected one: %+v", got)
+	}
+}
