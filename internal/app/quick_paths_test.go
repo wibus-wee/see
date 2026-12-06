@@ -119,6 +119,24 @@ func TestQuickFileSymbolUnopenedGoFile(t *testing.T) {
 	}
 }
 
+func TestQuickOpenRanksContiguousDirectoryTermFirst(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"plugins/ssh/package.json":     "{}",
+		"plugins/goal/package.json":    "{}",
+		"packages/e2/package.json":     "{}",
+		"packages/acp/package.json":    "{}",
+		"packages/mcp/package.json":    "{}",
+		"packages/schema/package.json": "{}",
+	}))
+	h.a.openQuickly()
+	h.settle(func() bool { return h.a.quick.files != nil })
+	h.tt.Type("package.json acp")
+	h.tt.Frame()
+	if len(h.a.quick.results) == 0 || h.a.quick.results[0].Path != "packages/acp/package.json" {
+		t.Fatalf("package.json acp results: %+v", h.a.quick.results)
+	}
+}
+
 func TestQuickOpenMatchesDirectoryAndFilenameTerms(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{
 		"packages/runtime/src/index.ts":         "one\ntwo\nthree",
