@@ -519,7 +519,6 @@
   "msgCouldNotShowTheSaveDialog": "无法显示保存对话框：",
   "msgThatFileIsAlreadyOpen": "该文件已打开。",
   "msgCouldNotSaveFile": "无法保存文件：",
-  "msgSaved": "已保存 ",
   "msgCouldNotSave": "无法保存 ",
   "msgCouldNotSaveSettings": "无法保存设置：",
   "msgTheFileChangedOnDiskReviewItBefore": "磁盘上的文件已更改。请检查后再选择覆盖。",

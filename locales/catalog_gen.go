@@ -5264,16 +5264,6 @@ func (msgs Messages) MsgCouldNotSaveFile() string {
 	return Catalog.Format(msgs.locale, "msgCouldNotSaveFile", nil)
 }
 
-// MsgSaved says "Saved "
-// in the language the app shows.
-func MsgSaved() string { return In(i18n.Locale()).MsgSaved() }
-
-// MsgSaved says "Saved "
-// in the language of msgs.
-func (msgs Messages) MsgSaved() string {
-	return Catalog.Format(msgs.locale, "msgSaved", nil)
-}
-
 // MsgCouldNotSave says "Could not save "
 // in the language the app shows.
 func MsgCouldNotSave() string { return In(i18n.Locale()).MsgCouldNotSave() }

@@ -474,7 +474,6 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						}
 						a.refreshDir(filepath.Dir(path))
 						a.saveConfig()
-						a.flash(locales.MsgSaved() + d.name)
 						done(!d.buf.Modified())
 					})
 				}()
@@ -584,7 +583,6 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		// A clean saved file is no longer crash-recovery state.
 		a.saveConfig()
 	}
-	a.flash(locales.MsgSaved() + d.name)
 	return true
 }
 

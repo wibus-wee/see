@@ -10,11 +10,10 @@ import (
 	"see/locales"
 )
 
-// The feedback layer shows every outcome as a toast that erases itself:
-// successes and failures alike, neither masking the other, and a failure
-// with a recovery carries it as the toast's action. The tests drive
-// saveDoc, the one flow that produces both, plus the state itself where
-// no flow is needed.
+// The feedback layer shows reported outcomes as toasts that erase
+// themselves: successes and failures alike, neither masking the other, and
+// a failure with a recovery carries it as the toast's action. The tests
+// drive feedback directly plus saveDoc, the failure flow with a recovery.
 
 // A note is neither a success nor a failure, and its toast says so: an
 // outcome that found nothing must not wear the success's checkmark, which
@@ -33,15 +32,10 @@ func TestNoteDrainsToANoteToast(t *testing.T) {
 
 func TestSuccessFeedbackDrainsToAToast(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
-	d := h.open("a.txt")
-	d.buf.Set("changed\n")
-
-	if !h.a.saveDoc(d, false) {
-		t.Fatal("save refused")
-	}
-	want := locales.MsgSaved() + d.name
+	want := "settings saved"
+	h.a.flash(want)
 	if !h.hasFeedback(want) {
-		t.Fatalf("the save reported nothing: %v", h.feedbackTexts())
+		t.Fatalf("the success reported nothing: %v", h.feedbackTexts())
 	}
 	// The event is recorded until the view pass, which drains it into a
 	// toast: before a frame nothing shows, after it the toast does.
@@ -59,6 +53,19 @@ func TestSuccessFeedbackDrainsToAToast(t *testing.T) {
 	h.tt.Advance(5 * time.Second)
 	if h.tt.HasText(want) {
 		t.Fatal("the toast did not erase itself")
+	}
+}
+
+func TestSaveSuccessDoesNotToast(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	d := h.open("a.txt")
+	d.buf.Set("changed\n")
+
+	if !h.a.saveDoc(d, false) {
+		t.Fatal("save refused")
+	}
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("the save reported feedback: %+v", h.a.feedback.events)
 	}
 }
 
@@ -82,18 +89,14 @@ func TestErrorAndSuccessToastsCoexist(t *testing.T) {
 		t.Fatalf("the error toast does not show: %q", h.tt.Texts())
 	}
 
-	// A success after it, of another file's save, neither overwrites nor
-	// erases it: each outcome has its own toast.
-	e := h.open("b.txt")
-	e.buf.Set("changed b\n")
-	if !h.a.saveDoc(e, false) {
-		t.Fatal("second save refused")
-	}
+	// A success after it neither overwrites nor erases it: each outcome has
+	// its own toast.
+	h.a.flash("settings saved")
 	h.tt.Frame()
 	if !h.tt.HasText(errmsg) {
 		t.Fatalf("a success overwrote the error: %q", h.tt.Texts())
 	}
-	if !h.tt.HasText(locales.MsgSaved() + e.name) {
+	if !h.tt.HasText("settings saved") {
 		t.Fatal("the success did not toast")
 	}
 }
@@ -155,18 +158,18 @@ func TestSaveErrorToastOffersRetry(t *testing.T) {
 		t.Fatalf("the retried failure does not show: %q", h.tt.Texts())
 	}
 
-	// The file writable again, the toast's Retry saves it: the success
-	// toasts and the failure's toast closes.
+	// The file writable again, the toast's Retry saves it without reporting
+	// a success, and the failure's toast closes.
 	if err := os.Chmod(d.path, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.tt.Click(locales.Retry()); err != nil {
 		t.Fatal(err)
 	}
-	h.tt.Frame()
-	if !h.tt.HasText(locales.MsgSaved() + d.name) {
-		t.Fatalf("the retried save did not toast its success: %q", h.tt.Texts())
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("the retried save reported feedback: %+v", h.a.feedback.events)
 	}
+	h.tt.Frame()
 	if h.tt.HasText(errmsg) {
 		t.Fatalf("the resolved failure still shows: %q", h.tt.Texts())
 	}
@@ -217,16 +220,17 @@ func TestHiddenConflictReportsAReviewToast(t *testing.T) {
 		t.Fatalf("Review did not go to the conflicted file: %q", h.a.activePath())
 	}
 
-	// Overwriting saves it, and the failure's toast is gone.
+	// Overwriting saves it without reporting a success, and the failure's
+	// toast is gone.
 	if !h.a.saveDoc(d, true) {
 		t.Fatal("overwrite refused")
+	}
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("the overwrite reported feedback: %+v", h.a.feedback.events)
 	}
 	h.tt.Frame()
 	if h.tt.HasText(errmsg) {
 		t.Fatalf("the resolved conflict still shows: %q", h.tt.Texts())
-	}
-	if !h.tt.HasText(locales.MsgSaved() + d.name) {
-		t.Fatal("the overwrite did not toast its success")
 	}
 }
 
