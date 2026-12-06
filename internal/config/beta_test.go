@@ -59,6 +59,21 @@ func TestMultiRootWorkspacesBetaFeatureIsRegistered(t *testing.T) {
 	t.Fatalf("multi-root workspaces is not an active beta feature: %+v", ActiveBetaFeatures())
 }
 
+func TestMermaidPreviewBetaFeatureIsRegistered(t *testing.T) {
+	for _, feature := range ActiveBetaFeatures() {
+		if feature.ID == BetaMermaidPreview {
+			if len(feature.Settings) != 0 {
+				t.Fatalf("mermaid preview should not have beta parameters: %+v", feature.Settings)
+			}
+			if Load("").BetaEnabled(BetaMermaidPreview) {
+				t.Fatal("mermaid preview beta should default disabled")
+			}
+			return
+		}
+	}
+	t.Fatalf("mermaid preview is not an active beta feature: %+v", ActiveBetaFeatures())
+}
+
 func TestSidebarVibrancyBetaFeatureIsRegistered(t *testing.T) {
 	var feature BetaFeatureInfo
 	for _, f := range ActiveBetaFeatures() {

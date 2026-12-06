@@ -152,9 +152,9 @@ func (a *App) commandEnabled(id string) bool {
 	case "go.build", "go.test", "tasks.stop", "tasks.show",
 		"output.show":
 		return a.root != ""
-	// Markdown preview needs a markdown tab open.
+	// Rendered preview needs a previewable document open.
 	case "markdown.preview":
-		return g != nil && isMarkdown(tabPath(g.active)) && a.docs[tabPath(g.active)] != nil
+		return g != nil && a.hasRenderedPreview(tabPath(g.active)) && a.docs[tabPath(g.active)] != nil
 	case "git.revealLineCommit":
 		return a.canRevealLineCommit()
 	case "change.discard":

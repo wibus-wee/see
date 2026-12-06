@@ -42,9 +42,9 @@ func (a *App) requestGroupFocus(g *group) {
 	}
 	a.focusGroupTarget = g
 	a.focusEditor = nil
-	a.focusImage = ""
+	a.focusPreview = ""
 	if isImagePath(g.active) {
-		a.focusImage = g.active
+		a.focusPreview = g.active
 	}
 }
 

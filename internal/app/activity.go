@@ -17,11 +17,15 @@ func (a *App) activityRegion(el ui.Element, path string, review bool) ui.Element
 	}
 	observe := func(ev ui.InputEvent) { a.fileActivityInput(path, review, ev) }
 	return el.ObserveInput(observe).HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputScroll {
-			observe(ev)
-		}
+		a.activityScroll(path, review, ev)
 		return false
 	})
+}
+
+func (a *App) activityScroll(path string, review bool, ev ui.InputEvent) {
+	if a.activityEnabled() && path != "" && ev.Kind == ui.InputScroll {
+		a.fileActivityInput(path, review, ev)
+	}
 }
 
 func (a *App) fileActivityInput(path string, review bool, ev ui.InputEvent) {

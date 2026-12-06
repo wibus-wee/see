@@ -8262,6 +8262,56 @@ func (msgs Messages) MsgMarkdownSource() string {
 	return Catalog.Format(msgs.locale, "msgMarkdownSource", nil)
 }
 
+// MsgShowMermaidSource says "Show Mermaid Source"
+// in the language the app shows.
+func MsgShowMermaidSource() string { return In(i18n.Locale()).MsgShowMermaidSource() }
+
+// MsgShowMermaidSource says "Show Mermaid Source"
+// in the language of msgs.
+func (msgs Messages) MsgShowMermaidSource() string {
+	return Catalog.Format(msgs.locale, "msgShowMermaidSource", nil)
+}
+
+// MsgMermaidPreview says "Mermaid Preview"
+// in the language the app shows.
+func MsgMermaidPreview() string { return In(i18n.Locale()).MsgMermaidPreview() }
+
+// MsgMermaidPreview says "Mermaid Preview"
+// in the language of msgs.
+func (msgs Messages) MsgMermaidPreview() string {
+	return Catalog.Format(msgs.locale, "msgMermaidPreview", nil)
+}
+
+// MsgMermaidSource says "Mermaid Source"
+// in the language the app shows.
+func MsgMermaidSource() string { return In(i18n.Locale()).MsgMermaidSource() }
+
+// MsgMermaidSource says "Mermaid Source"
+// in the language of msgs.
+func (msgs Messages) MsgMermaidSource() string {
+	return Catalog.Format(msgs.locale, "msgMermaidSource", nil)
+}
+
+// MsgRenderingMermaid says "Rendering Mermaid…"
+// in the language the app shows.
+func MsgRenderingMermaid() string { return In(i18n.Locale()).MsgRenderingMermaid() }
+
+// MsgRenderingMermaid says "Rendering Mermaid…"
+// in the language of msgs.
+func (msgs Messages) MsgRenderingMermaid() string {
+	return Catalog.Format(msgs.locale, "msgRenderingMermaid", nil)
+}
+
+// MsgCouldNotRenderMermaid says "Could not render Mermaid"
+// in the language the app shows.
+func MsgCouldNotRenderMermaid() string { return In(i18n.Locale()).MsgCouldNotRenderMermaid() }
+
+// MsgCouldNotRenderMermaid says "Could not render Mermaid"
+// in the language of msgs.
+func (msgs Messages) MsgCouldNotRenderMermaid() string {
+	return Catalog.Format(msgs.locale, "msgCouldNotRenderMermaid", nil)
+}
+
 // MsgSplitTerminal says "Split Terminal"
 // in the language the app shows.
 func MsgSplitTerminal() string { return In(i18n.Locale()).MsgSplitTerminal() }
@@ -9882,11 +9932,11 @@ func (msgs Messages) CommandSearchWorkspaceSymbols() string {
 	return Catalog.Format(msgs.locale, "commandSearchWorkspaceSymbols", nil)
 }
 
-// CommandOpenMarkdownPreview says "Open Markdown Preview"
+// CommandOpenMarkdownPreview says "Open Preview"
 // in the language the app shows.
 func CommandOpenMarkdownPreview() string { return In(i18n.Locale()).CommandOpenMarkdownPreview() }
 
-// CommandOpenMarkdownPreview says "Open Markdown Preview"
+// CommandOpenMarkdownPreview says "Open Preview"
 // in the language of msgs.
 func (msgs Messages) CommandOpenMarkdownPreview() string {
 	return Catalog.Format(msgs.locale, "commandOpenMarkdownPreview", nil)
@@ -13572,6 +13622,26 @@ func BetaMultiRootWorkspacesDescription() string {
 // in the language of msgs.
 func (msgs Messages) BetaMultiRootWorkspacesDescription() string {
 	return Catalog.Format(msgs.locale, "betaMultiRootWorkspacesDescription", nil)
+}
+
+// BetaMermaidPreview says "Mermaid Preview"
+// in the language the app shows.
+func BetaMermaidPreview() string { return In(i18n.Locale()).BetaMermaidPreview() }
+
+// BetaMermaidPreview says "Mermaid Preview"
+// in the language of msgs.
+func (msgs Messages) BetaMermaidPreview() string {
+	return Catalog.Format(msgs.locale, "betaMermaidPreview", nil)
+}
+
+// BetaMermaidPreviewDescription says "Render Mermaid diagrams in a native interactive preview."
+// in the language the app shows.
+func BetaMermaidPreviewDescription() string { return In(i18n.Locale()).BetaMermaidPreviewDescription() }
+
+// BetaMermaidPreviewDescription says "Render Mermaid diagrams in a native interactive preview."
+// in the language of msgs.
+func (msgs Messages) BetaMermaidPreviewDescription() string {
+	return Catalog.Format(msgs.locale, "betaMermaidPreviewDescription", nil)
 }
 
 // BetaTerminalPanel says "New Terminal Panel"

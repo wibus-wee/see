@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/config"
 	"see/internal/git"
 	"see/internal/workspace"
 )
@@ -428,8 +429,13 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 			}
 			ui.Text(c, msg).FontSize(11).TextColor(colors(c).Muted).Padding(3, 12).FillWidth().Background(colors(c).TabBar)
 		}
-		if isMarkdownTab(g.active) || isMarkdown(d.path) && g.markdownPreview[d.path] {
+		previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
+		if previewing && isMarkdown(d.path) {
 			a.markdownView(c, g, d)
+			return
+		}
+		if previewing && isMermaid(d.path) && a.cfg.BetaEnabled(config.BetaMermaidPreview) {
+			a.mermaidView(c, g, d)
 			return
 		}
 		if p := g.colorPreview; p != nil && (g != a.focus || g.active != d.path || p.path != d.path || d.buf == nil || p.version != d.buf.Version()) {
