@@ -3,9 +3,7 @@ package app
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -311,46 +309,6 @@ func (a *App) gitWorkingCopyRows(c *ui.Context, root string, workingCopy *gitWor
 	a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged}, rowInset)
 }
 
-func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
-	if conflicted {
-		return
-	}
-	busy := workingCopy.busy || root == a.git.root && a.git.busy
-	can := !busy && (staged > 0 || workingCopy.merging) && strings.TrimSpace(workingCopy.message) != ""
-	commit := func() {
-		if can {
-			a.runGitWorkingCopyAction(root, "commit", "-m", workingCopy.message)
-		}
-	}
-	placeholder := locales.MsgCommitMessage()
-	if staged == 0 && !workingCopy.merging {
-		placeholder = locales.MsgStageChangesToCommit()
-	}
-	tip := locales.Catalog.Format(i18n.Locale(), "msgCommitDStagedChanges", map[string]any{"count": staged})
-	if workingCopy.merging {
-		tip = gitConflictText("gitCommitMerge")
-	}
-	ui.Column(c).Shrink(0).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Padding(0, sidebarInset, 0, gitFoldInset(level)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).FillWidth().Height(gitSidebarRowHeight).Radius(gitSidebarRowHeight/2).Background(c.Theme().Surface).
-				Padding(0, 3, 0, gitSidebarTreeIndent+gitSidebarTextOffset).Gap(4).AlignItems(ui.Center).Children(func() {
-				in := ui.TextInput(c.Key("git-commit-message:"+root), &workingCopy.message).Placeholder(placeholder).Label(locales.MsgCommitMessage()).
-					FontSize(12).Grow(1).Background(ui.Transparent).BorderWidth(0).Padding(0)
-				if in.Submitted() {
-					commit()
-				}
-				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(22, 22).Radius(11).Center().Disabled(!can).KeepFocus()
-				color := colors(c).Dim
-				if can {
-					b.Background(c.Theme().Accent)
-					color = ui.RGB(0xff, 0xff, 0xff)
-				}
-				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
-				b.OnClick(commit)
-			})
-		})
-	})
-}
 
 func (a *App) reconcileGitWorkingCopies() {
 	if !a.gitRepositorySelectionEnabled() && !a.selectedRepositoryHasWorktrees() {
@@ -474,8 +432,15 @@ func (a *App) refreshGitWorkingCopy(root string) {
 }
 
 func (a *App) runGitWorkingCopyAction(root string, args ...string) {
+	a.runGitWorkingCopyActions(root, [][]string{args})
+}
+
+// runGitWorkingCopyActions is gitActions for one of the listed
+// checkouts: the commands run there in order, stopping at the first
+// failure.
+func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 	workingCopy := a.workingCopyAt(root)
-	if root == "" || workingCopy == nil || workingCopy.busy || len(args) == 0 || a.wsCtx == nil {
+	if root == "" || workingCopy == nil || workingCopy.busy || len(steps) == 0 || a.wsCtx == nil {
 		return
 	}
 	active := sameDirectory(root, a.git.root)
@@ -491,7 +456,12 @@ func (a *App) runGitWorkingCopyAction(root string, args ...string) {
 	}
 	ctx, gen := a.wsCtx, a.gen
 	go func() {
-		_, err := git.Command(ctx, root, args...)
+		var err error
+		for _, args := range steps {
+			if _, err = git.Command(ctx, root, args...); err != nil {
+				break
+			}
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.workingCopyAt(root) != workingCopy {
 				return
@@ -506,7 +476,7 @@ func (a *App) runGitWorkingCopyAction(root string, args ...string) {
 			}
 			if err != nil {
 				a.fail(locales.MsgGit() + err.Error())
-			} else if args[0] == "commit" {
+			} else if steps[len(steps)-1][0] == "commit" {
 				workingCopy.message = ""
 				a.flash(locales.MsgCommittedStagedChanges())
 			}

@@ -572,7 +572,7 @@ func TestDiscoveredRepositoryCommitComposersShowForUnstagedChanges(t *testing.T)
 	}
 	for _, button := range buttons {
 		if !button.Disabled {
-			t.Fatalf("commit became enabled without staged changes: %+v", button)
+			t.Fatalf("commit became enabled without a draft: %+v", button)
 		}
 	}
 	for i, draft := range []string{"backend draft", "frontend draft"} {
@@ -588,8 +588,11 @@ func TestDiscoveredRepositoryCommitComposersShowForUnstagedChanges(t *testing.T)
 			values[access.Value] = true
 			focused = focused || access.Focused
 		}
-		if access.Role == ui.RoleButton && access.Name == locales.MsgCommit() && !access.Disabled {
-			t.Fatalf("draft enabled commit without staged changes: %+v", access)
+		// As VSCode's input, the draft enables committing: without staged
+		// changes it asks first rather than committing on the spot, so the
+		// control is enabled either way.
+		if access.Role == ui.RoleButton && access.Name == locales.MsgCommit() && access.Disabled {
+			t.Fatalf("a draft did not enable the commit control: %+v", access)
 		}
 	}
 	if !values["frontend draft"] || !values["backend draft"] {
