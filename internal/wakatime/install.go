@@ -14,7 +14,14 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/netproxy"
 )
+
+// downloadClient answers through the proxy of the system's settings, as
+// heartbeats do: a machine that reaches GitHub only through a proxy can
+// otherwise never install the CLI.
+var downloadClient = &http.Client{Timeout: 2 * time.Minute, Transport: netproxy.Transport()}
 
 // CLIMissing checks the pinned executable without installing it or creating
 // the cache directory. An inaccessible cache does not establish absence.
@@ -68,7 +75,7 @@ func downloadCLI(ctx context.Context, url, digest, dst string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return err
 	}
