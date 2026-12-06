@@ -697,6 +697,29 @@ still need to be derived from the P0 journeys rather than invented as shallow
 wrappers: workspace launch arguments, document editing, Git mutation, and
 cancellation ownership.
 
+The first high-level slice is therefore intentionally small and split by
+ownership. Application-action operations may change the product through the
+same user-facing boundaries a person uses; fixture operations mutate the outside
+world; readback operations return direct state for separate verification. They
+must not collapse those responsibilities into one scripted helper.
+
+| Operation | Ownership | P0 journeys | Direct result / evidence boundary |
+| --- | --- | --- | --- |
+| `see.workspace.open` | application action | J01-J05 | window/project identity after the open boundary, not proof that restoration finished |
+| `see.document.new` / `see.document.open` | application action | J01-J04 | document identity and initial dirty state |
+| `see.document.edit` | application action | J01-J04 | input acceptance; buffer contents remain subject to readback verification |
+| `see.document.save` / `see.document.saveAs` | application action | J01, J02 | save boundary outcome: clean, conflict, cancellation, or error |
+| `see.app.quit` / `see.app.cancelQuit` | application action | J04 | prompt/focus/exit outcome, distinct from force `see.kill` |
+| `see.document.read` | readback | J01-J04 | artifact-backed buffer identity, dirty state, text hash, cursor/view metadata |
+| `fixture.write` / `fixture.atomicReplace` | external world | J01, J05 | exact bytes, logical/real path, and mutation time |
+| `fixture.git` | external world | J07, J08 | repository/worktree/path-scoped mutation result |
+
+This slice is enough to author the first real restart chain without inventing
+journey-shaped primitives too early: open workspace, edit a document, mutate it
+externally, attempt save, kill/relaunch, read recovery state, then explicitly
+resolve or cancel. Split/session state, Git operations, cancellation of tasks,
+and multi-window prompting are later slices owned by their own P0 journeys.
+
 `ProcessSupervisor` gives each process name one stable isolated home inside
 the run directory and a monotonically increasing generation across
 kill/relaunch. It starts from the host environment, applies the spec's explicit
