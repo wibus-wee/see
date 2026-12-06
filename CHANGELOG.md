@@ -2,6 +2,27 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## 0.3.18
+
+### Added
+
+- Preview Mermaid diagrams natively in the editor, with panning and zooming; opt in from Settings → Beta Features. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#224](https://github.com/wibus-wee/see/pull/224)
+- Group the Problems navigator by file as Xcode does: a collapsible file row shows its icon, folder, and colored counts of errors and warnings over rows with severity glyphs, with keyboard navigation and filtering. — by [@wibus-wee](https://github.com/wibus-wee) in [#230](https://github.com/wibus-wee/see/pull/230)
+
+### Changed
+
+- Write commit messages in a multiline input as in VS Code: Enter adds a line, Cmd+Enter (Ctrl+Enter outside macOS) commits, and committing without staged changes first offers to stage everything or make an empty commit; a successful commit clears the draft, a failed one keeps it. — by [@wibus-wee](https://github.com/wibus-wee) in [#232](https://github.com/wibus-wee/see/pull/232) and [#234](https://github.com/wibus-wee/see/pull/234)
+- Seed workspace search with the editor's selection — or the word at the caret when nothing is selected — when revealing the panel with Cmd+Shift+F, as VS Code does, without retyping a query already written. — by [@wibus-wee](https://github.com/wibus-wee) in [#231](https://github.com/wibus-wee/see/pull/231) and [#234](https://github.com/wibus-wee/see/pull/234)
+- Stop showing a toast on every successful save. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#226](https://github.com/wibus-wee/see/pull/226)
+
+### Fixed
+
+- Rank Quick Open matches on the file's real path, so hits in directory names place correctly. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#225](https://github.com/wibus-wee/see/pull/225)
+- Reach the network through the system proxy for WakaTime tracking, flush heartbeats recorded offline once the network recovers, and verify the API key when saving it, reporting what actually failed. — by [@wibus-wee](https://github.com/wibus-wee) in [#233](https://github.com/wibus-wee/see/pull/233)
+- Retry commit author avatars after a failed read instead of showing initials for the rest of the session, fall back to the next source past server errors and connection failures, and expire cached misses in a day; a corrupt cached picture is removed rather than rejected forever. — by [@wibus-wee](https://github.com/wibus-wee) in [#229](https://github.com/wibus-wee/see/pull/229) and [#234](https://github.com/wibus-wee/see/pull/234)
+- Fit the workspace search input in narrow sidebars instead of clipping it and pushing the controls out. — by [@wibus-wee](https://github.com/wibus-wee) in [#231](https://github.com/wibus-wee/see/pull/231)
+- Give the Git History section breathing room under the split divider. — by [@wibus-wee](https://github.com/wibus-wee) in [#228](https://github.com/wibus-wee/see/pull/228)
+
 ## 0.3.17
 
 ### Added
