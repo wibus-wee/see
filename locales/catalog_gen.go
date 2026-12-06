@@ -5386,14 +5386,24 @@ func (msgs Messages) MsgTheFileChangedOnDiskReviewItBefore() string {
 	return Catalog.Format(msgs.locale, "msgTheFileChangedOnDiskReviewItBefore", nil)
 }
 
-// MsgCommittedStagedChanges says "Committed staged changes."
+// MsgCommitted says "Committed “{subject}”."
 // in the language the app shows.
-func MsgCommittedStagedChanges() string { return In(i18n.Locale()).MsgCommittedStagedChanges() }
+func MsgCommitted(subject string) string { return In(i18n.Locale()).MsgCommitted(subject) }
 
-// MsgCommittedStagedChanges says "Committed staged changes."
+// MsgCommitted says "Committed “{subject}”."
 // in the language of msgs.
-func (msgs Messages) MsgCommittedStagedChanges() string {
-	return Catalog.Format(msgs.locale, "msgCommittedStagedChanges", nil)
+func (msgs Messages) MsgCommitted(subject string) string {
+	return Catalog.Format(msgs.locale, "msgCommitted", map[string]any{"subject": subject})
+}
+
+// MsgGitBusyTryAgain says "Git is still working; try again in a moment."
+// in the language the app shows.
+func MsgGitBusyTryAgain() string { return In(i18n.Locale()).MsgGitBusyTryAgain() }
+
+// MsgGitBusyTryAgain says "Git is still working; try again in a moment."
+// in the language of msgs.
+func (msgs Messages) MsgGitBusyTryAgain() string {
+	return Catalog.Format(msgs.locale, "msgGitBusyTryAgain", nil)
 }
 
 // MsgSaveOrCloseTheFileSUnsavedEdits says "Save or close the file's unsaved edits before discarding its Git changes."

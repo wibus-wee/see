@@ -2,10 +2,14 @@ package avatar
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestURLs(t *testing.T) {
@@ -74,5 +78,87 @@ func TestFetchFallsBackPastAServerError(t *testing.T) {
 	data, err := Fetch(context.Background(), srv.Client(), "", []string{srv.URL + "/limited", srv.URL + "/pic"})
 	if err != nil || string(data) != "png" {
 		t.Fatalf("a rate limit on the first url stopped the fallback: %q %v", data, err)
+	}
+}
+
+func TestFetchNoneCacheExpiresSoonerThanAPicture(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	urls := []string{srv.URL + "/none"}
+	if _, err := Fetch(context.Background(), srv.Client(), dir, urls); err != ErrNone {
+		t.Fatalf("none: %v", err)
+	}
+	if _, err := Fetch(context.Background(), srv.Client(), dir, urls); err != ErrNone || hits != 1 {
+		t.Fatalf("the fresh none asked again: %v after %d requests", err, hits)
+	}
+	// The empty cache file aged past a day is asked again, where a
+	// picture would still be fresh for the rest of the week.
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cache entries: %v %v", entries, err)
+	}
+	file := filepath.Join(dir, entries[0].Name())
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Fetch(context.Background(), srv.Client(), dir, urls); err != ErrNone || hits != 2 {
+		t.Fatalf("the day-old none was not asked again: %v after %d requests", err, hits)
+	}
+}
+
+func TestFetchValidDropsACorruptCacheFile(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("png"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	urls := []string{srv.URL + "/pic"}
+	valid := func(data []byte) bool { return string(data) == "png" }
+	if _, err := FetchValid(context.Background(), srv.Client(), dir, urls, valid); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cache entries: %v %v", entries, err)
+	}
+	file := filepath.Join(dir, entries[0].Name())
+	if err := os.WriteFile(file, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, err := FetchValid(context.Background(), srv.Client(), dir, urls, valid)
+	if err != nil || string(data) != "png" || hits != 2 {
+		t.Fatalf("corrupt cache: %q %v after %d requests", data, err, hits)
+	}
+	kept, err := os.ReadFile(file)
+	if err != nil || string(kept) != "png" {
+		t.Fatalf("the corrupt file was not replaced: %q %v", kept, err)
+	}
+}
+
+func TestFetchFallsBackPastAConnectionError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("png"))
+	}))
+	defer srv.Close()
+	// A listener closed at once answers nothing: a connection error.
+	dead, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadURL := "http://" + dead.Addr().String() + "/pic"
+	dead.Close()
+	data, err := Fetch(context.Background(), srv.Client(), "", []string{deadURL, srv.URL + "/pic"})
+	if err != nil || string(data) != "png" {
+		t.Fatalf("a dead first url stopped the fallback: %q %v", data, err)
 	}
 }

@@ -33,8 +33,23 @@ var (
 	avatarSlots  = make(chan struct{}, 4) // downloads at a time
 )
 
-// avatarFetch is avatar.Fetch in the app; tests take the network away.
-var avatarFetch = avatar.Fetch
+// avatarFetch is avatar.FetchValid in the app; tests take the network
+// away. avatarNow is the clock the retries live by, a test's too.
+var (
+	avatarFetch = fetchAvatarValid
+	avatarNow   = time.Now
+)
+
+func fetchAvatarValid(ctx context.Context, client *http.Client, dir string, urls []string) ([]byte, error) {
+	return avatar.FetchValid(ctx, client, dir, urls, validAvatarImage)
+}
+
+// validAvatarImage tells the cache a picture still decodes: one that no
+// longer does is dropped rather than read and rejected on every ask.
+func validAvatarImage(data []byte) bool {
+	_, err := bitmapOf(data)
+	return err == nil
+}
 
 // avatarRetryError is how long a failed read waits before it is tried
 // again; avatarRetryAfter is how long a picture, or the knowledge that
@@ -55,7 +70,7 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 		a.avatars = map[string]*avatarEntry{}
 	}
 	e := a.avatars[key]
-	if e != nil && (e.loading || time.Now().Before(e.retry)) {
+	if e != nil && (e.loading || avatarNow().Before(e.retry)) {
 		return e.bitmap
 	}
 	if e == nil {
@@ -78,9 +93,9 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 		a.post.Post(func() {
 			e.loading, e.bitmap = false, bmp
 			if err != nil && !errors.Is(err, avatar.ErrNone) {
-				e.retry = time.Now().Add(avatarRetryError)
+				e.retry = avatarNow().Add(avatarRetryError)
 			} else {
-				e.retry = time.Now().Add(avatarRetryAfter)
+				e.retry = avatarNow().Add(avatarRetryAfter)
 			}
 		})
 	}()
@@ -135,7 +150,7 @@ func (a *App) personLine(c *ui.Context, p git.Person, role, detail string) {
 	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 		a.personAvatar(c, p.Name, p.Email, 24)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, p.Name).FontSize(13).Bold().SingleLine().Ellipsis("…")
 				if role != "" {
 					ui.Text(c, role).FontSize(11).TextColor(colors(c).Muted).Background(colors(c).Pill).Padding(0, 5).Radius(4).SingleLine()

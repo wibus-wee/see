@@ -813,7 +813,7 @@ func (a *App) gitActions(steps [][]string) {
 				a.git.diffSeq++
 				if steps[len(steps)-1][0] == "commit" {
 					a.git.message = ""
-					a.flash(locales.MsgCommittedStagedChanges())
+					a.flash(locales.MsgCommitted(committedSubject(steps)))
 				}
 			}
 			a.refreshGit()

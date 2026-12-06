@@ -79,6 +79,47 @@ func TestFindInWorkspaceSeedRunsTheSearch(t *testing.T) {
 	h.settle(func() bool { return !h.a.find.running && h.a.find.stats.Matches >= 2 })
 }
 
+// A leading indent of the selection's first line is not part of the
+// seed either: the query is the text, not its whitespace.
+func TestFindInWorkspaceSeedTrimsTheIndent(t *testing.T) {
+	h := findSeedSetup(t, "\t\tbeta and more\n", editor.Selection{Anchor: 0, Head: 10})
+	if got := h.a.find.opts.Query; got != "beta and" {
+		t.Fatalf("query = %q, want the selection trimmed, %q", got, "beta and")
+	}
+}
+
+// With the panel already open and its query the user's, Cmd+Shift+F
+// does not seed again: the word the caret moved to since must not
+// retype what the user is searching for. A selection still seeds, as
+// it does on reveal.
+func TestFindInWorkspaceOpenKeepsTheUsersQuery(t *testing.T) {
+	h := findSeedSetup(t, "alpha beta gamma\n", editor.Selection{Anchor: 6, Head: 10})
+	if got := h.a.find.opts.Query; got != "beta" {
+		t.Fatalf("seed = %q", got)
+	}
+	// The user types their own query, then moves the caret elsewhere.
+	h.tt.Type("mine")
+	h.tt.Frame()
+	if got := h.a.find.opts.Query; got != "mine" {
+		t.Fatalf("typed query = %q", got)
+	}
+	d := h.a.activeEditor()
+	d.Select(0, 0) // caret on "alpha", nothing selected
+	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	h.tt.Frame()
+	if got := h.a.find.opts.Query; got != "mine" {
+		t.Fatalf("reopening retyped the query: %q", got)
+	}
+	// A selection seeds even with the panel open.
+	d.Select(11, 16) // "gamma"
+	h.tt.Frame()
+	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
+	h.tt.Frame()
+	if got := h.a.find.opts.Query; got != "gamma" {
+		t.Fatalf("a selection did not seed: query = %q", got)
+	}
+}
+
 // Escape in the query field clears it, as a search field's does.
 func TestFindQueryFieldEscapeClears(t *testing.T) {
 	h := findSeedSetup(t, "alpha beta\n", editor.Selection{Anchor: 0, Head: 5})

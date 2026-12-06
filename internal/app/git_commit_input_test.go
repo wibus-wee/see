@@ -139,7 +139,7 @@ func TestCommitMessageCmdEnterCommits(t *testing.T) {
 	if h.a.git.message != "" {
 		t.Fatalf("the draft was not cleared: %q", h.a.git.message)
 	}
-	if !h.hasFeedback(locales.MsgCommittedStagedChanges()) {
+	if !h.hasFeedback(locales.MsgCommitted("subject")) {
 		t.Fatalf("no commit flash: %v", h.feedbackTexts())
 	}
 }
@@ -225,6 +225,58 @@ func TestCommitWithNoChangesAsksForEmptyCommit(t *testing.T) {
 	}
 	if h.a.git.message != "" {
 		t.Fatalf("the draft was not cleared: %q", h.a.git.message)
+	}
+}
+
+// Answering the commit question while the checkout is busy keeps the
+// question open and commits nothing: the yes is not lost to a commit
+// that does not run.
+func TestCommitConfirmBusyKeepsTheQuestion(t *testing.T) {
+	h := commitSetup(t, map[string]string{"a.txt": "a\n"})
+	writeFile(t, h.a.git.root, "a.txt", "changed\n")
+	h.readGit()
+
+	h.a.git.message = "all of it"
+	h.tt.Frame()
+	focusCommitField(t, h)
+	h.tt.Key(ui.Cmd, ui.KeyEnter)
+	h.tt.Frame()
+	if !h.tt.HasText(locales.GitCommitNoStaged()) {
+		t.Fatalf("no stage-all question: %q", h.tt.Texts())
+	}
+
+	// As another action starts before the answer, yes waits for a
+	// quieter moment rather than closing over a commit gitActions
+	// would drop.
+	h.a.git.busy = true
+	h.tt.Frame()
+	if err := h.tt.Click(locales.GitCommitStageAll()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.deleteConfirm == nil {
+		t.Fatal("the busy yes closed the question")
+	}
+	if !h.hasFeedback(locales.MsgGitBusyTryAgain()) {
+		t.Fatalf("no busy feedback: %v", h.feedbackTexts())
+	}
+	if gitLog(t, h.a.git.root, "%s") != "first" {
+		t.Fatal("the busy yes committed")
+	}
+
+	// Once the work finishes, the same answer commits.
+	h.a.git.busy = false
+	h.tt.Frame()
+	if err := h.tt.Click(locales.GitCommitStageAll()); err != nil {
+		t.Fatal(err)
+	}
+	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
+	h.readGit()
+	if got := gitLog(t, h.a.git.root, "%s"); got != "all of it" {
+		t.Fatalf("the commit is %q", got)
+	}
+	if !h.hasFeedback(locales.MsgCommitted("all of it")) {
+		t.Fatalf("no commit flash: %v", h.feedbackTexts())
 	}
 }
 
