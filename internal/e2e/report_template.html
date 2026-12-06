@@ -7,20 +7,20 @@
 <style>
 :root {
   color-scheme: light;
-  --backdrop: #e8eaee;
+  --backdrop: #f4f3ef;
   --surface: #ffffff;
   --surface-soft: #fafafa;
-  --text: #17191d;
-  --muted: #6f747b;
-  --faint: #9ba1a8;
-  --line: #e7e9ed;
-  --line-soft: #f0f1f4;
-  --pass: #18a058;
-  --pass-soft: #eaf7ef;
-  --fail: #d93643;
-  --fail-soft: #fdeeee;
-  --blue: #3470e8;
-  --blue-soft: #eef4ff;
+  --text: #141513;
+  --muted: #656761;
+  --faint: #90938c;
+  --line: rgba(20,21,19,.08);
+  --line-soft: rgba(20,21,19,.055);
+  --pass: #119449;
+  --pass-soft: rgba(17,148,73,.10);
+  --fail: #dc3b42;
+  --fail-soft: rgba(220,59,66,.10);
+  --blue: #1d5bff;
+  --blue-soft: rgba(29,91,255,.09);
   --shadow: 0 26px 80px rgba(18, 22, 28, .16), 0 4px 16px rgba(18, 22, 28, .08);
 }
 * { box-sizing: border-box; }
@@ -29,7 +29,7 @@ body {
   margin: 0;
   background: var(--backdrop);
   color: var(--text);
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Suisse Intl", "Helvetica Neue", Inter, "PingFang SC", sans-serif;
   font-size: 14px;
   line-height: 1.45;
 }
@@ -67,8 +67,8 @@ button { font: inherit; }
 .run-title {
   margin: 0;
   font-size: 18px;
-  line-height: 1.25;
-  font-weight: 640;
+  line-height: 24px;
+  font-weight: 500;
   letter-spacing: -.018em;
 }
 .run-subtitle {
@@ -185,7 +185,7 @@ video {
   background: transparent;
   cursor: pointer;
 }
-.icon-button:hover { background: #eff1f4; color: #20242a; }
+.icon-button:hover { background: rgba(20,21,19,.045); color: #141513; }
 .time-readout {
   margin-left: 6px;
   color: #555c66;
@@ -204,7 +204,7 @@ video {
   font-size: 12px;
   font-weight: 600;
 }
-.speed-button:hover { background: #eff1f4; color: #20242a; }
+.speed-button:hover { background: rgba(20,21,19,.045); color: #141513; }
 .stage-caption { display: none;
   display: flex;
   justify-content: space-between;
@@ -242,7 +242,7 @@ video {
 .status-orb.pass { color: var(--pass); background: var(--pass-soft); }
 .status-orb.fail { color: var(--fail); background: var(--fail-soft); }
 .status-orb.running { color: var(--blue); background: var(--blue-soft); }
-.status-title { font-size: 14.5px; font-weight: 640; letter-spacing: -.01em; }
+.status-title { font-size: 14px; font-weight: 500; letter-spacing: -.01em; }
 .rail-copy { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .rail-metrics {
   display: flex;
@@ -287,8 +287,8 @@ video {
 .check-title {
   overflow: hidden;
   color: #26292e;
-  font-size: 13px;
-  font-weight: 570;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -323,13 +323,13 @@ video {
   font-variant-numeric: tabular-nums;
 }
 .seek-button:hover { color: var(--blue); background: var(--blue-soft); border-color: #d7e4ff; }
-.chevron { color: #b7bbc2; transition: transform .15s ease; }
+.chevron { color: #b7bbc2; transition: transform 160ms cubic-bezier(.22,1,.36,1); }
 .check[open] .chevron { transform: rotate(90deg); }
 .check-detail { padding: 0 18px 15px 49px; }
 .detail-error {
   margin-bottom: 9px;
   padding: 9px 10px;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--fail-soft);
   color: #9e2630;
   font-size: 12px;
@@ -348,7 +348,7 @@ pre {
   overflow: auto;
   padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 9px;
+  border-radius: 10px;
   background: #f8f9fa;
   color: #4a5057;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -369,7 +369,7 @@ pre {
 .artifact-item {
   padding: 7px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface-soft);
 }
 .artifact-item:hover, .file-row:hover { color: var(--text); border-color: #d8dce2; }
@@ -421,7 +421,7 @@ pre {
   max-width: min(440px, calc(100% - 36px));
   padding: 8px 12px;
   border: 1px solid #e2e5e9;
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(255,255,255,.96);
   box-shadow: 0 3px 14px rgba(20,24,30,.08);
   color: #3f454c;
