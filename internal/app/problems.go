@@ -27,6 +27,37 @@ type problemsState struct {
 	disk     map[string]*diskProblems
 	started  bool
 	starting int
+
+	initialized bool
+	// selected is the chosen diagnostic's identity; problemKey.item is
+	// only an index in its file, which another diagnostic takes over as
+	// a refresh inserts or removes one before it. selOK tells whether
+	// selected holds a diagnostic at all: the selection's row may be a
+	// file's, or empty. selKey is the key the identity belongs to, told
+	// apart from the rows the keys move over, whose keys differ.
+	selected problemIdentity
+	selOK    bool
+	selKey   problemKey
+}
+
+// problemIdentity is a diagnostic as a row shows it: its file, position
+// and message. problemLocations skips diagnostics of a stale buffer
+// version, so the position it compares is the one the user saw.
+type problemIdentity struct {
+	path    string
+	line    int
+	col     int
+	message string
+}
+
+func problemIdentityOf(p problemLocation) problemIdentity {
+	return problemIdentity{path: p.path, line: p.pos.Line, col: p.pos.Col, message: p.diagnostic.Message}
+}
+
+func (p *problemsState) init() {
+	p.row = -1
+	p.tree.List.Selected = &p.row
+	p.initialized = true
 }
 
 type diskProblems struct {
@@ -169,6 +200,39 @@ func (a *App) openProblem(p problemLocation) {
 		to = goTo{lsp: &pos, enc: p.disk.encoding}
 	}
 	a.openFileAt(p.path, to)
+}
+
+// previewProblem places an already open editor at the diagnostic without
+// touching the keyboard, as a file's click in the project navigator
+// previews: Down and Enter must keep walking the rows after a click, so
+// the row's click cannot take the keys to the editor the way opening
+// with a position does. A file without an editor does not open on a
+// click, as a preview neither.
+func (a *App) previewProblem(p problemLocation) {
+	g := a.focus
+	if g == nil {
+		return
+	}
+	path := a.docPath(p.path)
+	if d := a.docs[path]; d != nil {
+		path = d.path
+	}
+	st := g.eds[path]
+	d := a.docs[path]
+	if st == nil || d == nil || d.buf == nil {
+		return
+	}
+	// The cursor moving to the diagnostic is a jump Go Back undoes; the
+	// keyboard is the preview's only difference from opening, staying
+	// with the rows so Down and Enter keep walking them.
+	if here, ok := a.here(); ok {
+		a.hist.Push(here)
+	}
+	a.cancelNav()
+	st.GoTo(clampPos(d.buf, p.pos))
+	d.previewOpened = true
+	a.activateIn(g, path)
+	a.focusPreview = ""
 }
 
 func (a *App) showProblems() {
@@ -349,6 +413,9 @@ func (a *App) problemChildren(k problemKey) []problemKey {
 }
 
 func (a *App) problemsNavigator(c *ui.Context) {
+	if !a.problems.initialized {
+		a.problems.init()
+	}
 	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.SearchField(c, &a.problems.query).Label(problemText("filterProblems")).Placeholder(problemText("filterProblems")).FillWidth()
 		ui.Text(c, problemText("problemsProject")).FontSize(11).TextColor(colors(c).Muted).FillWidth()
@@ -391,12 +458,59 @@ func (a *App) problemsNavigator(c *ui.Context) {
 	a.problems.tree.Prefix = outlinePrefix(c, treeRowStep)
 	tree := ui.Outline(c, &a.problems.tree, roots, a.problemChildren, func(k problemKey) { a.problemRow(c, k) }).
 		Grow(1).FillWidth().Padding(0, sidebarInset).Label(problemText("problemsList"))
+	a.reconcileProblemSelection()
 	if tree.Submitted() && a.problems.row >= 0 && a.problems.row < a.problems.tree.Rows() {
 		a.activateProblemRow(a.problems.tree.Item(a.problems.row))
 	}
 }
 
+// reconcileProblemSelection keeps the selection's identity honest after
+// a build: the list follows the chosen row's key across rebuilds, and
+// the key's item is only a diagnostic's index in its file, so a refresh
+// inserting or removing one before it retargets the row to a neighbor.
+// Then the row's key is the chosen one's while its identity is not:
+// the row of the diagnostic still naming it takes the choice back, or
+// it is gone and the choice clears. A row of another key is one the
+// keys or a click chose, which becomes the choice.
+func (a *App) reconcileProblemSelection() {
+	p := &a.problems
+	if p.row < 0 || p.row >= p.tree.Rows() {
+		// The choice may already be gone with its rows, as a filter
+		// hiding its key; Choose(-1) here would be the app clearing a
+		// choice the user just made again.
+		p.selected, p.selOK = problemIdentity{}, false
+		return
+	}
+	k := p.tree.Item(p.row)
+	if k.item < 0 {
+		p.selected, p.selOK = problemIdentity{}, false
+		return
+	}
+	rows := a.problemGroups.items[k.path]
+	if k.item < len(rows) {
+		identity := problemIdentityOf(rows[k.item])
+		if !p.selOK || p.selKey != k || p.selected == identity {
+			p.selected, p.selOK, p.selKey = identity, true, k
+			return
+		}
+	}
+	if p.selected.path == k.path {
+		for i, row := range rows {
+			if problemIdentityOf(row) == p.selected {
+				p.tree.List.Choose(p.row + i - k.item)
+				p.selKey = problemKey{path: k.path, item: i}
+				return
+			}
+		}
+	}
+	p.selected, p.selOK = problemIdentity{}, false
+	p.tree.List.Choose(-1)
+}
+
 // activateProblemRow opens a diagnostic, or folds and unfolds its file.
+// A keyboard activation naming another diagnostic than the chosen one
+// is dropped: the row's index is only a place in its file, and an
+// activation behind a refresh must not jump to a neighbor.
 func (a *App) activateProblemRow(k problemKey) {
 	if k.item < 0 {
 		key := problemKey{path: k.path, item: -1}
@@ -411,17 +525,10 @@ func (a *App) activateProblemRow(k problemKey) {
 	if k.item >= len(rows) {
 		return
 	}
-	a.openProblem(rows[k.item])
-}
-
-// chooseProblem selects the row showing key, as a click's list does.
-func (a *App) chooseProblem(k problemKey) {
-	for i := 0; i < a.problems.tree.Rows(); i++ {
-		if a.problems.tree.Item(i) == k {
-			a.problems.row = i
-			break
-		}
+	if a.problems.selOK && problemIdentityOf(rows[k.item]) != a.problems.selected {
+		return
 	}
+	a.openProblem(rows[k.item])
 }
 
 func (a *App) problemRow(c *ui.Context, k problemKey) {
@@ -479,10 +586,10 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 	if dir != "." {
 		label += " — " + filepath.ToSlash(dir)
 	}
-	row.Label(label).Tooltip(rel).OnClick(func() {
-		a.chooseProblem(problemKey{path: path, item: -1})
+	row.Label(label).Tooltip(rel)
+	if row.RowClicked() {
 		a.activateProblemRow(problemKey{path: path, item: -1})
-	})
+	}
 }
 
 // problemDiagnosticRow is a diagnostic's row: its severity's glyph and
@@ -509,8 +616,11 @@ func (a *App) problemDiagnosticRow(c *ui.Context, p problemLocation, key problem
 			})
 		})
 	})
-	row.Label(label).Tooltip(label).OnClick(func() {
-		a.chooseProblem(key)
-		a.activateProblemRow(key)
-	})
+	row.Label(label).Tooltip(label)
+	if row.RowClicked() {
+		rows := a.problemGroups.items[key.path]
+		if key.item < len(rows) {
+			a.previewProblem(rows[key.item])
+		}
+	}
 }

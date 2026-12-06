@@ -63,6 +63,9 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 	if h.tt.HasText("Later error") || !h.tt.HasText("Earlier warning") {
 		t.Fatalf("message filtering: %q", h.tt.Texts())
 	}
+	// A click previews the diagnostic: the cursor goes to it, a jump Go
+	// Back undoes, and the keyboard stays on the rows so Enter activates
+	// the one chosen.
 	label := "Warning: Earlier warning — a.txt:2:1"
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
@@ -172,6 +175,7 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 	h.a.problems.query = ""
 	h.tt.Frame()
 	// Reopening through the header, then clicking the diagnostic, navigates.
+	h.tt.Advance(time.Second) // the fold's click counts against a double click
 	if err := h.tt.Click("one.txt — docs"); err != nil {
 		t.Fatal(err)
 	}
