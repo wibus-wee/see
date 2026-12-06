@@ -640,20 +640,10 @@ func (a *App) findNavigator(c *ui.Context) {
 	f := &a.find
 	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-			field := ui.SearchField(c, &f.opts.Query).Label(locales.MsgFindInWorkspace()).Grow(1).MinWidth(0).Bind(&f.field)
-			if f.focus {
-				f.focus = false
-				f.field.Focus(c)
-			}
-			if field.Changed() {
-				a.findSoon()
-			}
-			if field.Submitted() {
-				a.runFind()
-			}
+			a.findQueryField(c)
 			a.savedFindMenu(c)
 		})
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Children(func() {
 			changed := false
 			changed = ui.Toggle(c, &f.opts.CaseSensitive, "Aa").Label(locales.MsgMatchCase()).Tooltip(locales.MsgMatchCase()).KeepFocus().Changed() || changed
 			changed = ui.Toggle(c, &f.opts.WholeWord, "W").Label(locales.MsgWholeWords()).Tooltip(locales.MsgMatchWholeWords()).KeepFocus().Changed() || changed
@@ -702,6 +692,59 @@ func (a *App) findNavigator(c *ui.Context) {
 	if list.Submitted() && f.row >= 0 && f.row < f.tree.Rows() {
 		a.openMatch(f.tree.Item(f.row))
 	}
+}
+
+// findQueryField is the query input of the Find navigator: a magnifying
+// glass, the text, and a button clearing it while it holds any, as
+// Escape does then. It builds on TextInputBase rather than SearchField,
+// whose input keeps a minimum width of its own that leaves a narrow
+// sidebar no room to shrink into: this one's input gives up all of its
+// width, and the row wraps nothing out of view.
+func (a *App) findQueryField(c *ui.Context) {
+	f := &a.find
+	t := c.Theme()
+	row := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Padding(4.5, 10).Radius(t.Radius).
+		Background(t.Surface).Border(1, t.Border).Cursor(ui.CursorText).Label(locales.MsgFindInWorkspace())
+	row.Children(func() {
+		symbolIcon(c, icons.Search, 15, colors(c).Muted)
+		input := ui.TextInputBase(c, &f.opts.Query).Grow(1).MinWidth(0).Label(locales.MsgFindInWorkspace()).
+			Placeholder(locales.MsgFindInWorkspace()).Bind(&f.field)
+		if f.focus {
+			f.focus = false
+			// Selecting the query as a find box opened again does, typing
+			// replaces it — the seeded selection most of all.
+			f.field.SelectAll(c)
+		}
+		if input.Changed() {
+			a.findSoon()
+		}
+		if input.Submitted() {
+			a.runFind()
+		}
+		if input.Shortcut(0, ui.KeyEscape) && f.opts.Query != "" {
+			f.opts.Query = ""
+			input.SetTextSelection(0, 0)
+			a.findSoon()
+		}
+		if input.Focused() {
+			row.BorderColor(t.Accent)
+		} else if row.Hovered() {
+			row.BorderColor(t.Border.Mix(t.Text, 0.25))
+		}
+		if f.opts.Query != "" {
+			clear := ui.ButtonBase(c).Label(locales.MsgClear()).Tooltip(locales.MsgClear()).Padding(2).Radius(3).Shrink(0).KeepFocus()
+			if clear.Hovered() || clear.Pressed() {
+				clear.Background(colors(c).Pill)
+			}
+			clear.Children(func() { symbolIcon(c, icons.Close, 11, colors(c).Muted) })
+			clear.OnClick(func() {
+				f.opts.Query = ""
+				a.findSoon()
+				f.field.Focus(c)
+			})
+		}
+	})
+	row.OnClick(func() { f.field.Focus(c) })
 }
 
 func (a *App) savedFindMenu(c *ui.Context) {
