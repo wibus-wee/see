@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 )
@@ -28,14 +29,21 @@ type Client struct {
 }
 
 // Dial connects to the automation socket at path. MyGo uses a Unix domain
-// socket on every desktop platform; Windows relies on the directory's access
-// control rather than socket-file permissions.
+// socket on every desktop platform; a tcp:host:port path uses TCP, as the
+// plugin does for devices that cannot share a filesystem socket.
 func Dial(path string) (*Client, error) {
-	conn, err := net.Dial("unix", path)
+	conn, err := dialAutomation(path)
 	if err != nil {
 		return nil, err
 	}
 	return NewClient(conn), nil
+}
+
+func dialAutomation(path string) (net.Conn, error) {
+	if addr, ok := strings.CutPrefix(path, "tcp:"); ok {
+		return net.Dial("tcp", addr)
+	}
+	return net.Dial("unix", path)
 }
 
 // NewClient wraps conn in the automation protocol client.

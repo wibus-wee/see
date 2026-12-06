@@ -681,19 +681,40 @@ smaller than a journey runner:
 ```text
 Go operation author
   -> internal/e2e typed operation
-  -> Driver capability
+  -> Driver capability or ProcessSupervisor lifecycle ownership
   -> direct result
   -> events.jsonl plus artifacts/
   -> separate semantic verification
 ```
 
-`internal/e2e` owns the protocol client, typed driver methods, operations,
-runner, and run recorder. The initial `mygo.*` operations are capability
-operations: `windows`, `tree`, `idle`, `capture`, `act`, `input`, and `menu`.
-They prove only what they directly did or observed. Higher-level `see.*`
-operations still need to be derived from the P0 journeys rather than invented
-as shallow wrappers: workspace launch, fixture lifecycle, document editing,
-process kill/relaunch, Git mutation, and cancellation ownership.
+`internal/e2e` owns the protocol client, typed driver methods, process
+supervisor, operations, runner, and run recorder. The initial `mygo.*`
+operations are capability operations: `windows`, `tree`, `idle`, `capture`,
+`act`, `input`, and `menu`. They prove only what they directly did or observed.
+`see.launch`, `see.kill`, and `see.relaunch` own the application process
+boundary needed by restart and crash journeys. Higher-level `see.*` operations
+still need to be derived from the P0 journeys rather than invented as shallow
+wrappers: workspace launch arguments, document editing, Git mutation, and
+cancellation ownership.
+
+`ProcessSupervisor` gives each process name one stable isolated home inside
+the run directory and a monotonically increasing generation across
+kill/relaunch. It starts from the host environment, applies the spec's explicit
+environment overrides, then forces `MYGO_AUTOMATION` to the spec's socket.
+`see.kill` is a force kill, not graceful quit. It records exit
+status plus stdout/stderr log references. `see.relaunch` reuses the recorded
+spec; if the previous generation already exited on its own, its result carries
+that exit evidence as `previousExit`. The isolated home keeps `HOME` and the
+per-platform config/cache locations inside the run while preserving display
+access. On X11 it points `XAUTHORITY` at the host authority file instead of
+copying the cookie into the run directory.
+
+`SocketDriver` is the reconnecting driver used with supervised processes. It
+connects lazily, retries until the operation context expires, and lifecycle
+operations reset it after launch, kill, or relaunch. A transport or deadline
+failure also invalidates the connection. A late response from a dead process
+can otherwise arrive on the next request and look like the next process's
+answer.
 
 A run directory contains:
 
@@ -704,9 +725,14 @@ A run directory contains:
   Capture results carry dimensions and an artifact reference, never pixel bytes;
   tree results return the full tree to the Go caller but record a compact
   summary plus the artifact reference in the trace.
+- `processes/`: per-process isolated homes plus generation-numbered stdout and
+  stderr logs. Kill and relaunch results reference these logs relative to the
+  run directory.
 
 Operations whose inputs can contain credentials must implement `TraceParams`
-and redact those fields before the runner writes `operation_start`.
+and redact those fields before the runner writes `operation_start`. Launch
+environment values are redacted as a class because process environments often
+contain credentials.
 
 ### Probe a live app
 
@@ -725,3 +751,21 @@ accessibility tree, and captures a screenshot. It is a smoke check for the
 operation/trace backbone, not a user journey and not release coverage. Use a
 fixture workspace and isolated user configuration when probing manually; never
 point live operations at a workspace whose contents matter.
+
+### Probe process restart
+
+`restart-probe` exercises the lifecycle seam against a real application
+binary. It launches the binary with an isolated home, records windows/tree/
+capture evidence, force-kills generation 1, reconnects after relaunching
+generation 2, records the same evidence again, and kills the final generation.
+All operations share one run directory and one continuous `events.jsonl`
+sequence.
+
+```sh
+go build -tags e2e -o /tmp/see-e2e/see .
+go run ./cmd/see-e2e restart-probe -app /tmp/see-e2e/see -out /tmp/see-e2e/runs
+```
+
+This is still a smoke check for process ownership and reconnection. It is not
+J01/J02/J03 coverage because it does not edit user data or verify semantic
+recovery.

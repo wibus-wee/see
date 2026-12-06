@@ -19,10 +19,11 @@ type Operation[R any] interface {
 }
 
 // OperationContext is the operation's execution environment. Operations see
-// only driver capabilities and artifact publication, not trace formatting or
-// run-directory details.
+// driver capabilities, process lifecycle ownership, and artifact publication,
+// not trace formatting or run-directory details.
 type OperationContext struct {
-	Driver Driver
+	Driver    Driver
+	Processes *ProcessSupervisor
 
 	recorder  *Recorder
 	seq       int
@@ -43,8 +44,9 @@ func (c *OperationContext) WriteArtifact(label, extension, mediaType string, dat
 // serialized so the trace's sequence numbers are a total order rather than a
 // data race artifact.
 type Runner struct {
-	Driver   Driver
-	Recorder *Recorder
+	Driver    Driver
+	Recorder  *Recorder
+	Processes *ProcessSupervisor
 	// OperationTimeout bounds each operation's transport work. Zero leaves the
 	// caller's context in control.
 	OperationTimeout time.Duration
@@ -92,7 +94,7 @@ func Do[R any](ctx context.Context, r *Runner, op Operation[R]) (R, error) {
 	if r.OperationTimeout > 0 {
 		opCtx, cancel = context.WithTimeout(ctx, r.OperationTimeout)
 	}
-	oc := &OperationContext{Driver: r.Driver, recorder: r.Recorder, seq: seq}
+	oc := &OperationContext{Driver: r.Driver, Processes: r.Processes, recorder: r.Recorder, seq: seq}
 	result, runErr := op.Run(opCtx, oc)
 	cancel()
 
