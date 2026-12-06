@@ -519,7 +519,6 @@
   "msgCouldNotShowTheSaveDialog": "Could not show the save dialog: ",
   "msgThatFileIsAlreadyOpen": "That file is already open.",
   "msgCouldNotSaveFile": "Could not save file: ",
-  "msgSaved": "Saved ",
   "msgCouldNotSave": "Could not save ",
   "msgCouldNotSaveSettings": "Could not save settings: ",
   "msgTheFileChangedOnDiskReviewItBefore": "The file changed on disk. Review it before choosing Overwrite.",

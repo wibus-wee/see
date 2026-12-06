@@ -91,8 +91,9 @@ func TestCounterpartShortcutsAndPalette(t *testing.T) {
 	h.tt.Type("// saved\n")
 	save := jumpShortcut(t, "Save")
 	h.tt.Key(save.shortcutMods, save.shortcutKey)
-	if !h.tt.HasText("Saved format2.go") {
-		t.Fatalf("fixture did not save the file: %v", h.tt.Texts())
+	onDisk, err := os.ReadFile(filepath.Join(h.a.root, "internal/format2.go"))
+	if err != nil || !strings.Contains(string(onDisk), "// saved\n") {
+		t.Fatalf("fixture did not save the file: %q err=%v", onDisk, err)
 	}
 	h.a.lspState = langserver.Failed
 	h.tt.Frame()

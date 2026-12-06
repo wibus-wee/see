@@ -120,6 +120,9 @@ func TestUntitledSaveOverwritesNativePanelDestination(t *testing.T) {
 	if err != nil || string(data) != "approved replacement" || draft.path != destination || draft.buf.Modified() {
 		t.Fatalf("overwrite save: data=%q path=%q modified=%v err=%v", data, draft.path, draft.buf.Modified(), err)
 	}
+	if len(h.a.feedback.events) != 0 {
+		t.Fatalf("the untitled save reported feedback: %+v", h.a.feedback.events)
+	}
 }
 
 func TestAtomicWriteFailureLeavesNoPartialDestination(t *testing.T) {
