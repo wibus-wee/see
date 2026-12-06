@@ -153,7 +153,7 @@ func TestRunnerRecordsOperationsAndArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(report)
-	for _, want := range []string{"mygo.tree", "mygo.capture", capture.Artifact.Path, "Operation timeline"} {
+	for _, want := range []string{"mygo.tree", "mygo.capture", capture.Artifact.Path, "Evidence checks"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("report lacks %q", want)
 		}

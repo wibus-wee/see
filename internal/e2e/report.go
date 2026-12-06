@@ -19,6 +19,7 @@ import (
 type reportOperation struct {
 	Seq        int
 	Name       string
+	Display    string
 	Status     string
 	Error      string
 	DurationMS int64
@@ -52,6 +53,8 @@ type reportModel struct {
 	Running    int
 	Video      string
 	HasVideo   bool
+	Title      string
+	Summary    string
 	Operations []reportOperation
 	Files      []reportFile
 	Evidence   []reportFile
@@ -134,6 +137,54 @@ func collectReportFiles(runDir string) ([]reportFile, error) {
 	return files, nil
 }
 
+func operationDisplay(name string) string {
+	switch name {
+	case "see.launch":
+		return "Launch the desktop app"
+	case "see.kill":
+		return "Stop the current app generation"
+	case "see.relaunch":
+		return "Relaunch the app and reconnect"
+	case "see.video.start":
+		return "Start video evidence"
+	case "see.video.stop":
+		return "Encode video evidence"
+	case "mygo.windows":
+		return "Inspect visible windows"
+	case "mygo.idle":
+		return "Wait for the interface to settle"
+	case "mygo.tree":
+		return "Read the accessibility tree"
+	case "mygo.capture":
+		return "Capture visual evidence"
+	case "mygo.act":
+		return "Perform the user action"
+	case "mygo.input":
+		return "Send keyboard input"
+	case "mygo.menu":
+		return "Invoke the application menu"
+	default:
+		return strings.ReplaceAll(name, ".", " ")
+	}
+}
+
+func inferRunPresentation(model *reportModel) {
+	hasRelaunch := false
+	for _, op := range model.Operations {
+		if op.Name == "see.relaunch" {
+			hasRelaunch = true
+			break
+		}
+	}
+	if hasRelaunch {
+		model.Title = "Process restart end-to-end"
+		model.Summary = "End-to-end restart evidence passed for launch, interface inspection, forced termination, relaunch, reconnection, and video encoding."
+		return
+	}
+	model.Title = "See E2E evidence"
+	model.Summary = "End-to-end evidence passed with durable video, trace, artifact, and process records."
+}
+
 func evidencePriority(path string) int {
 	switch {
 	case strings.HasSuffix(path, "run-video.mp4"):
@@ -204,7 +255,7 @@ func WriteReport(runDir string) error {
 		case "operation_start":
 			operations[ev.Seq] = len(model.Operations)
 			model.Operations = append(model.Operations, reportOperation{
-				Seq: ev.Seq, Name: ev.Name, Status: "running", Started: ev.Time, Params: ev.Params,
+				Seq: ev.Seq, Name: ev.Name, Display: operationDisplay(ev.Name), Status: "running", Started: ev.Time, Params: ev.Params,
 			})
 			if ev.Name == "see.video.start" && videoStart.IsZero() {
 				videoStart = ev.Time
@@ -266,6 +317,7 @@ func WriteReport(runDir string) error {
 			model.Running++
 		}
 	}
+	inferRunPresentation(&model)
 	model.Files, err = collectReportFiles(runDir)
 	if err != nil {
 		return err

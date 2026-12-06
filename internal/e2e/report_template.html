@@ -3,432 +3,553 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>See E2E evidence · {{.RunID}}</title>
+<title>{{.Title}} · {{.RunID}}</title>
 <style>
 :root {
   color-scheme: light;
-  --bg: #f4f5f7;
-  --panel: #ffffff;
-  --panel-soft: #fafafa;
+  --backdrop: #e8eaee;
+  --surface: #ffffff;
+  --surface-soft: #fafafa;
   --text: #17191d;
-  --muted: #6d7278;
-  --faint: #9ba0a6;
-  --line: #e4e6ea;
-  --line-soft: #eef0f2;
-  --green: #149a55;
-  --green-soft: #eaf7ef;
-  --red: #d93843;
-  --red-soft: #fdeeee;
-  --blue: #316fea;
+  --muted: #6f747b;
+  --faint: #9ba1a8;
+  --line: #e7e9ed;
+  --line-soft: #f0f1f4;
+  --pass: #18a058;
+  --pass-soft: #eaf7ef;
+  --fail: #d93643;
+  --fail-soft: #fdeeee;
+  --blue: #3470e8;
   --blue-soft: #eef4ff;
-  --shadow: 0 20px 60px rgba(21, 25, 32, .08), 0 2px 8px rgba(21, 25, 32, .05);
+  --shadow: 0 26px 80px rgba(18, 22, 28, .16), 0 4px 16px rgba(18, 22, 28, .08);
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--backdrop);
   color: var(--text);
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.45;
 }
 a { color: inherit; text-decoration: none; }
+.rail::-webkit-scrollbar { width: 8px; }
+.rail::-webkit-scrollbar-track { background: transparent; }
+.rail::-webkit-scrollbar-thumb { background: #d7dae0; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 button { font: inherit; }
-.shell { width: min(1460px, calc(100vw - 34px)); margin: 0 auto; padding: 20px 0 42px; }
-.report-modal {
-  overflow: hidden;
-  background: var(--panel);
-  border: 1px solid rgba(210, 214, 220, .82);
-  border-radius: 22px;
-  box-shadow: 0 28px 90px rgba(21,25,32,.12), 0 3px 12px rgba(21,25,32,.06);
+.backdrop {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px;
 }
-.topbar {
-  min-height: 58px;
+.report-modal {
+  width: min(1180px, 100%);
+  height: min(790px, calc(100vh - 56px));
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid rgba(205, 210, 218, .72);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+.modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 21px 24px 18px;
+  padding: 19px 24px 17px;
   border-bottom: 1px solid var(--line-soft);
 }
 .title-block { min-width: 0; }
-.title { margin: 0; font-size: 19px; font-weight: 680; letter-spacing: -.02em; }
-.subtitle { margin-top: 3px; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.verdict { display: flex; align-items: center; gap: 16px; flex-shrink: 0; color: var(--muted); font-size: 13px; }
-.verdict-count { display: inline-flex; align-items: center; gap: 6px; font-weight: 620; }
-.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.dot.pass { background: var(--green); } .dot.fail { background: var(--red); } .dot.running { background: var(--blue); }
-.workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(360px, .95fr);
-  gap: 22px;
-  align-items: start;
-  padding: 22px 24px 24px;
-  background: #fbfcfd;
+.run-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 640;
+  letter-spacing: -.018em;
 }
-.media-column { min-width: 0; }
-.video-card {
-  position: sticky;
-  top: 18px;
+.run-subtitle {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result-counts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.result-count { display: inline-flex; align-items: center; gap: 6px; font-weight: 590; }
+.count-dot { width: 7px; height: 7px; border-radius: 50%; }
+.count-dot.pass { background: var(--pass); }
+.count-dot.fail { background: var(--fail); }
+.count-dot.running { background: var(--blue); }
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+}
+.stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 20px 24px 22px;
+  background: #fbfbfc;
+}
+.player {
+  position: relative;
+  flex: 0 1 auto;
+  width: 100%;
+  max-height: 100%;
   overflow: hidden;
   background: #101114;
-  border-radius: 18px;
-  box-shadow: 0 12px 34px rgba(21,25,32,.14);
-  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(18,22,28,.18);
 }
-.video-frame { position: relative; background: #101114; }
-video { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #101114; }
+video {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  background: #101114;
+}
 .no-video {
-  aspect-ratio: 16 / 10;
+  height: 100%;
   display: grid;
   place-items: center;
+  padding: 32px;
   color: rgba(255,255,255,.68);
-  padding: 34px;
   text-align: center;
 }
 .player-chrome {
   position: absolute;
-  left: 0; right: 0; bottom: 0;
-  padding: 7px 10px 8px;
-  background: rgba(12, 13, 16, .92);
-  backdrop-filter: blur(10px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 12px 8px;
+  background: #0c0d10;
   color: white;
-  opacity: 0;
-  transition: opacity .16s ease;
 }
-.video-frame:hover .player-chrome, .video-frame:focus-within .player-chrome, .video-frame.paused .player-chrome { opacity: 1; }
-.progress-wrap { display: flex; align-items: center; gap: 10px; }
 .progress {
-  flex: 1;
+  display: block;
+  width: 100%;
+  height: 4px;
   appearance: none;
-  height: 5px;
   border-radius: 999px;
-  background: rgba(255,255,255,.24);
+  background: rgba(255,255,255,.22);
   outline: none;
   cursor: pointer;
 }
 .progress::-webkit-slider-thumb {
   appearance: none;
-  width: 13px; height: 13px; border-radius: 50%;
-  background: white; border: 0;
-  box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px rgba(0,0,0,.34);
 }
-.progress::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: white; border: 0; }
-.control-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.progress::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+.control-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
 .icon-button {
-  width: 29px; height: 29px;
-  display: inline-grid; place-items: center;
-  color: white;
-  border: 0; border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: rgba(255,255,255,.9);
   background: transparent;
   cursor: pointer;
 }
-.icon-button:hover { background: rgba(255,255,255,.12); }
-.time-readout { margin: 0 8px; font-size: 12px; color: rgba(255,255,255,.88); font-variant-numeric: tabular-nums; }
+.icon-button:hover { background: rgba(255,255,255,.11); color: white; }
+.time-readout {
+  margin-left: 6px;
+  color: rgba(255,255,255,.82);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .control-spacer { flex: 1; }
 .speed-button {
-  min-width: 38px; height: 28px;
-  border: 0; border-radius: 7px;
-  color: white; background: transparent;
-  cursor: pointer; font-size: 12px; font-weight: 620;
+  min-width: 36px;
+  height: 27px;
+  border: 0;
+  border-radius: 7px;
+  color: rgba(255,255,255,.9);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
 }
-.speed-button:hover { background: rgba(255,255,255,.12); }
-.evidence-strip {
-  margin-top: 14px;
+.speed-button:hover { background: rgba(255,255,255,.11); color: white; }
+.stage-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 11px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.rail {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d7dc transparent;
+  border-left: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.rail-summary {
+  padding: 20px 22px 17px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.rail-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+}
+.status-orb {
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.status-orb.pass { color: var(--pass); background: var(--pass-soft); }
+.status-orb.fail { color: var(--fail); background: var(--fail-soft); }
+.status-orb.running { color: var(--blue); background: var(--blue-soft); }
+.status-title { font-size: 14.5px; font-weight: 640; letter-spacing: -.01em; }
+.rail-copy { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.rail-metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 11.5px;
 }
-.evidence-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 12.5px;
-  box-shadow: 0 1px 2px rgba(21,25,32,.03);
-}
-.evidence-link:hover { color: var(--text); border-color: #cfd3d9; }
-.evidence-link svg { color: var(--faint); flex: 0 0 auto; }
-.results-card {
-  position: sticky;
-  top: 18px;
-  max-height: calc(100vh - 36px);
+.rail-metrics b { color: var(--muted); font-weight: 610; }
+.rail-heading {
   display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: 18px;
-  box-shadow: 0 8px 28px rgba(21,25,32,.06);
-}
-.results-summary { padding: 20px 20px 16px; border-bottom: 1px solid var(--line-soft); }
-.result-headline { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.result-icon { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; }
-.result-icon.pass { color: var(--green); background: var(--green-soft); }
-.result-icon.fail { color: var(--red); background: var(--red-soft); }
-.result-icon.running { color: var(--blue); background: var(--blue-soft); }
-.result-title { font-size: 16px; font-weight: 670; letter-spacing: -.01em; }
-.result-copy { color: var(--muted); font-size: 13px; max-width: 58ch; }
-.metrics { display: flex; gap: 14px; margin-top: 14px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
-.metric b { color: var(--text); font-weight: 640; margin-right: 4px; }
-.timeline-head {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  padding: 12px 18px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 620;
-  text-transform: uppercase;
-  letter-spacing: .055em;
+  align-items: center;
+  padding: 10px 20px;
+  color: var(--faint);
+  background: var(--surface-soft);
   border-bottom: 1px solid var(--line-soft);
-  background: var(--panel-soft);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
 }
-.timeline { overflow: auto; min-height: 0; }
-.operation { border-bottom: 1px solid var(--line-soft); }
-.operation:last-child { border-bottom: 0; }
-.operation summary {
+.check { border-bottom: 1px solid var(--line-soft); }
+.check summary {
   list-style: none;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  gap: 9px;
+  grid-template-columns: 21px minmax(0, 1fr) 16px;
+  gap: 8px;
   align-items: center;
-  padding: 13px 18px;
+  padding: 13px 18px 13px 20px;
   cursor: pointer;
   user-select: none;
 }
-.operation summary::-webkit-details-marker { display: none; }
-.operation summary:hover { background: #fafbfc; }
-.status-mark { width: 20px; height: 20px; display: grid; place-items: center; }
-.status-mark.pass { color: var(--green); } .status-mark.fail { color: var(--red); } .status-mark.running { color: var(--blue); }
-.operation-main { min-width: 0; }
-.operation-name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.operation-meta { display: flex; align-items: center; gap: 7px; margin-top: 3px; color: var(--faint); font-size: 11.5px; }
+.check summary::-webkit-details-marker { display: none; }
+.check summary:hover { background: #fafbfc; }
+.check-icon { width: 19px; height: 19px; display: grid; place-items: center; }
+.check-icon.pass { color: var(--pass); }
+.check-icon.fail { color: var(--fail); }
+.check-icon.running { color: var(--blue); }
+.check-main { min-width: 0; }
+.check-title {
+  overflow: hidden;
+  color: #26292e;
+  font-size: 13px;
+  font-weight: 570;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.raw-name {
+  overflow: hidden;
+  max-width: 150px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .seek-button {
+  min-height: 22px;
+  padding: 2px 8px;
   border: 0;
   border-radius: 999px;
-  padding: 1px 7px;
-  color: var(--blue);
-  background: var(--blue-soft);
+  color: #59636f;
+  background: #f2f4f6;
+  border: 1px solid #e2e5e9;
   cursor: pointer;
   font-size: 11px;
-  font-weight: 640;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.chevron { color: var(--faint); transition: transform .15s ease; }
-.operation[open] .chevron { transform: rotate(90deg); }
-.operation-body { padding: 0 18px 16px 51px; }
-.operation-error {
-  margin-bottom: 10px;
-  padding: 10px 11px;
-  border-radius: 10px;
-  background: var(--red-soft);
-  color: #9d242e;
-  font-size: 12.5px;
+.seek-button:hover { color: var(--blue); background: var(--blue-soft); border-color: #d7e4ff; }
+.chevron { color: #b7bbc2; transition: transform .15s ease; }
+.check[open] .chevron { transform: rotate(90deg); }
+.check-detail { padding: 0 18px 15px 49px; }
+.detail-error {
+  margin-bottom: 9px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--fail-soft);
+  color: #9e2630;
+  font-size: 12px;
 }
-.detail-label { margin: 12px 0 6px; color: var(--muted); font-size: 11px; font-weight: 680; text-transform: uppercase; letter-spacing: .055em; }
+.detail-label {
+  margin: 10px 0 5px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
 pre {
   margin: 0;
-  max-height: 260px;
+  max-height: 230px;
   overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 11px;
+  padding: 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: 9px;
   background: #f8f9fa;
-  color: #3f454c;
-  font-size: 11.5px;
+  color: #4a5057;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
   line-height: 1.48;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
-.artifact-list { display: flex; flex-direction: column; gap: 6px; }
-.artifact-item {
+.artifact-list { display: flex; flex-direction: column; gap: 5px; }
+.artifact-item, .file-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 9px;
-  border: 1px solid var(--line-soft);
-  border-radius: 9px;
-  background: var(--panel-soft);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
 }
-.artifact-item:hover { border-color: #d5d9de; color: var(--text); }
-.artifact-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.artifact-size { flex: 0 0 auto; color: var(--faint); font-size: 11px; }
-.run-files { margin: 0 24px 22px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 16px; overflow: hidden; }
-.run-files summary { list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; cursor: pointer; font-weight: 640; }
+.artifact-item {
+  padding: 7px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+.artifact-item:hover, .file-row:hover { color: var(--text); border-color: #d8dce2; }
+.artifact-path {
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-size { flex: 0 0 auto; color: var(--faint); font-size: 10.5px; }
+.run-files { border-bottom: 1px solid var(--line-soft); }
+.run-files summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 20px;
+  cursor: pointer;
+  color: #3b3f45;
+  font-size: 12.5px;
+  font-weight: 610;
+}
 .run-files summary::-webkit-details-marker { display: none; }
-.file-list { border-top: 1px solid var(--line-soft); }
-.file-row { display: flex; justify-content: space-between; gap: 14px; padding: 9px 16px; border-bottom: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
-.file-row:last-child { border-bottom: 0; }
-.file-row:hover { background: #fafbfc; color: var(--text); }
-.footer-note { margin-top: 18px; color: var(--faint); font-size: 11.5px; text-align: center; }
-@media (max-width: 980px) {
-  .shell { width: min(100vw - 18px, 760px); padding-top: 9px; }
-  .report-modal { border-radius: 16px; }
-  .workspace { padding: 14px; }
-  .topbar { align-items: flex-start; flex-direction: column; gap: 8px; }
-  .workspace { grid-template-columns: 1fr; }
-  .video-card, .results-card { position: static; max-height: none; }
-  .timeline { overflow: visible; }
+.file-list { border-top: 1px solid var(--line-soft); padding: 5px 0; }
+.file-row { padding: 7px 20px; border: 1px solid transparent; }
+.footer-note {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  color: rgba(80, 86, 94, .62);
+  font-size: 10.5px;
+  text-align: center;
+  pointer-events: none;
+}
+@media (max-width: 860px) {
+  .backdrop { display: block; padding: 10px; }
+  .report-modal { width: 100%; height: auto; min-height: 0; border-radius: 14px; }
+  .modal-header { align-items: flex-start; flex-direction: column; gap: 7px; padding: 16px; }
+  .modal-body { display: block; }
+  .stage { padding: 14px; }
+  .player { min-height: 320px; }
+  .rail { border-left: 0; border-top: 1px solid var(--line-soft); overflow: visible; }
+  .footer-note { position: static; margin: 12px 0; }
 }
 </style>
 </head>
 <body>
-<div class="shell">
-  <div class="report-modal">
-  <header class="topbar">
-    <div class="title-block">
-      <h1 class="title">See E2E evidence</h1>
-      <div class="subtitle">{{.RunID}} · {{.GOOS}}/{{.GOARCH}} · {{clock .Started}}–{{clock .Finished}} UTC</div>
-    </div>
-    <div class="verdict" aria-label="Run result summary">
-      <span class="verdict-count"><span class="dot pass"></span>{{.Passed}} passed</span>
-      <span class="verdict-count"><span class="dot fail"></span>{{.Failed}} failed</span>
-      {{if .Running}}<span class="verdict-count"><span class="dot running"></span>{{.Running}} incomplete</span>{{end}}
-    </div>
-  </header>
+<div class="backdrop">
+  <section class="report-modal" aria-label="E2E evidence report">
+    <header class="modal-header">
+      <div class="title-block">
+        <h1 class="run-title">{{.Title}}</h1>
+        <div class="run-subtitle">{{.RunID}} · {{.GOOS}}/{{.GOARCH}} · {{clock .Started}}–{{clock .Finished}} UTC</div>
+      </div>
+      <div class="result-counts" aria-label="Run result summary">
+        <span class="result-count"><span class="count-dot pass"></span>{{.Passed}} passed</span>
+        <span class="result-count"><span class="count-dot fail"></span>{{.Failed}} failed</span>
+        {{if .Running}}<span class="result-count"><span class="count-dot running"></span>{{.Running}} incomplete</span>{{end}}
+      </div>
+    </header>
 
-  <div class="workspace">
-    <main class="media-column">
-      <section class="video-card" aria-label="Run recording">
-        <div class="video-frame paused" id="video-frame">
+    <div class="modal-body">
+      <main class="stage">
+        <section class="player" aria-label="Run recording">
           {{if .HasVideo}}
           <video id="run-video" preload="metadata" src="{{.Video}}" playsinline></video>
           <div class="player-chrome">
-            <div class="progress-wrap">
-              <input class="progress" id="progress" type="range" min="0" max="1000" value="0" aria-label="Video progress">
-            </div>
+            <input class="progress" id="progress" type="range" min="0" max="1000" value="0" aria-label="Video progress">
             <div class="control-row">
               <button class="icon-button" id="play-toggle" type="button" aria-label="Play or pause">
-                <svg id="play-icon" width="17" height="17" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11c0 .8.87 1.29 1.56.86l8.02-5.5a1 1 0 0 0 0-1.72L5.56 1.64A1 1 0 0 0 4 2.5Z"/></svg>
-                <svg id="pause-icon" width="17" height="17" viewBox="0 0 16 16" fill="currentColor" style="display:none"><path d="M3.5 2h2.6v12H3.5zM9.9 2h2.6v12H9.9z"/></svg>
+                <svg id="play-icon" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11c0 .8.87 1.29 1.56.86l8.02-5.5a1 1 0 0 0 0-1.72L5.56 1.64A1 1 0 0 0 4 2.5Z"/></svg>
+                <svg id="pause-icon" width="15" height="15" viewBox="0 0 16 16" fill="currentColor" style="display:none"><path d="M3.5 2h2.6v12H3.5zM9.9 2h2.6v12H9.9z"/></svg>
               </button>
               <button class="icon-button" id="restart" type="button" aria-label="Restart video">
-                <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 7.9A5.3 5.3 0 1 0 4.4 3.8"/><path d="M4.4 1.5v2.3h2.3"/></svg>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 7.9A5.3 5.3 0 1 0 4.4 3.8"/><path d="M4.4 1.5v2.3h2.3"/></svg>
               </button>
-              <span class="time-readout"><span id="current-time">0:00</span> / <span id="duration">0:00</span></span>
+              <span class="time-readout"><span id="current-time">0.00s</span> / <span id="duration">0.00s</span></span>
               <span class="control-spacer"></span>
               <button class="speed-button" id="speed" type="button">1×</button>
               <a class="icon-button" href="{{.Video}}" download aria-label="Download video">
-                <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v8.1M4.9 7.2 8 10.3l3.1-3.1M2.8 13.8h10.4"/></svg>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v8.1M4.9 7.2 8 10.3l3.1-3.1M2.8 13.8h10.4"/></svg>
               </a>
             </div>
           </div>
           {{else}}
           <div class="no-video">No encoded video artifact. Frames may remain under artifacts/video-frames when encoding failed.</div>
           {{end}}
-        </div>
-      </section>
+        </section>
+        <div class="stage-caption"><span>Window capture with operation-boundary seek points</span><span>{{len .Evidence}} primary files · {{len .Files}} total</span></div>
+      </main>
 
-      {{if .Files}}
-      <div class="evidence-strip" aria-label="Primary run files">
-        {{range .Evidence}}
-        <a class="evidence-link" href="{{.Path}}" target="_blank" rel="noreferrer">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.8h5.2L12 4.6v9.6H4z"/><path d="M9 1.8v3h3"/></svg>
-          <span>{{.Path}}</span>
-        </a>
-        {{end}}
-        {{if .ExtraFiles}}<span class="evidence-link">+{{.ExtraFiles}} more files below</span>{{end}}
-      </div>
-      {{end}}
-    </main>
+      <aside class="rail" aria-label="Evidence checks">
+        <section class="rail-summary">
+          <div class="rail-status">
+            {{if .Complete}}{{if .OK}}
+            <span class="status-orb pass"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3.2 8.4 3 3 6.6-7"/></svg></span>
+            {{else}}
+            <span class="status-orb fail"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></span>
+            {{end}}{{else}}
+            <span class="status-orb running"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5.5" stroke-dasharray="3 3"/></svg></span>
+            {{end}}
+            <div class="status-title">{{if .Complete}}{{if .OK}}Run passed{{else}}Run failed{{end}}{{else}}Run incomplete{{end}}</div>
+          </div>
+          <div class="rail-copy">{{if .Error}}{{.Error}}{{else}}{{.Summary}}{{end}}</div>
+          <div class="rail-metrics">
+            <span><b>{{len .Operations}}</b> checks</span>
+            <span><b>{{.DurationMS}} ms</b> run time</span>
+            <span><b>{{len .Files}}</b> files</span>
+          </div>
+        </section>
 
-    <aside class="results-card" aria-label="Operation results">
-      <section class="results-summary">
-        <div class="result-headline">
-          {{if .Complete}}{{if .OK}}
-          <span class="result-icon pass"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3.2 8.4 3 3 6.6-7"/></svg></span>
-          {{else}}
-          <span class="result-icon fail"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></span>
-          {{end}}{{else}}
-          <span class="result-icon running"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5.5" stroke-dasharray="3 3"/></svg></span>
-          {{end}}
-          <div class="result-title">{{if .Complete}}{{if .OK}}Run passed{{else}}Run failed{{end}}{{else}}Run incomplete{{end}}</div>
-        </div>
-        <div class="result-copy">
-          {{if .Error}}{{.Error}}{{else}}Deterministic operations completed with durable video, trace, artifact, and process evidence.{{end}}
-        </div>
-        <div class="metrics">
-          <span class="metric"><b>{{len .Operations}}</b>operations</span>
-          <span class="metric"><b>{{.DurationMS}} ms</b>run time</span>
-          <span class="metric"><b>{{len .Files}}</b>files</span>
-        </div>
-      </section>
-      <div class="timeline-head"><span>Operation timeline</span><span>{{len .Operations}}</span></div>
-      <div class="timeline">
-        {{range .Operations}}
-        <details class="operation" id="op-{{.Seq}}">
-          <summary>
-            <span class="status-mark {{.Status}}">
-              {{if eq .Status "pass"}}
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m4.7 8.2 2.1 2.1 4.5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              {{else if eq .Status "fail"}}
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m5.3 5.3 5.4 5.4M10.7 5.3l-5.4 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              {{else}}
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 3"/></svg>
-              {{end}}
-            </span>
-            <span class="operation-main">
-              <span class="operation-name">{{.Name}}</span>
-              <span class="operation-meta">
-                <span>#{{.Seq}}</span>
-                <span>{{.DurationMS}} ms</span>
-                {{if .CanSeek}}<button class="seek-button" type="button" data-seek="{{.Seek}}">{{seek .Seek}}</button>{{end}}
+        <div class="rail-heading"><span>Evidence checks</span><span>{{len .Operations}}</span></div>
+        <div class="checks">
+          {{range .Operations}}
+          <details class="check" id="op-{{.Seq}}">
+            <summary>
+              <span class="check-icon {{.Status}}">
+                {{if eq .Status "pass"}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m4.7 8.2 2.1 2.1 4.5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                {{else if eq .Status "fail"}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m5.3 5.3 5.4 5.4M10.7 5.3l-5.4 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                {{else}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 3"/></svg>
+                {{end}}
               </span>
-            </span>
-            <svg class="chevron" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
-          </summary>
-          <div class="operation-body">
-            {{if .Error}}<div class="operation-error">{{.Error}}</div>{{end}}
-            {{if json .Params}}<div class="detail-label">Parameters</div><pre>{{json .Params}}</pre>{{end}}
-            {{if json .Result}}<div class="detail-label">Direct result</div><pre>{{json .Result}}</pre>{{end}}
-            {{if .Artifacts}}
-            <div class="detail-label">Artifacts</div>
-            <div class="artifact-list">
-              {{range .Artifacts}}
-              <a class="artifact-item" href="{{.Path}}" target="_blank" rel="noreferrer">
-                <span class="artifact-path">{{.Path}}</span>
-                <span class="artifact-size">{{.Bytes}} B</span>
-              </a>
+              <span class="check-main">
+                <span class="check-title">{{.Display}}</span>
+                <span class="check-meta">
+                  <span>#{{.Seq}}</span>
+                  <span>{{.DurationMS}} ms</span>
+                  {{if .CanSeek}}<button class="seek-button" type="button" data-seek="{{.Seek}}">{{seek .Seek}}</button>{{end}}
+                </span>
+              </span>
+              <svg class="chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+            </summary>
+            <div class="check-detail">
+              {{if .Error}}<div class="detail-error">{{.Error}}</div>{{end}}
+              <div class="detail-label">Operation</div><pre>{{.Name}}</pre>
+              {{if json .Params}}<div class="detail-label">Parameters</div><pre>{{json .Params}}</pre>{{end}}
+              {{if json .Result}}<div class="detail-label">Direct result</div><pre>{{json .Result}}</pre>{{end}}
+              {{if .Artifacts}}
+              <div class="detail-label">Artifacts</div>
+              <div class="artifact-list">
+                {{range .Artifacts}}
+                <a class="artifact-item" href="{{.Path}}" target="_blank" rel="noreferrer">
+                  <span class="artifact-path">{{.Path}}</span>
+                  <span class="artifact-size">{{.Bytes}} B</span>
+                </a>
+                {{end}}
+              </div>
               {{end}}
             </div>
+          </details>
+          {{end}}
+        </div>
+
+        {{if .Files}}
+        <details class="run-files">
+          <summary><span>All run files</span><span>{{len .Files}}</span></summary>
+          <div class="file-list">
+            {{range .Files}}
+            <a class="file-row" href="{{.Path}}" target="_blank" rel="noreferrer">
+              <span class="artifact-path">{{.Path}}</span>
+              <span class="artifact-size">{{.Bytes}} B</span>
+            </a>
             {{end}}
           </div>
         </details>
         {{end}}
-      </div>
-    </aside>
-  </div>
-
-  {{if .Files}}
-  <details class="run-files">
-    <summary><span>All run files</span><span>{{len .Files}}</span></summary>
-    <div class="file-list">
-      {{range .Files}}
-      <a class="file-row" href="{{.Path}}" target="_blank" rel="noreferrer">
-        <span class="artifact-path">{{.Path}}</span>
-        <span class="artifact-size">{{.Bytes}} B</span>
-      </a>
-      {{end}}
+      </aside>
     </div>
-  </details>
-  {{end}}
-  </div>
-
-  <div class="footer-note">Generated from events.jsonl. Video seeking requires HTTP byte-range support when served over the network.</div>
+  </section>
 </div>
+<div class="footer-note">Generated from events.jsonl · video seek requires HTTP byte-range support when hosted</div>
 <script>
 const video = document.getElementById('run-video');
-const frame = document.getElementById('video-frame');
 const playToggle = document.getElementById('play-toggle');
 const playIcon = document.getElementById('play-icon');
 const pauseIcon = document.getElementById('pause-icon');
@@ -452,14 +573,12 @@ function updatePlayer() {
   if (progress) {
     progress.value = Math.round(ratio * 1000);
     const percent = Math.round(ratio * 1000) / 10;
-    progress.style.background = 'linear-gradient(to right, white ' + percent + '%, rgba(255,255,255,.24) ' + percent + '%)';
+    progress.style.background = 'linear-gradient(to right, white ' + percent + '%, rgba(255,255,255,.22) ' + percent + '%)';
   }
   if (currentTime) currentTime.textContent = formatTime(video.currentTime);
   if (duration) duration.textContent = formatTime(video.duration);
-  const paused = video.paused;
-  if (playIcon) playIcon.style.display = paused ? '' : 'none';
-  if (pauseIcon) pauseIcon.style.display = paused ? 'none' : '';
-  if (frame) frame.classList.toggle('paused', paused);
+  if (playIcon) playIcon.style.display = video.paused ? '' : 'none';
+  if (pauseIcon) pauseIcon.style.display = video.paused ? 'none' : '';
 }
 if (video) {
   video.addEventListener('loadedmetadata', updatePlayer);
