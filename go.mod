@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/firede/limu v0.5.1
 	github.com/firede/limu/limumygo v0.5.1
 	github.com/godbus/dbus/v5 v5.2.4
@@ -27,5 +27,3 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
-
-replace github.com/egoist/mygo => github.com/wibus-wee/mygo v0.7.5-0.20261125120531-d964000eea21

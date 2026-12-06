@@ -234,7 +234,7 @@ func (a *App) stickyScopeHeaders(c *ui.Context, g *group, d *doc, st *editor.Sta
 	if tabSize <= 0 {
 		tabSize = 4
 	}
-	ui.Column(c).Key("sticky scopes").Absolute().Top(0).Left(0).Right(right).ZIndex(-1).
+	ui.Column(c.Key("sticky scopes")).Absolute().Top(0).Left(0).Right(right).ZIndex(-1).
 		// Keep pointer presses on the buttons; wheel events still bubble to the editor.
 		HandleInput(func(ui.InputEvent) bool { return false }).
 		Label(locales.ReadingPositionPin()).Children(func() {

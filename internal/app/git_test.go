@@ -792,7 +792,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 			conflictStatus, statusOK = access, true
 		case access.Role == ui.RoleScroll && access.Bounds.H > 100 && !treeScrollOK:
 			treeScroll, treeScrollOK = access, true
-		case access.Role == ui.RoleSplitter && access.Bounds.W > 100 && access.Bounds.H <= 2:
+		case access.Role == ui.RoleSplitter && access.Bounds.W > 100 && access.Bounds.H <= 6:
 			historyDivider, dividerOK = access, true
 		}
 	}
@@ -859,7 +859,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 func gitSidebarDivider(t *testing.T, h *harness) ui.AccessInfo {
 	t.Helper()
 	for _, access := range h.tt.AccessAll() {
-		if access.Role == ui.RoleSplitter && access.Bounds.W <= 2 && access.Bounds.H > 10 {
+		if access.Role == ui.RoleSplitter && access.Bounds.W <= 6 && access.Bounds.H > 10 {
 			return access
 		}
 	}
@@ -894,7 +894,8 @@ func TestGitSidebarMinimumDuringDrag(t *testing.T) {
 	divider = gitSidebarDivider(t, h)
 	field, fieldOK = h.tt.AccessByRole(ui.RoleTextField, locales.MsgCommitMessage())
 	button, buttonOK = h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
-	if divider.Bounds.X < minWidth-1 || h.a.sidebarW < minWidth || !fieldOK || field.Bounds.W < 100 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
+	dividerCenter := divider.Bounds.X + divider.Bounds.W/2
+	if dividerCenter < minWidth-1 || h.a.sidebarW < minWidth || !fieldOK || field.Bounds.W < 100 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
 		t.Fatalf("Git sidebar became unusable during an active left drag: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW, field, fieldOK, button, buttonOK)
 	}
 	h.tt.Release(targetX, y)
@@ -915,14 +916,16 @@ func TestGitSidebarMinimumFromNarrowSavedWidthIsGitOnly(t *testing.T) {
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	gitDivider := gitSidebarDivider(t, h)
-	if gitDivider.Bounds.X < minWidth-1 || h.a.sidebarW != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
+	gitDividerCenter := gitDivider.Bounds.X + gitDivider.Bounds.W/2
+	if gitDividerCenter < minWidth-1 || h.a.sidebarW != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
 		t.Fatalf("narrow startup width was not limited to Git display: divider %v, stored width %v, config width %v", gitDivider.Bounds, h.a.sidebarW, h.a.cfg.SidebarWidth)
 	}
 
 	h.a.navigator = navFiles
 	h.tt.Frame()
 	filesDivider := gitSidebarDivider(t, h)
-	if filesDivider.Bounds.X < savedWidth-1 || filesDivider.Bounds.X > savedWidth+1 {
+	filesDividerCenter := filesDivider.Bounds.X + filesDivider.Bounds.W/2
+	if filesDividerCenter < savedWidth-1 || filesDividerCenter > savedWidth+1 {
 		t.Fatalf("non-Git navigator lost its saved sidebar width: divider %v, saved width %v", filesDivider.Bounds, savedWidth)
 	}
 }
@@ -1046,7 +1049,7 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 	var divider ui.AccessInfo
 	best := float32(1000)
 	for _, access := range h.tt.AccessAll() {
-		if access.Role != ui.RoleSplitter || access.Bounds.H > 3 {
+		if access.Role != ui.RoleSplitter || access.Bounds.H > 6 {
 			continue
 		}
 		distance := history.Y - (access.Bounds.Y + access.Bounds.H)

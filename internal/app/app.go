@@ -1706,10 +1706,12 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
 	}
-	st.OnDefinition = func(offset int) { a.goToDefinition(g, d, offset) }
+	st.OnDefinition = func(offset int) {
+		a.observeFocusedGroup(g)
+		a.goToDefinition(g, d, offset)
+	}
 	st.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(g, d, st, req) }
 	a.loadGitBase(d)
-	st.ReplaceContextMenu = true
 	st.ContextMenu = func(menu *ui.Menu) { a.editorContextMenu(menu, g, d, st) }
 	st.OnHover = func(r editor.HoverRequest) { a.hoverAt(d, st, r) }
 	st.RenderHover = func(c *ui.Context, panel ui.Element, h *editor.HoverCard) {
