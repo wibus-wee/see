@@ -40,21 +40,20 @@ a { color: inherit; text-decoration: none; }
 button { font: inherit; }
 .backdrop {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 28px;
+  display: block;
+  padding: 0;
 }
 .report-modal {
-  width: min(1180px, 100%);
-  height: min(790px, calc(100vh - 56px));
-  min-height: 620px;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid rgba(205, 210, 218, .72);
-  border-radius: 18px;
-  box-shadow: var(--shadow);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 .modal-header {
   display: flex;
@@ -97,7 +96,7 @@ button { font: inherit; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
+  grid-template-columns: minmax(0, 1fr) 410px;
 }
 .stage {
   min-width: 0;
@@ -105,26 +104,25 @@ button { font: inherit; }
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 20px 24px 22px;
-  background: #fbfbfc;
+  padding: 0;
+  background: #ffffff;
 }
 .player {
   position: relative;
-  flex: 0 1 auto;
+  flex: 1;
   width: 100%;
-  max-height: 100%;
+  min-height: 0;
   overflow: hidden;
-  background: #101114;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(18,22,28,.18);
+  background: #ffffff;
+  border-radius: 0;
+  box-shadow: none;
 }
 video {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 100%;
+  height: 100%;
   object-fit: contain;
-  background: #101114;
+  background: #ffffff;
 }
 .no-video {
   height: 100%;
@@ -139,7 +137,7 @@ video {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 8px 12px 8px;
+  padding: 8px 16px 7px;
   background: #0c0d10;
   color: white;
 }
@@ -149,7 +147,7 @@ video {
   height: 4px;
   appearance: none;
   border-radius: 999px;
-  background: rgba(255,255,255,.22);
+  background: #e2e5e9;
   outline: none;
   cursor: pointer;
 }
@@ -183,14 +181,14 @@ video {
   padding: 0;
   border: 0;
   border-radius: 7px;
-  color: rgba(255,255,255,.9);
+  color: #555c66;
   background: transparent;
   cursor: pointer;
 }
-.icon-button:hover { background: rgba(255,255,255,.11); color: white; }
+.icon-button:hover { background: #eff1f4; color: #20242a; }
 .time-readout {
   margin-left: 6px;
-  color: rgba(255,255,255,.82);
+  color: #555c66;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -200,14 +198,14 @@ video {
   height: 27px;
   border: 0;
   border-radius: 7px;
-  color: rgba(255,255,255,.9);
+  color: #555c66;
   background: transparent;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
 }
-.speed-button:hover { background: rgba(255,255,255,.11); color: white; }
-.stage-caption {
+.speed-button:hover { background: #eff1f4; color: #20242a; }
+.stage-caption { display: none;
   display: flex;
   justify-content: space-between;
   gap: 16px;
@@ -398,7 +396,7 @@ pre {
 .run-files summary::-webkit-details-marker { display: none; }
 .file-list { border-top: 1px solid var(--line-soft); padding: 5px 0; }
 .file-row { padding: 7px 20px; border: 1px solid transparent; }
-.footer-note {
+.footer-note { display: none;
   position: fixed;
   left: 0;
   right: 0;
@@ -408,15 +406,42 @@ pre {
   text-align: center;
   pointer-events: none;
 }
+
+.segmented-wrap { position: relative; height: 14px; margin-bottom: 5px; }
+.segmented-track { position: absolute; inset: 4px 0; overflow: hidden; border-radius: 999px; background: #e5e7eb; }
+.segment { position: absolute; top: 0; bottom: 0; min-width: 2px; background: #c8cdd3; }
+.segment.pass { background: #9fd9b7; }
+.segment.fail { background: #ef9aa2; }
+.segment.active { background: #20a766; }
+.playhead { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: white; border: 3px solid #555c66; box-shadow: 0 1px 3px rgba(0,0,0,.18); pointer-events: none; }
+.loop-card {
+  position: absolute;
+  left: 18px;
+  bottom: 61px;
+  max-width: min(440px, calc(100% - 36px));
+  padding: 8px 12px;
+  border: 1px solid #e2e5e9;
+  border-radius: 8px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 3px 14px rgba(20,24,30,.08);
+  color: #3f454c;
+  cursor: pointer;
+}
+.loop-card-title { overflow: hidden; font-size: 13px; font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+.loop-card-meta { display: flex; gap: 9px; margin-top: 2px; color: #7a8088; font-size: 11px; }
+.loop-hint { color: #9aa0a7; }
+.current-check { min-width: 0; overflow: hidden; color: #5f6670; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.progress { display: none; }
+
 @media (max-width: 860px) {
-  .backdrop { display: block; padding: 10px; }
-  .report-modal { width: 100%; height: auto; min-height: 0; border-radius: 14px; }
+  .backdrop { display: block; padding: 0; }
+  .report-modal { width: 100%; height: auto; min-height: 0; border-radius: 0; }
   .modal-header { align-items: flex-start; flex-direction: column; gap: 7px; padding: 16px; }
   .modal-body { display: block; }
   .stage { padding: 14px; }
   .player { min-height: 320px; }
   .rail { border-left: 0; border-top: 1px solid var(--line-soft); overflow: visible; }
-  .footer-note { position: static; margin: 12px 0; }
+  .footer-note { display: none; position: static; margin: 12px 0; }
 }
 </style>
 </head>
@@ -441,6 +466,11 @@ pre {
           {{if .HasVideo}}
           <video id="run-video" preload="metadata" src="{{.Video}}" playsinline></video>
           <div class="player-chrome">
+            <div class="loop-card" id="loop-card" role="button" tabindex="0">
+              <div class="loop-card-title" id="loop-title">Run evidence</div>
+              <div class="loop-card-meta"><span id="loop-range">0.00s – 0.00s</span><span class="loop-hint">click to loop</span></div>
+            </div>
+            <div class="segmented-wrap" id="timeline" aria-label="Segmented operation timeline"><div class="segmented-track" id="segments"></div><div class="playhead" id="playhead"></div></div>
             <input class="progress" id="progress" type="range" min="0" max="1000" value="0" aria-label="Video progress">
             <div class="control-row">
               <button class="icon-button" id="play-toggle" type="button" aria-label="Play or pause">
@@ -451,11 +481,15 @@ pre {
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 7.9A5.3 5.3 0 1 0 4.4 3.8"/><path d="M4.4 1.5v2.3h2.3"/></svg>
               </button>
               <span class="time-readout"><span id="current-time">0.00s</span> / <span id="duration">0.00s</span></span>
+              <span class="current-check" id="current-check"></span>
               <span class="control-spacer"></span>
               <button class="speed-button" id="speed" type="button">1×</button>
               <a class="icon-button" href="{{.Video}}" download aria-label="Download video">
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v8.1M4.9 7.2 8 10.3l3.1-3.1M2.8 13.8h10.4"/></svg>
               </a>
+              <button class="icon-button" id="fullscreen" type="button" aria-label="Fullscreen">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/></svg>
+              </button>
             </div>
           </div>
           {{else}}
@@ -488,7 +522,7 @@ pre {
         <div class="rail-heading"><span>Evidence checks</span><span>{{len .Operations}}</span></div>
         <div class="checks">
           {{range .Operations}}
-          <details class="check" id="op-{{.Seq}}">
+          <details class="check" id="op-{{.Seq}}" data-start="{{.Seek}}" data-duration="{{.DurationMS}}" data-title="{{.Display}}" data-status="{{.Status}}">
             <summary>
               <span class="check-icon {{.Status}}">
                 {{if eq .Status "pass"}}
@@ -573,7 +607,7 @@ function updatePlayer() {
   if (progress) {
     progress.value = Math.round(ratio * 1000);
     const percent = Math.round(ratio * 1000) / 10;
-    progress.style.background = 'linear-gradient(to right, white ' + percent + '%, rgba(255,255,255,.22) ' + percent + '%)';
+    progress.style.background = 'linear-gradient(to right, #7cc79f ' + percent + '%, #e2e5e9 ' + percent + '%)';
   }
   if (currentTime) currentTime.textContent = formatTime(video.currentTime);
   if (duration) duration.textContent = formatTime(video.duration);
@@ -606,6 +640,88 @@ document.querySelectorAll('[data-seek]').forEach((button) => {
     video.play();
   });
 });
+
+const timeline = document.getElementById('timeline');
+const segmentsBox = document.getElementById('segments');
+const playhead = document.getElementById('playhead');
+const loopCard = document.getElementById('loop-card');
+const loopTitle = document.getElementById('loop-title');
+const loopRange = document.getElementById('loop-range');
+const currentCheck = document.getElementById('current-check');
+const fullscreen = document.getElementById('fullscreen');
+const checkRows = Array.from(document.querySelectorAll('.check[data-start]')).map((row) => ({
+  start: Number(row.dataset.start || 0),
+  duration: Math.max(Number(row.dataset.duration || 0) / 1000, 0.012),
+  title: row.dataset.title || 'Operation',
+  status: row.dataset.status || 'running'
+}));
+let segments = [];
+let activeSegment = null;
+let loopSegment = null;
+let looping = false;
+function buildSegments() {
+  if (!video || !segmentsBox || !video.duration) return;
+  segmentsBox.innerHTML = '';
+  const ordered = [...checkRows].sort((a, b) => a.start - b.start);
+  segments = ordered.map((item, index) => {
+    const start = Math.min(item.start, video.duration);
+    const next = index + 1 < ordered.length ? ordered[index + 1].start : video.duration;
+    return { ...item, start, end: Math.min(Math.max(next, start), video.duration) };
+  });
+  segments.forEach((segment) => {
+    const el = document.createElement('div');
+    el.className = 'segment ' + segment.status;
+    el.style.left = (segment.start / video.duration * 100) + '%';
+    el.style.width = (Math.max(segment.end - segment.start, video.duration * 0.006) / video.duration * 100) + '%';
+    segmentsBox.appendChild(el);
+    segment.el = el;
+  });
+}
+function segmentAt(time) {
+  return segments.find((segment) => time >= segment.start && time < segment.end) || (segments.length && time >= segments[segments.length - 1].end ? segments[segments.length - 1] : null);
+}
+function updateTimelineUI() {
+  if (!video || !video.duration) return;
+  const ratio = video.currentTime / video.duration;
+  if (playhead) playhead.style.left = (ratio * 100) + '%';
+  const next = segmentAt(video.currentTime);
+  if (next !== activeSegment) {
+    segments.forEach((segment) => segment.el?.classList.toggle('active', segment === next));
+    activeSegment = next;
+  }
+  const shown = activeSegment || segments[0];
+  if (shown && loopTitle) loopTitle.textContent = shown.title;
+  if (shown && loopRange) loopRange.textContent = formatTime(shown.start) + ' – ' + formatTime(shown.end);
+  if (currentCheck) currentCheck.textContent = shown ? '· ' + shown.title : '';
+  if (looping && loopSegment && video.currentTime >= loopSegment.end - 0.01) {
+    video.currentTime = loopSegment.start;
+    video.play();
+  }
+}
+video?.addEventListener('loadedmetadata', () => { buildSegments(); updateTimelineUI(); });
+video?.addEventListener('timeupdate', updateTimelineUI);
+video?.addEventListener('seeked', updateTimelineUI);
+timeline?.addEventListener('click', (event) => {
+  if (!video || !video.duration) return;
+  const rect = timeline.getBoundingClientRect();
+  video.currentTime = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1) * video.duration;
+});
+loopCard?.addEventListener('click', () => {
+  looping = !looping;
+  if (looping) loopSegment = activeSegment || segments[0] || null;
+  loopCard.classList.toggle('looping', looping);
+  if (looping && loopSegment) {
+    video.currentTime = loopSegment.start;
+    video.play();
+  }
+});
+fullscreen?.addEventListener('click', () => {
+  const frame = document.querySelector('.player');
+  if (frame?.requestFullscreen) frame.requestFullscreen();
+});
+buildSegments();
+updateTimelineUI();
+
 updatePlayer();
 </script>
 </body>
