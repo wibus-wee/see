@@ -659,16 +659,69 @@ the source of truth in both modes; neither tool defines coverage.
    layer for state-machine contracts.
 2. Author the P0 journeys as framework-neutral scenarios with explicit fixtures
    and observable oracles before choosing runner details.
-3. Build or formalize the minimum live-driver seam around MyGo automation:
-   launch fixture, isolated HOME/config/cache, window selection, element-key
-   actions, settle signal, screenshots, process cleanup, and trace timestamps.
-4. Implement only the highest-risk operation primitives needed by P0 journeys:
-   open workspace, open/edit/save file, external mutation, kill/relaunch,
-   quit decision, Git fixture mutation, process cancellation, and artifact
-   capture.
+3. Keep the live-driver seam narrow: launch fixture, isolated
+   HOME/config/cache, window selection, element-key actions, settle signal,
+   screenshots, process cleanup, and trace timestamps.
+4. Derive only the highest-risk `see.*` operation primitives needed by P0
+   journeys: open workspace, open/edit/save file, external mutation,
+   kill/relaunch, quit decision, Git fixture mutation, process cancellation,
+   and artifact capture.
 5. Use agent exploration against the same fixtures to look for missing
    oracles. Confirmed findings become deterministic journeys or native smoke
    checks; they do not remain model-dependent release gates.
 6. Add performance capture only after correctness evidence is stable, then
    baseline P0 boundaries per platform and fixture. Investigate segment movement
    before changing product code.
+
+## Deterministic operation backbone
+
+The repository has the first cost-sensitive execution seam. It is deliberately
+smaller than a journey runner:
+
+```text
+Go operation author
+  -> internal/e2e typed operation
+  -> Driver capability
+  -> direct result
+  -> events.jsonl plus artifacts/
+  -> separate semantic verification
+```
+
+`internal/e2e` owns the protocol client, typed driver methods, operations,
+runner, and run recorder. The initial `mygo.*` operations are capability
+operations: `windows`, `tree`, `idle`, `capture`, `act`, `input`, and `menu`.
+They prove only what they directly did or observed. Higher-level `see.*`
+operations still need to be derived from the P0 journeys rather than invented
+as shallow wrappers: workspace launch, fixture lifecycle, document editing,
+process kill/relaunch, Git mutation, and cancellation ownership.
+
+A run directory contains:
+
+- `events.jsonl`: one synced JSON object per line: run metadata,
+  `operation_start`, `operation_finish`, and final `finish`. A crash after a
+  start record still shows which operation was in flight.
+- `artifacts/`: evidence such as full accessibility trees and PNG captures.
+  Capture results carry dimensions and an artifact reference, never pixel bytes;
+  tree results return the full tree to the Go caller but record a compact
+  summary plus the artifact reference in the trace.
+
+Operations whose inputs can contain credentials must implement `TraceParams`
+and redact those fields before the runner writes `operation_start`.
+
+### Probe a live app
+
+Build See with the automation plugin, launch it with a private socket and an
+isolated fixture, then run the probe:
+
+```sh
+go build -tags e2e -o /tmp/see-e2e/see .
+mkdir -p /tmp/see-e2e/workspace
+MYGO_AUTOMATION=/tmp/see-e2e/auto.sock /tmp/see-e2e/see /tmp/see-e2e/workspace &
+go run ./cmd/see-e2e probe -socket /tmp/see-e2e/auto.sock -out /tmp/see-e2e/runs
+```
+
+The probe lists windows, waits for the focused window to settle, records its
+accessibility tree, and captures a screenshot. It is a smoke check for the
+operation/trace backbone, not a user journey and not release coverage. Use a
+fixture workspace and isolated user configuration when probing manually; never
+point live operations at a workspace whose contents matter.
