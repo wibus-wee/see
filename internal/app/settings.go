@@ -686,10 +686,32 @@ func (a *App) wakaTimePane(c *ui.Context) {
 		status = locales.WakaTimeNotDownloaded()
 	}
 	card(c, func() {
-		if s.wakaSaveFailed {
+		switch {
+		case s.wakaSaveFailed:
 			hint = locales.WakaTimeSaveFailed()
-		} else if a.wakaTime.err() != nil {
-			hint = locales.WakaTimeRetry()
+		case a.wakaTime != nil && a.wakaTime.validationOutcome() == validationChecking:
+			hint = locales.WakaTimeVerifying()
+		case a.wakaTime != nil && a.wakaTime.validationOutcome() == validationDone+int(wakatime.InvalidKey):
+			hint = locales.WakaTimeInvalidKey()
+		case a.wakaTime != nil && a.wakaTime.validationOutcome() == validationDone+int(wakatime.NetworkFailure):
+			hint = locales.WakaTimeNetworkFailed()
+		case a.wakaTime != nil && a.wakaTime.validationOutcome() == validationDone+int(wakatime.ServerFailure):
+			hint = locales.WakaTimeServerFailed()
+		default:
+			if f := a.wakaTime.failure(); f != nil {
+				switch f.Kind {
+				case wakatime.FailureAuth:
+					hint = locales.WakaTimeInvalidKey()
+				case wakatime.FailureInstall:
+					hint = locales.WakaTimeInstallFailed()
+				case wakatime.FailureNetwork:
+					hint = locales.WakaTimeNetworkFailed()
+				case wakatime.FailureServer:
+					hint = locales.WakaTimeServerFailed()
+				default:
+					hint = locales.WakaTimeRetry()
+				}
+			}
 		}
 		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 			ui.Text(c, locales.WakaTimeKey())

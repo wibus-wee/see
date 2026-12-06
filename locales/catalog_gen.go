@@ -164,6 +164,56 @@ func (msgs Messages) WakaTimeSaveFailed() string {
 	return Catalog.Format(msgs.locale, "wakaTimeSaveFailed", nil)
 }
 
+// WakaTimeVerifying says "Verifying the key with WakaTime…"
+// in the language the app shows.
+func WakaTimeVerifying() string { return In(i18n.Locale()).WakaTimeVerifying() }
+
+// WakaTimeVerifying says "Verifying the key with WakaTime…"
+// in the language of msgs.
+func (msgs Messages) WakaTimeVerifying() string {
+	return Catalog.Format(msgs.locale, "wakaTimeVerifying", nil)
+}
+
+// WakaTimeInvalidKey says "WakaTime rejected this API key. Paste the key from wakatime.com/settings/api-key and save again."
+// in the language the app shows.
+func WakaTimeInvalidKey() string { return In(i18n.Locale()).WakaTimeInvalidKey() }
+
+// WakaTimeInvalidKey says "WakaTime rejected this API key. Paste the key from wakatime.com/settings/api-key and save again."
+// in the language of msgs.
+func (msgs Messages) WakaTimeInvalidKey() string {
+	return Catalog.Format(msgs.locale, "wakaTimeInvalidKey", nil)
+}
+
+// WakaTimeNetworkFailed says "Cannot reach WakaTime. The system proxy settings are used automatically; check the network or the proxy."
+// in the language the app shows.
+func WakaTimeNetworkFailed() string { return In(i18n.Locale()).WakaTimeNetworkFailed() }
+
+// WakaTimeNetworkFailed says "Cannot reach WakaTime. The system proxy settings are used automatically; check the network or the proxy."
+// in the language of msgs.
+func (msgs Messages) WakaTimeNetworkFailed() string {
+	return Catalog.Format(msgs.locale, "wakaTimeNetworkFailed", nil)
+}
+
+// WakaTimeServerFailed says "WakaTime is unreachable or failing on its side. Nothing is lost: the CLI retries with its offline queue."
+// in the language the app shows.
+func WakaTimeServerFailed() string { return In(i18n.Locale()).WakaTimeServerFailed() }
+
+// WakaTimeServerFailed says "WakaTime is unreachable or failing on its side. Nothing is lost: the CLI retries with its offline queue."
+// in the language of msgs.
+func (msgs Messages) WakaTimeServerFailed() string {
+	return Catalog.Format(msgs.locale, "wakaTimeServerFailed", nil)
+}
+
+// WakaTimeInstallFailed says "The WakaTime CLI could not be downloaded from GitHub. Check the network connection and save to retry."
+// in the language the app shows.
+func WakaTimeInstallFailed() string { return In(i18n.Locale()).WakaTimeInstallFailed() }
+
+// WakaTimeInstallFailed says "The WakaTime CLI could not be downloaded from GitHub. Check the network connection and save to retry."
+// in the language of msgs.
+func (msgs Messages) WakaTimeInstallFailed() string {
+	return Catalog.Format(msgs.locale, "wakaTimeInstallFailed", nil)
+}
+
 // PrDiffReplies says "Replies"
 // in the language the app shows.
 func PrDiffReplies() string { return In(i18n.Locale()).PrDiffReplies() }

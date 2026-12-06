@@ -128,6 +128,20 @@ func Main() {
 	mygo.App.WhenReady(func() {
 		a.version = mygo.App.Version()
 		a.wakaTime = &wakaTimeIntegration{editorVersion: a.version}
+		// A validation finishing off the UI thread redraws the windows so
+		// the settings pane shows the answer it waited for. The integration's
+		// goroutine cannot touch projects directly, so it hands the redraw to
+		// the main window's scheduler first; a post redraws its window, and
+		// the settings pane reads the integration when it rebuilds.
+		a.wakaTime.notify = func() {
+			a.post.Post(func() {
+				// On the UI thread now, where projects can be read; every
+				// project window redraws through its own scheduler.
+				for _, p := range projects {
+					p.app.post.Post(func() {})
+				}
+			})
+		}
 		a.wakaTime.configure(cfg.WakaTimeKey())
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Page:      mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
