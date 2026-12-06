@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/config"
 	"see/internal/git"
 	"see/internal/workspace"
 )
@@ -433,7 +434,7 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 			a.markdownView(c, g, d)
 			return
 		}
-		if previewing && isMermaid(d.path) {
+		if previewing && isMermaid(d.path) && a.cfg.BetaEnabled(config.BetaMermaidPreview) {
 			a.mermaidView(c, g, d)
 			return
 		}

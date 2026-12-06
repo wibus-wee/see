@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -12,6 +13,7 @@ import (
 	"github.com/firede/limu/scene"
 	"github.com/firede/limu/style"
 
+	"see/internal/config"
 	"see/locales"
 )
 
@@ -47,8 +49,8 @@ func isMermaid(path string) bool {
 	return false
 }
 
-func hasRenderedPreview(path string) bool {
-	return isMarkdown(path) || isMermaid(path)
+func (a *App) hasRenderedPreview(path string) bool {
+	return isMarkdown(path) || (isMermaid(path) && a.cfg.BetaEnabled(config.BetaMermaidPreview))
 }
 
 func limuColor(c ui.Color) style.Color {
@@ -149,6 +151,57 @@ func mermaidItemAt(sc *scene.Scene, m *mermaidRender, viewportW, viewportH, x, y
 	zoom := m.zoomScale()
 	pt := scene.Point{X: float64(x-ox) / zoom, Y: float64(y-oy) / zoom}
 	return limumygo.ItemAt(sc, pt, limumygo.Slop/zoom)
+}
+
+func (a *App) revertMermaidPreviews() {
+	for _, g := range a.groups() {
+		for i := 0; i < len(g.order); i++ {
+			key := g.order[i]
+			wasActive := g.active == key
+			if !isMarkdownTab(key) || !isMermaid(tabPath(key)) {
+				continue
+			}
+			path := tabPath(key)
+			replace := !slices.Contains(g.order[:i], path) && !slices.Contains(g.order[i+1:], path)
+			if replace {
+				g.order[i] = path
+			} else {
+				g.order = slices.Delete(g.order, i, i+1)
+				i--
+			}
+			migrate := func(tabs []string) []string {
+				if replace {
+					for i, tab := range tabs {
+						if tab == key {
+							tabs[i] = path
+						}
+					}
+					return tabs
+				}
+				return slices.DeleteFunc(tabs, func(tab string) bool { return tab == key })
+			}
+			g.mru = migrate(g.mru)
+			g.cycle = migrate(g.cycle)
+			if wasActive {
+				g.active = path
+				if !g.cycleActive {
+					g.mru = slices.DeleteFunc(g.mru, func(tab string) bool { return tab == path })
+					g.mru = append(g.mru, path)
+				}
+			}
+			if g.preview == key {
+				g.preview = ""
+				if replace {
+					g.preview = path
+				}
+			}
+			delete(g.markdownPreview, path)
+			if a.focusPreview == key {
+				a.focusPreview = ""
+			}
+		}
+	}
+	a.saveConfigSoon()
 }
 
 func (a *App) renderMermaid(d *doc, version uint64) {

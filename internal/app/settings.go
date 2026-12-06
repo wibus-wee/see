@@ -1508,6 +1508,9 @@ func (a *App) shortcutsPane(c *ui.Context) {
 }
 
 func betaFeatureTitle(id string) string {
+	if id == config.BetaMermaidPreview {
+		return locales.BetaMermaidPreview()
+	}
 	if id == config.BetaMultiRootWorkspaces {
 		return locales.BetaMultiRootWorkspaces()
 	}
@@ -1521,6 +1524,9 @@ func betaFeatureTitle(id string) string {
 }
 
 func betaFeatureDescription(id string) string {
+	if id == config.BetaMermaidPreview {
+		return locales.BetaMermaidPreviewDescription()
+	}
 	if id == config.BetaMultiRootWorkspaces {
 		return locales.BetaMultiRootWorkspacesDescription()
 	}
@@ -1562,6 +1568,9 @@ func betaChoiceTitle(feature, key, choice string) string {
 }
 
 func (a *App) betaSettingChanged(feature string) {
+	if feature == config.BetaMermaidPreview && !a.cfg.BetaEnabled(feature) {
+		a.revertMermaidPreviews()
+	}
 	if feature == config.BetaSidebarVibrancy {
 		a.vibrancySettingChanged()
 		return

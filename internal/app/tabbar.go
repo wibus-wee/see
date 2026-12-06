@@ -524,7 +524,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 	}
 	showClose := len(g.order) == 1 && len(a.groups()) == 1
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
-	showPreview := hasRenderedPreview(p)
+	showPreview := a.hasRenderedPreview(p)
 	symbols := []string(nil)
 	current := outlineText("jumpNoSelection")
 	currentIcon := false

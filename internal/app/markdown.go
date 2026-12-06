@@ -117,7 +117,7 @@ func (a *App) openMarkdownTab(g *group) {
 		return
 	}
 	path := tabPath(g.active)
-	if !hasRenderedPreview(path) || a.docs[path] == nil {
+	if !a.hasRenderedPreview(path) || a.docs[path] == nil {
 		return
 	}
 	key := markdownTab(path)

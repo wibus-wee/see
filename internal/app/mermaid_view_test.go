@@ -7,13 +7,41 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/firede/limu/scene"
 
+	"see/internal/config"
 	"see/locales"
 )
+
+func enableMermaidPreview(h *harness) {
+	h.a.cfg.SetBetaEnabled(config.BetaMermaidPreview, true)
+}
+
+func TestMermaidPreviewRequiresBetaFeature(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"flow.mmd": "flowchart LR\n  A[Input] --> B[Output]\n",
+	}))
+	d := h.open("flow.mmd")
+	if h.a.commandEnabled("markdown.preview") {
+		t.Fatal("mermaid preview command enabled without beta feature")
+	}
+	h.a.openMarkdownTab(h.a.focus)
+	if got := h.a.focus.active; got != d.path {
+		t.Fatalf("preview opened without beta feature: %q", got)
+	}
+	enableMermaidPreview(h)
+	if !h.a.commandEnabled("markdown.preview") {
+		t.Fatal("mermaid preview command disabled with beta feature")
+	}
+	h.a.openMarkdownTab(h.a.focus)
+	if got := h.a.focus.active; got != markdownTab(d.path) {
+		t.Fatalf("preview did not open with beta feature: %q", got)
+	}
+}
 
 func TestMermaidPreviewRendersNativeScene(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{
 		"flow.mmd": "flowchart LR\n  A[Input] --> B[Output]\n",
 	}))
+	enableMermaidPreview(h)
 	d := h.open("flow.mmd")
 	if got := d.buf.Language(); got == nil || got.Name != "Mermaid" {
 		t.Fatalf("language: %v", got)
@@ -37,6 +65,7 @@ func TestMermaidPreviewKeyboardFocusOnOpen(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{
 		"flow.mmd": "flowchart LR\n  A[Input] --> B[Output]\n",
 	}))
+	enableMermaidPreview(h)
 	d := h.open("flow.mmd")
 	jumpShortcut(t, "Open Preview").run(h.a)
 	h.settleFrames(func() bool { return d.mermaid.scene != nil || d.mermaid.err != nil })
@@ -52,6 +81,7 @@ func TestMermaidPreviewKeyboardFocusOnOpen(t *testing.T) {
 
 func TestMermaidPreviewReportsSyntaxError(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"bad.mmd": "flowchart LR\n  A[broken\n"}))
+	enableMermaidPreview(h)
 	d := h.open("bad.mmd")
 	h.a.openMarkdownTab(h.a.focus)
 	h.tt.Frame()
@@ -101,6 +131,7 @@ func TestMermaidPreviewZoomPanKeyboardInput(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{
 		"flow.mmd": "flowchart LR\n  A[Input] --> B[Output]\n",
 	}))
+	enableMermaidPreview(h)
 	d := h.open("flow.mmd")
 	h.a.openMarkdownTab(h.a.focus)
 	h.settleFrames(func() bool { return d.mermaid.scene != nil || d.mermaid.err != nil })
@@ -173,5 +204,36 @@ func TestMermaidViewportInputMouseWheelAndScrollDirections(t *testing.T) {
 	}
 	if m.panX >= 0 || m.panY >= 0 {
 		t.Fatalf("touchpad pan direction: %v,%v", m.panX, m.panY)
+	}
+}
+
+func TestMermaidPreviewDisablingBetaRestoresSource(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"flow.mmd": "flowchart LR\n  A[Input] --> B[Output]\n",
+	}))
+	enableMermaidPreview(h)
+	d := h.open("flow.mmd")
+	g := h.a.focus
+	h.a.openMarkdownTab(g)
+	preview := markdownTab(d.path)
+	if !g.has(preview) {
+		t.Fatal("preview did not open")
+	}
+	h.a.cfg.SetBetaEnabled(config.BetaMermaidPreview, false)
+	h.a.betaSettingChanged(config.BetaMermaidPreview)
+	if g.has(preview) || !g.has(d.path) || g.active != d.path {
+		t.Fatalf("duplicate source not restored: order=%v active=%q", g.order, g.active)
+	}
+
+	enableMermaidPreview(h)
+	h.a.openMarkdownTab(g)
+	h.a.closeTab(g, d.path)
+	if !g.has(preview) || g.has(d.path) {
+		t.Fatalf("preview-only setup: order=%v", g.order)
+	}
+	h.a.cfg.SetBetaEnabled(config.BetaMermaidPreview, false)
+	h.a.betaSettingChanged(config.BetaMermaidPreview)
+	if g.has(preview) || !g.has(d.path) || g.active != d.path {
+		t.Fatalf("preview-only tab not converted: order=%v active=%q", g.order, g.active)
 	}
 }

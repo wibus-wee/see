@@ -154,7 +154,7 @@ func (a *App) commandEnabled(id string) bool {
 		return a.root != ""
 	// Rendered preview needs a previewable document open.
 	case "markdown.preview":
-		return g != nil && hasRenderedPreview(tabPath(g.active)) && a.docs[tabPath(g.active)] != nil
+		return g != nil && a.hasRenderedPreview(tabPath(g.active)) && a.docs[tabPath(g.active)] != nil
 	case "git.revealLineCommit":
 		return a.canRevealLineCommit()
 	case "change.discard":

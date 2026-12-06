@@ -13624,6 +13624,26 @@ func (msgs Messages) BetaMultiRootWorkspacesDescription() string {
 	return Catalog.Format(msgs.locale, "betaMultiRootWorkspacesDescription", nil)
 }
 
+// BetaMermaidPreview says "Mermaid Preview"
+// in the language the app shows.
+func BetaMermaidPreview() string { return In(i18n.Locale()).BetaMermaidPreview() }
+
+// BetaMermaidPreview says "Mermaid Preview"
+// in the language of msgs.
+func (msgs Messages) BetaMermaidPreview() string {
+	return Catalog.Format(msgs.locale, "betaMermaidPreview", nil)
+}
+
+// BetaMermaidPreviewDescription says "Render Mermaid diagrams in a native interactive preview."
+// in the language the app shows.
+func BetaMermaidPreviewDescription() string { return In(i18n.Locale()).BetaMermaidPreviewDescription() }
+
+// BetaMermaidPreviewDescription says "Render Mermaid diagrams in a native interactive preview."
+// in the language of msgs.
+func (msgs Messages) BetaMermaidPreviewDescription() string {
+	return Catalog.Format(msgs.locale, "betaMermaidPreviewDescription", nil)
+}
+
 // BetaTerminalPanel says "New Terminal Panel"
 // in the language the app shows.
 func BetaTerminalPanel() string { return In(i18n.Locale()).BetaTerminalPanel() }
