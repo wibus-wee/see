@@ -54,9 +54,9 @@ func (a *App) imagePreview(c *ui.Context, g *group, d *doc) {
 	w, h := d.image.Size()
 	preview := ui.Column(c).Grow(1).FillWidth().Padding(20).Gap(10).AlignItems(ui.Center).
 		Focusable().FocusRing(false).Label(locales.MsgImagePreviewArea()).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyPreviewImage(d.path) })
-	if a.focusImage == d.path && a.focus == g {
+	if a.focusPreview == d.path && a.focus == g {
 		preview.Focus()
-		a.focusImage = ""
+		a.focusPreview = ""
 	}
 	preview.Children(func() {
 		ui.Box(c).Grow(1).FillWidth().MinHeight(0).Center().Children(func() {

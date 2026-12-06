@@ -138,7 +138,7 @@ type App struct {
 	focusGroupTarget   *group
 	nextGroup          int
 	focusEditor        *editor.State // an editor to give the keyboard to
-	focusImage         string        // an image preview to give the keyboard to once loaded
+	focusPreview       string        // a preview to give the keyboard to once loaded
 	closed             []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
 	quickHelp          *editor.State
 	quickHelpBounds    ui.Rect
@@ -1754,9 +1754,9 @@ func (a *App) userOpen(path string) {
 	if d != nil {
 		d.previewOpened, d.focusOnLoad = false, false
 	}
-	a.focusImage = ""
+	a.focusPreview = ""
 	if isImagePath(a.activePath()) {
-		a.focusImage = a.activePath()
+		a.focusPreview = a.activePath()
 	}
 	if st := a.activeEditor(); st != nil {
 		a.focusEditor = st
@@ -1790,7 +1790,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			a.activateIn(g, path)
 			a.recordSourceOpen(a.docs[path])
 		}
-		a.focusImage = ""
+		a.focusPreview = ""
 		return
 	}
 	for _, other := range a.groups() {
@@ -1800,7 +1800,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			} else {
 				a.recordSourceOpen(a.openIn(other, path, goTo{}))
 			}
-			a.focusImage = ""
+			a.focusPreview = ""
 			return
 		}
 	}
@@ -1820,7 +1820,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	outgoing := g.active
 	a.cancelNav()
 	d := a.openInMode(g, path, goTo{}, false)
-	a.focusImage = "" // a single-click preview keeps focus in the tree
+	a.focusPreview = "" // a single-click preview keeps focus in the tree
 	if a.focus != g {
 		return
 	}
@@ -1886,9 +1886,9 @@ func (a *App) userActivateIn(g *group, path string) {
 	a.cancelNav()
 	a.activateIn(g, path)
 	a.recordActiveTab(g)
-	a.focusImage = ""
+	a.focusPreview = ""
 	if isImagePath(path) {
-		a.focusImage = path
+		a.focusPreview = path
 	}
 	if st := g.eds[path]; st != nil {
 		a.focusEditor = st

@@ -132,6 +132,7 @@ func (a *App) openMarkdownTab(g *group) {
 		g.addTab(key, at)
 	}
 	a.activateIn(g, key)
+	a.focusPreview = key
 	a.recordSourceOpen(a.docs[path])
 	a.showLoaded(g, a.docs[path])
 }
@@ -163,8 +164,9 @@ func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
 		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
 	}
 	scroll := ui.Scroll(c.Key(d.path)).Grow(1).FillWidth().Focusable()
-	if a.focusGroupTarget == g {
+	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
 		scroll.Focus()
+		a.focusPreview = ""
 	}
 	if a.focusGroupTarget == nil && scroll.FocusWithin() && a.focus != g {
 		a.observeFocusedGroup(g)
