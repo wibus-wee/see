@@ -2,6 +2,18 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## 0.3.17
+
+### Added
+
+- Choose whether See fetches Git remotes automatically in Settings → General. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#219](https://github.com/wibus-wee/see/pull/219)
+
+### Changed
+
+- Fold **Repositories** beside **Changes** and **History** in the Git sidebar instead of switching pages, keeping long lists from squeezing each other. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#218](https://github.com/wibus-wee/see/pull/218)
+- Align navigator content and fold actions within their sections, remove first-row titles from Problems, Outline, and Bookmarks, and use a consistent drawn icon set across the app's controls. — by [@QuentinHsu](https://github.com/QuentinHsu) in [#218](https://github.com/wibus-wee/see/pull/218)
+- Refresh Git status when workspace files or Git metadata change, targeting only the affected repository or worktree; external pushes, fetches, and tags update history through the same events. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#219](https://github.com/wibus-wee/see/pull/219) and [#220](https://github.com/wibus-wee/see/pull/220)
+
 ## 0.3.16
 
 ### Added
