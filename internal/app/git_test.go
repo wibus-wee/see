@@ -696,8 +696,13 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 		}
 		return ui.AccessInfo{}, false
 	}
-	if _, ok := commitField(); ok {
-		t.Fatal("empty commit field shown without staged changes or a draft")
+	// The composer shows whatever the index holds, as VSCode's input
+	// does; with nothing staged and no draft its commit control is
+	// disabled.
+	if field, ok := commitField(); !ok {
+		t.Fatal("commit field hidden without staged changes or a draft")
+	} else if commitAction, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit()); !ok || !commitAction.Disabled {
+		t.Fatalf("commit control enabled without a draft: %+v (%v), field %+v", commitAction, ok, field)
 	}
 	if err := h.tt.Click("Stage All Changes"); err != nil {
 		t.Fatal(err)
@@ -708,8 +713,11 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	commitAction, actionOK := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
 	fieldCenter := commit.Bounds.Y + commit.Bounds.H/2
 	actionCenter := commitAction.Bounds.Y + commitAction.Bounds.H/2
+	// The commit control anchors at the pill's bottom row, where it
+	// stays as the message grows: near the one line's center, never
+	// above it.
 	if !fileOK || !commitOK || commit.Bounds.Y <= file.Y || !actionOK || commitAction.Bounds.W != 22 || commitAction.Bounds.H != 22 ||
-		actionCenter < fieldCenter-1 || actionCenter > fieldCenter+1 {
+		actionCenter < fieldCenter-4 || actionCenter > fieldCenter+4 {
 		t.Fatalf("commit footer or inline action is not visible after staging: file %v (%v), commit %v (%v), action %v (%v), texts %q", file, fileOK, commit, commitOK, commitAction, actionOK, h.tt.Texts())
 	}
 	if err := h.tt.Click(locales.MsgCommitMessage()); err != nil {

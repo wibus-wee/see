@@ -2472,6 +2472,46 @@ func (msgs Messages) GitCommitMerge() string {
 	return Catalog.Format(msgs.locale, "gitCommitMerge", nil)
 }
 
+// GitCommitNoStaged says "There are no staged changes to commit. Stage all changes and commit them directly?"
+// in the language the app shows.
+func GitCommitNoStaged() string { return In(i18n.Locale()).GitCommitNoStaged() }
+
+// GitCommitNoStaged says "There are no staged changes to commit. Stage all changes and commit them directly?"
+// in the language of msgs.
+func (msgs Messages) GitCommitNoStaged() string {
+	return Catalog.Format(msgs.locale, "gitCommitNoStaged", nil)
+}
+
+// GitCommitEmpty says "There are no changes to commit. Create an empty commit?"
+// in the language the app shows.
+func GitCommitEmpty() string { return In(i18n.Locale()).GitCommitEmpty() }
+
+// GitCommitEmpty says "There are no changes to commit. Create an empty commit?"
+// in the language of msgs.
+func (msgs Messages) GitCommitEmpty() string {
+	return Catalog.Format(msgs.locale, "gitCommitEmpty", nil)
+}
+
+// GitCommitStageAll says "Stage All and Commit"
+// in the language the app shows.
+func GitCommitStageAll() string { return In(i18n.Locale()).GitCommitStageAll() }
+
+// GitCommitStageAll says "Stage All and Commit"
+// in the language of msgs.
+func (msgs Messages) GitCommitStageAll() string {
+	return Catalog.Format(msgs.locale, "gitCommitStageAll", nil)
+}
+
+// GitCommitEmptyYes says "Commit Empty"
+// in the language the app shows.
+func GitCommitEmptyYes() string { return In(i18n.Locale()).GitCommitEmptyYes() }
+
+// GitCommitEmptyYes says "Commit Empty"
+// in the language of msgs.
+func (msgs Messages) GitCommitEmptyYes() string {
+	return Catalog.Format(msgs.locale, "gitCommitEmptyYes", nil)
+}
+
 // GitConflictReading says "Reading conflicts…"
 // in the language the app shows.
 func GitConflictReading() string { return In(i18n.Locale()).GitConflictReading() }
@@ -8168,16 +8208,6 @@ func MsgUnstage() string { return In(i18n.Locale()).MsgUnstage() }
 // in the language of msgs.
 func (msgs Messages) MsgUnstage() string {
 	return Catalog.Format(msgs.locale, "msgUnstage", nil)
-}
-
-// MsgStageChangesToCommit says "Stage changes to commit"
-// in the language the app shows.
-func MsgStageChangesToCommit() string { return In(i18n.Locale()).MsgStageChangesToCommit() }
-
-// MsgStageChangesToCommit says "Stage changes to commit"
-// in the language of msgs.
-func (msgs Messages) MsgStageChangesToCommit() string {
-	return Catalog.Format(msgs.locale, "msgStageChangesToCommit", nil)
 }
 
 // MsgCommitDStagedChanges says "Commit {count, plural, one {# staged change} other {# staged changes}}"

@@ -782,13 +782,26 @@ func (a *App) gitStatusColor(status byte) ui.Color {
 }
 
 func (a *App) gitAction(args ...string) {
-	if a.git.busy || a.git.root == "" {
+	a.gitActions([][]string{args})
+}
+
+// gitActions runs git commands one after another in the repository,
+// stopping at the first that fails: staging everything before a commit
+// the composer asks for, for one. A commit among them clears the
+// composer's draft and flashes; a failure keeps it.
+func (a *App) gitActions(steps [][]string) {
+	if a.git.busy || a.git.root == "" || len(steps) == 0 {
 		return
 	}
 	a.git.busy = true
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
 	go func() {
-		_, err := git.Command(ctx, root, args...)
+		var err error
+		for _, args := range steps {
+			if _, err = git.Command(ctx, root, args...); err != nil {
+				break
+			}
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
@@ -798,7 +811,7 @@ func (a *App) gitAction(args ...string) {
 				a.fail(locales.MsgGit() + err.Error())
 			} else {
 				a.git.diffSeq++
-				if args[0] == "commit" {
+				if steps[len(steps)-1][0] == "commit" {
 					a.git.message = ""
 					a.flash(locales.MsgCommittedStagedChanges())
 				}
@@ -1287,8 +1300,7 @@ func (a *App) gitNavigator(c *ui.Context) {
 					a.stashRows(c, 1)
 				})
 			})
-			if !a.git.changesClosed && a.git.branchDiffMode == uncommittedMode &&
-				(staged > 0 || a.git.message != "" || a.git.merging || conflicts > 0) {
+			if !a.git.changesClosed && a.git.branchDiffMode == uncommittedMode {
 				a.commitBar(c, staged, conflicts > 0)
 			}
 		})
@@ -1729,44 +1741,3 @@ func (a *App) lineCountsIn(c *ui.Context, path string, staged bool, counts [2]ma
 	})
 }
 
-// commitBar is the fixed composer below the Git changes tree.
-func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
-	if conflicted {
-		return
-	}
-	can := !a.git.busy && (staged > 0 || a.git.merging) && strings.TrimSpace(a.git.message) != ""
-	commit := func() {
-		if can {
-			a.gitAction("commit", "-m", a.git.message)
-		}
-	}
-	placeholder := locales.MsgCommitMessage()
-	if staged == 0 && !a.git.merging {
-		placeholder = locales.MsgStageChangesToCommit()
-	}
-	tip := locales.Catalog.Format(i18n.Locale(), "msgCommitDStagedChanges", map[string]any{"count": staged})
-	if a.git.merging {
-		tip = gitConflictText("gitCommitMerge")
-	}
-	ui.Column(c).Shrink(0).FillWidth().Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(colors(c).Separator)
-		ui.Row(c).FillWidth().Height(34).Padding(0, sidebarInset).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).FillWidth().Height(28).Radius(14).Background(colors(c).Pill).
-				Padding(0, 3, 0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
-				in := ui.TextInput(c.Key("git-commit-message"), &a.git.message).Placeholder(placeholder).Label(locales.MsgCommitMessage()).
-					FontSize(12).Grow(1).Background(ui.Transparent).BorderWidth(0).Padding(0)
-				if in.Submitted() {
-					commit()
-				}
-				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(22, 22).Radius(11).Center().Disabled(!can).KeepFocus()
-				color := colors(c).Dim
-				if can {
-					b.Background(c.Theme().Accent)
-					color = ui.RGB(0xff, 0xff, 0xff)
-				}
-				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
-				b.OnClick(commit)
-			})
-		})
-	})
-}
