@@ -21,7 +21,9 @@ import (
 
 type problemsState struct {
 	query    string
-	list     ui.ListState
+	tree     ui.OutlineState[problemKey]
+	row      int
+	seen     map[string]bool
 	disk     map[string]*diskProblems
 	started  bool
 	starting int
@@ -41,6 +43,21 @@ type problemLocation struct {
 	pos        editor.Pos
 	disk       *diskProblems
 	ordinal    int
+}
+
+// problemKey is a row of the Problems navigator: a file, or one of its
+// diagnostics, which item indexes in the file's sorted rows.
+type problemKey struct {
+	path string
+	item int
+}
+
+// problemGroups is the Problems navigator's rows by file: the files in
+// order, and each file's diagnostics sorted by line, as Xcode's Issue
+// Navigator groups its issues.
+type problemGroups struct {
+	files []string
+	items map[string][]problemLocation
 }
 
 func problemText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -85,21 +102,40 @@ func (a *App) problemLocations() []problemLocation {
 		if n := cmp.Compare(a.path, b.path); n != 0 {
 			return n
 		}
-		if n := cmp.Compare(a.pos.Line, b.pos.Line); n != 0 {
-			return n
-		}
-		if n := cmp.Compare(a.pos.Col, b.pos.Col); n != 0 {
-			return n
-		}
-		if n := cmp.Compare(a.diagnostic.Severity, b.diagnostic.Severity); n != 0 {
-			return n
-		}
-		if n := cmp.Compare(a.diagnostic.Message, b.diagnostic.Message); n != 0 {
-			return n
-		}
-		return cmp.Compare(a.ordinal, b.ordinal)
+		return problemOrder(a, b)
 	})
 	return rows
+}
+
+// problemOrder places a diagnostic in its file: by line, then column, as
+// Xcode orders a file's issues. The rest only keep the order stable.
+func problemOrder(a, b problemLocation) int {
+	if n := cmp.Compare(a.pos.Line, b.pos.Line); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(a.pos.Col, b.pos.Col); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(a.diagnostic.Severity, b.diagnostic.Severity); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(a.diagnostic.Message, b.diagnostic.Message); n != 0 {
+		return n
+	}
+	return cmp.Compare(a.ordinal, b.ordinal)
+}
+
+// problemGroupsByFile arranges locations, sorted as problemLocations',
+// into files in path order, each file's rows in line order.
+func problemGroupsByFile(locations []problemLocation) problemGroups {
+	files := problemGroups{items: map[string][]problemLocation{}}
+	for _, location := range locations {
+		if len(files.items[location.path]) == 0 {
+			files.files = append(files.files, location.path)
+		}
+		files.items[location.path] = append(files.items[location.path], location)
+	}
+	return files
 }
 
 func currentProblemBuffer(d *doc) bool {
@@ -253,13 +289,72 @@ func (a *App) startProblemServer(path string) {
 	}()
 }
 
+// problemSeverityColor is a diagnostic's color: the editor theme's, so the
+// navigator, the underlines and the inline messages tell severities in the
+// same colors.
+func (a *App) problemSeverityColor(severity editor.Severity) ui.Color {
+	t := a.edTheme
+	if t == nil {
+		return ui.Color{}
+	}
+	switch severity {
+	case editor.SeverityWarning:
+		return t.Warning
+	case editor.SeverityInfo:
+		return t.Info
+	case editor.SeverityHint:
+		return t.Hint
+	}
+	return t.Error
+}
+
+// problemSeverityGlyph is a diagnostic's icon, as Xcode's: a filled
+// octagon, triangle, or circle. problemSeverityLabel names the severity
+// for assistive technology.
+func problemSeverityGlyph(severity editor.Severity) *ui.SVG {
+	switch severity {
+	case editor.SeverityWarning:
+		return icons.Warning
+	case editor.SeverityInfo, editor.SeverityHint:
+		return icons.InfoFilled
+	}
+	return icons.Error
+}
+
+func problemSeverityLabel(severity editor.Severity) string {
+	switch severity {
+	case editor.SeverityWarning:
+		return problemText("problemWarning")
+	case editor.SeverityInfo:
+		return problemText("problemInfo")
+	case editor.SeverityHint:
+		return problemText("problemHint")
+	}
+	return problemText("problemError")
+}
+
+func (a *App) problemChildren(k problemKey) []problemKey {
+	if k.item >= 0 {
+		return nil
+	}
+	rows := a.problemGroups.items[k.path]
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]problemKey, len(rows))
+	for i := range rows {
+		out[i] = problemKey{path: k.path, item: i}
+	}
+	return out
+}
+
 func (a *App) problemsNavigator(c *ui.Context) {
 	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
 		ui.SearchField(c, &a.problems.query).Label(problemText("filterProblems")).Placeholder(problemText("filterProblems")).FillWidth()
 		ui.Text(c, problemText("problemsProject")).FontSize(11).TextColor(colors(c).Muted).FillWidth()
 	})
-	rows := a.problemLocations()
-	if len(rows) == 0 {
+	a.problemGroups = problemGroupsByFile(a.problemLocations())
+	if len(a.problemGroups.files) == 0 {
 		if a.root != "" && !a.workspaceTrusted() {
 			ui.Column(c).Padding(6, 10).Gap(6).Children(func() {
 				ui.Text(c, a.trustProblemDetail()).TextColor(colors(c).Muted).FillWidth()
@@ -277,30 +372,145 @@ func (a *App) problemsNavigator(c *ui.Context) {
 		ui.Text(c, problemText(text)).TextColor(colors(c).Muted).Padding(6, 10).FillWidth()
 		return
 	}
-	ui.List(c, &a.problems.list, len(rows)).ItemKey(func(i int) any { return rows[i] }).Grow(1).FillWidth().Label(problemText("problemsList")).Rows(func(item ui.ListRow) {
-		c := item.Context
-		p := rows[item.Index]
-		label := problemText("problemError")
-		color := colors(c).Err
-		switch p.diagnostic.Severity {
-		case editor.SeverityWarning:
-			label, color = problemText("problemWarning"), colors(c).Muted
-		case editor.SeverityInfo:
-			label, color = problemText("problemInfo"), colors(c).Muted
-		case editor.SeverityHint:
-			label, color = problemText("problemHint"), colors(c).Dim
+	// Files open as they first report problems; the arrows and clicks fold
+	// them, and the choice stays over restarts of the diagnostics.
+	if a.problems.seen == nil {
+		a.problems.seen = map[string]bool{}
+	}
+	for _, file := range a.problemGroups.files {
+		if !a.problems.seen[file] {
+			a.problems.seen[file] = true
+			a.problems.tree.Open.Add(problemKey{path: file, item: -1})
 		}
-		location := fmt.Sprintf("%s:%d:%d", a.workspacePath(p.path), p.pos.Line+1, p.pos.Col+1)
-		row := ui.ButtonBase(c).FillWidth().Padding(7, 10).Label(label + ": " + p.diagnostic.Message + " — " + location).AlignItems(ui.Start)
-		row.OnClick(func() { a.openProblem(p) })
-		row.Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				ui.Text(c, label+": "+p.diagnostic.Message).FontSize(12).TextColor(color).FillWidth()
-				ui.Text(c, location).FontSize(11).TextColor(colors(c).Muted).FillWidth()
+	}
+	roots := make([]problemKey, len(a.problemGroups.files))
+	for i, file := range a.problemGroups.files {
+		roots[i] = problemKey{path: file, item: -1}
+	}
+	a.problems.tree.Indent = treeRowStep
+	a.problems.tree.Prefix = outlinePrefix(c, treeRowStep)
+	tree := ui.Outline(c, &a.problems.tree, roots, a.problemChildren, func(k problemKey) { a.problemRow(c, k) }).
+		Grow(1).FillWidth().Padding(0, sidebarInset).Label(problemText("problemsList"))
+	if tree.Submitted() && a.problems.row >= 0 && a.problems.row < a.problems.tree.Rows() {
+		a.activateProblemRow(a.problems.tree.Item(a.problems.row))
+	}
+}
+
+// activateProblemRow opens a diagnostic, or folds and unfolds its file.
+func (a *App) activateProblemRow(k problemKey) {
+	if k.item < 0 {
+		key := problemKey{path: k.path, item: -1}
+		if a.problems.tree.Open.Has(key) {
+			a.problems.tree.Open.Remove(key)
+		} else {
+			a.problems.tree.Open.Add(key)
+		}
+		return
+	}
+	rows := a.problemGroups.items[k.path]
+	if k.item >= len(rows) {
+		return
+	}
+	a.openProblem(rows[k.item])
+}
+
+// chooseProblem selects the row showing key, as a click's list does.
+func (a *App) chooseProblem(k problemKey) {
+	for i := 0; i < a.problems.tree.Rows(); i++ {
+		if a.problems.tree.Item(i) == k {
+			a.problems.row = i
+			break
+		}
+	}
+}
+
+func (a *App) problemRow(c *ui.Context, k problemKey) {
+	if k.item < 0 {
+		a.problemFileRow(c, k.path)
+		return
+	}
+	rows := a.problemGroups.items[k.path]
+	if k.item >= len(rows) {
+		return
+	}
+	a.problemDiagnosticRow(c, rows[k.item], k)
+}
+
+// problemFileRow is a file's row: its icon, name and folder, with the
+// count of its diagnostics at the end, as Xcode's group rows; a click
+// folds it, as a folder's row in the project navigator.
+func (a *App) problemFileRow(c *ui.Context, path string) {
+	rel := a.workspacePath(path)
+	name := filepath.Base(rel)
+	dir := filepath.Dir(rel)
+	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
+	row.Children(func() {
+		fileIcon(c, name, 15)
+		ui.Text(c, name).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+		if dir != "." {
+			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+		}
+		ui.Box(c).Grow(1)
+		// Errors, warnings and lesser diagnostics count apart, each in its
+		// severity's color, as the Problems panel's badges do in VSCode.
+		bySeverity := map[editor.Severity]int{}
+		for _, p := range a.problemGroups.items[path] {
+			bySeverity[p.diagnostic.Severity]++
+		}
+		lesser := 0
+		for _, severity := range []editor.Severity{editor.SeverityInfo, editor.SeverityHint} {
+			lesser += bySeverity[severity]
+			delete(bySeverity, severity)
+		}
+		bySeverity[editor.SeverityInfo] = lesser
+		for i, severity := range []editor.Severity{editor.SeverityError, editor.SeverityWarning, editor.SeverityInfo} {
+			if n := bySeverity[severity]; n > 0 {
+				if i > 0 {
+					ui.Box(c).Width(2).Shrink(0)
+				}
+				ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+					symbolIcon(c, problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
+					ui.Text(c, fmt.Sprint(n)).FontSize(11).FontFeatures("tnum").TextColor(colors(c).Muted).SingleLine().Shrink(0)
+				})
+			}
+		}
+	})
+	label := name
+	if dir != "." {
+		label += " — " + filepath.ToSlash(dir)
+	}
+	row.Label(label).Tooltip(rel).OnClick(func() {
+		a.chooseProblem(problemKey{path: path, item: -1})
+		a.activateProblemRow(problemKey{path: path, item: -1})
+	})
+}
+
+// problemDiagnosticRow is a diagnostic's row: its severity's glyph and
+// color, the message over the position and source in smaller, quieter
+// text. A click goes to the diagnostic.
+func (a *App) problemDiagnosticRow(c *ui.Context, p problemLocation, key problemKey) {
+	severity := problemSeverityGlyph(p.diagnostic.Severity)
+	color := a.problemSeverityColor(p.diagnostic.Severity)
+	position := fmt.Sprintf("%d:%d", p.pos.Line+1, p.pos.Col+1)
+	location := fmt.Sprintf("%s:%d:%d", a.workspacePath(p.path), p.pos.Line+1, p.pos.Col+1)
+	label := problemSeverityLabel(p.diagnostic.Severity) + ": " + p.diagnostic.Message + " — " + location
+	row := ui.Row(c).Grow(1).AlignItems(ui.Start).Gap(6).Padding(4, 0)
+	row.Children(func() {
+		ui.Row(c).Height(15).AlignItems(ui.Center).Shrink(0).Children(func() {
+			symbolIcon(c, severity, 12, color)
+		})
+		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
+			ui.Text(c, p.diagnostic.Message).FontSize(12).FillWidth().Ellipsis("…").MinWidth(0)
+			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, position).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
 				if p.diagnostic.Source != "" {
-					ui.Text(c, p.diagnostic.Source).FontSize(11).TextColor(colors(c).Dim).FillWidth()
+					ui.Text(c, p.diagnostic.Source).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				}
 			})
 		})
+	})
+	row.Label(label).Tooltip(label).OnClick(func() {
+		a.chooseProblem(key)
+		a.activateProblemRow(key)
 	})
 }

@@ -119,6 +119,12 @@ func symbolName(icon *ui.SVG) string {
 		return "key"
 	case icons.OpenInTab:
 		return "rectangle.on.rectangle"
+	case icons.Error:
+		return "xmark.octagon.fill"
+	case icons.Warning:
+		return "exclamationmark.triangle.fill"
+	case icons.InfoFilled:
+		return "info.circle.fill"
 	}
 	return ""
 }

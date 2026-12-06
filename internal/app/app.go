@@ -223,6 +223,7 @@ type App struct {
 	settings      settingsState
 	find          findState
 	problems      problemsState
+	problemGroups problemGroups // the Problems navigator's rows of the frame being built
 	bookmarksUI   bookmarksState
 	quick         quickOpen
 	jumpDate      jumpToDate

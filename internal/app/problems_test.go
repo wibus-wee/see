@@ -114,6 +114,81 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 	}
 }
 
+func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"docs/one.txt": "aaa\nbbb\nccc",
+		"docs/two.txt": "ddd\neee\nfff",
+	}))
+	one := h.open("docs/one.txt")
+	two := h.open("docs/two.txt")
+	one.diagnosticVersion = one.buf.Version()
+	one.diagnostics = []editor.Diagnostic{
+		{Start: 8, End: 10, Severity: editor.SeverityInfo, Message: "Second file note", Source: "lint"},
+		{Start: 0, End: 2, Message: "First file error", Source: "lint"},
+	}
+	two.diagnosticVersion = two.buf.Version()
+	two.diagnostics = []editor.Diagnostic{{Start: 0, End: 1, Severity: editor.SeverityWarning, Message: "Other file warning", Source: "lint"}}
+	h.a.showProblems()
+	h.tt.Frame()
+
+	// Files are Xcode's group rows: the name, its folder and the count.
+	if !h.tt.HasText("one.txt") || !h.tt.HasText("two.txt") || !h.tt.HasText("docs") {
+		t.Fatalf("missing file group rows in %q", h.tt.Texts())
+	}
+	if !h.tt.HasText("First file error") || !h.tt.HasText("Second file note") || !h.tt.HasText("Other file warning") {
+		t.Fatalf("missing grouped diagnostics in %q", h.tt.Texts())
+	}
+	// A file's diagnostics are in line order, not severity or discovery order.
+	groups := problemGroupsByFile(h.a.problemLocations())
+	items := groups.items[one.path]
+	if len(groups.files) != 2 || len(items) != 2 || items[0].diagnostic.Message != "First file error" || items[1].diagnostic.Message != "Second file note" {
+		t.Fatalf("grouping or ordering: %+v", groups.items)
+	}
+	oneKey := problemKey{path: one.path, item: -1}
+	if !h.a.problems.tree.Open.Has(oneKey) {
+		t.Fatal("a file with problems did not start open")
+	}
+
+	// Clicking the file's row folds it, keeping the other file's rows.
+	if err := h.tt.Click("one.txt — docs"); err != nil {
+		t.Fatalf("file row click: %v in %q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	if h.tt.HasText("First file error") || h.tt.HasText("Second file note") || !h.tt.HasText("Other file warning") {
+		t.Fatalf("folded file kept its rows in %q", h.tt.Texts())
+	}
+	if h.a.problems.tree.Open.Has(oneKey) {
+		t.Fatal("the file stayed open after its row was clicked")
+	}
+	// Filtering keeps the grouping: only the matching file's rows show.
+	h.a.problems.query = "other file"
+	h.tt.Frame()
+	if groups := problemGroupsByFile(h.a.problemLocations()); len(groups.files) != 1 || groups.files[0] != two.path {
+		t.Fatalf("filtering broke the grouping: %+v", groups.files)
+	}
+	if !h.tt.HasText("two.txt") || !h.tt.HasText("Other file warning") || h.tt.HasText("First file error") {
+		t.Fatalf("filtered grouping in %q", h.tt.Texts())
+	}
+	h.a.problems.query = ""
+	h.tt.Frame()
+	// Reopening through the header, then clicking the diagnostic, navigates.
+	if err := h.tt.Click("one.txt — docs"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText("First file error") {
+		t.Fatalf("unfolded file lost its rows in %q", h.tt.Texts())
+	}
+	h.open("docs/two.txt")
+	if err := h.tt.Click("Error: First file error — docs/one.txt:1:1"); err != nil {
+		t.Fatalf("diagnostic click: %v in %q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	if h.a.activePath() != one.path {
+		t.Fatal("the diagnostic row did not navigate")
+	}
+}
+
 func TestProjectProblemsUseOnlyCurrentReports(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"nested/unopened.go": "package example\nvar _ = \"🎉\"; var _ = wrong\n"}))
 	h.a.showProblems()
