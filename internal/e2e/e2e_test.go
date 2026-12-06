@@ -147,6 +147,17 @@ func TestRunnerRecordsOperationsAndArtifacts(t *testing.T) {
 	if events[5]["ok"] != true {
 		t.Fatalf("finish = %v", events[5])
 	}
+
+	report, err := os.ReadFile(filepath.Join(dir, "report.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(report)
+	for _, want := range []string{"mygo.tree", "mygo.capture", capture.Artifact.Path, "Operation timeline"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("report lacks %q", want)
+		}
+	}
 }
 
 func TestRunnerRecordsOperationFailure(t *testing.T) {

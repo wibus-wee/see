@@ -155,6 +155,9 @@ func (r *Recorder) Finish(runErr error) error {
 	if closeErr := r.events.Close(); err == nil {
 		err = closeErr
 	}
+	if reportErr := WriteReport(r.dir); err == nil {
+		err = reportErr
+	}
 	return err
 }
 

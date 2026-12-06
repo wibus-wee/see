@@ -728,8 +728,18 @@ runs should either disable video or treat the capture cost as part of the
 measurement design. Videos can contain whatever the window contains; use them
 only with fixture data.
 
+`Recorder.Finish` also renders `report.html` in the run directory. The report
+is a static inspection surface rather than a separate platform service: it
+links the encoded video, operation timeline, direct results, artifacts, and
+process logs with relative paths. Operation rows carry time offsets into the
+video, so a hosted preview must support HTTP byte ranges for video seeking; a
+plain static file open also works. The directory is therefore portable across
+local inspection, zipped CI artifacts, and future static preview deployments.
+
 A run directory contains:
 
+- `report.html`: static run inspection page linking video, timeline, results,
+  artifacts, and logs.
 - `events.jsonl`: one synced JSON object per line: run metadata,
   `operation_start`, `operation_finish`, and final `finish`. A crash after a
   start record still shows which operation was in flight.
