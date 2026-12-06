@@ -69,6 +69,7 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = recorder.Finish(nil) })
 	processes, err := NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ func TestRelaunchCollectsUnexpectedExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = recorder.Finish(nil) })
 	processes, err := NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +227,7 @@ func TestLaunchReportsEarlyProcessExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = recorder.Finish(nil) })
 	processes, err := NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
