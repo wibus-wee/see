@@ -14,10 +14,6 @@ func editorContextMenuText(key string, args map[string]any) string {
 }
 
 func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.State) {
-	if menu.Item(commandLabel("definition.goto")).Shortcut(0, ui.KeyF12).Chosen() && st.OnDefinition != nil {
-		a.observeFocusedGroup(g)
-		st.OnDefinition(st.Buffer.Offset(st.CursorPos()))
-	}
 	if menu.Item(commandLabel("references.find")).Shortcut(ui.Shift, ui.KeyF12).Chosen() {
 		a.observeFocusedGroup(g)
 		a.findUsagesAt(false, g.pointerAnchor, g.pointerInEditor)
@@ -63,20 +59,6 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 		if menu.Item(commandLabel("format.selection")).Chosen() {
 			a.formatAt(g, d, st, true)
 		}
-	}
-	if !st.ReadOnly && menu.Item(editorContextMenuText("editorContextToggleComment", nil)).Shortcut(ui.Cmd, ui.KeySlash).Chosen() {
-		st.Run(editor.ToggleComment)
-	}
-
-	menu.Separator()
-	if menu.Item(editorContextMenuText("editorContextCut", nil)).Shortcut(ui.Cmd, ui.KeyX).Disabled(st.ReadOnly).Chosen() {
-		st.Run(editor.Cut)
-	}
-	if menu.Item(editorContextMenuText("editorContextCopy", nil)).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
-		st.Run(editor.Copy)
-	}
-	if menu.Item(editorContextMenuText("editorContextPaste", nil)).Shortcut(ui.Cmd, ui.KeyV).Disabled(st.ReadOnly).Chosen() {
-		st.Run(editor.Paste)
 	}
 
 	menu.Separator()

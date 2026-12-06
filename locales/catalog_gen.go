@@ -12068,46 +12068,6 @@ func (msgs Messages) EditorContextCopyShare() string {
 	return Catalog.Format(msgs.locale, "editorContextCopyShare", nil)
 }
 
-// EditorContextCut says "Cut"
-// in the language the app shows.
-func EditorContextCut() string { return In(i18n.Locale()).EditorContextCut() }
-
-// EditorContextCut says "Cut"
-// in the language of msgs.
-func (msgs Messages) EditorContextCut() string {
-	return Catalog.Format(msgs.locale, "editorContextCut", nil)
-}
-
-// EditorContextCopy says "Copy"
-// in the language the app shows.
-func EditorContextCopy() string { return In(i18n.Locale()).EditorContextCopy() }
-
-// EditorContextCopy says "Copy"
-// in the language of msgs.
-func (msgs Messages) EditorContextCopy() string {
-	return Catalog.Format(msgs.locale, "editorContextCopy", nil)
-}
-
-// EditorContextPaste says "Paste"
-// in the language the app shows.
-func EditorContextPaste() string { return In(i18n.Locale()).EditorContextPaste() }
-
-// EditorContextPaste says "Paste"
-// in the language of msgs.
-func (msgs Messages) EditorContextPaste() string {
-	return Catalog.Format(msgs.locale, "editorContextPaste", nil)
-}
-
-// EditorContextToggleComment says "Toggle Comment"
-// in the language the app shows.
-func EditorContextToggleComment() string { return In(i18n.Locale()).EditorContextToggleComment() }
-
-// EditorContextToggleComment says "Toggle Comment"
-// in the language of msgs.
-func (msgs Messages) EditorContextToggleComment() string {
-	return Catalog.Format(msgs.locale, "editorContextToggleComment", nil)
-}
-
 // EditorContextCopyCodeReference says "Copy Code Reference"
 // in the language the app shows.
 func EditorContextCopyCodeReference() string {

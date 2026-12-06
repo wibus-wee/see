@@ -422,7 +422,7 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 		Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.2)).Padding(t.Space(1)).
 		Width(popupWidth).MinWidth(minPopupWidth).MaxWidth(maxPopupWidth).MaxHeight(lh*13 + t.Space(4))
 	panel.Children(func() {
-		ui.Scroll(c).Key("rows").MaxHeight(lh * 9).Children(func() {
+		ui.Scroll(c.Key("rows")).MaxHeight(lh * 9).Children(func() {
 			for i, item := range items {
 				if i >= rows {
 					break
