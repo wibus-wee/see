@@ -524,7 +524,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 	}
 	showClose := len(g.order) == 1 && len(a.groups()) == 1
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
-	showMarkdown := isMarkdown(p)
+	showPreview := hasRenderedPreview(p)
 	symbols := []string(nil)
 	current := outlineText("jumpNoSelection")
 	currentIcon := false
@@ -550,7 +550,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 	if showBytes {
 		rightControls++
 	}
-	if showMarkdown {
+	if showPreview {
 		rightControls++
 	}
 	pendingLoading := g.pendingPreview != nil && g.pendingPreview.doc.loadingVisible
@@ -714,10 +714,16 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 					g.hexPreview[p] = !g.hexPreview[p]
 				}
 			}
-			if showMarkdown {
+			if showPreview {
 				label, tip := locales.MsgMarkdownPreview(), commandLabel("markdown.preview")
+				if isMermaid(p) {
+					label = locales.MsgMermaidPreview()
+				}
 				if g.markdownPreview[p] || isMarkdownTab(tab) {
 					label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
+					if isMermaid(p) {
+						label, tip = locales.MsgMermaidSource(), locales.MsgShowMermaidSource()
+					}
 				}
 				if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
 					a.setFocusedGroup(g)

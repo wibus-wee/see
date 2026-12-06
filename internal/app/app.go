@@ -302,6 +302,7 @@ type doc struct {
 	markdownText    string
 	markdownVersion uint64
 	markdownCached  bool
+	mermaid         mermaidRender
 	hex             *hexState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
