@@ -25,6 +25,12 @@ const (
 	gitSidebarGroupLabelSize    = 11
 	gitSidebarRowLabelSize      = 12
 	gitSidebarBadgeFontSize     = 10
+	// gitSidebarSectionTop is how far a section of the navigator starts
+	// under the split's divider, and gitSidebarSectionListTop how far a
+	// section's first row starts under its head: the 40px rows of the
+	// history read cramped when they touch the head above them.
+	gitSidebarSectionTop        = 4
+	gitSidebarSectionListTop    = 2
 	gitSidebarComposerHeight    = 30
 	gitSidebarStashActionWidth  = 40
 	gitSidebarEmptyInset        = 6
