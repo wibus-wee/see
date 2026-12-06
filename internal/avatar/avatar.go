@@ -93,6 +93,7 @@ func Fetch(ctx context.Context, client *http.Client, dir string, urls []string) 
 }
 
 func download(ctx context.Context, client *http.Client, urls []string) ([]byte, error) {
+	lastErr := ErrNone
 	for _, u := range urls {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
@@ -110,11 +111,14 @@ func download(ctx context.Context, client *http.Client, urls []string) ([]byte, 
 		if resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "image/") {
 			return data, nil
 		}
+		// A 404 says this address has no picture there; a server error —
+		// a rate limit, a bad gateway — says nothing about the other
+		// urls, which are tried before the failure is given up.
 		if resp.StatusCode != http.StatusNotFound {
-			return nil, errors.New(resp.Status)
+			lastErr = errors.New(resp.Status)
 		}
 	}
-	return nil, ErrNone
+	return nil, lastErr
 }
 
 // CacheDir is where pictures are kept, or "".

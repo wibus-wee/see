@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -12,13 +13,19 @@ import (
 	"see/internal/git"
 )
 
-// Authors' pictures, read off the UI thread once per address and kept
-// for the app's life; initials show until one comes, and where there is
-// none.
+// Authors' pictures, read off the UI thread and kept; initials show
+// until one comes, and where there is none. A picture that came, or the
+// knowledge that there is none, is asked again only after a while, and
+// a failure — the network was down, or GitHub rate-limited the one URL
+// a noreply address has — a while sooner, so that opening the history
+// offline does not cost the session its avatars.
 
 type avatarEntry struct {
 	bitmap  *ui.Bitmap
 	loading bool
+	// retry is when the entry may be asked again: soon after a failure,
+	// much later after a picture or a certain none.
+	retry time.Time
 }
 
 var (
@@ -28,6 +35,14 @@ var (
 
 // avatarFetch is avatar.Fetch in the app; tests take the network away.
 var avatarFetch = avatar.Fetch
+
+// avatarRetryError is how long a failed read waits before it is tried
+// again; avatarRetryAfter is how long a picture, or the knowledge that
+// there is none, is kept before it is read again.
+const (
+	avatarRetryError = time.Minute
+	avatarRetryAfter = 24 * time.Hour
+)
 
 // avatarOf is the picture of email, or nil while it is read or when
 // there is none.
@@ -39,11 +54,16 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 	if a.avatars == nil {
 		a.avatars = map[string]*avatarEntry{}
 	}
-	if e := a.avatars[key]; e != nil {
+	e := a.avatars[key]
+	if e != nil && (e.loading || time.Now().Before(e.retry)) {
 		return e.bitmap
 	}
-	e := &avatarEntry{loading: true}
-	a.avatars[key] = e
+	if e == nil {
+		e = &avatarEntry{}
+		a.avatars[key] = e
+	}
+	e.loading = true
+	e.retry = time.Time{}
 	urls := avatar.URLs(key, hostName(a.git.web) == "GitHub", 128)
 	go func() {
 		avatarSlots <- struct{}{}
@@ -53,13 +73,27 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 		data, err := avatarFetch(ctx, avatarClient, avatar.CacheDir(), urls)
 		var bmp *ui.Bitmap
 		if err == nil {
-			bmp, _ = ui.DecodeBitmap(data)
+			bmp, err = bitmapOf(data)
 		}
 		a.post.Post(func() {
 			e.loading, e.bitmap = false, bmp
+			if err != nil && !errors.Is(err, avatar.ErrNone) {
+				e.retry = time.Now().Add(avatarRetryError)
+			} else {
+				e.retry = time.Now().Add(avatarRetryAfter)
+			}
 		})
 	}()
 	return nil
+}
+
+// bitmapOf decodes the picture, or nothing for empty data, as a cached
+// none is written.
+func bitmapOf(data []byte) (*ui.Bitmap, error) {
+	if len(data) == 0 {
+		return nil, avatar.ErrNone
+	}
+	return ui.DecodeBitmap(data)
 }
 
 // personAvatar is the picture of someone, size DIPs across, as Peek's:
