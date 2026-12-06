@@ -252,16 +252,20 @@ func (inst *processInstance) exited() (ExitStatus, bool) {
 	return inst.exit, inst.hasExited
 }
 
-func (s *ProcessSupervisor) artifact(path string) ArtifactRef {
-	rel, err := filepath.Rel(s.runDir, path)
+func fileArtifact(runDir, path, mediaType string) ArtifactRef {
+	rel, err := filepath.Rel(runDir, path)
 	if err != nil {
 		rel = path
 	}
-	ref := ArtifactRef{Path: filepath.ToSlash(rel), MediaType: "text/plain"}
+	ref := ArtifactRef{Path: filepath.ToSlash(rel), MediaType: mediaType}
 	if info, err := os.Stat(path); err == nil {
 		ref.Bytes = int(info.Size())
 	}
 	return ref
+}
+
+func (s *ProcessSupervisor) artifact(path string) ArtifactRef {
+	return fileArtifact(s.runDir, path, "text/plain")
 }
 
 func (s *ProcessSupervisor) killInstanceLocked(ctx context.Context, entry *processEntry, inst *processInstance) (KillResult, error) {

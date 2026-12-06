@@ -24,6 +24,7 @@ type Operation[R any] interface {
 type OperationContext struct {
 	Driver    Driver
 	Processes *ProcessSupervisor
+	Video     *VideoRecorder
 
 	recorder  *Recorder
 	seq       int
@@ -47,6 +48,7 @@ type Runner struct {
 	Driver    Driver
 	Recorder  *Recorder
 	Processes *ProcessSupervisor
+	Video     *VideoRecorder
 	// OperationTimeout bounds each operation's transport work. Zero leaves the
 	// caller's context in control.
 	OperationTimeout time.Duration
@@ -94,7 +96,7 @@ func Do[R any](ctx context.Context, r *Runner, op Operation[R]) (R, error) {
 	if r.OperationTimeout > 0 {
 		opCtx, cancel = context.WithTimeout(ctx, r.OperationTimeout)
 	}
-	oc := &OperationContext{Driver: r.Driver, Processes: r.Processes, recorder: r.Recorder, seq: seq}
+	oc := &OperationContext{Driver: r.Driver, Processes: r.Processes, Video: r.Video, recorder: r.Recorder, seq: seq}
 	result, runErr := op.Run(opCtx, oc)
 	cancel()
 
@@ -109,6 +111,9 @@ func Do[R any](ctx context.Context, r *Runner, op Operation[R]) (R, error) {
 		} else {
 			runErr = errors.Join(runErr, recordErr)
 		}
+	}
+	if r.Video != nil {
+		r.Video.NoteOperation()
 	}
 	if runErr != nil {
 		return zero, runErr

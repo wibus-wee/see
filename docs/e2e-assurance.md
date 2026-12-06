@@ -716,6 +716,18 @@ failure also invalidates the connection. A late response from a dead process
 can otherwise arrive on the next request and look like the next process's
 answer.
 
+`VideoRecorder` adds run-level motion evidence. It captures window frames on a
+separate automation connection, both on a small interval and after operation
+boundaries, then `see.video.stop` encodes them as `artifacts/run-video.mp4`
+with ffmpeg. Frame timestamps are preserved, so capture gaps during kill and
+relaunch appear as gaps rather than being compressed into constant-time frames.
+Frames are intermediate data and are removed after a successful
+encode; if encoding fails they remain under `artifacts/video-frames` for
+diagnosis. Capture is observation overhead, so latency-sensitive performance
+runs should either disable video or treat the capture cost as part of the
+measurement design. Videos can contain whatever the window contains; use them
+only with fixture data.
+
 A run directory contains:
 
 - `events.jsonl`: one synced JSON object per line: run metadata,
@@ -758,6 +770,8 @@ point live operations at a workspace whose contents matter.
 binary. It launches the binary with an isolated home, records windows/tree/
 capture evidence, force-kills generation 1, reconnects after relaunching
 generation 2, records the same evidence again, and kills the final generation.
+It records `artifacts/run-video.mp4` by default; pass `-video=false` when
+ffmpeg is unavailable or when capture overhead would invalidate a measurement.
 All operations share one run directory and one continuous `events.jsonl`
 sequence.
 

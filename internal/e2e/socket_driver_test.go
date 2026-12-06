@@ -2,14 +2,24 @@ package e2e
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net"
 	"sync"
 	"testing"
 	"time"
 )
+
+var testOnePixelPNG = func() string {
+	var out bytes.Buffer
+	_ = png.Encode(&out, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	return base64.StdEncoding.EncodeToString(out.Bytes())
+}()
 
 type automationTestServer struct {
 	listener net.Listener
@@ -51,12 +61,17 @@ func handleAutomationTestConn(conn net.Conn) {
 			return
 		}
 		var req struct {
-			ID json.RawMessage `json:"id"`
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
 		}
 		if json.Unmarshal(line, &req) != nil {
 			return
 		}
-		_, _ = fmt.Fprintf(conn, `{"id":%s,"result":{"windows":[]}}`+"\n", req.ID)
+		if req.Method == "capture" {
+			_, _ = fmt.Fprintf(conn, `{"id":%s,"result":{"png":%q,"width":1,"height":1}}`+"\n", req.ID, testOnePixelPNG)
+		} else {
+			_, _ = fmt.Fprintf(conn, `{"id":%s,"result":{"windows":[]}}`+"\n", req.ID)
+		}
 	}
 }
 

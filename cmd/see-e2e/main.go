@@ -39,6 +39,8 @@ func probe(args []string) error {
 	socket := fs.String("socket", "", "automation socket path")
 	out := fs.String("out", filepath.Join(os.TempDir(), "see-e2e-runs"), "parent directory for the run")
 	window := fs.Int("window", 0, "window ID, or 0 for the focused window")
+	video := fs.Bool("video", true, "record run video with ffmpeg")
+	fps := fs.Int("fps", 5, "video frames per second")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -61,7 +63,20 @@ func probe(args []string) error {
 	runner := e2e.NewRunner(e2e.NewSocketDriver(*socket), recorder)
 	ctx := context.Background()
 
+	stopVideo, err := startVideo(ctx, runner, runDir, *socket, *window, *fps, *video)
+	if err != nil {
+		runErr = err
+		return err
+	}
+	defer finishVideo(stopVideo)
+
 	probed, err := probeOnce(ctx, runner, *window, "probe")
+	if err != nil {
+		runErr = err
+		return err
+	}
+
+	videoResult, err := stopVideo()
 	if err != nil {
 		runErr = err
 		return err
@@ -73,12 +88,14 @@ func probe(args []string) error {
 		TreeNodes int    `json:"treeNodes"`
 		Tree      string `json:"tree"`
 		Capture   string `json:"capture"`
+		Video     string `json:"video,omitempty"`
 	}{
 		RunDir:    recorder.Dir(),
 		Windows:   probed.Windows,
 		TreeNodes: probed.TreeNodes,
 		Tree:      probed.Tree,
 		Capture:   probed.Capture,
+		Video:     videoResult.Video.Path,
 	}
 	data, err := json.MarshalIndent(summary, "", "  ")
 	if err != nil {
@@ -96,6 +113,8 @@ func restartProbe(args []string) error {
 	socket := fs.String("socket", "", "automation socket path, or a socket inside the run directory")
 	window := fs.Int("window", 0, "window ID, or 0 for the focused window")
 	useHostHome := fs.Bool("use-host-home", false, "use the host home instead of an isolated run home")
+	video := fs.Bool("video", true, "record run video with ffmpeg")
+	fps := fs.Int("fps", 5, "video frames per second")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -141,6 +160,13 @@ func restartProbe(args []string) error {
 		runErr = err
 		return err
 	}
+	stopVideo, err := startVideo(ctx, runner, runDir, *socket, *window, *fps, *video)
+	if err != nil {
+		runErr = err
+		return err
+	}
+	defer finishVideo(stopVideo)
+
 	before, err := probeOnce(ctx, runner, *window, "before-restart")
 	if err != nil {
 		runErr = err
@@ -167,6 +193,12 @@ func restartProbe(args []string) error {
 		return err
 	}
 
+	videoResult, err := stopVideo()
+	if err != nil {
+		runErr = err
+		return err
+	}
+
 	summary := struct {
 		RunDir      string       `json:"runDir"`
 		Launch      int          `json:"launchGeneration"`
@@ -175,6 +207,7 @@ func restartProbe(args []string) error {
 		CleanupKill int          `json:"cleanupKillGeneration"`
 		Before      probeSummary `json:"before"`
 		After       probeSummary `json:"after"`
+		Video       string       `json:"video,omitempty"`
 	}{
 		RunDir:      recorder.Dir(),
 		Launch:      launch.Generation,
@@ -183,6 +216,7 @@ func restartProbe(args []string) error {
 		CleanupKill: cleanup.Generation,
 		Before:      before,
 		After:       after,
+		Video:       videoResult.Video.Path,
 	}
 	data, err := json.MarshalIndent(summary, "", "  ")
 	if err != nil {
@@ -191,6 +225,35 @@ func restartProbe(args []string) error {
 	}
 	fmt.Println(string(data))
 	return nil
+}
+
+func startVideo(ctx context.Context, runner *e2e.Runner, runDir, socket string, window, fps int, enabled bool) (func() (e2e.VideoResult, error), error) {
+	if !enabled {
+		return func() (e2e.VideoResult, error) { return e2e.VideoResult{}, nil }, nil
+	}
+	runner.Video = e2e.NewVideoRecorder(runDir, socket)
+	if _, err := e2e.Do(ctx, runner, e2e.VideoStartOp{Window: window, FPS: fps}); err != nil {
+		return nil, err
+	}
+	stopped := false
+	stop := func() (e2e.VideoResult, error) {
+		if stopped {
+			return e2e.VideoResult{}, nil
+		}
+		result, err := e2e.Do(context.Background(), runner, e2e.VideoStopOp{})
+		stopped = true
+		return result, err
+	}
+	return stop, nil
+}
+
+func finishVideo(stop func() (e2e.VideoResult, error)) {
+	if stop == nil {
+		return
+	}
+	if _, err := stop(); err != nil {
+		fmt.Fprintln(os.Stderr, "see-e2e: stop video:", err)
+	}
 }
 
 type probeSummary struct {
