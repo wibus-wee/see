@@ -47,31 +47,6 @@ func FuzzPreview(f *testing.F) {
 	})
 }
 
-// FuzzUnflip exercises the index mapping between the flipped "name dir"
-// presentation and the path. Indexes deliberately range far outside the
-// string: whatever comes in, every hit the mapping emits must stay inside
-// the path, because the UI highlights bytes at those positions.
-func FuzzUnflip(f *testing.F) {
-	f.Add("dir/file.go", []byte{0, 1, 2, 3, 8, 9, 12, 200})
-	f.Add("file.go", []byte{0, 5, 7})
-	f.Add("a/b/c/d.txt", []byte{255, 254, 253})
-	f.Add("", []byte{0, 1})
-	f.Fuzz(func(t *testing.T, path string, raw []byte) {
-		if len(path) > 4096 {
-			path = path[:4096]
-		}
-		idx := make([]int, len(raw))
-		for i, b := range raw {
-			idx[i] = int(b)
-		}
-		for _, hit := range unflip(path, idx) {
-			if hit < 0 || hit >= len(path) {
-				t.Fatalf("hit %d outside path %q (%d bytes) from %v", hit, path, len(path), idx)
-			}
-		}
-	})
-}
-
 // FuzzFiles exercises the multi-term ranking pipeline over arbitrary path
 // sets and queries. Whatever is matched, result count stays within the
 // limit and hits stay inside their paths. The path budget is 512, so the

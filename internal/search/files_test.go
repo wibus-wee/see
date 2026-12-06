@@ -46,6 +46,51 @@ func TestLargeFileQueriesKeepOrderAndHits(t *testing.T) {
 	}
 }
 
+func TestScanFoldMatches(t *testing.T) {
+	pattern := newFoldPattern("ANA")
+	scratch := make([]int, len(pattern.runes))
+	var got [][]int
+	scanFoldMatches("banAna", pattern, scratch, func(hits []int) {
+		got = append(got, slices.Clone(hits))
+	})
+	if !reflect.DeepEqual(got, [][]int{{1, 2, 3}, {3, 4, 5}}) {
+		t.Fatalf("overlapping case-folded matches: %v", got)
+	}
+
+	pattern = newFoldPattern("好吗")
+	scratch = make([]int, len(pattern.runes))
+	got = nil
+	scanFoldMatches("你好吗", pattern, scratch, func(hits []int) {
+		got = append(got, slices.Clone(hits))
+	})
+	if !reflect.DeepEqual(got, [][]int{{3, 6}}) {
+		t.Fatalf("Unicode matches: %v", got)
+	}
+}
+
+func TestFileQueryRanksMatchingDirectoryAheadOfIncidentalTermMatch(t *testing.T) {
+	files := []string{
+		"plugins/ssh/package.json",
+		"plugins/goal/package.json",
+		"packages/e2/package.json",
+		"packages/acp/package.json",
+		"packages/mcp/package.json",
+		"packages/i18n/package.json",
+		"packages/eval/package.json",
+		"packages/schema/package.json",
+	}
+	got := Files(files, "package.json acp", 10)
+	if len(got) == 0 || got[0].Path != "packages/acp/package.json" {
+		t.Fatalf("results: %+v", got)
+	}
+	if !slices.Equal(got[0].Hits, []int{9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}) {
+		t.Fatalf("hits: %+v", got[0])
+	}
+	if single := Files(files, "acp", 10); len(single) == 0 || single[0].Path != "packages/acp/package.json" {
+		t.Fatalf("single-term results: %+v", single)
+	}
+}
+
 func TestFileQueriesMatchFullPaths(t *testing.T) {
 	files := []string{"packages/runtime/src/index.ts", "packages/eval/src/runtime-evidence.ts", "other/runtime.ts", "runtime/package.json", "目录/runtime/你好.go"}
 	for _, query := range []string{"runtime package", "package runtime", " runtime\tpackage "} {
@@ -91,6 +136,9 @@ func TestFileQueriesMatchFullPaths(t *testing.T) {
 	plain := Files([]string{"packages/main.go", "main.go", "main/other.go"}, "main", 10)
 	if plain[0].Path != "main.go" {
 		t.Fatalf("basename preference: %+v", plain)
+	}
+	if across := Files([]string{"internal/app/model.go"}, "appmodel", 10); len(across) != 1 {
+		t.Fatalf("path-order slashless term: %+v", across)
 	}
 	hits := Files([]string{"packages/runtime/src/index.ts"}, "runtime package", 1)[0].Hits
 	if !slices.IsSorted(hits) || len(slices.Compact(slices.Clone(hits))) != len(hits) {

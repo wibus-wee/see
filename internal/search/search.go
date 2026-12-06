@@ -16,8 +16,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sahilm/fuzzy"
-
 	"see/internal/proc"
 	"see/internal/workspace"
 )
@@ -499,57 +497,14 @@ func Fuzzy(paths []string, query string, limit int) []Scored {
 		}
 		return out
 	}
-	ms := fuzzy.FindFrom(query, nameFirst(paths))
+	ms := matchFiles(paths, query, strings.Contains(query, "/"))
+	sortFileMatches(ms)
 	out := make([]Scored, 0, min(limit, len(ms)))
 	for _, m := range ms {
 		if len(out) == limit {
 			break
 		}
-		out = append(out, Scored{Path: paths[m.Index], Hits: unflip(paths[m.Index], m.MatchedIndexes)})
-	}
-	return out
-}
-
-// nameFirst presents paths as "name dir/", so that the library's
-// preference for early and word-start matches favors the file's name.
-type nameFirst []string
-
-func (n nameFirst) Len() int { return len(n) }
-
-func (n nameFirst) String(i int) string {
-	dir, name := splitPath(n[i])
-	if dir == "" {
-		return name
-	}
-	return name + " " + dir
-}
-
-func splitPath(p string) (dir, name string) {
-	i := strings.LastIndexByte(p, '/')
-	return p[:i+1], p[i+1:]
-}
-
-// unflip maps the matched indexes of "name dir/" back into the path.
-func unflip(p string, idx []int) []int {
-	return appendUnflipped(make([]int, 0, len(idx)), p, idx)
-}
-
-func appendUnflipped(out []int, p string, idx []int) []int {
-	dir, name := splitPath(p)
-	flipped := len(name) + 1 + len(dir) // "name dir" is one byte longer than the path
-	for _, i := range idx {
-		if i < 0 || i >= flipped {
-			// The matcher never produces these, but a hit outside the
-			// flipped string would unflip to a byte outside the path,
-			// where the UI highlights by index without checking again.
-			continue
-		}
-		switch {
-		case i < len(name):
-			out = append(out, len(dir)+i)
-		case i > len(name):
-			out = append(out, i-len(name)-1)
-		}
+		out = append(out, Scored{Path: paths[m.Index], Hits: m.MatchedIndexes})
 	}
 	return out
 }
