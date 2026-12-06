@@ -30,6 +30,9 @@ type appIconSet struct {
 	DiffUnchanged    *ui.SVG
 	DiffWhitespace   *ui.SVG
 	DocQuestion      *ui.SVG
+	Error            *ui.SVG
+	Warning          *ui.SVG
+	InfoFilled       *ui.SVG
 	Ellipsis         *ui.SVG
 	External         *ui.SVG
 	Flask            *ui.SVG
@@ -149,6 +152,11 @@ func defaultAppIcons() appIconSet {
 		DiffUnchanged:    ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M5 10h14M7 14h.01M12 14h.01M17 14h.01M5 18h14"/></svg>`)),
 		DiffWhitespace:   ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v6h18v-6"/></svg>`)),
 		DocQuestion:      ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9.9 13a2.3 2.3 0 0 1 4.5.7c0 1.5-2.3 1.9-2.3 3.3"/><path d="M12 19h.01"/></svg>`)),
+		// Error, Warning and InfoFilled are the diagnostics' filled glyphs,
+		// as Xcode's: their marks stay white over the tint.
+		Error:            ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M8.7 2.5h6.6L21.5 8.7v6.6L15.3 21.5H8.7L2.5 15.3V8.7L8.7 2.5z"/><path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M9 9l6 6M15 9l-6 6"/></svg>`)),
+		Warning:          ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10.3 4.3a2 2 0 0 1 3.4 0l8 13.6A2 2 0 0 1 20 21H4a2 2 0 0 1-1.7-3.1l8-13.6z"/><path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M12 9v5"/><circle cx="12" cy="17" r="1.1" fill="#fff"/></svg>`)),
+		InfoFilled:       ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="currentColor"/><circle cx="12" cy="7.7" r="1.3" fill="#fff"/><path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" d="M12 11v5.5"/></svg>`)),
 		Ellipsis:         ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>`)),
 		External:         ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 13.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5.5"/></svg>`)),
 		Flask:            ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v6l-6 10a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7 15h10"/></svg>`)),
