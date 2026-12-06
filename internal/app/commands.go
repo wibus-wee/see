@@ -65,10 +65,11 @@ func commandsFor(goos string) []command {
 		{"symbols.workspace", "Search Workspace Symbols", "Cmd+", "T", ui.Cmd, ui.KeyT, func(a *App) { a.openQuickPanel("#") }},
 		{"markdown.preview", "Open Preview", "Cmd+Shift+", "V", ui.Cmd | ui.Shift, ui.KeyV, func(a *App) { a.openMarkdownTab(a.focus) }},
 		{"search.workspace", "Find in Workspace", "Cmd+Shift+", "F", ui.Cmd | ui.Shift, ui.KeyF, func(a *App) {
-			a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
+			a.openFindNavigator()
 		}},
 		{"search.replaceWorkspace", "Replace in Workspace", "Cmd+Shift+", "H", ui.Cmd | ui.Shift, ui.KeyH, func(a *App) {
-			a.sidebarOff, a.navigator, a.find.focus, a.find.showReplace = false, navFind, true, true
+			a.openFindNavigator()
+			a.find.showReplace = true
 		}},
 		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navOutline }},
 		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navBookmarks }},

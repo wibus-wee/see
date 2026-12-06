@@ -127,6 +127,45 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 	a.runFind()
 }
 
+// openFindNavigator shows the Find navigator for the query, as Cmd+Shift+F:
+// the text the editor has selected is the query, or the word the caret
+// is on when nothing is selected, as VS Code seeds it. Without either,
+// the query the panel holds stands.
+func (a *App) openFindNavigator() {
+	a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
+	if seed := a.findQuerySeed(); seed != "" && seed != a.find.opts.Query {
+		a.find.opts.Query = seed
+		a.findSoon()
+	}
+}
+
+// findQuerySeed is the text a workspace search starts from: the first
+// line of the editor's selection, or the word at the caret when nothing
+// is selected; "" when neither exists. A selection of whitespace seeds
+// nothing — and keeps the caret's word out of it, as VS Code's seeding
+// of an empty selection does.
+func (a *App) findQuerySeed() string {
+	st := a.activeEditor()
+	if st == nil {
+		return ""
+	}
+	if sel := st.Selection(); !sel.Empty() {
+		text := st.SelectedText()
+		first, _, _ := strings.Cut(text, "\n")
+		if strings.TrimSpace(first) == "" {
+			return ""
+		}
+		return strings.TrimRight(first, " \t")
+	}
+	pos := st.CursorPos()
+	if pos.Line < 0 || pos.Line >= st.Buffer.LineCount() {
+		return ""
+	}
+	line := st.Buffer.Line(pos.Line)
+	start, end := wordAt(line, pos.Col)
+	return line[start:end]
+}
+
 // findSoon searches once typing stops for a moment.
 func (a *App) findSoon() {
 	a.find.confirm = false
