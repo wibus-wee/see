@@ -152,3 +152,46 @@ func TestGitRepositoryRowsFoldInsideTheirSection(t *testing.T) {
 func center(info ui.AccessInfo) float32 {
 	return info.Bounds.Y + info.Bounds.H/2
 }
+
+// The History head breathes under the split's divider, and its first
+// commit under the head: without the room, the head's row started on the
+// divider's line and the 40px rows read cramped against it.
+func TestGitHistoryBreathesUnderTheDivider(t *testing.T) {
+	h := newHarness(t, historyRepo(t))
+	h.readGit()
+	h.a.navigator = navGit
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.history.loading })
+
+	var divider ui.AccessInfo
+	found := false
+	for _, access := range h.tt.AccessAll() {
+		if access.Role == ui.RoleSplitter && access.Bounds.W > 100 && access.Bounds.H <= 6 {
+			divider, found = access, true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("the split's divider is missing: %v", h.tt.AccessAll())
+	}
+	head, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgHistory())
+	if !ok {
+		t.Fatalf("the History head is missing: %v", h.tt.AccessAll())
+	}
+	// The splitter's bounds are its drag grip, which spans past the 1
+	// DIP line it drags by (grip − 1)/2 on either side; the line is what
+	// the head stands under.
+	gripOverhang := (divider.Bounds.H - 1) / 2
+	gap := head.Bounds.Y - (divider.Bounds.Y + divider.Bounds.H - gripOverhang)
+	if gap < gitSidebarSectionTop {
+		t.Errorf("the History head starts %v under the divider, want at least %v", gap, gitSidebarSectionTop)
+	}
+	first, ok := h.tt.AccessByRole(ui.RoleListItem, "Merge side")
+	if !ok {
+		t.Fatalf("the first commit row is missing: %v", h.tt.AccessAll())
+	}
+	under := first.Bounds.Y - (head.Bounds.Y + head.Bounds.H)
+	if under < gitSidebarSectionListTop {
+		t.Errorf("the first commit starts %v under the head, want at least %v", under, gitSidebarSectionListTop)
+	}
+}

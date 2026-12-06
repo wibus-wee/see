@@ -316,7 +316,7 @@ func (a *App) historyNavigator(c *ui.Context) {
 	case len(h.commits) == 0 && a.git.head == "":
 		ui.Text(c, locales.MsgNoCommits()).FontSize(12).TextColor(colors(c).Muted).Padding(10, 14)
 	default:
-		ui.List(c.Key("git-history-list"), &h.list, len(h.commits), func(i int) { a.historyRow(c, i) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.MsgHistory())
+		ui.List(c.Key("git-history-list"), &h.list, len(h.commits), func(i int) { a.historyRow(c, i) }).Grow(1).FillWidth().Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset).Label(locales.MsgHistory())
 	}
 }
 

@@ -1319,6 +1319,12 @@ func (a *App) layoutGitSections(c *ui.Context, split *float32, changes, history,
 	pane := func(draw func()) {
 		ui.Column(c).Fill().Children(draw)
 	}
+	// The lower pane breathes under the divider, as the panes breathe
+	// under the selector bar: without it the History head's row starts on
+	// the divider's line.
+	lowerPane := func(draw func()) {
+		ui.Column(c).Fill().Padding(gitSidebarSectionTop, 0, 0, 0).Children(draw)
+	}
 	if !a.git.historyClosed && *split <= 0 {
 		*split = 40
 	}
@@ -1327,7 +1333,7 @@ func (a *App) layoutGitSections(c *ui.Context, split *float32, changes, history,
 		ui.SplitVerticalPercent(c, split,
 			func() { pane(changes) },
 			func() {
-				pane(func() {
+				lowerPane(func() {
 					history()
 					a.gitRepositoriesHeader(c)
 				})
@@ -1336,7 +1342,7 @@ func (a *App) layoutGitSections(c *ui.Context, split *float32, changes, history,
 		ui.SplitVerticalPercent(c, split,
 			func() { pane(changes) },
 			func() {
-				pane(func() {
+				lowerPane(func() {
 					history()
 					repositories()
 				})
