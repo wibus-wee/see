@@ -127,16 +127,29 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 	a.runFind()
 }
 
-// openFindNavigator shows the Find navigator for the query, as Cmd+Shift+F:
-// the text the editor has selected is the query, or the word the caret
-// is on when nothing is selected, as VS Code seeds it. Without either,
-// the query the panel holds stands.
+// openFindNavigator shows the Find navigator, as Cmd+Shift+F. The text
+// the editor has selected, or the word the caret is on when nothing is
+// selected, seeds the query — but only as the panel is revealed, or
+// when a selection is there to seed from: the query of a panel already
+// open is the user's, and revealing it does not retype it, as VS Code
+// seeds only on reveal.
 func (a *App) openFindNavigator() {
+	reveal := a.sidebarOff || a.navigator != navFind
 	a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
-	if seed := a.findQuerySeed(); seed != "" && seed != a.find.opts.Query {
+	seed := ""
+	if reveal || a.hasSelection() {
+		seed = a.findQuerySeed()
+	}
+	if seed != "" && seed != a.find.opts.Query {
 		a.find.opts.Query = seed
 		a.findSoon()
 	}
+}
+
+// hasSelection reports whether the active editor has text selected.
+func (a *App) hasSelection() bool {
+	st := a.activeEditor()
+	return st != nil && !st.Selection().Empty()
 }
 
 // findQuerySeed is the text a workspace search starts from: the first
@@ -152,10 +165,7 @@ func (a *App) findQuerySeed() string {
 	if sel := st.Selection(); !sel.Empty() {
 		text := st.SelectedText()
 		first, _, _ := strings.Cut(text, "\n")
-		if strings.TrimSpace(first) == "" {
-			return ""
-		}
-		return strings.TrimRight(first, " \t")
+		return strings.TrimSpace(first)
 	}
 	pos := st.CursorPos()
 	if pos.Line < 0 || pos.Line >= st.Buffer.LineCount() {

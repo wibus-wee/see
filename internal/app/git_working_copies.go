@@ -478,7 +478,7 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 				a.fail(locales.MsgGit() + err.Error())
 			} else if steps[len(steps)-1][0] == "commit" {
 				workingCopy.message = ""
-				a.flash(locales.MsgCommittedStagedChanges())
+				a.flash(locales.MsgCommitted(committedSubject(steps)))
 			}
 			if root == a.git.root {
 				a.refreshGit()

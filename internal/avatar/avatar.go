@@ -58,13 +58,29 @@ func itoa(n int) string {
 // ErrNone is Fetch's answer for an address with no picture anywhere.
 var ErrNone = errors.New("no avatar")
 
-// cacheTTL is how long a picture, or the knowledge that there is none,
-// is kept.
-const cacheTTL = 7 * 24 * time.Hour
+// cacheTTL is how long a picture is kept; noneTTL is how long the
+// knowledge that there is none is kept — no longer than the app's own
+// retry of a certain none, or the disk entry would shadow it and the
+// retry would read the empty file again.
+const (
+	cacheTTL = 7 * 24 * time.Hour
+	noneTTL  = 24 * time.Hour
+)
 
 // Fetch returns the picture at the first of urls that has one, from the
 // cache in dir ("" for none) while it is fresh.
 func Fetch(ctx context.Context, client *http.Client, dir string, urls []string) ([]byte, error) {
+	return fetch(ctx, client, dir, urls, nil)
+}
+
+// FetchValid is Fetch, dropping a cached picture valid rejects: the
+// corrupt file is removed and the sources are asked again, rather than
+// read anew on every ask for the rest of the cache's life.
+func FetchValid(ctx context.Context, client *http.Client, dir string, urls []string, valid func([]byte) bool) ([]byte, error) {
+	return fetch(ctx, client, dir, urls, valid)
+}
+
+func fetch(ctx context.Context, client *http.Client, dir string, urls []string, valid func([]byte) bool) ([]byte, error) {
 	if len(urls) == 0 {
 		return nil, ErrNone
 	}
@@ -72,13 +88,27 @@ func Fetch(ctx context.Context, client *http.Client, dir string, urls []string) 
 	file := ""
 	if dir != "" {
 		file = filepath.Join(dir, hex.EncodeToString(sum[:16]))
-		if fi, err := os.Stat(file); err == nil && time.Since(fi.ModTime()) < cacheTTL {
-			data, err := os.ReadFile(file)
-			if err == nil && len(data) == 0 {
-				return nil, ErrNone
+		if fi, err := os.Stat(file); err == nil {
+			// An empty file is the cached knowledge of no picture; its TTL
+			// is the shorter one so that the app asking again after a day
+			// truly asks the sources again.
+			ttl := cacheTTL
+			if fi.Size() == 0 {
+				ttl = noneTTL
 			}
-			if err == nil {
-				return data, nil
+			if time.Since(fi.ModTime()) < ttl {
+				if data, err := os.ReadFile(file); err == nil {
+					if len(data) == 0 {
+						return nil, ErrNone
+					}
+					if valid == nil || valid(data) {
+						return data, nil
+					}
+					// Corrupt: the file is removed so that the rest of its
+					// TTL does not mean reading and rejecting it again on
+					// every ask, and the sources are asked again below.
+					_ = os.Remove(file)
+				}
 			}
 		}
 	}
@@ -101,7 +131,13 @@ func download(ctx context.Context, client *http.Client, urls []string) ([]byte, 
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, err
+			// A context done is the caller's; a server not answering, as a
+			// status code's, says nothing about the other urls.
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			lastErr = err
+			continue
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()

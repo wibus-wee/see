@@ -62,12 +62,12 @@ func (a *App) commitGitChanges(kind gitCommitKind) {
 		a.gitActions([][]string{{"commit", "-m", a.git.message}})
 	case gitCommitConfirmStageAll:
 		message := a.git.message
-		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), func() {
+		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), func() bool { return a.git.busy }, func() {
 			a.gitActions([][]string{{"add", "-A"}, {"commit", "-m", message}})
 		})
 	case gitCommitConfirmEmpty:
 		message := a.git.message
-		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), func() {
+		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), func() bool { return a.git.busy }, func() {
 			a.gitActions([][]string{{"commit", "--allow-empty", "-m", message}})
 		})
 	}
@@ -86,33 +86,57 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 }
 
 func (a *App) commitGitWorkingCopyChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
+	// The question's yes answers for this checkout: the main repository's
+	// own busy covers a working copy that is the active one too.
+	workingCopyBusy := func() bool {
+		return workingCopy.busy || root == a.git.root && a.git.busy
+	}
 	switch kind {
 	case gitCommitReady:
 		a.runGitWorkingCopyActions(root, [][]string{{"commit", "-m", workingCopy.message}})
 	case gitCommitConfirmStageAll:
 		message := workingCopy.message
-		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), func() {
+		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), workingCopyBusy, func() {
 			a.runGitWorkingCopyActions(root, [][]string{{"add", "-A"}, {"commit", "-m", message}})
 		})
 	case gitCommitConfirmEmpty:
 		message := workingCopy.message
-		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), func() {
+		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), workingCopyBusy, func() {
 			a.runGitWorkingCopyActions(root, [][]string{{"commit", "--allow-empty", "-m", message}})
 		})
 	}
 }
 
+// committedSubject is the commit's first line, for the flash telling a
+// commit of any kind — staged, staged first, or empty — in the same
+// words: what was committed, not how it was staged.
+func committedSubject(steps [][]string) string {
+	last := steps[len(steps)-1]
+	if len(last) >= 3 && last[len(last)-2] == "-m" {
+		subject, _, _ := strings.Cut(last[len(last)-1], "\n")
+		return strings.TrimSpace(subject)
+	}
+	return ""
+}
+
 // askGitCommit is the one modal the composer asks with, reusing the
 // question shell discards and removals use: it cancels on Escape and a
-// click outside, and commits only while nothing else runs.
-func (a *App) askGitCommit(question, yes string, commit func()) {
+// click outside, and commits only while nothing else runs in the
+// checkout it confirms for, which busy reports: answering yes while it
+// is busy keeps the question there rather than closing it over a commit
+// that does not run.
+func (a *App) askGitCommit(question, yes string, busy func() bool, commit func()) {
 	if a.deleteConfirm != nil {
 		return
 	}
 	q := &confirmation{message: question}
 	q.actions = []action{
 		{yes, func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm != q {
+				return
+			}
+			if busy() {
+				a.flash(locales.MsgGitBusyTryAgain())
 				return
 			}
 			a.deleteConfirm = nil

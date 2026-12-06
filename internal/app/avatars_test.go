@@ -116,3 +116,33 @@ func TestBitmapOf(t *testing.T) {
 		t.Fatal("decoded garbage")
 	}
 }
+
+// A certain none is asked again once its day is over: the retry the
+// clock injects proves it end to end.
+func TestAvatarAsksAgainAfterADay(t *testing.T) {
+	key := "nobody@example.com"
+	a, calls := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+		return nil, avatar.ErrNone
+	})
+	now := time.Now()
+	orig := avatarNow
+	avatarNow = func() time.Time { return now }
+	t.Cleanup(func() { avatarNow = orig })
+
+	a.avatarOf(key)
+	settleAvatar(t, a, key)
+	if *calls != 1 {
+		t.Fatalf("%d fetches, want 1", *calls)
+	}
+	a.avatarOf(key)
+	time.Sleep(10 * time.Millisecond)
+	if *calls != 1 {
+		t.Fatalf("the none was asked again inside its day: %d fetches", *calls)
+	}
+	now = now.Add(avatarRetryAfter + time.Minute)
+	a.avatarOf(key)
+	settleAvatar(t, a, key)
+	if *calls != 2 {
+		t.Fatalf("the none was not asked again after its day: %d fetches", *calls)
+	}
+}
