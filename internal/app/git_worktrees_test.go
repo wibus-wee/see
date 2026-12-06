@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"see/internal/config"
 	"see/internal/git"
 	"see/locales"
 )
@@ -415,5 +416,36 @@ func TestGitWorktreeStagesInItsOwnIndex(t *testing.T) {
 	}
 	if status := git.Resolve(context.Background(), root, "HEAD"); status == "" {
 		t.Fatal("repository lost HEAD")
+	}
+}
+
+func TestWorktreeListChangeRefreshesOnlyNewCheckouts(t *testing.T) {
+	workspace := t.TempDir()
+	alpha := nestedGitRepo(t, filepath.Join(workspace, "alpha"), "alpha.txt", "base\n", "changed\n")
+	beta := nestedGitRepo(t, filepath.Join(workspace, "beta"), "beta.txt", "base\n", "changed\n")
+	cfg := config.Load(filepath.Join(t.TempDir(), "settings.json"))
+	cfg.GitAutoDiscover = true
+	h := newHarnessWithConfig(t, workspace, cfg)
+	h.a.refreshGitDiscovery()
+	h.settle(func() bool {
+		alphaCopy := h.a.git.workingCopies[alpha]
+		betaCopy := h.a.git.workingCopies[beta]
+		return h.a.git.repositoriesLoaded && alphaCopy != nil && betaCopy != nil && !alphaCopy.loading && !betaCopy.loading
+	})
+	h.a.selectGitRepository(alpha)
+	h.settle(func() bool { return h.a.git.root == alpha && !h.a.git.loading && !h.a.git.worktrees.loading })
+	betaCopy := h.a.git.workingCopies[beta]
+	betaRefreshes := betaCopy.refreshSeq
+
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitRun(t, alpha, "worktree", "add", "-q", "-b", "linked", linked)
+	h.a.markGitWorktreesStale()
+	h.a.syncGitWorktrees()
+	h.settle(func() bool {
+		linkedCopy := h.a.workingCopyAt(linked)
+		return !h.a.git.worktrees.loading && linkedCopy != nil && !linkedCopy.loading
+	})
+	if betaCopy.refreshSeq != betaRefreshes {
+		t.Fatalf("worktree membership refreshed unrelated beta: before=%d after=%d", betaRefreshes, betaCopy.refreshSeq)
 	}
 }

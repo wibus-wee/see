@@ -1189,13 +1189,21 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	gitRun(t, other, "commit", "-qm", "incoming work")
 	gitRun(t, other, "push", "-q", "origin", "main")
 
+	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
 	h.a.navigator = navGit
 	h.a.fail("an unacknowledged error")
 	h.a.cfg.SetGitAutoFetch(true)
-	h.readGit() // the status refresh auto-fetch follows
+	h.readGit() // starts the auto-fetch; its refs event owns the next read
 	h.clearFeedback()
+	h.settle(func() bool { return !h.a.git.busy && !h.a.git.lastFetch.IsZero() })
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "refs/remotes/origin/main"}}
+	h.settle(func() bool { return !h.a.git.loading && h.a.git.behind == 1 })
 	h.settle(func() bool { return !h.a.git.history.loading && !h.a.git.history.stale })
 	if h.a.git.behind != 1 || !h.tt.HasText("↓1") || !h.tt.HasText("incoming work") || !h.tt.HasText("↓") {
 		t.Fatalf("incoming state: behind=%d, UI=%q", h.a.git.behind, h.tt.Texts())
@@ -1225,6 +1233,8 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	}
 	h.a.git.lastFetch = time.Now().Add(-gitFetchInterval)
 	h.readGit()
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "refs/remotes/origin/main"}}
+	h.settle(func() bool { return !h.a.git.loading && h.a.git.behind == 2 })
 	h.settle(func() bool { return !h.a.git.history.loading && !h.a.git.history.stale })
 	if h.a.git.behind != 2 || !h.tt.HasText("↓2") || !h.tt.HasText("later work") {
 		t.Fatalf("periodic fetch: behind=%d, UI=%q", h.a.git.behind, h.tt.Texts())
@@ -1233,6 +1243,8 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "HEAD"}}
+	h.settle(func() bool { return !h.a.git.loading && h.a.git.behind == 0 })
 	h.settle(func() bool { return !h.a.git.history.loading && !h.a.git.history.stale })
 	if h.a.git.behind != 0 || len(h.a.git.history.incoming) != 0 || h.tt.HasText("↓2") {
 		t.Fatalf("pull left incoming state: %+v", h.a.git.history.incoming)
