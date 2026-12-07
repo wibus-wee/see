@@ -73,7 +73,7 @@ func (a *App) notifyTaskDone(run *taskRun) {
 		return
 	}
 	body := "go " + strings.Join(run.kind.Args(), " ") + " — " + taskMessage(run.status)
-	a.notify("See", body)
+	a.notify(appName(), body)
 }
 
 // notifyTerminal reports a terminal's bell or notification escape: a
@@ -108,7 +108,7 @@ func (a *App) notifyTerminalFrom(id, title, body string, agent bool) {
 		return
 	}
 	if title == "" {
-		title = "See"
+		title = appName()
 	}
 	if body == "" {
 		body = notifyMessage("notifyTerminalBell", nil)

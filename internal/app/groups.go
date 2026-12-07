@@ -684,7 +684,7 @@ func (a *App) closeTab(g *group, path string) {
 	}
 	a.releaseIfUnused(docPath)
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
-		a.host.SetTitle("See")
+		a.host.SetTitle(appName())
 	}
 	if len(g.order) == 0 && len(a.groups()) > 1 {
 		a.removeGroup(g)

@@ -1,0 +1,153 @@
+name: Canary
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            platform: darwin/arm64,darwin/amd64
+            files: |
+              build/*/*.dmg
+              build/*/*.tar.gz
+              build/*/*.delta
+              build/*/update-*.json
+          - name: Windows
+            os: ubuntu-latest
+            platform: windows/amd64,windows/arm64
+            files: |
+              build/*/*-setup-*.exe
+              build/*/*.tar.gz
+              build/*/*.delta
+              build/*/update-*.json
+          - name: Linux
+            os: ubuntu-latest
+            platform: linux/amd64,linux/arm64
+            files: |
+              build/*/*.deb
+              build/*/*.tar.gz
+              build/*/*.delta
+              build/*/update-*.json
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install NSIS
+        if: matrix.name == 'Windows'
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Prepare the canary build
+        env:
+          CANARY_BUILD_NUMBER: ${{ github.run_number }}
+        run: python3 scripts/canary/canary.py prepare
+      - name: Build packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo 'Missing MYGO_UPDATER_PRIVATE_KEY secret' >&2; exit 1; }
+          go tool mygo build -platform '${{ matrix.platform }}'
+      - name: Verify packages
+        env:
+          PLATFORM_NAME: ${{ matrix.name }}
+          CANARY_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          for arch in amd64 arm64; do
+            case "$PLATFORM_NAME" in
+              macOS) patterns=("build/darwin-$arch/*.dmg") ;;
+              Windows) patterns=("build/windows-$arch/*-setup-*.exe") ;;
+              Linux) patterns=("build/linux-$arch/*.deb" "build/linux-$arch/*.tar.gz") ;;
+            esac
+            for pattern in "${patterns[@]}"; do
+              compgen -G "$pattern" > /dev/null || { echo "Missing package: $pattern" >&2; exit 1; }
+            done
+            case "$PLATFORM_NAME" in macOS) os=darwin ;; Windows) os=windows ;; Linux) os=linux ;; esac
+            manifest="build/$os-$arch/update-$os-$arch.json"
+            test -f "$manifest" || { echo "Missing update manifest for $os/$arch" >&2; exit 1; }
+            python3 - "$manifest" <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as f:
+              manifest = json.load(f)
+          version = manifest.get("version", "")
+          url = manifest.get("url", "")
+          suffix = "-canary." + os.environ["CANARY_BUILD_NUMBER"]
+          if not version.endswith(suffix):
+              raise SystemExit(f"manifest version does not end with {suffix}: {version}")
+          if "/releases/download/canary/" not in url:
+              raise SystemExit(f"manifest archive is not in the rolling canary release: {url}")
+          PY
+            compgen -G "build/$os-$arch/*-$os-$arch.tar.gz" > /dev/null || { echo "Missing update archive for $os/$arch" >&2; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: canary-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: canary-*
+          path: artifacts
+          merge-multiple: true
+      - name: Write the release body
+        env:
+          CANARY_BUILD_NUMBER: ${{ github.run_number }}
+        run: python3 scripts/canary/canary.py body artifacts > "$RUNNER_TEMP/body.md"
+      - name: Update the rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "main moved to $main_sha; not publishing stale canary $GITHUB_SHA"
+            exit 0
+          fi
+          git push origin "+${GITHUB_SHA}:refs/tags/canary"
+          if gh release view canary --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit canary --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
+          else
+            gh release create canary --repo "$GITHUB_REPOSITORY" --verify-tag --title 'See Canary' --notes 'Rolling canary build of See.' --draft --prerelease --latest=false
+          fi
+
+          mapfile -d '' files < <(find artifacts -type f ! -name 'update-*.json' -print0)
+          mapfile -d '' manifests < <(find artifacts -type f -name 'update-*.json' -print0)
+          test "${#files[@]}" -gt 0
+          test "${#manifests[@]}" -gt 0
+          gh release upload canary --repo "$GITHUB_REPOSITORY" "${files[@]}" --clobber
+          gh release upload canary --repo "$GITHUB_REPOSITORY" "${manifests[@]}" --clobber
+
+          find artifacts -type f -printf '%f\n' | sort -u > "$RUNNER_TEMP/keep"
+          while IFS= read -r asset; do
+            if ! grep -Fxq "$asset" "$RUNNER_TEMP/keep"; then
+              gh release delete-asset canary "$asset" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done < <(gh release view canary --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+
+          gh release edit canary --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/body.md" --draft=false --prerelease --latest=false

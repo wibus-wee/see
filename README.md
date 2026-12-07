@@ -293,3 +293,9 @@ The [release workflow](./.github/workflows/release.yml) checks the tag and notes
 The `MYGO_UPDATER_PRIVATE_KEY` Actions secret signs updates against the public key in `mygo.json`. Keep a secure backup of the private key: existing installations cannot accept updates signed by a different key. Every tagged version must have a nonempty changelog section with at least one bullet; the release check fails before building if it is missing.
 
 The macOS packages use ad hoc signing and are not notarized, so Gatekeeper may block them on other Macs. Windows installers are unsigned and may trigger SmartScreen. Distribution without these warnings requires configuring platform signing certificates and, for macOS, Apple notarization; see [MyGo's signing instructions](https://mygo.egoist.dev/docs/github-actions).
+
+### Canary builds
+
+The [canary workflow](./.github/workflows/canary.yml) publishes one rolling [Canary prerelease](https://github.com/wibus-wee/see/releases/tag/canary) after every push to `main`; it can also be run manually from Actions. Each build is versioned `<version>-canary.<workflow run>`, the `canary` tag moves to the built commit, and the same release's assets are replaced rather than creating a release per commit. Uploads replace the update manifests after the packages and remove older versions' assets afterward, so installed copies always see a coherent manifest.
+
+Canary builds are separate `See Canary` installations with their own bundle identifier and icon. They use the release asset URL as their update feed rather than the stable release feed, so an installed Canary keeps updating to newer Canaries. Stable builds are unchanged and do not offer Canaries. Because the workflow deliberately rewrites this prerelease, it is incompatible with GitHub immutable releases.
