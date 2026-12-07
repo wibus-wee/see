@@ -240,7 +240,7 @@ func (a *App) projectNavigatorContent(c *ui.Context) {
 // the tree at its end.
 const (
 	workspaceTreeFontSize  float32 = 13
-	workspaceTreeRowHeight float32 = 24
+	workspaceTreeRowHeight float32 = 26
 )
 
 func (a *App) treeHeading(c *ui.Context) {
