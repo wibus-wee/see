@@ -119,8 +119,8 @@ func TestPreviewSwitchKeepsPathAndFirstLinePositions(t *testing.T) {
 	type positions struct{ path, firstLine float32 }
 	position := func(d *doc) positions {
 		t.Helper()
-		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); !ok {
-			t.Fatal("single-file tab bar is not visible")
+		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); ok {
+			t.Fatal("single-file tab bar should stay hidden")
 		}
 		path, ok := h.tt.AccessByRole(ui.RoleMenuButton, d.name)
 		if !ok {

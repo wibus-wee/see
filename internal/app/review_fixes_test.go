@@ -139,9 +139,9 @@ func TestSettingsRowMarksDeniedServers(t *testing.T) {
 	}
 }
 
-// A ready server is a state the status bar shows, not activity the
-// toolbar holds: the toolbar pill must not say it.
-func TestReadyServerShowsInTheStatusBarNotTheToolbar(t *testing.T) {
+// A healthy ready server stays silent in both the toolbar and status bar;
+// only starting, degraded, or failed states ask for attention.
+func TestReadyServerStaysSilent(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	h.open("a.go")
@@ -149,17 +149,10 @@ func TestReadyServerShowsInTheStatusBarNotTheToolbar(t *testing.T) {
 	h.tt.Frame()
 
 	want := locales.MsgReady2() + "gopls"
-	var found []ui.Rect
 	for _, info := range h.tt.AccessAll() {
 		if info.Name == want {
-			found = append(found, info.Bounds)
+			t.Fatalf("ready status unexpectedly shown at %+v: %q", info.Bounds, h.tt.Texts())
 		}
-	}
-	if len(found) != 1 {
-		t.Fatalf("the ready status shows %d times: %q", len(found), h.tt.Texts())
-	}
-	if found[0].Y < float32(harnessHeight)/2 {
-		t.Fatalf("the ready status is in the toolbar, not the status bar: %+v", found[0])
 	}
 }
 

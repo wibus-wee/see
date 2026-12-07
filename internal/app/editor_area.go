@@ -96,6 +96,18 @@ func (a *App) layoutView(c *ui.Context, n *layout) {
 	}
 }
 
+func (a *App) showsTabBar(g *group) bool {
+	if len(a.groups()) > 1 || len(g.order) > 1 {
+		return true
+	}
+	if len(g.order) == 1 {
+		if v := g.diffs[g.active]; v != nil && v.review != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) groupView(c *ui.Context, g *group) {
 	focused := g == a.focus && len(a.groups()) > 1
 	// The root is transparent where the window material shows; the editor stays opaque.
@@ -116,7 +128,7 @@ func (a *App) groupView(c *ui.Context, g *group) {
 		})
 	}
 	col.Children(func() {
-		if len(g.order) > 0 || len(a.groups()) > 1 {
+		if a.showsTabBar(g) {
 			a.tabBar(c, g)
 		}
 		if len(g.order) > 0 {
@@ -145,10 +157,9 @@ func (a *App) groupView(c *ui.Context, g *group) {
 			pos := st.CursorPos()
 			line := st.Buffer.Line(pos.Line)
 			column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
-			ui.Row(c).FillWidth().Height(24).Padding(0, 10).AlignItems(ui.Center).
+			ui.Row(c).FillWidth().Height(24).Padding(0, 10).Gap(6).AlignItems(ui.Center).
 				BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Background(colors(c).Editor).Children(func() {
 				a.blameStatus(c, a.docs[g.active], st)
-				a.serverStatus(c)
 				if d := a.docs[g.active]; d != nil {
 					if _, found := g.regexAtCaret(d, st); found {
 						button := ui.Button(c.Key("regex-context-action"), locales.CommandTestRegex()).FontSize(10).Height(20).Padding(1, 5).Shrink(0).Label(locales.CommandTestRegex())
@@ -172,9 +183,12 @@ func (a *App) documentLanguageMenu(c *ui.Context, d *doc) {
 		name = current.Name
 	}
 	label := locales.Language() + ": " + name
-	button := ui.ButtonBase(c.Key("document-language")).Label(label).Height(20).Padding(0, 5).Shrink(0).KeepFocus().Disabled(d.plain)
+	button := ui.ButtonBase(c.Key("document-language")).Label(label).Tooltip(label).Height(20).Padding(0, 5).Radius(4).Shrink(0).KeepFocus().Disabled(d.plain)
+	if button.Hovered() {
+		button.Background(colors(c).Pill)
+	}
 	button.Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		ui.Text(c, name).FontSize(11).TextColor(colors(c).Muted).SingleLine()
 	})
 	dark := c.Theme().Dark
 	button.PopoverMenuButton(func(m *ui.Menu) {
@@ -660,7 +674,16 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 			})
 		}
 		if p := a.peek; p != nil && p.group == g && p.doc == d {
-			a.editorPeek(c, bounds, st, p.from.Line, a.peekTitle(p.t), locales.PeekDefinitionClose(), peekContentHeight(st, p), func() { a.peek = nil }, func() {
+			openDef := &peekAction{
+				icon:  icons.OpenInTab,
+				label: commandLabel("definition.goto"),
+				tip:   commandLabel("definition.goto"),
+				do: func() {
+					a.jump(p.group, p.from, p.t, p.enc)
+					a.peek = nil
+				},
+			}
+			a.editorPeekAction(c, bounds, st, p.from.Line, a.peekTitle(p.t), locales.PeekDefinitionClose(), peekContentHeight(st, p), false, openDef, func() { a.peek = nil }, func() {
 				a.peekView(c, p)
 			})
 		}
@@ -866,8 +889,8 @@ func (a *App) editorPeekSizedContent(c *ui.Context, bounds ui.Rect, st *editor.S
 			panel.Top(y).Height(height)
 		}
 		panel.
-			Radius(12).Clip().Background(pal.Popover).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, near).Shadow(0, 12, 32, 0, far).Children(func() {
+			Radius(10).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
+			Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far).Children(func() {
 			ui.Row(c).FillWidth().Height(header).Shrink(0).Padding(0, 8, 0, 14).Gap(6).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(pal.Separator).Children(func() {
 				ui.Text(c, name).FontSize(12).FontWeight(600).SingleLine().Shrink(1)

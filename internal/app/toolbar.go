@@ -361,19 +361,6 @@ func (a *App) modeSwitch(c *ui.Context) {
 
 // activeServer is the language server of the focused file: its state, the
 // error it failed with, its name, and how to retry it.
-// serverStatus shows the active file's language server once it is ready,
-// in the editor's status bar beside the line's commit. The toolbar keeps
-// only what is happening or what went wrong; being ready is a state to
-// look up, not activity.
-func (a *App) serverStatus(c *ui.Context) {
-	state, _, name, _ := a.activeServer()
-	if state != langserver.Ready {
-		return
-	}
-	ui.Box(c).Size(6, 1)
-	ui.Text(c, locales.MsgReady2()+name).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-}
-
 func (a *App) activeServer() (state langserver.State, serverErr error, name string, retry func()) {
 	state, serverErr, name, retry = a.lspState, a.lspErr, "gopls", a.retryLSP
 	if a.focus == nil {

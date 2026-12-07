@@ -152,3 +152,20 @@ func TestBulkCloseKeepsTabsOpenedDuringPrompt(t *testing.T) {
 		t.Fatalf("new tab was included in old close operation: %v", g.order)
 	}
 }
+
+func TestSingleTabAutoHidesTabBarAndRevealsOnSecondTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"sub/a.txt": "alpha", "sub/b.txt": "beta"}))
+	h.open("sub/a.txt")
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Open files"); ok {
+		t.Fatal("single open file in one group should hide the tab bar")
+	}
+	if _, ok := h.tt.Find("Close a.txt"); !ok {
+		t.Fatal("single-file jump bar lost its close control")
+	}
+	h.open("sub/b.txt")
+	h.tt.Frame()
+	if _, ok := h.tt.Find("Open files"); !ok {
+		t.Fatal("opening a second file did not reveal the tab bar")
+	}
+}
