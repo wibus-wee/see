@@ -7,6 +7,19 @@ import (
 	"see/locales"
 )
 
+func TestCodeIntelligenceUsesBracesIcon(t *testing.T) {
+	for _, pane := range (&App{}).visibleSettings("") {
+		if pane.id != "intelligence" {
+			continue
+		}
+		if pane.icon != icons.Braces || symbolNameForTheme(pane.icon, true) != "curlybraces" {
+			t.Fatal("Code Intelligence should use braces with a matching SF Symbol")
+		}
+		return
+	}
+	t.Fatal("missing Code Intelligence pane")
+}
+
 func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
 	a := &App{}
 	for _, tc := range []struct{ query, want string }{

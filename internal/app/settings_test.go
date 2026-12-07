@@ -21,12 +21,22 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
 	tt := ui.NewTester(h.a.appearancePane, 600, 250)
+	checkPreview := func(label string, selected bool) {
+		t.Helper()
+		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
+			t.Errorf("%s preview: found %v, selected %v, want selected %v", label, ok, preview.Checked, selected)
+		}
+	}
+	checkPreview("See", true)
+	checkPreview("Pierre", true)
 	if err := tt.Click("Xcode"); err != nil {
 		t.Fatal(err)
 	}
 	if !icons.SystemSymbols || xcodeFileIcons {
 		t.Fatal("switching the product theme did not apply independently")
 	}
+	checkPreview("See", false)
+	checkPreview("Pierre", true)
 	xcode, foundXcode := tt.Find("Xcode")
 	pierre, foundPierre := tt.Find("Pierre")
 	if !foundXcode || !foundPierre {
@@ -36,12 +46,14 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if !icons.SystemSymbols || !xcodeFileIcons {
 		t.Fatal("switching the file theme did not apply")
 	}
+	checkPreview("Pierre", false)
 	if err := tt.Click("See"); err != nil {
 		t.Fatal(err)
 	}
 	if icons.SystemSymbols || !xcodeFileIcons {
 		t.Fatal("switching back to See changed the file theme")
 	}
+	checkPreview("See", true)
 	cfg := config.Load(path)
 	if cfg.ProductIconTheme != "see" || cfg.FileIconTheme != "xcode" {
 		t.Fatalf("reloaded icon themes = %q and %q, want see and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)

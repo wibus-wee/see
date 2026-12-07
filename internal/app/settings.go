@@ -66,7 +66,7 @@ func settingsSections() []settingsSection {
 		}},
 		{locales.SettingsWorkspace, []settingsPane{
 			{"editor", locales.Editor, icons.Lines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
-			{"intelligence", locales.CodeIntelligence, icons.Sparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+			{"intelligence", locales.CodeIntelligence, icons.Braces, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
 			{"source-control", sourceControlSettingsTitle, icons.Git, ui.RGB(0xe9, 0x65, 0x3c), strings.Join([]string{
 				locales.MsgGitStatusInTheNavigator(), locales.AutoDiscoverGitRepositories(), locales.AutoFetchGitRepositories(),
 				locales.MsgShowUnchangedDiffLines(), locales.MsgDiffLayout(), "git status repositories auto fetch diff unchanged lines",

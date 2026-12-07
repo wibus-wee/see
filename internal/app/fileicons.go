@@ -76,7 +76,7 @@ func fileIconSVG(icon string, dark bool) *ui.SVG {
 
 // fileIcon draws a file's icon by its name.
 func fileIcon(c *ui.Context, name string, size float32) {
-	fileGlyph(c, fileIconTheme.fileIconOf(name), size, colors(c).Muted)
+	fileGlyph(c, fileIconTheme.fileIconOf(name), size, colors(c).Muted, xcodeFileIcons)
 }
 
 func folderGlyph(c *ui.Context, open bool, size float32) {
@@ -84,11 +84,11 @@ func folderGlyph(c *ui.Context, open bool, size float32) {
 	if open {
 		icon = fileIconTheme.folderOpen
 	}
-	fileGlyph(c, icon, size, colors(c).Folder)
+	fileGlyph(c, icon, size, colors(c).Folder, xcodeFileIcons)
 }
 
-func fileGlyph(c *ui.Context, icon string, size float32, tint ui.Color) {
-	if xcodeFileIcons {
+func fileGlyph(c *ui.Context, icon string, size float32, tint ui.Color, native bool) {
+	if native {
 		if img := systemSymbol(fileSymbolName(icon)); img != nil {
 			symbolImageIcon(c, img, size, tint)
 			return

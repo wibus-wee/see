@@ -16,6 +16,10 @@ type symbolImage struct {
 }
 
 func symbolName(icon *ui.SVG) string {
+	return symbolNameForTheme(icon, icons.SystemSymbols)
+}
+
+func symbolNameForTheme(icon *ui.SVG, native bool) string {
 	switch icon {
 	case icons.Add:
 		return "document.badge.plus"
@@ -34,7 +38,7 @@ func symbolName(icon *ui.SVG) string {
 	case icons.Search:
 		return "magnifyingglass"
 	case icons.SearchSolid:
-		if icons.SystemSymbols {
+		if native {
 			return "magnifyingglass"
 		}
 	case icons.Ellipsis:
@@ -62,7 +66,7 @@ func symbolName(icon *ui.SVG) string {
 	case icons.Git:
 		return "arrow.triangle.branch"
 	case icons.NavGit:
-		if icons.SystemSymbols {
+		if native {
 			return "arrow.triangle.branch"
 		}
 	case icons.Collapse:
@@ -70,7 +74,7 @@ func symbolName(icon *ui.SVG) string {
 	case icons.Bookmark:
 		return "bookmark"
 	case icons.NavBookmark:
-		if icons.SystemSymbols {
+		if native {
 			return "bookmark"
 		}
 	case icons.Markdown:
@@ -123,6 +127,8 @@ func symbolName(icon *ui.SVG) string {
 		return "chevron.down"
 	case icons.Branches:
 		return "point.3.connected.trianglepath.dotted"
+	case icons.Braces:
+		return "curlybraces"
 	case icons.Worktree:
 		return "square.stack.3d.up"
 	case icons.CommitArrow:
@@ -143,8 +149,12 @@ func symbolName(icon *ui.SVG) string {
 
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
 func symbolIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color) ui.Element {
-	if icons.SystemSymbols {
-		if img := systemSymbol(symbolName(icon)); img != nil {
+	return symbolIconForTheme(c, icon, size, color, icons.SystemSymbols)
+}
+
+func symbolIconForTheme(c *ui.Context, icon *ui.SVG, size float32, color ui.Color, native bool) ui.Element {
+	if native {
+		if img := systemSymbol(symbolNameForTheme(icon, native)); img != nil {
 			return symbolImageIcon(c, img, size, color)
 		}
 	}
