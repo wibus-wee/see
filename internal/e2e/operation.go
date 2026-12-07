@@ -69,6 +69,10 @@ type traceResultProvider interface {
 	TraceResult() any
 }
 
+type operationTimeoutProvider interface {
+	OperationTimeout() time.Duration
+}
+
 // Do executes one operation and records start, finish, direct result or
 // error, duration, and artifact references. Evidence-loss errors are joined
 // with the operation error rather than hidden behind it.
@@ -93,8 +97,12 @@ func Do[R any](ctx context.Context, r *Runner, op Operation[R]) (R, error) {
 
 	opCtx := ctx
 	cancel := func() {}
-	if r.OperationTimeout > 0 {
-		opCtx, cancel = context.WithTimeout(ctx, r.OperationTimeout)
+	timeout := r.OperationTimeout
+	if custom, ok := any(op).(operationTimeoutProvider); ok {
+		timeout = custom.OperationTimeout()
+	}
+	if timeout > 0 {
+		opCtx, cancel = context.WithTimeout(ctx, timeout)
 	}
 	oc := &OperationContext{Driver: r.Driver, Processes: r.Processes, Video: r.Video, recorder: r.Recorder, seq: seq}
 	result, runErr := op.Run(opCtx, oc)

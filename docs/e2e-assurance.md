@@ -712,6 +712,7 @@ must not collapse those responsibilities into one scripted helper.
 | `see.app.quit` / `see.app.cancelQuit` | application action | J04 | prompt/focus/exit outcome, distinct from force `see.kill` |
 | `see.document.read` | readback | J01-J04 | artifact-backed buffer identity, dirty state, text hash, cursor/view metadata |
 | `fixture.write` / `fixture.atomicReplace` | external world | J01, J05 | exact bytes, logical/real path, and mutation time |
+| `fixture.repo.clone` | external world | pressure journeys | pinned repository identity, checked-out commit, working-tree size, and clone log |
 | `fixture.git` | external world | J07, J08 | repository/worktree/path-scoped mutation result |
 
 This slice is enough to author the first real restart chain without inventing
@@ -719,6 +720,42 @@ journey-shaped primitives too early: open workspace, edit a document, mutate it
 externally, attempt save, kill/relaunch, read recovery state, then explicitly
 resolve or cancel. Split/session state, Git operations, cancellation of tasks,
 and multi-window prompting are later slices owned by their own P0 journeys.
+
+### High-pressure corpus contract
+
+The pressure corpus must not be See itself. See is the product under test, and
+its own tree is too narrow to prove behavior under real workspace pressure.
+The first corpus is `wibus-wee/cradle-app`, pinned to a full commit object ID
+rather than a moving branch. The materialized pin has about 6.9k files and
+102 MB of working-tree content across TypeScript, TSX, Markdown, JSON, SQL,
+Go, Rust, YAML, images, and several app/package boundaries, plus a Git
+submodule. That shape exercises indexing, search, rendering, Git, language
+servers, media, and workspace persistence together instead of reducing E2E to
+toy text files.
+
+`fixture.repo.clone` materializes a fresh mutable checkout for each run. The
+checkout keeps `.git` because repository behavior is part of the product
+surface, initializes submodules when the corpus asks for them, records the
+checked-out commit and working-tree size, and redacts credential-bearing URLs
+before they enter durable traces. The pin is the correctness boundary. CI may
+cache transport objects keyed by URL and commit, but a run must never depend on
+a mutable checkout left behind by another run.
+
+A pressure journey should compose product surfaces concurrently: open the
+corpus as a workspace, let indexing and language work settle, quick-open and
+edit several real files in splits, run workspace search while external tools
+mutate files, inspect Git state, exercise Markdown/media where relevant, then
+persist and restore across restart. Do not collapse this into one opaque
+fixture script. Each mutation remains a typed fixture operation, each user
+action remains an application operation, and each oracle remains a separate
+readback.
+
+The real corpus supplies plausible scale and entropy, not every pathological
+path shape. When a journey needs Unicode names, symlinks, extremely deep
+nesting, very large files, or atomic replacement patterns absent from the real
+tree, fixture setup should add those files explicitly as an overlay in the
+mutable checkout. That keeps real-world pressure and edge-case coverage
+separate and auditable.
 
 `ProcessSupervisor` gives each process name one stable isolated home inside
 the run directory and a monotonically increasing generation across
