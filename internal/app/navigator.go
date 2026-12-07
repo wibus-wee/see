@@ -239,7 +239,7 @@ func (a *App) projectNavigatorContent(c *ui.Context) {
 // and muted, with what the filter matches at its side, and the actions on
 // the tree at its end.
 const (
-	workspaceTreeFontSize  float32 = 12
+	workspaceTreeFontSize  float32 = 13
 	workspaceTreeRowHeight float32 = 24
 )
 
