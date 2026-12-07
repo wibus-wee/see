@@ -485,6 +485,9 @@ func (a *App) document(c *ui.Context, g *group, d *doc) {
 				st.RenderFindBar = nil
 			}
 			ed = editor.View(c.Key(d.path), st).Grow(1).FillHeight()
+			if d.buf != nil && d.buf.Modified() {
+				ed = ed.Description(locales.MsgUnsavedChanges())
+			}
 			refreshCompletionsAfterDeletion(st, cs)
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)

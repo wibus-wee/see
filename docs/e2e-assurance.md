@@ -692,13 +692,23 @@ supervisor, operations, runner, and run recorder. The initial `mygo.*`
 operations are capability operations: `windows`, `tree`, `idle`, `capture`,
 `act`, `input`, and `menu`. They prove only what they directly did or observed.
 `see.launch`, `see.kill`, and `see.relaunch` own the application process
-boundary needed by restart and crash journeys. Higher-level `see.*` operations
-still need to be derived from the P0 journeys rather than invented as shallow
-wrappers: workspace launch arguments, document editing, Git mutation, and
+boundary needed by restart and crash journeys. The first implemented
+application-facing slice is `see.document.new`, `see.document.edit`, and
+`see.document.read`. `new` and `edit` cross user-facing input boundaries;
+`read` is a separate accessibility-tree readback. Document text is returned to
+the caller but durable operation results carry only size and hash, while the
+full tree artifact remains evidence. Dirty state is exposed on the editor's
+accessibility description so the readback does not scrape an adjacent glyph.
+
+`NodeQuery` is the accessibility selection contract behind that slice. It
+matches role, stable key, label/value/placeholder/description, states,
+actions, focus, and an optional ancestor scope, and it rejects zero or
+ambiguous matches instead of guessing. Later `see.*` operations still need to
+be derived from the P0 journeys rather than invented as shallow wrappers:
+workspace launch arguments, document opening and saving, Git mutation, and
 cancellation ownership.
 
-The first high-level slice is therefore intentionally small and split by
-ownership. Application-action operations may change the product through the
+The high-level slice is intentionally small and split by ownership. Application-action operations may change the product through the
 same user-facing boundaries a person uses; fixture operations mutate the outside
 world; readback operations return direct state for separate verification. They
 must not collapse those responsibilities into one scripted helper.
