@@ -61,6 +61,7 @@ func Main() {
 	shellpath.Start()
 	mygo.Use(native.Plugin)
 	cfg := config.Load(config.Path())
+	applyIconThemes(cfg)
 	a := newApp(cfg)
 	if note := configLoadNote(cfg); note != "" {
 		// The configuration degraded: tell the user what was reset rather

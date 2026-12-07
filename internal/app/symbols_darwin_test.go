@@ -13,7 +13,7 @@ func TestSystemSymbolsLoad(t *testing.T) {
 		icons.Search, icons.Sidebar, icons.SplitH, icons.SplitV, icons.Back, icons.Forward, icons.Close, icons.Minus,
 		icons.Refresh, icons.Git, icons.Collapse, icons.Markdown, icons.Related, icons.Chevron, icons.Panel,
 		icons.Hammer, icons.Bell, icons.Gear, icons.Lines, icons.Sparkle, icons.Command, icons.Plus, icons.Trash,
-		icons.Maximize, icons.Restore, icons.Prompt, icons.Link, icons.Check, icons.Key, icons.OpenInTab}
+		icons.Maximize, icons.Restore, icons.Prompt, icons.Link, icons.Check, icons.Key, icons.OpenInTab, icons.Braces}
 	for _, icon := range symbols {
 		name := symbolName(icon)
 		if name == "" {

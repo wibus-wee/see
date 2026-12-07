@@ -8,7 +8,7 @@ import (
 
 // The SVGs are independent fallbacks for platforms without SF Symbols.
 // macOS obtains the symbols from AppKit at runtime, not from bundled artwork.
-var symbolCache sync.Map // map[*ui.SVG]*symbolImage
+var symbolCache sync.Map // map[string]*symbolImage
 
 type symbolImage struct {
 	bitmap        *ui.Bitmap
@@ -16,6 +16,10 @@ type symbolImage struct {
 }
 
 func symbolName(icon *ui.SVG) string {
+	return symbolNameForTheme(icon, icons.SystemSymbols)
+}
+
+func symbolNameForTheme(icon *ui.SVG, native bool) string {
 	switch icon {
 	case icons.Add:
 		return "document.badge.plus"
@@ -33,6 +37,10 @@ func symbolName(icon *ui.SVG) string {
 		return "clock.arrow.circlepath"
 	case icons.Search:
 		return "magnifyingglass"
+	case icons.SearchSolid:
+		if native {
+			return "magnifyingglass"
+		}
 	case icons.Ellipsis:
 		return "ellipsis"
 	case icons.Sidebar:
@@ -57,10 +65,18 @@ func symbolName(icon *ui.SVG) string {
 		return "arrow.uturn.backward"
 	case icons.Git:
 		return "arrow.triangle.branch"
+	case icons.NavGit:
+		if native {
+			return "arrow.triangle.branch"
+		}
 	case icons.Collapse:
 		return "rectangle.compress.vertical"
 	case icons.Bookmark:
 		return "bookmark"
+	case icons.NavBookmark:
+		if native {
+			return "bookmark"
+		}
 	case icons.Markdown:
 		return "doc.richtext"
 	case icons.Related:
@@ -111,6 +127,8 @@ func symbolName(icon *ui.SVG) string {
 		return "chevron.down"
 	case icons.Branches:
 		return "point.3.connected.trianglepath.dotted"
+	case icons.Braces:
+		return "curlybraces"
 	case icons.Worktree:
 		return "square.stack.3d.up"
 	case icons.CommitArrow:
@@ -131,21 +149,40 @@ func symbolName(icon *ui.SVG) string {
 
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
 func symbolIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color) ui.Element {
-	image := &symbolImage{}
-	if icons.SystemSymbols {
-		if entry, ok := symbolCache.Load(icon); ok {
-			image = entry.(*symbolImage)
-		} else {
-			value, _ := symbolCache.LoadOrStore(icon, loadSystemSymbol(symbolName(icon)))
-			image = value.(*symbolImage)
+	return symbolIconForTheme(c, icon, size, color, icons.SystemSymbols)
+}
+
+func symbolIconForTheme(c *ui.Context, icon *ui.SVG, size float32, color ui.Color, native bool) ui.Element {
+	if native {
+		if img := systemSymbol(symbolNameForTheme(icon, native)); img != nil {
+			return symbolImageIcon(c, img, size, color)
 		}
 	}
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		if color.A == 0 {
-			return
-		}
-		if image.bitmap == nil {
+		if color.A != 0 {
 			p.Icon(icon, r, color)
+		}
+	})
+}
+
+func systemSymbol(name string) *symbolImage {
+	if name == "" {
+		return nil
+	}
+	entry, ok := symbolCache.Load(name)
+	if !ok {
+		entry, _ = symbolCache.LoadOrStore(name, loadSystemSymbol(name))
+	}
+	img := entry.(*symbolImage)
+	if img.bitmap == nil {
+		return nil
+	}
+	return img
+}
+
+func symbolImageIcon(c *ui.Context, image *symbolImage, size float32, color ui.Color) ui.Element {
+	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		if color.A == 0 {
 			return
 		}
 		// Contain the native image in the icon box without distorting it.
