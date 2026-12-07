@@ -53,7 +53,7 @@ type settingsSection struct {
 func settingsSections() []settingsSection {
 	return []settingsSection{
 		{locales.SettingsApplication, []settingsPane{
-			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme product file icon xcode pierre 图标主题 reopen launch recent folders shell command install uninstall path cli"},
 			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
 			{"shortcuts", locales.Shortcuts, icons.Command, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
 		}},
@@ -758,6 +758,7 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 		})
 	})
+	a.iconThemeSettings(c)
 	card(c,
 		func() {
 			if !s.languageChoiceSet {
@@ -1715,6 +1716,7 @@ func (a *App) advancedPane(c *ui.Context) {
 				def.SavedFindQueries = a.cfg.SavedFindQueries
 				*a.cfg = *def
 				a.settings.betaDrafts = nil
+				refreshIconThemes(a.cfg)
 				a.applyEditorPrefsAcrossWindows()
 				a.vibrancySettingChanged()
 			}

@@ -237,13 +237,3 @@ func defaultAppIcons() appIconSet {
 		Grid:     ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.7"/><rect x="13" y="3" width="8" height="8" rx="1.7"/><rect x="3" y="13" width="8" height="8" rx="1.7"/><rect x="13" y="13" width="8" height="8" rx="1.7"/></svg>`)),
 	}
 }
-
-// folderGlyph draws a folder, open or closed, as files are drawn: the
-// icon theme's (fileicons.go).
-func folderGlyph(c *ui.Context, open bool, size float32) {
-	icon := fileIconTheme.folder
-	if open {
-		icon = fileIconTheme.folderOpen
-	}
-	ui.Image(c, fileIconSVG(icon, c.Theme().Dark)).Size(size, size).Shrink(0)
-}

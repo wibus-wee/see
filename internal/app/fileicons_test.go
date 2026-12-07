@@ -1,10 +1,47 @@
 package app
 
 import (
+	"bytes"
+	"runtime"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
+
+func TestXcodeFileSymbolCategories(t *testing.T) {
+	for name, want := range map[string]string{
+		"main.go": "chevron.left.forwardslash.chevron.right", "README.md": "doc.text",
+		"image.png": "photo", "archive.zip": "doc.zipper", "unknown": "doc",
+	} {
+		if got := fileSymbolName(fileIconTheme.fileIconOf(name)); got != want {
+			t.Errorf("%s uses %q, want %q", name, got, want)
+		}
+	}
+	if fileSymbolName(fileIconTheme.folder) != "folder" || fileSymbolName(fileIconTheme.folderOpen) != "folder.fill" {
+		t.Fatal("the Xcode folder icons must distinguish closed and open folders")
+	}
+}
+
+func TestXcodeFileIconsFallBackToPierre(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS supplies SF Symbols")
+	}
+	old := xcodeFileIcons
+	t.Cleanup(func() { xcodeFileIcons = old })
+	xcodeFileIcons = false
+	view := ui.NewTester(func(c *ui.Context) {
+		folderGlyph(c, true, 16)
+		fileIcon(c, "main.go", 16)
+	}, 40, 40)
+	want := bytes.Clone(view.Image().Pix)
+	menu := fileMenuIcon("lang-go", false)
+	xcodeFileIcons = true
+	view.Frame()
+	if !bytes.Equal(view.Image().Pix, want) || fileMenuIcon("lang-go", false) != menu {
+		t.Fatal("file, folder, or language menu icons did not fall back to Pierre")
+	}
+}
 
 // A file's icon is its name's, else its longest extension's, without
 // regard to case, else the theme's file.

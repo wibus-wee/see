@@ -8,7 +8,7 @@ import (
 
 // The SVGs are independent fallbacks for platforms without SF Symbols.
 // macOS obtains the symbols from AppKit at runtime, not from bundled artwork.
-var symbolCache sync.Map // map[*ui.SVG]*symbolImage
+var symbolCache sync.Map // map[string]*symbolImage
 
 type symbolImage struct {
 	bitmap        *ui.Bitmap
@@ -33,6 +33,10 @@ func symbolName(icon *ui.SVG) string {
 		return "clock.arrow.circlepath"
 	case icons.Search:
 		return "magnifyingglass"
+	case icons.SearchSolid:
+		if icons.SystemSymbols {
+			return "magnifyingglass"
+		}
 	case icons.Ellipsis:
 		return "ellipsis"
 	case icons.Sidebar:
@@ -57,10 +61,18 @@ func symbolName(icon *ui.SVG) string {
 		return "arrow.uturn.backward"
 	case icons.Git:
 		return "arrow.triangle.branch"
+	case icons.NavGit:
+		if icons.SystemSymbols {
+			return "arrow.triangle.branch"
+		}
 	case icons.Collapse:
 		return "rectangle.compress.vertical"
 	case icons.Bookmark:
 		return "bookmark"
+	case icons.NavBookmark:
+		if icons.SystemSymbols {
+			return "bookmark"
+		}
 	case icons.Markdown:
 		return "doc.richtext"
 	case icons.Related:
@@ -131,21 +143,36 @@ func symbolName(icon *ui.SVG) string {
 
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
 func symbolIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color) ui.Element {
-	image := &symbolImage{}
 	if icons.SystemSymbols {
-		if entry, ok := symbolCache.Load(icon); ok {
-			image = entry.(*symbolImage)
-		} else {
-			value, _ := symbolCache.LoadOrStore(icon, loadSystemSymbol(symbolName(icon)))
-			image = value.(*symbolImage)
+		if img := systemSymbol(symbolName(icon)); img != nil {
+			return symbolImageIcon(c, img, size, color)
 		}
 	}
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		if color.A == 0 {
-			return
-		}
-		if image.bitmap == nil {
+		if color.A != 0 {
 			p.Icon(icon, r, color)
+		}
+	})
+}
+
+func systemSymbol(name string) *symbolImage {
+	if name == "" {
+		return nil
+	}
+	entry, ok := symbolCache.Load(name)
+	if !ok {
+		entry, _ = symbolCache.LoadOrStore(name, loadSystemSymbol(name))
+	}
+	img := entry.(*symbolImage)
+	if img.bitmap == nil {
+		return nil
+	}
+	return img
+}
+
+func symbolImageIcon(c *ui.Context, image *symbolImage, size float32, color ui.Color) ui.Element {
+	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		if color.A == 0 {
 			return
 		}
 		// Contain the native image in the icon box without distorting it.

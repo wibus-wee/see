@@ -25,6 +25,9 @@ var writeBackupFile = atomicfile.WriteFilePerm
 
 // Config is what the app remembers between runs.
 type Config struct {
+	ProductIconTheme string `json:"productIconTheme,omitempty"` // "see" (default) or "xcode"
+	FileIconTheme    string `json:"fileIconTheme,omitempty"`    // "pierre" (default) or "xcode"
+
 	HideInlineDiagnostics bool `json:"hideInlineDiagnostics,omitempty"`
 
 	HideWhitespaceChanges bool `json:"hideWhitespaceChanges,omitempty"`
@@ -416,6 +419,10 @@ func validate(key string, v reflect.Value) string {
 	switch key {
 	case "appearance":
 		return in("light", "dark")
+	case "productIconTheme":
+		return in("see", "xcode")
+	case "fileIconTheme":
+		return in("pierre", "xcode")
 	case "inspectorTab":
 		return in("quickhelp", "file", "history", "navigator")
 	case "terminalCursor":

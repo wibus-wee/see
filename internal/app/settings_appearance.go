@@ -1,10 +1,50 @@
 package app
 
 import (
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"see/internal/config"
 	"see/internal/theme"
+	"see/locales"
 )
+
+func applyIconThemes(cfg *config.Config) {
+	icons.SystemSymbols = cfg.ProductIconTheme == "xcode"
+	xcodeFileIcons = cfg.FileIconTheme == "xcode"
+}
+
+func refreshIconThemes(cfg *config.Config) {
+	applyIconThemes(cfg)
+	for _, w := range mygo.Windows() {
+		w.Invalidate()
+	}
+}
+
+func (a *App) iconThemeSettings(c *ui.Context) {
+	text := func(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
+	row := func(label, detail string, selected *string, defaultValue, defaultLabel string) func() {
+		return func() {
+			labeled(c, label, detail)
+			ui.Row(c).Gap(10).Label(label).FocusGroup(ui.Horizontal).Children(func() {
+				if *selected == "" {
+					defaultValue = ""
+				}
+				changed := func() {
+					a.saveConfig()
+					refreshIconThemes(a.cfg)
+				}
+				ui.Radio(c.Key(defaultLabel), selected, defaultValue, defaultLabel).OnChange(changed)
+				ui.Radio(c.Key("xcode"), selected, "xcode", "Xcode").OnChange(changed)
+			})
+		}
+	}
+	card(c,
+		row(text("productIconTheme"), text("productIconThemeHint"), &a.cfg.ProductIconTheme, "see", "See"),
+		row(text("fileIconTheme"), text("fileIconThemeHint"), &a.cfg.FileIconTheme, "pierre", "Pierre"),
+	)
+}
 
 func appearanceThumbnail(c *ui.Context, value string, selected bool) {
 	left, right := &theme.Light, &theme.Dark

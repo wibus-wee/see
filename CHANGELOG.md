@@ -2,6 +2,12 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## Unreleased
+
+### Added
+
+- Choose product and file icon themes independently in Settings → General. Xcode uses SF Symbols on macOS; See product icons and Pierre file icons remain the defaults. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
 ## 0.3.18
 
 ### Added
