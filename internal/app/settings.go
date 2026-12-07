@@ -38,7 +38,7 @@ type settingsPane struct {
 
 func (p settingsPane) badge(c *ui.Context, size float32) {
 	if p.icon == nil {
-		ui.Image(c, appIcon).Size(size, size).Shrink(0)
+		ui.Image(c, appIcon()).Size(size, size).Shrink(0)
 		return
 	}
 	iconTile(c, p.icon, p.tile, size)
@@ -553,7 +553,7 @@ func (a *App) versionLabel() string {
 
 func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 	s := &a.settings
-	title := "See"
+	title := appName()
 	var pane settingsPane
 	for _, p := range a.visibleSettings("") {
 		if p.id == s.sectionPane() {
@@ -1247,7 +1247,7 @@ func (a *App) notificationsPane(c *ui.Context) {
 		func() {
 			settingHint(c, locales.MsgTestNotification(), locales.MsgSendATestNotification())
 			if ui.Button(c, locales.MsgTest()).Clicked() {
-				n := mygo.NewNotification(mygo.NotificationOptions{Title: "See", Body: "Test notification", Silent: !a.cfg.NotifySound})
+				n := mygo.NewNotification(mygo.NotificationOptions{Title: appName(), Body: "Test notification", Silent: !a.cfg.NotifySound})
 				go func() { _ = n.Show() }()
 			}
 		},
@@ -1724,8 +1724,8 @@ func (a *App) advancedPane(c *ui.Context) {
 
 func (a *App) aboutPane(c *ui.Context) {
 	ui.Column(c).FillWidth().Padding(24, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Image(c, appIcon).Size(96, 96)
-		ui.Text(c, "See").FontSize(20).Bold()
+		ui.Image(c, appIcon()).Size(96, 96)
+		ui.Text(c, appName()).FontSize(20).Bold()
 		ui.Text(c, a.versionLabel()).TextColor(theme.Of(c).Muted)
 		ui.Text(c, locales.MsgFastFocusedReadingOfSourceCodeDrawnNatively()).FontSize(12).TextColor(theme.Of(c).Muted)
 	})

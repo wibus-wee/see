@@ -928,7 +928,7 @@ func (a *App) closeWorkspace() {
 	releaseStandalonePaths(a)
 	a.standaloneSessionDocs = make(map[string]struct{})
 	a.discardedSessionDocs = make(map[string]struct{})
-	a.host.SetTitle("See")
+	a.host.SetTitle(appName())
 }
 
 // saveConfigSoon saves the settings once they stop changing for a

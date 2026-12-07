@@ -14,15 +14,12 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"see/internal/assets"
 	"see/internal/proc"
 	"see/internal/workspace"
 )
 
 // The welcome window, after Xcode's: the app's icon, name and actions on
 // the left, the folders opened lately on the right.
-
-var appIcon = assets.Icon
 
 // welcomeClone is the Clone Repository dialog of the welcome window: the
 // address and the folder to clone into, and while git runs its error.
@@ -78,8 +75,8 @@ func (a *App) welcomeIntro(c *ui.Context) {
 		// actions and the note outgrow the window.
 		ui.Scroll(c).Grow(1).Shrink(1).FillWidth().Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Image(c, appIcon).Size(96, 96)
-				ui.Text(c, "See").FontSize(28).Bold().TextColor(colors(c).Text).TextAlign(ui.Center)
+				ui.Image(c, appIcon()).Size(96, 96)
+				ui.Text(c, appName()).FontSize(28).Bold().TextColor(colors(c).Text).TextAlign(ui.Center)
 				if a.version != "" {
 					ui.Text(c, locales.MsgVersion()+a.version).FontSize(13).TextColor(colors(c).Muted)
 				}

@@ -46,7 +46,8 @@ func Main() {
 		}
 		return
 	}
-	mygo.App.SetName("See")
+	name := appName()
+	mygo.App.SetName(name)
 	// One See at a time, as Xcode: `see` and a second launch hand their
 	// folder to the app that runs, which opens it (OnSecondInstance).
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -145,7 +146,7 @@ func Main() {
 		a.wakaTime.configure(cfg.WakaTimeKey())
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Page:      mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
-			Title:     "See",
+			Title:     name,
 			Width:     config.DefaultWindowWidth,
 			Height:    config.DefaultWindowHeight,
 			MinWidth:  480,
@@ -272,7 +273,7 @@ func Main() {
 			var childWin *mygo.Window
 			childWin = mygo.NewWindow(mygo.WindowOptions{
 				Page:  mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
-				Title: "See", Width: width, Height: height, MinWidth: 480, MinHeight: 320,
+				Title: name, Width: width, Height: height, MinWidth: 480, MinHeight: 320,
 				TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: toolbarHeight,
 				TrafficLightPosition: &mygo.Point{X: 20, Y: (toolbarHeight - trafficLightSize) / 2},
 				Vibrancy:             mygo.VibrancySidebar, Content: ui.View(child.view),
@@ -701,7 +702,7 @@ func appearanceMenu(a *App) []*mygo.MenuItem {
 
 // appMenu is the app's menu, with Settings… as macOS apps have it.
 func appMenu(a *App) *mygo.MenuItem {
-	return &mygo.MenuItem{Label: "See", Submenu: []*mygo.MenuItem{
+	return &mygo.MenuItem{Label: appName(), Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout},
 		updater.MenuItem(),
 		mygo.Separator(),

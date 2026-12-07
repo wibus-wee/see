@@ -49,6 +49,9 @@ def prepare():
     sha, subject = commit()
     path = ROOT / "mygo.json"
     data = json.loads(path.read_text(encoding="utf-8"))
+    data["name"] = "See Canary"
+    data["identifier"] = "io.github.wibus-wee.see.canary"
+    data["icon"] = "resources/icon-canary.png"
     data["version"] = ver
     updates = data.setdefault("updates", {})
     updates.pop("github", None)
@@ -115,7 +118,7 @@ def body(artifacts):
         f"## {ver}",
         "",
         f"- Built from [`{short}`](https://github.com/{repo()}/commit/{sha}): {subject}",
-        "- Unstable development build; use the latest stable release for normal use.",
+        "- Installs alongside stable See as `See Canary`; it is an unstable development build, so use stable for normal use.",
         "",
     ]
     return "\n".join(lines)
