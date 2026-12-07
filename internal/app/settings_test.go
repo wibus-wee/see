@@ -1,11 +1,122 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/config"
+	"see/locales"
 )
+
+func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	h.a.cfg = config.Load(path)
+	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
+	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	applyIconThemesForPlatform(h.a.cfg, "darwin")
+	if icons.SystemSymbols || xcodeFileIcons {
+		t.Fatal("missing preferences should use See product icons and Pierre file icons")
+	}
+	tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, "darwin") }, 600, 250)
+	checkPreview := func(label string, selected bool) {
+		t.Helper()
+		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
+			t.Errorf("%s preview: found %v, selected %v, want selected %v", label, ok, preview.Checked, selected)
+		}
+	}
+	checkPreview("See", true)
+	checkPreview("Pierre", true)
+	if err := tt.Click("Xcode"); err != nil {
+		t.Fatal(err)
+	}
+	if !icons.SystemSymbols || xcodeFileIcons {
+		t.Fatal("switching the product theme did not apply independently")
+	}
+	checkPreview("See", false)
+	checkPreview("Pierre", true)
+	xcode, foundXcode := tt.Find("Xcode")
+	pierre, foundPierre := tt.Find("Pierre")
+	if !foundXcode || !foundPierre {
+		t.Fatal("the icon theme choices are not visible")
+	}
+	tt.ClickAt(xcode.X+xcode.W/2, pierre.Y+pierre.H/2)
+	if !icons.SystemSymbols || !xcodeFileIcons {
+		t.Fatal("switching the file theme did not apply")
+	}
+	checkPreview("Pierre", false)
+	if err := tt.Click("See"); err != nil {
+		t.Fatal(err)
+	}
+	if icons.SystemSymbols || !xcodeFileIcons {
+		t.Fatal("switching back to See changed the file theme")
+	}
+	checkPreview("See", true)
+	cfg := config.Load(path)
+	if cfg.ProductIconTheme != "see" || cfg.FileIconTheme != "xcode" {
+		t.Fatalf("reloaded icon themes = %q and %q, want see and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)
+	}
+}
+
+func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	const stored = `{"productIconTheme":"xcode","fileIconTheme":"xcode"}`
+	if err := os.WriteFile(path, []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.a.cfg = config.Load(path)
+	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
+	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	for _, platform := range []string{"darwin", "linux", "windows"} {
+		t.Run(platform, func(t *testing.T) {
+			wantThemes := platform == "darwin"
+			icons.SystemSymbols, xcodeFileIcons = true, true
+			applyIconThemesForPlatform(h.a.cfg, platform)
+			if icons.SystemSymbols != wantThemes || xcodeFileIcons != wantThemes {
+				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", icons.SystemSymbols, xcodeFileIcons, wantThemes)
+			}
+			tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, platform) }, 600, 250)
+			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
+				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint"), "Xcode"} {
+					if _, found := tt.Find(label); found != wantThemes {
+						t.Errorf("found %q = %v, want %v", label, found, wantThemes)
+					}
+				}
+			}
+			if _, found := tt.Find(locales.Dark()); !found {
+				t.Error("color appearance controls should remain visible")
+			}
+			if h.a.cfg.ProductIconTheme != "xcode" || h.a.cfg.FileIconTheme != "xcode" {
+				t.Fatal("applying unavailable themes changed the in-memory config")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != stored {
+				t.Fatalf("config was not preserved: read error=%v, contents=%q", err, data)
+			}
+		})
+	}
+}
+
+func TestSourceControlAutoFetchSwitchPersistsBothChoices(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	h.a.cfg = config.Load(path)
+	tt := ui.NewTester(h.a.sourceControlPane, 600, 250)
+	for _, want := range []bool{false, true} {
+		toggle, ok := tt.AccessByRole(ui.RoleSwitch, locales.AutoFetchGitRepositories())
+		if !ok || toggle.Bounds.W <= 0 || toggle.Bounds.H <= 0 {
+			t.Fatal("the Git auto-fetch switch is not visible")
+		}
+		b := toggle.Bounds
+		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		if got := config.Load(path).GitAutoFetchEnabled(); got != want {
+			t.Fatalf("reloaded Git auto-fetch = %v, want %v", got, want)
+		}
+	}
+}
 
 func TestVibrancySettingChangedAppliesAndPersists(t *testing.T) {
 	h := newHarness(t, t.TempDir())

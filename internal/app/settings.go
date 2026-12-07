@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,13 +54,21 @@ type settingsSection struct {
 func settingsSections() []settingsSection {
 	return []settingsSection{
 		{locales.SettingsApplication, []settingsPane{
-			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), "appearance light dark system theme reopen launch recent folders shell command install uninstall path cli"},
+			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), strings.Join([]string{
+				locales.Language(), locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgHiddenNames(),
+				"reopen launch recent folders shell command install uninstall path cli",
+			}, " ")},
+			{"appearance", locales.Appearance, icons.SplitH, ui.RGB(0x68, 0x56, 0xc8), strings.Join(appearanceSearchTerms(runtime.GOOS), " ")},
 			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
 			{"shortcuts", locales.Shortcuts, icons.Command, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
 		}},
 		{locales.SettingsWorkspace, []settingsPane{
 			{"editor", locales.Editor, icons.Lines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
-			{"intelligence", locales.CodeIntelligence, icons.Sparkle, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+			{"intelligence", locales.CodeIntelligence, icons.Braces, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+			{"source-control", sourceControlSettingsTitle, icons.Git, ui.RGB(0xe9, 0x65, 0x3c), strings.Join([]string{
+				locales.MsgGitStatusInTheNavigator(), locales.AutoDiscoverGitRepositories(), locales.AutoFetchGitRepositories(),
+				locales.MsgShowUnchangedDiffLines(), locales.MsgDiffLayout(), "git status repositories auto fetch diff unchanged lines",
+			}, " ")},
 			{"search", locales.Search, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
 			{"terminal", locales.Terminal, icons.Terminal, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
 		}},
@@ -594,8 +603,12 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 				a.wakaTimePane(c)
 			case "general":
 				a.generalPane(c)
+			case "appearance":
+				a.appearancePane(c)
 			case "editor":
 				a.editorPane(c)
+			case "source-control":
+				a.sourceControlPane(c)
 			case "terminal":
 				a.terminalPane(c)
 			case "notifications":
@@ -732,32 +745,6 @@ func (a *App) wakaTimePane(c *ui.Context) {
 
 func (a *App) generalPane(c *ui.Context) {
 	s := &a.settings
-	switch a.cfg.Appearance {
-	case "light":
-		s.appearance = 1
-	case "dark":
-		s.appearance = 2
-	default:
-		s.appearance = 0
-	}
-	card(c, func() {
-		labeled(c, locales.Appearance(), locales.MsgFollowsTheSystemOrStaysLightOrDark())
-		ui.Row(c).Gap(6).Label(locales.Appearance()).Children(func() {
-			for i, choice := range []struct{ value, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
-				ui.RadioBase(c.Key(choice.value), &s.appearance, i).Label(choice.label).OnClick(func() {
-					if a.cfg.Appearance != choice.value {
-						a.chooseAppearance(choice.value)
-						a.post.Post(func() {})
-					}
-				}).Children(func() {
-					ui.Column(c).Gap(3).AlignItems(ui.Center).Children(func() {
-						appearanceThumbnail(c, choice.value, s.appearance == i)
-						ui.Text(c, choice.label).FontSize(11)
-					})
-				})
-			}
-		})
-	})
 	card(c,
 		func() {
 			if !s.languageChoiceSet {
@@ -789,49 +776,9 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
-			if ui.Switch(c, &a.cfg.GitStatus).Label(locales.MsgGitStatus()).Changed() {
-				a.settingsChanged()
-			}
-		},
-		func() {
-			settingHint(c, locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
-			if ui.Switch(c, &a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
-				a.gitAutoDiscoverSettingChanged()
-			}
-		},
-		func() {
-			settingHint(c, locales.AutoFetchGitRepositories(), locales.AutoFetchGitRepositoriesDescription())
-			enabled := a.cfg.GitAutoFetchEnabled()
-			ui.Switch(c, &enabled).Label(locales.AutoFetchGitRepositories()).OnClick(func() { a.cfg.SetGitAutoFetch(!enabled); a.settingsChanged() })
-		},
-
-		func() {
 			labeled(c, locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())
 			if ui.TextInput(c, &a.cfg.HiddenNames).Label(locales.MsgHiddenNames()).Placeholder(".DS_Store").Width(200).Changed() {
 				a.filter.forQuery = ""
-				a.settingsChanged()
-			}
-		},
-		func() {
-			labeled(c, locales.MsgShowUnchangedDiffLines(), locales.MsgShowUnchangedDiffLinesDescription())
-			if ui.Switch(c, &a.cfg.DiffShowUnchanged).Label(locales.MsgShowUnchangedDiffLines()).Changed() {
-				a.applyEditorPrefsAcrossWindows()
-				a.settingsChanged()
-			}
-		},
-		func() {
-			labeled(c, locales.MsgDiffLayout(), locales.MsgShowDiffsInlineOrSideBySide())
-			layout := 0
-			if a.cfg.DiffLayout == "unified" || (a.cfg.DiffLayout == "" && a.cfg.DiffUnified) {
-				layout = 1
-			} else if a.cfg.DiffLayout == "split" {
-				layout = 2
-			}
-			if ui.Segmented(c, &layout, locales.MsgAuto(), locales.MsgUnified(), locales.MsgSplit()).Label(locales.MsgDiffLayout()).Changed() {
-				a.cfg.DiffLayout = []string{"auto", "unified", "split"}[layout]
-				a.cfg.DiffUnified = a.cfg.DiffLayout == "unified"
-				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
@@ -873,6 +820,59 @@ func (a *App) generalPane(c *ui.Context) {
 			auto := updater.AutomaticChecks()
 			if ui.Switch(c, &auto).Label(locales.MsgAutomaticChecks()).Changed() {
 				updater.SetAutomaticChecks(auto)
+				a.settingsChanged()
+			}
+		},
+	)
+}
+
+func sourceControlSettingsTitle() string {
+	return locales.Catalog.Format(i18n.Locale(), "settingsSourceControl", nil)
+}
+
+func (a *App) sourceControlPane(c *ui.Context) {
+	card(c,
+		func() {
+			settingHint(c, locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
+			if ui.Switch(c, &a.cfg.GitStatus).Label(locales.MsgGitStatus()).Changed() {
+				a.settingsChanged()
+			}
+		},
+		func() {
+			settingHint(c, locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
+			if ui.Switch(c, &a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
+				a.gitAutoDiscoverSettingChanged()
+			}
+		},
+		func() {
+			settingHint(c, locales.AutoFetchGitRepositories(), locales.AutoFetchGitRepositoriesDescription())
+			enabled := a.cfg.GitAutoFetchEnabled()
+			ui.Switch(c, &enabled).Label(locales.AutoFetchGitRepositories()).OnClick(func() {
+				a.cfg.SetGitAutoFetch(!a.cfg.GitAutoFetchEnabled())
+				a.settingsChanged()
+			})
+		},
+	)
+	card(c,
+		func() {
+			labeled(c, locales.MsgDiffLayout(), locales.MsgShowDiffsInlineOrSideBySide())
+			layout := 0
+			if a.cfg.DiffLayout == "unified" || (a.cfg.DiffLayout == "" && a.cfg.DiffUnified) {
+				layout = 1
+			} else if a.cfg.DiffLayout == "split" {
+				layout = 2
+			}
+			if ui.Segmented(c, &layout, locales.MsgAuto(), locales.MsgUnified(), locales.MsgSplit()).Label(locales.MsgDiffLayout()).Changed() {
+				a.cfg.DiffLayout = []string{"auto", "unified", "split"}[layout]
+				a.cfg.DiffUnified = a.cfg.DiffLayout == "unified"
+				a.applyEditorPrefsAll()
+				a.settingsChanged()
+			}
+		},
+		func() {
+			labeled(c, locales.MsgShowUnchangedDiffLines(), locales.MsgShowUnchangedDiffLinesDescription())
+			if ui.Switch(c, &a.cfg.DiffShowUnchanged).Label(locales.MsgShowUnchangedDiffLines()).Changed() {
+				a.applyEditorPrefsAcrossWindows()
 				a.settingsChanged()
 			}
 		},
@@ -1715,6 +1715,7 @@ func (a *App) advancedPane(c *ui.Context) {
 				def.SavedFindQueries = a.cfg.SavedFindQueries
 				*a.cfg = *def
 				a.settings.betaDrafts = nil
+				refreshIconThemes(a.cfg, runtime.GOOS)
 				a.applyEditorPrefsAcrossWindows()
 				a.vibrancySettingChanged()
 			}

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"embed"
+	"image/png"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -48,6 +50,7 @@ func (t *iconTheme) fileIconOf(name string) string {
 // fileIcons are the theme's icons parsed, by name and appearance; only
 // the UI thread reads and writes it.
 var fileIcons = map[string]*ui.SVG{}
+var xcodeFileIcons bool
 
 // fileIconSVG is an icon of the theme, for the dark appearance or the
 // light one.
@@ -73,7 +76,56 @@ func fileIconSVG(icon string, dark bool) *ui.SVG {
 
 // fileIcon draws a file's icon by its name.
 func fileIcon(c *ui.Context, name string, size float32) {
-	ui.Image(c, fileIconSVG(fileIconTheme.fileIconOf(name), c.Theme().Dark)).Size(size, size).Shrink(0)
+	fileGlyph(c, fileIconTheme.fileIconOf(name), size, colors(c).Muted, xcodeFileIcons)
+}
+
+func folderGlyph(c *ui.Context, open bool, size float32) {
+	icon := fileIconTheme.folder
+	if open {
+		icon = fileIconTheme.folderOpen
+	}
+	fileGlyph(c, icon, size, colors(c).Folder, xcodeFileIcons)
+}
+
+func fileGlyph(c *ui.Context, icon string, size float32, tint ui.Color, native bool) {
+	if native {
+		if img := systemSymbol(fileSymbolName(icon)); img != nil {
+			symbolImageIcon(c, img, size, tint)
+			return
+		}
+	}
+	ui.Image(c, fileIconSVG(icon, c.Theme().Dark)).Size(size, size).Shrink(0)
+}
+
+func fileSymbolName(icon string) string {
+	switch icon {
+	case fileIconTheme.folder:
+		return "folder"
+	case fileIconTheme.folderOpen:
+		return "folder.fill"
+	case fileIconTheme.symlink:
+		return "doc.badge.arrow.up"
+	case "image-duo", "svg-2":
+		return "photo"
+	case "file-zip-duo":
+		return "doc.zipper"
+	case "file-table-duo":
+		return "tablecells"
+	case "font":
+		return "textformat"
+	case "file-text-duo", "lang-markdown", "claude":
+		return "doc.text"
+	case "bash-duo":
+		return "terminal"
+	case "braces", "yml", "docker", "git", "vscode":
+		return "gearshape"
+	case "npm", "bun-duo":
+		return "shippingbox"
+	case fileIconTheme.file:
+		return "doc"
+	default:
+		return "chevron.left.forwardslash.chevron.right"
+	}
 }
 
 // languageIconName is the file icon the language menu shows by a
@@ -98,10 +150,16 @@ func languageIconName(lang *editor.Language) string {
 // mygo.NewMenuIconSVG rasterizes, so each is made once, not as menus
 // build.
 var menuIcons = map[string]*mygo.MenuIcon{}
+var symbolMenuIcons = map[string]*mygo.MenuIcon{}
 
 // fileMenuIcon is a menu icon of the theme's icon, in its own colors,
 // for the dark appearance or the light one.
 func fileMenuIcon(icon string, dark bool) ui.MenuIcon {
+	if xcodeFileIcons {
+		if i := fileSymbolMenuIcon(fileSymbolName(icon)); i != nil {
+			return i
+		}
+	}
 	key := icon
 	if !dark {
 		key += "_light"
@@ -115,4 +173,19 @@ func fileMenuIcon(icon string, dark bool) ui.MenuIcon {
 	}
 	menuIcons[key] = i
 	return i
+}
+
+func fileSymbolMenuIcon(name string) *mygo.MenuIcon {
+	if i, ok := symbolMenuIcons[name]; ok {
+		return i
+	}
+	var icon *mygo.MenuIcon
+	if mask := systemSymbolMask(name); mask != nil {
+		var buf bytes.Buffer
+		if png.Encode(&buf, mask) == nil {
+			icon, _ = mygo.NewMenuIcon(buf.Bytes(), true)
+		}
+	}
+	symbolMenuIcons[name] = icon
+	return icon
 }

@@ -38,15 +38,26 @@ func symbolRuntime() uintptr {
 // AppKit supplies symbols on the user's machine. The cached white alpha mask
 // is tinted by MyGo at paint time; no Apple artwork is shipped with See.
 func loadSystemSymbol(name string) *symbolImage {
-	result := &symbolImage{}
+	mask := systemSymbolMask(name)
+	if mask == nil {
+		return &symbolImage{}
+	}
+	return &symbolImage{
+		bitmap: ui.NewBitmap(mask),
+		width:  float32(mask.Bounds().Dx()),
+		height: float32(mask.Bounds().Dy()),
+	}
+}
+
+func systemSymbolMask(name string) *image.NRGBA {
 	if name == "" {
-		return result
+		return nil
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	msg := symbolRuntime()
 	if msg == 0 {
-		return result
+		return nil
 	}
 	call := func(obj uintptr, selector string, args ...uintptr) uintptr {
 		a := []uintptr{obj, uintptr(objc.RegisterName(selector))}
@@ -61,42 +72,42 @@ func loadSystemSymbol(name string) *symbolImage {
 	runtime.KeepAlive(nameBytes)
 	imageClass := uintptr(objc.GetClass("NSImage"))
 	if call(imageClass, "respondsToSelector:", uintptr(objc.RegisterName("imageWithSystemSymbolName:accessibilityDescription:"))) == 0 {
-		return result
+		return nil
 	}
 	img := call(imageClass, "imageWithSystemSymbolName:accessibilityDescription:", str, 0)
 	if img == 0 {
-		return result
+		return nil
 	}
 	var config func(uintptr, objc.SEL, float64, float64) uintptr
 	purego.RegisterFunc(&config, msg)
 	configClass := uintptr(objc.GetClass("NSImageSymbolConfiguration"))
 	if configClass == 0 {
-		return result
+		return nil
 	}
 	cfg := config(configClass, objc.RegisterName("configurationWithPointSize:weight:"), 64, 0)
 	if cfg != 0 {
 		img = call(img, "imageWithSymbolConfiguration:", cfg)
 	}
 	if img == 0 {
-		return result
+		return nil
 	}
 	data := call(img, "TIFFRepresentation")
 	if data == 0 {
-		return result
+		return nil
 	}
 	n := call(data, "length")
 	ptr := call(data, "bytes")
 	if n == 0 || ptr == 0 {
-		return result
+		return nil
 	}
 	encoded := append([]byte(nil), unsafe.Slice(*(**byte)(unsafe.Pointer(&ptr)), int(n))...)
 	src, _, err := image.Decode(bytes.NewReader(encoded))
 	if err != nil {
-		return result
+		return nil
 	}
 	bounds := src.Bounds()
 	if bounds.Empty() {
-		return result
+		return nil
 	}
 	mask := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 	for y := 0; y < bounds.Dy(); y++ {
@@ -105,7 +116,5 @@ func loadSystemSymbol(name string) *symbolImage {
 			mask.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: uint8(a >> 8)})
 		}
 	}
-	result.bitmap = ui.NewBitmap(mask)
-	result.width, result.height = float32(bounds.Dx()), float32(bounds.Dy())
-	return result
+	return mask
 }
