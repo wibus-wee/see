@@ -240,7 +240,7 @@ func (a *App) projectNavigatorContent(c *ui.Context) {
 // and muted, with what the filter matches at its side, and the actions on
 // the tree at its end.
 const (
-	workspaceTreeFontSize  float32 = 13
+	workspaceTreeFontSize  float32 = 12
 	workspaceTreeRowHeight float32 = 26
 )
 
@@ -506,9 +506,7 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		name = filepath.Base(p)
 	}
 	dim := a.gitIgnores(p)
-	// Extend the hit area to the sidebar's edge as AppKit's rows, keeping
-	// the disclosure arrow as a separate target.
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6).MarginEnd(-(6 + sidebarInset)).Padding(3, 0)
+	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6).Padding(3, 0)
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
 			treeIcon(c, name, e.Dir, a.tree.Open.Has(p), 16)
@@ -538,7 +536,7 @@ func (a *App) treeItem(c *ui.Context, p string) {
 			}
 			if status != 0 || hidden != 0 {
 				ui.Box(c).Grow(1)
-				ui.Row(c).Padding(0, 12+sidebarInset+6, 0, 0).Shrink(0).Children(func() {
+				ui.Row(c).PaddingEnd(6).Shrink(0).Children(func() {
 					switch {
 					case e.Dir:
 						ui.Box(c).Size(5, 5).Radius(3).Background(a.gitStatusColor(status))
