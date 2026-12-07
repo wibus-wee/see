@@ -416,6 +416,8 @@
   "outlineUpdating": "Updating…",
   "outlineLoading": "Loading symbols…",
   "outlineEmpty": "No symbols in this file",
+  "jumpFolderEmpty": "No entries",
+  "jumpFolderError": "Could not read this folder",
   "outlineOpenText": "Open a text file to see its outline.",
   "noMatchingSymbols": "No matching symbols",
   "outlineLine": "line {line}",
