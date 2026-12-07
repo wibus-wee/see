@@ -435,10 +435,14 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 							anchor.Background(colors(c).Pill)
 						}
 					}
+					wasOpen := *open
 					anchor.PopoverMenuButton(func(m *ui.Menu) {
 						a.jumpSegmentMenu(m, g, s, p, true)
 					}, ui.PopoverMenuButtonOptions{Open: open, Panel: jumpBarMenuPanel})
 					menuOpen = menuOpen || *open
+					if hasFile && (anchor.Clicked() || !wasOpen && *open) && g.pendingPreview != nil {
+						a.userActivateIn(g, tab)
+					}
 				}
 				if s.id.kind == jumpFile {
 					if d := a.docs[p]; !a.showsTabBar(g) && d != nil {

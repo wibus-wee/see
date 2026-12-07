@@ -556,14 +556,14 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.tt.SetSize(420, harnessHeight)
+	h.tt.SetSize(315, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	h.tt.Frame()
 
 	r, ok := h.tt.Find(current)
-	if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > 420 {
+	if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > 315 {
 		t.Fatalf("current symbol is not reachable within the narrow editor: bounds=%+v found=%v", r, ok)
 	}
 
@@ -687,8 +687,9 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	h, current, _, fileName := newSplitJumpBarHarness(t)
 
-	h.tt.SetSize(1800, harnessHeight)
+	h.tt.SetSize(2800, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
+	h.tt.Frame()
 	h.tt.Frame()
 	fullBounds, ok := h.tt.Find(current)
 	if !ok {

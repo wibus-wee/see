@@ -176,7 +176,12 @@ func (a *App) groupView(c *ui.Context, g *group) {
 				}
 				ui.Box(c).Grow(1)
 				if pending := g.pendingPreview; pending != nil && pending.doc.loadingVisible {
-					ui.Spinner(c).FontSize(10).Tooltip(locales.MsgLoading2() + pending.doc.name + "…")
+					loading := locales.MsgLoading2() + pending.doc.name + "…"
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+						ui.Spinner(c).FontSize(10)
+						ui.Text(c, loading).FontSize(11).TextColor(colors(c).Muted).
+							SingleLine().Ellipsis("…").MaxWidth(120).Shrink(1).MinWidth(0).Tooltip(loading)
+					})
 				}
 				if d != nil && d.buf != nil {
 					a.documentLanguageMenu(c, d)
