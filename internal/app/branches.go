@@ -445,30 +445,28 @@ func (a *App) branchPickerPanel(c *ui.Context) {
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		backdrop.OnClick(a.closeBranchPicker)
-		left, top, width, height := max(p.at.X-8, 8), p.at.Y+p.at.H+6, float32(360), float32(440)
-		bottom, opensAbove, stack := float32(0), false, false
+		w, h := c.Size()
+		var bounds ui.Rect
+		opensAbove := false
 		if p.compare {
-			w, h := c.Size()
-			bounds := compareBranchPickerBounds(p.at, w, h)
-			left, top, width, height = bounds.X, bounds.Y, bounds.W, bounds.H
+			bounds = compareBranchPickerBounds(p.at, w, h)
 			opensAbove = bounds.Y < p.at.Y
-			if opensAbove {
-				margin := min(float32(8), max(0, min(w, h)/2))
-				panelBottom := max(margin, min(p.at.Y-6, h-margin))
-				bottom = h - panelBottom
-			}
 		} else {
-			w, h := c.Size()
-			bounds, above, vertical := branchPickerBounds(p.at, w, h)
-			left, top, width, height = bounds.X, bounds.Y, bounds.W, bounds.H
-			opensAbove, stack = above, vertical
-			if opensAbove {
-				bottom = h - bounds.Y - bounds.H
-			}
+			bounds, opensAbove = branchPickerBounds(p.at, w, h)
 		}
-		panel := ui.Column(c).Absolute().Left(left).Width(width)
-		panel.MaxHeight(height)
-		if p.compare && opensAbove {
+		left, top, width, height := bounds.X, bounds.Y, bounds.W, bounds.H
+		bottom := float32(0)
+		if opensAbove {
+			margin := min(float32(8), max(0, min(w, h)/2))
+			panelBottom := max(margin, min(p.at.Y-6, h-margin))
+			bottom = h - panelBottom
+		}
+		near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.18)
+		if c.Theme().Dark {
+			near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.44)
+		}
+		panel := ui.Column(c).Absolute().Left(left).Width(width).MaxHeight(height)
+		if opensAbove {
 			panel.Bottom(bottom)
 		} else {
 			panel.Top(top)
@@ -477,7 +475,7 @@ func (a *App) branchPickerPanel(c *ui.Context) {
 		if !p.compare {
 			panel.Role(ui.RoleGroup).Label(locales.MsgBranches())
 		}
-		panel.Shadow(0, 12, 36, 0, ui.RGBA(0, 0, 0, 0.35))
+		panel.Shadow(0, 1, 3, 0, near).Shadow(0, 12, 32, 0, far)
 		panel.OnClick(func() {})
 		panel.Children(func() {
 			ui.Row(c).Padding(4, 6).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -512,23 +510,17 @@ func (a *App) branchPickerPanel(c *ui.Context) {
 				}
 			})
 			ui.Box(c).Height(1).FillWidth().Background(colors(c).Separator)
-			if p.compare {
-				a.branchPickerList(c, items, 380).Grow(1).FillWidth()
-			} else if stack {
-				contentHeight := max(0, height-74)
-				listHeight := min(float32(250), contentHeight*0.45)
-				previewHeight := max(0, contentHeight-listHeight-8)
-				a.branchPickerList(c, items, listHeight).MaxHeight(listHeight).FillWidth()
+			unsaved := a.branchPreviewUnsavedFiles()
+			showNotice := !p.compare && (p.previewErr != "" || len(unsaved) > 0)
+			noticeReserve := float32(0)
+			if showNotice {
+				noticeReserve = 92
+			}
+			listMax := min(float32(360), max(80, height-54-noticeReserve))
+			a.branchPickerList(c, items, listMax).MaxHeight(listMax).FillWidth()
+			if showNotice {
 				ui.Box(c).Height(1).FillWidth().Background(colors(c).Separator)
-				a.branchPreviewPane(c).MaxHeight(previewHeight).MinHeight(0).FillWidth()
-			} else {
-				listHeight := min(float32(380), max(0, height-64))
-				previewHeight := max(0, height-64)
-				ui.Row(c).FillWidth().MinHeight(0).Gap(8).AlignItems(ui.Start).Children(func() {
-					a.branchPickerList(c, items, listHeight).Width(280).MaxHeight(listHeight)
-					ui.Box(c).Width(1).AlignSelf(ui.Stretch).Background(colors(c).Separator)
-					a.branchPreviewPane(c).Grow(1).MinWidth(0).MaxHeight(previewHeight).MinHeight(0)
-				})
+				a.branchPickerNotice(c, unsaved)
 			}
 		})
 	})
@@ -575,92 +567,35 @@ func branchPickerListMinHeight(c *ui.Context, items []branchItem, maxHeight floa
 	return height
 }
 
-func (a *App) branchPreviewPane(c *ui.Context) ui.Element {
-	p := &a.git.picker
-	pane := ui.Column(c.Key("branch-preview-pane")).FillWidth().MinWidth(0).MinHeight(0).Padding(8, 10).Gap(8)
-	pane.Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.previewBranch.Name).FontSize(14).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			if p.preview != nil && p.preview.TargetRef != branchRef(p.previewBranch) {
-				destination := strings.TrimPrefix(p.preview.TargetRef, "refs/heads/")
-				localTarget := branchPreviewLocalTarget(destination)
-				ui.Text(c, localTarget).FontSize(10).TextColor(colors(c).Muted).
-					SingleLine().Ellipsis("…").Shrink(0)
-			}
-		})
-		ui.Text(c, branchPreviewText("gitBranchPreviewBasis")).FontSize(10).TextColor(colors(c).Muted).
-			SingleLine().Ellipsis("…")
-		ui.Text(c, branchPreviewText("gitBranchPreviewDirtyWarning")).FontSize(10).TextColor(colors(c).Muted).
-			SingleLine().Ellipsis("…")
-		ui.Box(c).Height(1).FillWidth().Background(colors(c).Separator)
-		ui.Scroll(c.Key("branch-preview-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			switch {
-			case p.previewLoading:
-				ui.Row(c).Padding(8, 2).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, branchPreviewText("gitBranchPreviewLoading")).FontSize(12).TextColor(colors(c).Muted)
-				})
-			case p.previewErr != "":
-				ui.Column(c).Padding(6, 2).Gap(5).Children(func() {
-					ui.Text(c, branchPreviewText("gitBranchPreviewError")).FontSize(12).Bold().TextColor(colors(c).Err)
-					ui.Text(c, p.previewErr).FontSize(11).TextColor(colors(c).Muted)
-				})
-			case p.preview == nil:
-				ui.Text(c, branchPreviewText("gitBranchPreviewPrompt")).FontSize(12).TextColor(colors(c).Muted).Padding(8, 2)
-			default:
-				a.branchPreviewContents(c)
-			}
-		})
-	})
-	return pane
+func (a *App) branchPreviewUnsavedFiles() []branchPreviewFile {
+	var out []branchPreviewFile
+	for _, f := range a.git.picker.previewFiles {
+		if f.unsaved {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
-func (a *App) branchPreviewContents(c *ui.Context) {
+func (a *App) branchPickerNotice(c *ui.Context, unsaved []branchPreviewFile) {
 	p := &a.git.picker
-	ui.Column(c).FillWidth().Gap(10).Padding(2, 0).Children(func() {
-		ui.Column(c).FillWidth().Gap(5).Children(func() {
-			ui.Text(c, branchPreviewText("gitBranchPreviewRecentCommits")).FontSize(11).Bold().TextColor(colors(c).Muted)
-			if len(p.preview.Commits) == 0 {
-				ui.Text(c, branchPreviewText("gitBranchPreviewNoCommits")).FontSize(11).TextColor(colors(c).Muted).Padding(2, 0)
+	ui.Scroll(c.Key("branch-preview-notice")).MaxHeight(84).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().Padding(4, 8).Gap(4).Children(func() {
+			if p.previewErr != "" {
+				ui.Text(c, branchPreviewText("gitBranchPreviewError")).FontSize(11).FontWeight(600).TextColor(colors(c).Err)
+				ui.Text(c, p.previewErr).FontSize(11).TextColor(colors(c).Muted)
+				return
 			}
-			for i, commit := range p.preview.Commits {
-				ui.Column(c.Key(fmt.Sprintf("branch-preview-commit-%d", i))).FillWidth().Gap(2).Children(func() {
-					commitSubject(c, commit.Subject, commitSubjectRow)
-					ui.Row(c).FillWidth().Gap(6).Children(func() {
-						ui.Text(c, commit.Short).FontSize(10).TextColor(colors(c).Muted).Shrink(0)
-						ui.Text(c, commit.Author).FontSize(10).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-						ui.Box(c).Grow(1)
-						if !commit.Date.IsZero() {
-							ui.Text(c, relativeTime(commit.Date, time.Now())).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
-						}
-					})
-				})
-			}
-		})
-		ui.Column(c).FillWidth().Gap(5).Children(func() {
-			ui.Text(c, branchPreviewCount("gitBranchPreviewOpenFiles", len(p.previewFiles))).FontSize(11).Bold().TextColor(colors(c).Muted)
-			if len(p.preview.Changes) == 0 {
-				ui.Text(c, branchPreviewText("gitBranchPreviewNoChanges")).FontSize(11).TextColor(colors(c).Muted).Padding(2, 0)
-			}
-			switch {
-			case p.previewOpenCount == 0:
-				ui.Text(c, branchPreviewText("gitBranchPreviewNoOpenFiles")).FontSize(11).TextColor(colors(c).Muted).Padding(2, 0)
-			case len(p.preview.Changes) > 0 && len(p.previewFiles) == 0:
-				ui.Text(c, branchPreviewText("gitBranchPreviewNoAffectedOpenFiles")).FontSize(11).TextColor(colors(c).Muted).Padding(2, 0)
-			default:
-				for i, file := range p.previewFiles {
-					path := file.Path
-					if file.OldPath != "" {
-						path = file.OldPath + " → " + file.Path
-					}
-					ui.Row(c.Key(fmt.Sprintf("branch-preview-file-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, string(file.Status)).FontSize(10).Bold().TextColor(a.gitStatusColor(file.Status)).Shrink(0)
-						ui.Text(c, path).FontSize(11).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-						if file.unsaved {
-							ui.Text(c, branchPreviewText("gitBranchPreviewUnsaved")).FontSize(9).TextColor(c.Theme().Warning).SingleLine().Shrink(0)
-						}
-					})
+			for i, file := range unsaved {
+				path := file.Path
+				if file.OldPath != "" {
+					path = file.OldPath + " → " + file.Path
 				}
+				ui.Row(c.Key(fmt.Sprintf("branch-preview-unsaved-%d", i))).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, string(file.Status)).FontSize(10).Bold().TextColor(a.gitStatusColor(file.Status)).Shrink(0)
+					ui.Text(c, path).FontSize(11).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Grow(1).Shrink(1)
+					ui.Text(c, branchPreviewText("gitBranchPreviewUnsaved")).FontSize(10).TextColor(c.Theme().Warning).SingleLine().Shrink(0)
+				})
 			}
 		})
 	})
@@ -670,29 +605,15 @@ func branchPreviewText(key string) string {
 	return locales.Catalog.Format(i18n.Locale(), key, nil)
 }
 
-func branchPreviewLocalTarget(name string) string {
-	return locales.Catalog.Format(i18n.Locale(), "gitBranchPreviewLocalTarget", map[string]any{"branch": name})
-}
-
-func branchPreviewCount(key string, count int) string {
-	return fmt.Sprintf(branchPreviewText(key), count)
-}
-
-func branchPickerBounds(at ui.Rect, width, height float32) (ui.Rect, bool, bool) {
+func branchPickerBounds(at ui.Rect, width, height float32) (ui.Rect, bool) {
 	margin := min(float32(8), max(0, min(width, height)/2))
-	availableWidth := max(0, width-2*margin)
-	stack := availableWidth < 660
-	panelWidth := min(float32(700), availableWidth)
-	maxHeight := min(float32(520), max(0, height-2*margin))
-	if stack {
-		panelWidth = min(float32(460), availableWidth)
-		maxHeight = min(float32(620), max(0, height-2*margin))
-	}
+	panelWidth := min(float32(340), max(0, width-2*margin))
+	maxHeight := min(float32(440), max(0, height-2*margin))
 	left := max(margin, min(at.X-8, width-panelWidth-margin))
 	top := at.Y + at.H + 6
 	panelHeight := min(maxHeight, max(0, height-margin-top))
 	above := false
-	if panelHeight < min(maxHeight, 300) {
+	if panelHeight < min(maxHeight, 240) {
 		aboveHeight := max(0, at.Y-margin-6)
 		if aboveHeight > panelHeight {
 			panelHeight = min(maxHeight, aboveHeight)
@@ -701,7 +622,7 @@ func branchPickerBounds(at ui.Rect, width, height float32) (ui.Rect, bool, bool)
 		}
 	}
 	top = max(margin, min(top, height-margin-panelHeight))
-	return ui.Rect{X: left, Y: top, W: panelWidth, H: panelHeight}, above, stack
+	return ui.Rect{X: left, Y: top, W: panelWidth, H: panelHeight}, above
 }
 
 func compareBranchPickerBounds(at ui.Rect, width, height float32) ui.Rect {

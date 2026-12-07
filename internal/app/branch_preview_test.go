@@ -125,8 +125,8 @@ func TestBranchPickerHoverPreviewShowsOpenFileChangesWithoutSwitching(t *testing
 	if _, ok := paths["sub/unaffected.go"]; ok {
 		t.Error("unchanged open file was included")
 	}
-	if !h.tt.HasText(branchPreviewText("gitBranchPreviewBasis")) || !h.tt.HasText(branchPreviewText("gitBranchPreviewDirtyWarning")) || !h.tt.HasText(branchPreviewText("gitBranchPreviewUnsaved")) {
-		t.Fatalf("preview contents do not describe the committed comparison and unsaved document: %v", h.tt.Texts())
+	if !h.tt.HasText(branchPreviewText("gitBranchPreviewUnsaved")) || h.tt.HasText(branchPreviewText("gitBranchPreviewBasis")) || h.tt.HasText(branchPreviewText("gitBranchPreviewDirtyWarning")) {
+		t.Fatalf("picker should show unsaved file notice without boilerplate disclaimers: %v", h.tt.Texts())
 	}
 	if got := git.Head(context.Background(), root); got != head || h.a.git.branch != "main" {
 		t.Fatalf("hover switched branches: branch %q, HEAD %q (want %q)", h.a.git.branch, got, head)
@@ -189,7 +189,7 @@ func TestBranchPickerHoverKeepsRowBoundsStableWhilePreviewLoads(t *testing.T) {
 			if size.anchorY != 0 {
 				p.at.Y = float32(size.anchorY)
 				h.tt.Frame()
-				_, above, _ := branchPickerBounds(p.at, float32(size.width), float32(size.height))
+				_, above := branchPickerBounds(p.at, float32(size.width), float32(size.height))
 				if !above {
 					t.Fatal("picker did not open above its anchor")
 				}
@@ -247,7 +247,7 @@ func TestBranchPickerHoverKeepsRowBoundsStableWhilePreviewLoads(t *testing.T) {
 	}
 }
 
-func TestBranchPickerWideColumnsAlignAtTopAndFavorPreview(t *testing.T) {
+func TestBranchPickerUsesCompactSingleColumnPopover(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.go": "package a\n"}, "feature")
 	h := newHarness(t, root)
 	h.tt = ui.NewTester(h.a.view, 1100, 700)
@@ -262,32 +262,16 @@ func TestBranchPickerWideColumnsAlignAtTopAndFavorPreview(t *testing.T) {
 		t.Fatal(p.previewErr)
 	}
 
+	panel := branchPickerPanelAccess(t, h)
+	if panel.Bounds.W < 300 || panel.Bounds.W > 350 {
+		t.Fatalf("branch picker width = %g, want compact ~340 DIPs", panel.Bounds.W)
+	}
 	branchList, ok := h.tt.AccessByRole(ui.RoleList, "Branches")
 	if !ok {
 		t.Fatal("branch list is not exposed to the UI tester")
 	}
-	var branchHeader ui.AccessInfo
-	var previewTitle ui.AccessInfo
-	for _, access := range h.tt.AccessAll() {
-		if access.Role == ui.RoleText && access.Name == "Branches" && access.Bounds.X >= branchList.Bounds.X && access.Bounds.X < branchList.Bounds.X+branchList.Bounds.W {
-			branchHeader = access
-		}
-		if access.Role == ui.RoleText && access.Name == p.previewBranch.Name && access.Bounds.X >= branchList.Bounds.X+branchList.Bounds.W {
-			previewTitle = access
-		}
-	}
-	if branchHeader.Name == "" {
-		t.Fatalf("visible branch list heading is not shown: %+v", h.tt.AccessAll())
-	}
-	if previewTitle.Name == "" {
-		t.Fatalf("preview title %q is not shown in the preview column: %+v", p.previewBranch.Name, h.tt.AccessAll())
-	}
-	branchHeaderTextY := branchHeader.Bounds.Y + 8
-	if branchHeaderTextY > previewTitle.Bounds.Y+2 || previewTitle.Bounds.Y > branchHeaderTextY+2 {
-		t.Fatalf("branch and preview headers are not top-aligned: branches %+v (text y %g), preview %+v, list %+v", branchHeader.Bounds, branchHeaderTextY, previewTitle.Bounds, branchList.Bounds)
-	}
-	if branchList.Bounds.W < 260 || branchList.Bounds.W > 300 {
-		t.Fatalf("branch list width = %g, want about 280 DIPs", branchList.Bounds.W)
+	if branchList.Bounds.W < panel.Bounds.W-20 {
+		t.Fatalf("branch list width = %g inside panel %g; want single-column fill", branchList.Bounds.W, panel.Bounds.W)
 	}
 }
 
@@ -412,11 +396,8 @@ func TestBranchPickerCapsLongContentInNarrowViewport(t *testing.T) {
 	})
 
 	panel := branchPickerPanelAccess(t, h)
-	maxBounds, _, stacked := branchPickerBounds(p.at, 620, 380)
-	if !stacked {
-		t.Fatal("narrow picker did not stack its columns")
-	}
-	if panel.Bounds.Y < 8 || panel.Bounds.Y+panel.Bounds.H > 372 || panel.Bounds.W > 604 {
+	maxBounds, _ := branchPickerBounds(p.at, 620, 380)
+	if panel.Bounds.Y < 8 || panel.Bounds.Y+panel.Bounds.H > 372 || panel.Bounds.W > 350 {
 		t.Fatalf("narrow popover escaped viewport: panel %+v", panel.Bounds)
 	}
 	if panel.Bounds.H > maxBounds.H+1 {
@@ -426,7 +407,7 @@ func TestBranchPickerCapsLongContentInNarrowViewport(t *testing.T) {
 	if !ok {
 		t.Fatal("branch list is not exposed to the UI tester")
 	}
-	listCap := min(float32(250), max(0, maxBounds.H-74)*0.45)
+	listCap := min(float32(360), max(80, maxBounds.H-54))
 	if list.SetSize < 40 || list.Bounds.H > listCap+2 || list.Bounds.H < listCap-20 {
 		t.Fatalf("long branch list was not capped to its narrow viewport: list %+v, cap %g", list, listCap)
 	}
@@ -573,8 +554,8 @@ func TestBranchPickerPreviewEmptyCompareAndCreateRegressions(t *testing.T) {
 	if h.a.git.picker.previewErr != "" {
 		t.Fatal(h.a.git.picker.previewErr)
 	}
-	if !h.tt.HasText(branchPreviewText("gitBranchPreviewNoChanges")) || !h.tt.HasText(branchPreviewText("gitBranchPreviewNoOpenFiles")) {
-		t.Fatalf("empty preview states are missing: branch %q target %q loading %v preview %+v error %q: %v", h.a.git.picker.previewBranch.Name, h.a.git.picker.previewTarget, h.a.git.picker.previewLoading, h.a.git.picker.preview, h.a.git.picker.previewErr, h.tt.Texts())
+	if h.tt.HasText(branchPreviewText("gitBranchPreviewNoChanges")) || h.tt.HasText(branchPreviewText("gitBranchPreviewNoOpenFiles")) {
+		t.Fatalf("clean branch picker rendered empty-state preview noise: %v", h.tt.Texts())
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
@@ -629,19 +610,18 @@ func TestBranchPickerRejectsBranchPreviewError(t *testing.T) {
 	}
 }
 
-func TestBranchPickerBoundsFitAndStackInNarrowWindows(t *testing.T) {
+func TestBranchPickerBoundsFitInNarrowWindows(t *testing.T) {
 	for _, size := range []struct {
 		width, height float32
-		stack         bool
 	}{
-		{1100, 700, false},
-		{600, 700, true},
-		{320, 200, true},
+		{1100, 700},
+		{600, 700},
+		{320, 200},
 	} {
 		at := ui.Rect{X: size.width - 32, Y: size.height - 40, W: 24, H: 28}
-		bounds, _, stack := branchPickerBounds(at, size.width, size.height)
-		if stack != size.stack || bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > size.width || bounds.Y+bounds.H > size.height {
-			t.Errorf("picker bounds for %gx%g = %+v, stack %v", size.width, size.height, bounds, stack)
+		bounds, _ := branchPickerBounds(at, size.width, size.height)
+		if bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > size.width || bounds.Y+bounds.H > size.height || bounds.W > 340 {
+			t.Errorf("picker bounds for %gx%g = %+v", size.width, size.height, bounds)
 		}
 	}
 }
