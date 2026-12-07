@@ -220,7 +220,10 @@ func (a *App) termPaneCard(c *ui.Context, tab *termTab, p *termPane) {
 	pal := colors(c)
 	focused := tab.active == p && p != nil
 	card := ui.Column(c.Key(p.id)).Fill().MinWidth(0).MinHeight(0).Radius(9).Clip().
-		Background(pal.Sidebar)
+		Background(pal.Sidebar).Border(1, pal.Hairline)
+	if focused {
+		card.Border(1, c.Theme().Accent.Alpha(0.55))
+	}
 	card.Children(func() {
 		h := ui.Row(c).FillWidth().Height(termHeaderH).Shrink(0).Padding(0, 5, 0, 8).Gap(7).AlignItems(ui.Center)
 		if focused {
