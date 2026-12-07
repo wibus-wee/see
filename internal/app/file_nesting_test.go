@@ -157,3 +157,62 @@ func TestNestedStatusMarksHiddenChanges(t *testing.T) {
 		t.Fatalf("nestedStatus without changes = %q, want 0", got)
 	}
 }
+
+// A nest opens as it appears, so a nested file shows in the tree without
+// anyone having to notice a chevron.
+func TestNestingExpandsNewNests(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"index.tsx":      "a\n",
+		"index.test.tsx": "b\n",
+	}))
+	a := h.a
+	if parent := filepath.Join(a.root, "index.tsx"); !a.tree.Open.Has(parent) {
+		t.Fatalf("%s stayed closed with expand on", parent)
+	}
+}
+
+// A nest the user closed stays closed, however often the directory is read
+// again.
+func TestNestingKeepsAClosedNestClosed(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"index.tsx":      "a\n",
+		"index.test.tsx": "b\n",
+	}))
+	a := h.a
+	parent := filepath.Join(a.root, "index.tsx")
+	a.tree.Open.Remove(parent)
+	a.computeNested(a.dirs[a.root], a.root)
+	if a.tree.Open.Has(parent) {
+		t.Fatalf("%s opened again after the user closed it", parent)
+	}
+}
+
+// A project that keeps its nests closed, or a user who turns the setting
+// off, gets the tidy tree.
+func TestNestingLeavesNestsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		cfg  *config.Config
+	}{
+		{"module", ".vscode/settings.json", nil},
+		{"setting", "index.tsx", &config.Config{ConfirmClose: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"index.tsx": "a\n", "index.test.tsx": "b\n"}
+			if tc.name == "module" {
+				files[tc.file] = `{"explorer.fileNesting.expand": false}`
+			}
+			if tc.cfg == nil {
+				tc.cfg = &config.Config{ConfirmClose: true}
+			} else {
+				tc.cfg.SetFileNestingExpand(false)
+			}
+			h := newHarnessWithConfig(t, writeTree(t, files), tc.cfg)
+			a := h.a
+			if parent := filepath.Join(a.root, "index.tsx"); a.tree.Open.Has(parent) {
+				t.Fatalf("%s opened although nests are told to stay closed", parent)
+			}
+		})
+	}
+}

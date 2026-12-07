@@ -104,6 +104,7 @@ type App struct {
 	workspaceChanged    bool
 	workspaceSettings   workspace.Settings
 	folderSettings      map[string]workspace.Settings // a folder's own .vscode settings, where it has any
+	offeredNests        map[string]bool                // nests opening has shown, so a collapse stays closed
 	workspaceRootsEpoch uint64
 	gen                 int // bumped when the workspace changes; late results of an old one are dropped
 	wsCtx               context.Context
@@ -898,6 +899,7 @@ func (a *App) closeWorkspace() {
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
 	a.folderSettings = nil
+	a.offeredNests = nil
 	a.watchCancels = nil
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
@@ -1078,13 +1080,17 @@ func (a *App) computeNested(d *dirState, dir string) {
 		names = append(names, e.Name)
 		byName[e.Name] = e
 	}
+	mode, expand, patterns := a.nestingSettings(dir)
 	d.nested = map[string][]string{}
-	for child, parent := range a.nestedFiles(dir, names) {
+	for child, parent := range a.nestedFiles(names, mode, patterns) {
 		pe, ce := byName[parent], byName[child]
 		if pe.Path == "" || ce.Path == "" {
 			continue
 		}
 		d.nested[pe.Path] = append(d.nested[pe.Path], ce.Path)
+	}
+	if a.nestExpands(expand) {
+		a.openNests(d)
 	}
 }
 
@@ -1092,8 +1098,32 @@ func (a *App) computeNested(d *dirState, dir string) {
 // rules in force. A project's explorer.fileNesting.patterns win over the
 // setting's tier, and an explicit off on either side wins over both: hiding a
 // file the project meant to see is the mistake worth guarding against.
-func (a *App) nestedFiles(dir string, names []string) map[string]string {
-	enabled, patterns := a.nestingSettings(dir)
+func (a *App) nestedFiles(names []string, mode filenesting.Mode, patterns map[string]string) map[string]string {
+	if mode == filenesting.Off {
+		return nil
+	}
+	if len(patterns) > 0 {
+		return filenesting.FromPatterns(names, patterns)
+	}
+	return filenesting.Parents(names, mode)
+}
+
+// nestingSettings resolves the rules in force in dir: the tier the setting
+// picks, a project's say on whether files nest at all and whether nests open,
+// and its own patterns where it lists any. A folder's own .vscode settings
+// come over the workspace file's, as VS Code resolves its settings.
+func (a *App) nestingSettings(dir string) (filenesting.Mode, *bool, map[string]string) {
+	folder := a.folderSettings[a.workspaceRootForPath(dir)]
+	enabled, expand, patterns := folder.FileNestingEnabled, folder.FileNestingExpand, folder.FileNestingPatterns
+	if enabled == nil {
+		enabled = a.workspaceSettings.FileNestingEnabled
+	}
+	if expand == nil {
+		expand = a.workspaceSettings.FileNestingExpand
+	}
+	if len(patterns) == 0 {
+		patterns = a.workspaceSettings.FileNestingPatterns
+	}
 	mode := filenesting.Related
 	switch a.cfg.FileNesting {
 	case "off":
@@ -1104,28 +1134,35 @@ func (a *App) nestedFiles(dir string, names []string) map[string]string {
 	if enabled != nil && !*enabled {
 		mode = filenesting.Off
 	}
-	if mode == filenesting.Off {
-		return nil
-	}
-	if len(patterns) > 0 {
-		return filenesting.FromPatterns(names, patterns)
-	}
-	return filenesting.Parents(names, mode)
+	return mode, expand, patterns
 }
 
-// nestingSettings resolves the nesting settings that apply in dir: a folder's
-// own .vscode settings over the workspace file's, as VS Code resolves its
-// settings, and nil or nothing where neither says.
-func (a *App) nestingSettings(dir string) (*bool, map[string]string) {
-	folder := a.folderSettings[a.workspaceRootForPath(dir)]
-	enabled, patterns := folder.FileNestingEnabled, folder.FileNestingPatterns
-	if enabled == nil {
-		enabled = a.workspaceSettings.FileNestingEnabled
+// nestExpands reports whether a nest opens as it appears, the project's say
+// over the setting's.
+func (a *App) nestExpands(project *bool) bool {
+	if project != nil {
+		return *project
 	}
-	if len(patterns) == 0 {
-		patterns = a.workspaceSettings.FileNestingPatterns
+	return a.cfg.FileNestingExpanded()
+}
+
+// openNests shows the nests of a directory the first time it lists them, so a
+// nested file is in the tree rather than a chevron away. A nest the user
+// closed stays closed: only one never offered opens.
+func (a *App) openNests(d *dirState) {
+	if len(d.nested) == 0 {
+		return
 	}
-	return enabled, patterns
+	if a.offeredNests == nil {
+		a.offeredNests = map[string]bool{}
+	}
+	for parent := range d.nested {
+		if a.offeredNests[parent] {
+			continue
+		}
+		a.offeredNests[parent] = true
+		a.tree.Open.Add(parent)
+	}
 }
 
 // reloadFolderSettings reads each workspace folder's own .vscode settings. A
@@ -1135,7 +1172,7 @@ func (a *App) reloadFolderSettings() {
 	a.folderSettings = map[string]workspace.Settings{}
 	for _, folder := range a.workspaceFolders {
 		s := workspace.ReadFolderSettings(folder.Path)
-		if s.FileNestingEnabled != nil || len(s.FileNestingPatterns) > 0 {
+		if s.FileNestingEnabled != nil || s.FileNestingExpand != nil || len(s.FileNestingPatterns) > 0 {
 			a.folderSettings[folder.Path] = s
 		}
 	}

@@ -372,6 +372,7 @@ func TestReadFolderSettingsReadsNesting(t *testing.T) {
 	data := `{
 	// keep the explorer quiet
 	"explorer.fileNesting.enabled": false,
+	"explorer.fileNesting.expand": false,
 	"explorer.fileNesting.patterns": {
 		"*.ts": "${capture}.js",
 		"*.tsx": ["not a pattern"],
@@ -383,6 +384,9 @@ func TestReadFolderSettingsReadsNesting(t *testing.T) {
 	s := ReadFolderSettings(root)
 	if s.FileNestingEnabled == nil || *s.FileNestingEnabled {
 		t.Fatalf("explorer.fileNesting.enabled = %v, want false", s.FileNestingEnabled)
+	}
+	if s.FileNestingExpand == nil || *s.FileNestingExpand {
+		t.Fatalf("explorer.fileNesting.expand = %v, want false", s.FileNestingExpand)
 	}
 	if got := s.FileNestingPatterns; len(got) != 1 || got["*.ts"] != "${capture}.js" {
 		t.Fatalf("patterns = %v", got)

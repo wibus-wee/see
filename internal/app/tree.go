@@ -12,10 +12,11 @@ import (
 
 // treeRowStep is the indent each level adds in the project navigator and
 // the changes tree. treeArrowSize is the width every row keeps for its
-// disclosure arrow, whether or not it has one.
+// disclosure arrow, whether or not it has one; the other folds in the app
+// draw it at 9 to 10, so a row here reads as foldable too.
 const (
 	treeRowStep   = 12
-	treeArrowSize = 8
+	treeArrowSize = 9
 )
 
 // treeInset returns the leading inset of a tree row at depth.
@@ -24,13 +25,15 @@ func treeInset(base float32, depth int) float32 {
 }
 
 // treeChevron draws a tree row's disclosure arrow, turned toward the
-// content when open.
+// content when open, in the muted colour the app's other folds use: Dim is
+// what ignored files read in, and a control that hides files must not look
+// like one of them.
 func treeChevron(c *ui.Context, open bool) {
 	turn := float32(0)
 	if open {
 		turn = 90
 	}
-	symbolIcon(c, icons.Chevron, treeArrowSize, colors(c).Dim).Rotate(turn)
+	symbolIcon(c, icons.Chevron, treeArrowSize, colors(c).Muted).Rotate(turn)
 }
 
 // treeArrowSpace keeps a leaf's arrow column empty, so that files and
@@ -173,13 +176,7 @@ func outlinePrefix(c *ui.Context, indent float32) func(ui.OutlineRow) {
 		}
 		arrow := r.Arrow().Size(c.Theme().Space(4), c.Theme().Space(4)).Shrink(0)
 		if r.Branch {
-			turn := float32(0)
-			if r.Open {
-				turn = 90
-			}
-			arrow.Children(func() {
-				symbolIcon(c, icons.Chevron, treeArrowSize, colors(c).Dim).Rotate(turn)
-			})
+			arrow.Children(func() { treeChevron(c, r.Open) })
 		}
 	}
 }
