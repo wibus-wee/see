@@ -553,7 +553,7 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
 	row.Children(func() {
 		fileIcon(c, name, 15)
-		ui.Text(c, name).FontSize(12).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+		ui.Text(c, name).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
 		if dir != "." {
 			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 		}
@@ -607,7 +607,7 @@ func (a *App) problemDiagnosticRow(c *ui.Context, p problemLocation, key problem
 			symbolIcon(c, severity, 12, color)
 		})
 		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, p.diagnostic.Message).FontSize(12).FillWidth().Ellipsis("…").MinWidth(0)
+			ui.Text(c, p.diagnostic.Message).FontSize(13).FillWidth().Ellipsis("…").MinWidth(0)
 			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, position).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
 				if p.diagnostic.Source != "" {
