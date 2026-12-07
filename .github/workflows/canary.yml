@@ -124,6 +124,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "main moved to $main_sha; not publishing stale canary $GITHUB_SHA"
+            exit 0
+          fi
           git push origin "+${GITHUB_SHA}:refs/tags/canary"
           if gh release view canary --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit canary --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
