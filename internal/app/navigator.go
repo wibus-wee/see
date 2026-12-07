@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
+	"see/internal/git"
 	"see/internal/proc"
 	"see/internal/search"
 	"see/internal/workspace"
@@ -450,6 +451,20 @@ func (a *App) toggleDir(p string) {
 	}
 }
 
+// nestedStatus is the status of the files a row hides under it, the gravest
+// of them so the dot keeps one color as they change.
+func (a *App) nestedStatus(p string) byte {
+	d := a.dirs[filepath.Dir(p)]
+	if d == nil {
+		return 0
+	}
+	worst := byte(0)
+	for _, child := range d.nested[p] {
+		worst = git.Worse(worst, a.git.decor[child])
+	}
+	return worst
+}
+
 func (a *App) treeItem(c *ui.Context, p string) {
 	switch {
 	case strings.HasSuffix(p, entrySuffix):
@@ -515,13 +530,22 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		}
 		if rel, err := filepath.Rel(a.git.root, p); err == nil && a.git.root != "" && !isWorkspaceRoot {
 			status := a.git.decor[filepath.Join(a.git.root, rel)]
-			if status != 0 {
+			// A row hiding nested files marks their changes as a folder marks
+			// those inside it: with a dot, since the row is not what changed.
+			hidden := byte(0)
+			if status == 0 && !e.Dir {
+				hidden = a.nestedStatus(p)
+			}
+			if status != 0 || hidden != 0 {
 				ui.Box(c).Grow(1)
 				ui.Row(c).Padding(0, 12+sidebarInset+6, 0, 0).Shrink(0).Children(func() {
-					if e.Dir {
+					switch {
+					case e.Dir:
 						ui.Box(c).Size(5, 5).Radius(3).Background(a.gitStatusColor(status))
-					} else {
+					case status != 0:
 						ui.Text(c, string(status)).FontSize(11).TextColor(a.gitStatusColor(status))
+					default:
+						ui.Box(c).Size(5, 5).Radius(3).Background(a.gitStatusColor(hidden))
 					}
 				})
 			}

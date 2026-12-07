@@ -344,12 +344,19 @@ func Decorations(root string, changes []Change) map[string]byte {
 			if rel, err := filepath.Rel(root, dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				break
 			}
-			if out[dir] == 0 || priority(status) > priority(out[dir]) {
-				out[dir] = status
-			}
+			out[dir] = Worse(out[dir], status)
 		}
 	}
 	return out
+}
+
+// Worse returns the status of two that a row showing both should show: a
+// conflict over a deletion over a modification over anything else.
+func Worse(a, b byte) byte {
+	if priority(a) >= priority(b) {
+		return a
+	}
+	return b
 }
 
 // priority orders statuses for a folder: a conflict over a deletion over

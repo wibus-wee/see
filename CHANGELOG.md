@@ -2,6 +2,16 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+## Unreleased
+
+### Changed
+
+- Nest files in the navigator by what a name derives — a component's tests and styles, a manifest's lockfile — instead of by the tool each file configures, so a compose file, `tsconfig.json` or `LICENSE` no longer disappears under an unrelated file. Settings → General picks Related, Full or Off, and a project's own `explorer.fileNesting` settings in `.vscode/settings.json` decide for its folders.
+
+### Fixed
+
+- Mark a navigator row whose nested files changed with the same Git dot a folder shows, so a file written into a nest is visible without opening it.
+
 ## 0.3.18
 
 ### Added
