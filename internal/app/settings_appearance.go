@@ -1,6 +1,8 @@
 package app
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -10,13 +12,54 @@ import (
 	"see/locales"
 )
 
-func applyIconThemes(cfg *config.Config) {
-	icons.SystemSymbols = cfg.ProductIconTheme == "xcode"
-	xcodeFileIcons = cfg.FileIconTheme == "xcode"
+type iconThemeChoice struct {
+	id       string
+	label    string
+	platform string
+	native   bool
+	preview  func(*ui.Context, bool, bool)
 }
 
-func refreshIconThemes(cfg *config.Config) {
-	applyIconThemes(cfg)
+var productIconThemes = []iconThemeChoice{
+	{id: "see", label: "See", preview: productIconThumbnail},
+	{id: "xcode", label: "Xcode", platform: "darwin", native: true, preview: productIconThumbnail},
+}
+
+var fileIconThemes = []iconThemeChoice{
+	{id: "pierre", label: "Pierre", preview: fileIconThumbnail},
+	{id: "xcode", label: "Xcode", platform: "darwin", native: true, preview: fileIconThumbnail},
+}
+
+func availableIconThemes(themes []iconThemeChoice, platform string) []iconThemeChoice {
+	var available []iconThemeChoice
+	for _, choice := range themes {
+		if choice.platform == "" || choice.platform == platform {
+			available = append(available, choice)
+		}
+	}
+	return available
+}
+
+func selectedIconTheme(available []iconThemeChoice, id string) iconThemeChoice {
+	for _, choice := range available {
+		if choice.id == id {
+			return choice
+		}
+	}
+	return available[0]
+}
+
+func applyIconThemes(cfg *config.Config) {
+	applyIconThemesForPlatform(cfg, runtime.GOOS)
+}
+
+func applyIconThemesForPlatform(cfg *config.Config, platform string) {
+	icons.SystemSymbols = selectedIconTheme(availableIconThemes(productIconThemes, platform), cfg.ProductIconTheme).native
+	xcodeFileIcons = selectedIconTheme(availableIconThemes(fileIconThemes, platform), cfg.FileIconTheme).native
+}
+
+func refreshIconThemes(cfg *config.Config, platform string) {
+	applyIconThemesForPlatform(cfg, platform)
 	for _, w := range mygo.Windows() {
 		w.Invalidate()
 	}
@@ -26,7 +69,32 @@ func appearanceSettingsText(key string) string {
 	return locales.Catalog.Format(i18n.Locale(), key, nil)
 }
 
+func appearanceSearchTerms(platform string) []string {
+	terms := []string{locales.System(), locales.Light(), locales.Dark(), "color theme light mode dark mode"}
+	for _, group := range []struct {
+		key    string
+		themes []iconThemeChoice
+	}{{"productIconTheme", productIconThemes}, {"fileIconTheme", fileIconThemes}} {
+		available := availableIconThemes(group.themes, platform)
+		if len(available) < 2 {
+			continue
+		}
+		terms = append(terms, appearanceSettingsText(group.key))
+		for _, choice := range available {
+			terms = append(terms, choice.label)
+			if choice.native {
+				terms = append(terms, "sf symbols")
+			}
+		}
+	}
+	return terms
+}
+
 func (a *App) appearancePane(c *ui.Context) {
+	a.appearancePaneForPlatform(c, runtime.GOOS)
+}
+
+func (a *App) appearancePaneForPlatform(c *ui.Context, platform string) {
 	s := &a.settings
 	switch a.cfg.Appearance {
 	case "light":
@@ -54,38 +122,45 @@ func (a *App) appearancePane(c *ui.Context) {
 			}
 		})
 	})
-	a.iconThemeSettings(c)
+	a.iconThemeSettings(c, platform)
 }
 
-func (a *App) iconThemeSettings(c *ui.Context) {
-	row := func(key string, selected *string, defaultValue, defaultLabel string, preview func(*ui.Context, bool, bool)) func() {
-		return func() {
+func (a *App) iconThemeSettings(c *ui.Context, platform string) {
+	var rows []func()
+	addRow := func(key string, selected *string, themes []iconThemeChoice) {
+		available := availableIconThemes(themes, platform)
+		if len(available) < 2 {
+			return
+		}
+		rows = append(rows, func() {
+			active := selectedIconTheme(available, *selected)
 			label := appearanceSettingsText(key)
 			labeled(c, label, appearanceSettingsText(key+"Hint"))
 			ui.Row(c).Gap(6).Label(label).FocusGroup(ui.Horizontal).Children(func() {
-				for _, choice := range []struct{ value, label string }{{defaultValue, defaultLabel}, {"xcode", "Xcode"}} {
-					on := *selected == choice.value || (*selected == "" && choice.value == defaultValue)
-					ui.ButtonBase(c.Key(choice.value)).Role(ui.RoleToggleButton).Label(choice.label).Checked(on).Shrink(0).
+				for _, choice := range available {
+					on := choice.id == active.id
+					ui.ButtonBase(c.Key(choice.id)).Role(ui.RoleToggleButton).Label(choice.label).Checked(on).Shrink(0).
 						OnClick(func() {
 							if !on {
-								*selected = choice.value
+								*selected = choice.id
 								a.saveConfig()
-								refreshIconThemes(a.cfg)
+								refreshIconThemes(a.cfg, platform)
 							}
 						}).Children(func() {
 						ui.Column(c).Gap(3).AlignItems(ui.Center).Children(func() {
-							preview(c, choice.value == "xcode", on)
+							choice.preview(c, choice.native, on)
 							ui.Text(c, choice.label).FontSize(11)
 						})
 					})
 				}
 			})
-		}
+		})
 	}
-	card(c,
-		row("productIconTheme", &a.cfg.ProductIconTheme, "see", "See", productIconThumbnail),
-		row("fileIconTheme", &a.cfg.FileIconTheme, "pierre", "Pierre", fileIconThumbnail),
-	)
+	addRow("productIconTheme", &a.cfg.ProductIconTheme, productIconThemes)
+	addRow("fileIconTheme", &a.cfg.FileIconTheme, fileIconThemes)
+	if len(rows) > 0 {
+		card(c, rows...)
+	}
 }
 
 func productIconThumbnail(c *ui.Context, native, selected bool) {

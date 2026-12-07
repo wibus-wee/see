@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -16,11 +17,11 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	h.a.cfg = config.Load(path)
 	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
 	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
-	applyIconThemes(h.a.cfg)
+	applyIconThemesForPlatform(h.a.cfg, "darwin")
 	if icons.SystemSymbols || xcodeFileIcons {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
-	tt := ui.NewTester(h.a.appearancePane, 600, 250)
+	tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, "darwin") }, 600, 250)
 	checkPreview := func(label string, selected bool) {
 		t.Helper()
 		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
@@ -57,6 +58,45 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	cfg := config.Load(path)
 	if cfg.ProductIconTheme != "see" || cfg.FileIconTheme != "xcode" {
 		t.Fatalf("reloaded icon themes = %q and %q, want see and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)
+	}
+}
+
+func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	const stored = `{"productIconTheme":"xcode","fileIconTheme":"xcode"}`
+	if err := os.WriteFile(path, []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.a.cfg = config.Load(path)
+	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
+	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	for _, platform := range []string{"darwin", "linux", "windows"} {
+		t.Run(platform, func(t *testing.T) {
+			wantThemes := platform == "darwin"
+			icons.SystemSymbols, xcodeFileIcons = true, true
+			applyIconThemesForPlatform(h.a.cfg, platform)
+			if icons.SystemSymbols != wantThemes || xcodeFileIcons != wantThemes {
+				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", icons.SystemSymbols, xcodeFileIcons, wantThemes)
+			}
+			tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, platform) }, 600, 250)
+			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
+				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint"), "Xcode"} {
+					if _, found := tt.Find(label); found != wantThemes {
+						t.Errorf("found %q = %v, want %v", label, found, wantThemes)
+					}
+				}
+			}
+			if _, found := tt.Find(locales.Dark()); !found {
+				t.Error("color appearance controls should remain visible")
+			}
+			if h.a.cfg.ProductIconTheme != "xcode" || h.a.cfg.FileIconTheme != "xcode" {
+				t.Fatal("applying unavailable themes changed the in-memory config")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != stored {
+				t.Fatalf("config was not preserved: read error=%v, contents=%q", err, data)
+			}
+		})
 	}
 }
 

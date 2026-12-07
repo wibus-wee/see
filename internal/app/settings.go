@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,10 +58,7 @@ func settingsSections() []settingsSection {
 				locales.Language(), locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgHiddenNames(),
 				"reopen launch recent folders shell command install uninstall path cli",
 			}, " ")},
-			{"appearance", locales.Appearance, icons.SplitH, ui.RGB(0x68, 0x56, 0xc8), strings.Join([]string{
-				locales.System(), locales.Light(), locales.Dark(), appearanceSettingsText("productIconTheme"), appearanceSettingsText("fileIconTheme"),
-				"color theme icon xcode pierre sf symbols light mode dark mode",
-			}, " ")},
+			{"appearance", locales.Appearance, icons.SplitH, ui.RGB(0x68, 0x56, 0xc8), strings.Join(appearanceSearchTerms(runtime.GOOS), " ")},
 			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
 			{"shortcuts", locales.Shortcuts, icons.Command, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
 		}},
@@ -1717,7 +1715,7 @@ func (a *App) advancedPane(c *ui.Context) {
 				def.SavedFindQueries = a.cfg.SavedFindQueries
 				*a.cfg = *def
 				a.settings.betaDrafts = nil
-				refreshIconThemes(a.cfg)
+				refreshIconThemes(a.cfg, runtime.GOOS)
 				a.applyEditorPrefsAcrossWindows()
 				a.vibrancySettingChanged()
 			}

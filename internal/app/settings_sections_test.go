@@ -1,6 +1,8 @@
 package app
 
 import (
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -34,12 +36,16 @@ func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
 		{locales.MsgDiffLayout(), "source-control"},
 		{locales.MsgHiddenNames(), "general"},
 	} {
+		want := []string{tc.want}
+		if runtime.GOOS != "darwin" && (tc.query == appearanceSettingsText("productIconTheme") || tc.query == appearanceSettingsText("fileIconTheme")) {
+			want = nil
+		}
 		var got []string
 		for _, pane := range a.visibleSettings(tc.query) {
 			got = append(got, pane.id)
 		}
-		if len(got) != 1 || got[0] != tc.want {
-			t.Errorf("search %q found %v, want only %s", tc.query, got, tc.want)
+		if !slices.Equal(got, want) {
+			t.Errorf("search %q found %v, want %v", tc.query, got, want)
 		}
 	}
 }
@@ -68,8 +74,9 @@ func TestSettingsSidebarOpensAppearanceAndSourceControl(t *testing.T) {
 			t.Fatalf("clicking %q opened %q, want %q", tc.title, h.a.settings.pane, tc.pane)
 		}
 		for _, row := range tc.rows {
-			if _, ok := tt.Find(row); !ok {
-				t.Errorf("%q pane is missing %q", tc.title, row)
+			want := runtime.GOOS == "darwin" || (row != appearanceSettingsText("productIconTheme") && row != appearanceSettingsText("fileIconTheme"))
+			if _, ok := tt.Find(row); ok != want {
+				t.Errorf("%q pane: found %q = %v, want %v", tc.title, row, ok, want)
 			}
 		}
 	}
