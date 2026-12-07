@@ -45,7 +45,7 @@
     <rect x="480" y="720" width="180" height="28" rx="14" fill="#74747E"/>
 
     <path d="M742 100 H924 V226 H792 Q742 226 742 176 Z" fill="#FFD54A"/>
-    <text x="806" y="166" text-anchor="middle" font-family="Inter" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
+    <text x="806" y="166" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
     <!-- Liquid glass rim of the tile -->
     <use xlink:href="#sq" fill="none" stroke="url(#rim)" stroke-width="10"/>
   </g>

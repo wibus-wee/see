@@ -19,7 +19,7 @@ for old, new in replacements.items():
     source = source.replace(old, new)
 
 badge = '''    <path d="M742 100 H924 V226 H792 Q742 226 742 176 Z" fill="#FFD54A"/>
-    <text x="806" y="166" text-anchor="middle" font-family="Inter" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
+    <text x="806" y="166" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
 '''
 insert_at = source.index("    <!-- Liquid glass rim of the tile -->")
 Path("internal/assets/resources/icon-canary.svg").write_text(source[:insert_at] + badge + source[insert_at:], encoding="utf-8")
