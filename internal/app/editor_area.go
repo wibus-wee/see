@@ -26,6 +26,13 @@ type tabDrag struct {
 	root   string
 }
 
+type pendingTabDrop struct {
+	drag *tabDrag
+	to   *group
+	side side
+	at   int
+}
+
 func (a *App) editorArea(c *ui.Context) {
 	if target := a.focusGroupTarget; target != nil && (a.layout.find(target) == nil || target.focusHandle.FocusWithin(c)) {
 		a.focusGroupTarget = nil
@@ -217,7 +224,7 @@ func (a *App) dropArea(c *ui.Context, g *group, content func()) {
 		zone = zoneAt(x, y, b.W, b.H)
 	}
 	if v, ok := ui.Drop[*tabDrag](area); ok {
-		a.dropTab(v, g, zone, len(g.order))
+		a.queueTabDrop(v, g, zone, len(g.order))
 	}
 	if paths := area.DroppedFiles(); paths != nil {
 		a.openDropped(g, zone, paths)
@@ -263,6 +270,27 @@ func zoneAt(x, y, w, h float32) side {
 		return sideTop
 	}
 	return sideBottom
+}
+
+func (a *App) queueTabDrop(v *tabDrag, g *group, s side, at int) {
+	a.tabDrops = append(a.tabDrops, pendingTabDrop{drag: v, to: g, side: s, at: at})
+}
+
+// applyTabDrops moves dropped tabs before any group builds. Applying one
+// where Drop reports it can make the old and new groups bind the same
+// widget state in one pass.
+func (a *App) applyTabDrops() {
+	if len(a.tabDrops) == 0 {
+		return
+	}
+	drops := a.tabDrops
+	a.tabDrops = nil
+	for _, drop := range drops {
+		if a.layout.find(drop.to) == nil || drop.drag.from != nil && a.layout.find(drop.drag.from) == nil {
+			continue
+		}
+		a.dropTab(drop.drag, drop.to, drop.side, drop.at)
+	}
 }
 
 func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
