@@ -1,9 +1,66 @@
 package app
 
 import (
-	"see/locales"
 	"testing"
+	"time"
+
+	"see/locales"
 )
+
+func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
+	a := &App{}
+	for _, tc := range []struct{ query, want string }{
+		{locales.Appearance(), "appearance"},
+		{appearanceSettingsText("productIconTheme"), "appearance"},
+		{appearanceSettingsText("fileIconTheme"), "appearance"},
+		{sourceControlSettingsTitle(), "source-control"},
+		{locales.MsgGitStatusInTheNavigator(), "source-control"},
+		{locales.AutoDiscoverGitRepositories(), "source-control"},
+		{locales.AutoFetchGitRepositories(), "source-control"},
+		{locales.MsgShowUnchangedDiffLines(), "source-control"},
+		{locales.MsgDiffLayout(), "source-control"},
+		{locales.MsgHiddenNames(), "general"},
+	} {
+		var got []string
+		for _, pane := range a.visibleSettings(tc.query) {
+			got = append(got, pane.id)
+		}
+		if len(got) != 1 || got[0] != tc.want {
+			t.Errorf("search %q found %v, want only %s", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestSettingsSidebarOpensAppearanceAndSourceControl(t *testing.T) {
+	h, tt := sidebarTester(t)
+	for _, tc := range []struct {
+		title, pane string
+		rows        []string
+	}{
+		{locales.Appearance(), "appearance", []string{
+			locales.System(), locales.Light(), locales.Dark(),
+			appearanceSettingsText("productIconTheme"), appearanceSettingsText("fileIconTheme"),
+		}},
+		{sourceControlSettingsTitle(), "source-control", []string{
+			locales.MsgGitStatusInTheNavigator(), locales.AutoDiscoverGitRepositories(), locales.AutoFetchGitRepositories(),
+			locales.MsgShowUnchangedDiffLines(), locales.MsgDiffLayout(),
+		}},
+	} {
+		if err := tt.Click(tc.title); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(250 * time.Millisecond)
+		tt.Frame()
+		if h.a.settings.pane != tc.pane {
+			t.Fatalf("clicking %q opened %q, want %q", tc.title, h.a.settings.pane, tc.pane)
+		}
+		for _, row := range tc.rows {
+			if _, ok := tt.Find(row); !ok {
+				t.Errorf("%q pane is missing %q", tc.title, row)
+			}
+		}
+	}
+}
 
 func TestSettingsNavigationFindsIntegrationBySectionAndKeyword(t *testing.T) {
 	for _, query := range []string{locales.SettingsIntegrations(), "time tracking", "api key", "wakatime"} {

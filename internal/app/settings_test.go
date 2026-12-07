@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
+	"see/locales"
 )
 
 func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
@@ -19,7 +20,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if icons.SystemSymbols || xcodeFileIcons {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
-	tt := ui.NewTester(h.a.iconThemeSettings, 600, 200)
+	tt := ui.NewTester(h.a.appearancePane, 600, 250)
 	if err := tt.Click("Xcode"); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +45,24 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	cfg := config.Load(path)
 	if cfg.ProductIconTheme != "see" || cfg.FileIconTheme != "xcode" {
 		t.Fatalf("reloaded icon themes = %q and %q, want see and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)
+	}
+}
+
+func TestSourceControlAutoFetchSwitchPersistsBothChoices(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.json")
+	h.a.cfg = config.Load(path)
+	tt := ui.NewTester(h.a.sourceControlPane, 600, 250)
+	for _, want := range []bool{false, true} {
+		toggle, ok := tt.AccessByRole(ui.RoleSwitch, locales.AutoFetchGitRepositories())
+		if !ok || toggle.Bounds.W <= 0 || toggle.Bounds.H <= 0 {
+			t.Fatal("the Git auto-fetch switch is not visible")
+		}
+		b := toggle.Bounds
+		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		if got := config.Load(path).GitAutoFetchEnabled(); got != want {
+			t.Fatalf("reloaded Git auto-fetch = %v, want %v", got, want)
+		}
 	}
 }
 

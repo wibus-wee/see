@@ -22,8 +22,42 @@ func refreshIconThemes(cfg *config.Config) {
 	}
 }
 
+func appearanceSettingsText(key string) string {
+	return locales.Catalog.Format(i18n.Locale(), key, nil)
+}
+
+func (a *App) appearancePane(c *ui.Context) {
+	s := &a.settings
+	switch a.cfg.Appearance {
+	case "light":
+		s.appearance = 1
+	case "dark":
+		s.appearance = 2
+	default:
+		s.appearance = 0
+	}
+	card(c, func() {
+		labeled(c, locales.Appearance(), locales.MsgFollowsTheSystemOrStaysLightOrDark())
+		ui.Row(c).Gap(6).Label(locales.Appearance()).Children(func() {
+			for i, choice := range []struct{ value, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
+				ui.RadioBase(c.Key(choice.value), &s.appearance, i).Label(choice.label).OnClick(func() {
+					if a.cfg.Appearance != choice.value {
+						a.chooseAppearance(choice.value)
+						a.post.Post(func() {})
+					}
+				}).Children(func() {
+					ui.Column(c).Gap(3).AlignItems(ui.Center).Children(func() {
+						appearanceThumbnail(c, choice.value, s.appearance == i)
+						ui.Text(c, choice.label).FontSize(11)
+					})
+				})
+			}
+		})
+	})
+	a.iconThemeSettings(c)
+}
+
 func (a *App) iconThemeSettings(c *ui.Context) {
-	text := func(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 	row := func(label, detail string, selected *string, defaultValue, defaultLabel string) func() {
 		return func() {
 			labeled(c, label, detail)
@@ -41,8 +75,8 @@ func (a *App) iconThemeSettings(c *ui.Context) {
 		}
 	}
 	card(c,
-		row(text("productIconTheme"), text("productIconThemeHint"), &a.cfg.ProductIconTheme, "see", "See"),
-		row(text("fileIconTheme"), text("fileIconThemeHint"), &a.cfg.FileIconTheme, "pierre", "Pierre"),
+		row(appearanceSettingsText("productIconTheme"), appearanceSettingsText("productIconThemeHint"), &a.cfg.ProductIconTheme, "see", "See"),
+		row(appearanceSettingsText("fileIconTheme"), appearanceSettingsText("fileIconThemeHint"), &a.cfg.FileIconTheme, "pierre", "Pierre"),
 	)
 }
 

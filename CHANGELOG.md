@@ -6,7 +6,11 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Added
 
-- Choose product and file icon themes independently in Settings → General. Xcode uses SF Symbols on macOS; See product icons and Pierre file icons remain the defaults. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+- Choose product and file icon themes independently in Settings → Appearance. Xcode uses SF Symbols on macOS; See product icons and Pierre file icons remain the defaults. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#244](https://github.com/wibus-wee/see/pull/244)
+
+### Changed
+
+- Find color and icon themes in Appearance, and Git and diff preferences in Source Control, instead of General. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#244](https://github.com/wibus-wee/see/pull/244)
 
 ## 0.3.18
 
