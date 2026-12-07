@@ -924,6 +924,8 @@
   "msgFileBytes": "文件字节",
   "msgFileNesting": "文件嵌套",
   "msgFileNestingHint": "把文件生成的附属文件和它收在一起。相关只收名字由父文件派生的，全部再加上各项目的配置文件；项目里配置的 explorer.fileNesting 会覆盖这两档。",
+  "msgExpandNestedFiles": "展开嵌套文件",
+  "msgExpandNestedFilesHint": "嵌套出现时就展开，被嵌套的文件直接出现在树里，而不是藏在折叠箭头后面。项目里的 explorer.fileNesting.expand 会决定它的文件夹。",
   "msgREADONLY": "只读",
   "msgNoEditor": "没有编辑器",
   "msgChooseAFileInTheNavigatorOrPress": "在侧边栏中选择文件，或按 ",

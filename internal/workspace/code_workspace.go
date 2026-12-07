@@ -35,6 +35,7 @@ type Settings struct {
 	// project does not say. FileNestingPatterns is its nesting rules, which
 	// replace the ones See bundles, as they replace VS Code's.
 	FileNestingEnabled  *bool             `json:"explorer.fileNesting.enabled"`
+	FileNestingExpand   *bool             `json:"explorer.fileNesting.expand"`
 	FileNestingPatterns map[string]string `json:"explorer.fileNesting.patterns"`
 }
 
@@ -50,6 +51,7 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 		SearchUseParentIgnoreFiles *bool           `json:"search.useParentIgnoreFiles"`
 		ExplorerExcludeGitIgnore   bool            `json:"explorer.excludeGitIgnore"`
 		FileNestingEnabled         *bool           `json:"explorer.fileNesting.enabled"`
+		FileNestingExpand          *bool           `json:"explorer.fileNesting.expand"`
 		FileNestingPatterns        json.RawMessage `json:"explorer.fileNesting.patterns"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -63,6 +65,7 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	s.SearchUseParentIgnoreFiles = raw.SearchUseParentIgnoreFiles
 	s.ExplorerExcludeGitIgnore = raw.ExplorerExcludeGitIgnore
 	s.FileNestingEnabled = raw.FileNestingEnabled
+	s.FileNestingExpand = raw.FileNestingExpand
 	s.FileNestingPatterns = parseStringMap(raw.FileNestingPatterns)
 	return nil
 }

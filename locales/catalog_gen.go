@@ -84,6 +84,56 @@ func (msgs Messages) SettingsMaintenance() string {
 	return Catalog.Format(msgs.locale, "settingsMaintenance", nil)
 }
 
+// SettingsSourceControl says "Source Control"
+// in the language the app shows.
+func SettingsSourceControl() string { return In(i18n.Locale()).SettingsSourceControl() }
+
+// SettingsSourceControl says "Source Control"
+// in the language of msgs.
+func (msgs Messages) SettingsSourceControl() string {
+	return Catalog.Format(msgs.locale, "settingsSourceControl", nil)
+}
+
+// ProductIconTheme says "Product Icon Theme"
+// in the language the app shows.
+func ProductIconTheme() string { return In(i18n.Locale()).ProductIconTheme() }
+
+// ProductIconTheme says "Product Icon Theme"
+// in the language of msgs.
+func (msgs Messages) ProductIconTheme() string {
+	return Catalog.Format(msgs.locale, "productIconTheme", nil)
+}
+
+// ProductIconThemeHint says "Icons in toolbars, sidebars, and controls."
+// in the language the app shows.
+func ProductIconThemeHint() string { return In(i18n.Locale()).ProductIconThemeHint() }
+
+// ProductIconThemeHint says "Icons in toolbars, sidebars, and controls."
+// in the language of msgs.
+func (msgs Messages) ProductIconThemeHint() string {
+	return Catalog.Format(msgs.locale, "productIconThemeHint", nil)
+}
+
+// FileIconTheme says "File Icon Theme"
+// in the language the app shows.
+func FileIconTheme() string { return In(i18n.Locale()).FileIconTheme() }
+
+// FileIconTheme says "File Icon Theme"
+// in the language of msgs.
+func (msgs Messages) FileIconTheme() string {
+	return Catalog.Format(msgs.locale, "fileIconTheme", nil)
+}
+
+// FileIconThemeHint says "Icons for files and folders."
+// in the language the app shows.
+func FileIconThemeHint() string { return In(i18n.Locale()).FileIconThemeHint() }
+
+// FileIconThemeHint says "Icons for files and folders."
+// in the language of msgs.
+func (msgs Messages) FileIconThemeHint() string {
+	return Catalog.Format(msgs.locale, "fileIconThemeHint", nil)
+}
+
 // WakaTimeRetry says "Tracking failed. Check the API key and network connection, then save to retry."
 // in the language the app shows.
 func WakaTimeRetry() string { return In(i18n.Locale()).WakaTimeRetry() }
@@ -9398,6 +9448,26 @@ func MsgFileNestingHint() string { return In(i18n.Locale()).MsgFileNestingHint()
 // in the language of msgs.
 func (msgs Messages) MsgFileNestingHint() string {
 	return Catalog.Format(msgs.locale, "msgFileNestingHint", nil)
+}
+
+// MsgExpandNestedFiles says "Expand nested files"
+// in the language the app shows.
+func MsgExpandNestedFiles() string { return In(i18n.Locale()).MsgExpandNestedFiles() }
+
+// MsgExpandNestedFiles says "Expand nested files"
+// in the language of msgs.
+func (msgs Messages) MsgExpandNestedFiles() string {
+	return Catalog.Format(msgs.locale, "msgExpandNestedFiles", nil)
+}
+
+// MsgExpandNestedFilesHint says "Open a nest as it appears, so a nested file shows in the tree instead of behind a chevron. A project's explorer.fileN…"
+// in the language the app shows.
+func MsgExpandNestedFilesHint() string { return In(i18n.Locale()).MsgExpandNestedFilesHint() }
+
+// MsgExpandNestedFilesHint says "Open a nest as it appears, so a nested file shows in the tree instead of behind a chevron. A project's explorer.fileN…"
+// in the language of msgs.
+func (msgs Messages) MsgExpandNestedFilesHint() string {
+	return Catalog.Format(msgs.locale, "msgExpandNestedFilesHint", nil)
 }
 
 // MsgREADONLY says "READ ONLY"

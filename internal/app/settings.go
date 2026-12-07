@@ -56,7 +56,7 @@ func settingsSections() []settingsSection {
 		{locales.SettingsApplication, []settingsPane{
 			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), strings.Join([]string{
 				locales.Language(), locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgHiddenNames(), locales.MsgFileNesting(),
-				"reopen launch recent folders shell command install uninstall path cli nesting nested files related full off 嵌套 文件",
+				"reopen launch recent folders shell command install uninstall path cli nesting nested files related full off expand collapsed open 嵌套 展开 文件",
 			}, " ")},
 			{"appearance", locales.Appearance, icons.SplitH, ui.RGB(0x68, 0x56, 0xc8), strings.Join(appearanceSearchTerms(runtime.GOOS), " ")},
 			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
@@ -793,6 +793,14 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 			if ui.Segmented(c, &nesting, locales.MsgNestRelated(), locales.MsgNestFull(), locales.MsgOff()).Label(locales.MsgFileNesting()).Changed() {
 				a.cfg.FileNesting = []string{"related", "full", "off"}[nesting]
+				a.nestingSettingChanged()
+			}
+		},
+		func() {
+			settingHint(c, locales.MsgExpandNestedFiles(), locales.MsgExpandNestedFilesHint())
+			expanded := a.cfg.FileNestingExpanded()
+			if ui.Switch(c, &expanded).Label(locales.MsgExpandNestedFiles()).Changed() {
+				a.cfg.SetFileNestingExpand(expanded)
 				a.nestingSettingChanged()
 			}
 		},

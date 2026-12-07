@@ -92,6 +92,7 @@ type Config struct {
 	GitAutoFetch         *bool                `json:"gitAutoFetch,omitempty"` // nil uses the default, on
 	HiddenNames          string               `json:"hiddenNames"`
 	FileNesting          string               `json:"fileNesting,omitempty"` // "", "related", "full" or "off"; see filenesting.Mode
+	FileNestingExpand    *bool                `json:"fileNestingExpand,omitempty"` // nil uses the default, on
 	ConfirmClose         bool                 `json:"confirmClose,omitempty"`
 	KeepAwake            string               `json:"keepAwake,omitempty"`
 	AppIcon              string               `json:"appIcon,omitempty"`
@@ -553,6 +554,19 @@ func (c *Config) Path() string { return c.path }
 // configuration means enabled; only an explicit false turns them off.
 func (c *Config) GitAutoFetchEnabled() bool {
 	return c.GitAutoFetch == nil || *c.GitAutoFetch
+}
+
+// FileNestingExpanded reports whether a nest opens as it appears. VS Code
+// opens them by default, and so does See: a nested file then shows in the
+// tree instead of behind a chevron.
+func (c *Config) FileNestingExpanded() bool {
+	return c.FileNestingExpand == nil || *c.FileNestingExpand
+}
+
+// SetFileNestingExpand records the user's choice to open nests or not.
+func (c *Config) SetFileNestingExpand(expanded bool) {
+	c.FileNestingExpand = new(bool)
+	*c.FileNestingExpand = expanded
 }
 
 // SetGitAutoFetch records the user's auto-fetch choice.

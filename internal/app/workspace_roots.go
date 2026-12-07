@@ -312,6 +312,7 @@ func (a *App) applyWorkspaceSettings(settings workspace.Settings) {
 		a.workspaceSettings.UseParentIgnoreFiles() == settings.UseParentIgnoreFiles() &&
 		a.workspaceSettings.ExplorerExcludeGitIgnore == settings.ExplorerExcludeGitIgnore &&
 		sameBool(a.workspaceSettings.FileNestingEnabled, settings.FileNestingEnabled) &&
+		sameBool(a.workspaceSettings.FileNestingExpand, settings.FileNestingExpand) &&
 		sameStringMap(a.workspaceSettings.FileNestingPatterns, settings.FileNestingPatterns) {
 		return
 	}

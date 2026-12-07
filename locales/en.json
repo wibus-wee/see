@@ -924,6 +924,8 @@
   "msgFileBytes": "File bytes",
   "msgFileNesting": "File nesting",
   "msgFileNestingHint": "Group a file's generated companions under it. Related nests only names derived from the parent's, Full adds each project's config files, and a project's own explorer.fileNesting settings replace both.",
+  "msgExpandNestedFiles": "Expand nested files",
+  "msgExpandNestedFilesHint": "Open a nest as it appears, so a nested file shows in the tree instead of behind a chevron. A project's explorer.fileNesting.expand setting decides for its folders.",
   "msgREADONLY": "READ ONLY",
   "msgNoEditor": "No Editor",
   "msgChooseAFileInTheNavigatorOrPress": "Choose a file in the sidebar, or press ",

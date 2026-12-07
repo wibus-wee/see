@@ -302,3 +302,22 @@ func TestGitAutoFetchChoicePersists(t *testing.T) {
 		t.Fatalf("explicit true did not persist: %+v", loaded.GitAutoFetch)
 	}
 }
+
+func TestFileNestingExpandChoicePersists(t *testing.T) {
+	c := Load("")
+	if !c.FileNestingExpanded() {
+		t.Fatal("zero configuration keeps nests closed")
+	}
+	c.SetFileNestingExpand(false)
+	if c.FileNestingExpanded() {
+		t.Fatal("explicit false still expands nests")
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	c.SetPath(path)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := Load(path); loaded.FileNestingExpanded() {
+		t.Fatal("explicit false did not persist")
+	}
+}
