@@ -275,7 +275,7 @@ func (a *App) refreshInspector() {
 // navigation.
 func (a *App) inspectorView(c *ui.Context) {
 	in := &a.inspector
-	pane := ui.Column(c).Fill().Background(colors(c).Sidebar).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator)
+	pane := ui.Column(c).Fill().Background(sidebarColor(c, c.Vibrancy())).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator)
 	_, over := ui.DragOver[*navigatorDrag](pane)
 	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
 		a.moveNavigatorRight(drag.navigator)
@@ -408,44 +408,35 @@ func (a *App) inspectorEmpty(c *ui.Context, text string) {
 func (a *App) inspectorContent(c *ui.Context) {
 	in := &a.inspector
 	sections := splitQuickHelp(in.markdown)
-	ui.Column(c).FillWidth().Padding(6, 6, 14, 6).Gap(20).Children(func() {
+	ui.Column(c).FillWidth().Padding(8, 6, 14, 6).Gap(16).Children(func() {
 		render := func(label, body string) {
 			if body == "" {
 				return
 			}
-			ui.Column(c).FillWidth().Gap(5).Children(func() {
-				ui.Text(c, quickHelpText(label)).FontSize(12).FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-				markdown.View(c, body, &markdown.Options{OnLink: a.openDocLink})
+			inspectorSection(c, quickHelpText(label), func() {
+				ui.Column(c).FillWidth().Padding(2, 10).Children(func() {
+					markdown.View(c, body, popoverProseOptions(c, a.openDocLink))
+				})
 			})
 		}
 		if strings.TrimSpace(in.markdown) == "" && in.declared == nil {
+			msg := inspectorText("inspectorNoDoc")
 			if in.err != nil {
-				ui.Text(c, in.err.Error()).FontSize(12).TextColor(colors(c).Muted).FillWidth()
-			} else {
-				ui.Text(c, inspectorText("inspectorNoDoc")).FontSize(12).TextColor(colors(c).Muted).FillWidth()
+				msg = in.err.Error()
 			}
+			ui.Text(c, msg).FontSize(12).TextColor(colors(c).Muted).Padding(0, 10).FillWidth()
 		}
 		if in.err != nil && strings.TrimSpace(in.markdown) != "" {
-			ui.Text(c, in.err.Error()).FontSize(12).TextColor(colors(c).Muted).FillWidth()
+			ui.Text(c, in.err.Error()).FontSize(12).TextColor(colors(c).Muted).Padding(0, 10).FillWidth()
 		}
 		render("quickHelpSummary", sections.summary)
 		if sections.declaration != "" {
-			markdown.View(c, sections.declaration, &markdown.Options{
-				CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
-					th := markdown.DefaultTheme(c.Theme())
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, quickHelpText("quickHelpDeclaration")).FontSize(12).
-								FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-							ui.Spacer(c)
-							b.CopyButton(c)
-						})
-						ui.Column(c).FillWidth().Background(th.CodeBlockBackground).
-							Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip().Children(func() {
-							b.Body(c)
-						})
+			inspectorSection(c, quickHelpText("quickHelpDeclaration"), func() {
+				ui.Column(c).FillWidth().Padding(2, 10).Children(func() {
+					ui.Column(c).FillWidth().Background(colors(c).Card).Radius(6).Padding(4, 8).Clip().Children(func() {
+						markdown.View(c, sections.declaration, popoverDeclarationOptions())
 					})
-				},
+				})
 			})
 		}
 		render("quickHelpDiscussion", sections.discussion)

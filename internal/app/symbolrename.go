@@ -248,21 +248,19 @@ func (a *App) renameStrip(c *ui.Context, bounds ui.Rect, st *editor.State, d *do
 	prefix := strings.ReplaceAll(lineText[:min(startCol, len(lineText))], "\t", "    ")
 	prefixW, _ := c.MeasureText(0, ui.Span{Text: prefix, Font: st.Font.Family, Size: fontSize})
 	left := bounds.X + gutter + 4 + prefixW
-	width := float32(260)
+	width := float32(220)
 	ui.Overlay(c, func() {
-		col := ui.Column(c).Absolute().Left(left).Top(top).Width(width).Height(stripH).
-			Padding(0, 6).Radius(6).Clip().Background(pal.Popover).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)).Label(locales.RenameSymbol())
 		near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
 		if c.Theme().Dark {
-			near, far = ui.RGBA(0, 0, 0, 0.30), ui.RGBA(0, 0, 0, 0.45)
+			near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
 		}
-		col.Shadow(0, 12, 32, 0, far).Shadow(0, 1, 3, 0, near)
+		col := ui.Column(c).Absolute().Left(left).Top(top).Width(width).Height(stripH).
+			Padding(0, 8).Radius(8).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
+			Shadow(0, 1, 3, 0, near).Shadow(0, 8, 22, 0, far).Label(locales.RenameSymbol())
 		col.Children(func() {
-			row := ui.Row(c).FillWidth().Height(stripH).AlignItems(ui.Center).Gap(4)
+			row := ui.Row(c).FillWidth().Height(stripH).AlignItems(ui.Center)
 			row.Children(func() {
-				ui.Text(c, locales.RenameSymbol()).FontSize(11).TextColor(pal.Muted).SingleLine()
-				in := ui.TextInput(c, &r.name).Label(locales.RenameSymbol()).FontSize(12).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
+				in := ui.TextInput(c, &r.name).Label(locales.RenameSymbol()).Placeholder(locales.RenameSymbol()).FontSize(12).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
 				if !r.selected {
 					r.selected = true
 					in.SetTextSelection(0, utf8.RuneCountInString(r.name))

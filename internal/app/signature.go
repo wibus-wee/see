@@ -439,14 +439,13 @@ func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g 
 	}
 	s.visible = true
 	ui.Overlay(c, func() {
-		col := ui.Column(c).Absolute().Left(strip.X).Top(strip.Y).Width(strip.W).Height(strip.H).
-			Padding(0, 10).Radius(6).Clip().Background(pal.Popover).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)).Label(locales.SignatureHelp())
 		near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
 		if c.Theme().Dark {
-			near, far = ui.RGBA(0, 0, 0, 0.30), ui.RGBA(0, 0, 0, 0.45)
+			near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
 		}
-		col.Shadow(0, 12, 32, 0, far).Shadow(0, 1, 3, 0, near)
+		col := ui.Column(c).Absolute().Left(strip.X).Top(strip.Y).Width(strip.W).Height(strip.H).
+			Padding(0, 10).Radius(8).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
+			Shadow(0, 1, 3, 0, near).Shadow(0, 8, 22, 0, far).Label(locales.SignatureHelp())
 		col.Children(func() {
 			ui.Row(c).FillWidth().Height(stripH).AlignItems(ui.Center).Children(func() {
 				ui.RichText(c, spans...).SingleLine().Shrink(1)

@@ -418,8 +418,12 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 		maxDetailWidth := popupWidth - panelPadding - rowPadding - badgeSize - 2*rowGap - min(labelWidths[i], t.Space(20))
 		detailWidths[i] = min(detailWidths[i], max(float32(0), maxDetailWidth))
 	}
-	panel.Background(t.Surface).Border(1, t.Border).Radius(t.Radius).
-		Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.2)).Padding(t.Space(1)).
+	near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
+	if t.Dark {
+		near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+	}
+	panel.Material(popoverGlass()).Border(1, colors(c).PopoverEdge).Radius(10).
+		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far).Padding(t.Space(1.5)).
 		Width(popupWidth).MinWidth(minPopupWidth).MaxWidth(maxPopupWidth).MaxHeight(lh*13 + t.Space(4))
 	panel.Children(func() {
 		ui.Scroll(c.Key("rows")).MaxHeight(lh * 9).Children(func() {
@@ -429,7 +433,7 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 				}
 				row := menu.Item(i).Row().FillWidth().Justify(ui.Start).Gap(t.Space(2)).
 					AlignItems(ui.Center).Padding(t.Space(0.5), t.Space(1.5)).
-					Radius(t.Radius - 2).Height(lh + 2)
+					Radius(6).Height(lh + 2)
 				if i == selected {
 					row.Background(t.Accent.Alpha(0.18))
 				}
@@ -577,8 +581,8 @@ func completionBadge(kind editor.CompletionKind) (string, ui.Color) {
 func completionBadgeView(c *ui.Context, size float32, kind editor.CompletionKind) ui.Element {
 	glyph, color := completionBadge(kind)
 	return ui.Box(c).Size(size, size).Shrink(0).Background(color.Alpha(0.16)).
-		Border(1, color.Alpha(0.38)).Radius(3).Center().Children(func() {
-		ui.Text(c, glyph).Font("monospace").FontSize(max(size-1, 1)).
+		Radius(4).Center().Children(func() {
+		ui.Text(c, glyph).FontSize(max(size-3, 9)).
 			Bold().TextColor(color).SingleLine()
 	})
 }
