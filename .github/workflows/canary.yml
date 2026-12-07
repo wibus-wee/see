@@ -64,6 +64,15 @@ jobs:
         run: |
           test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo 'Missing MYGO_UPDATER_PRIVATE_KEY secret' >&2; exit 1; }
           go tool mygo build -platform '${{ matrix.platform }}'
+      - name: Normalize Linux package filenames
+        if: matrix.name == 'Linux'
+        run: |
+          for file in build/*/*.deb; do
+            normalized="${file//\~/.}"
+            if [[ "$file" != "$normalized" ]]; then
+              mv -- "$file" "$normalized"
+            fi
+          done
       - name: Verify packages
         env:
           PLATFORM_NAME: ${{ matrix.name }}
@@ -79,6 +88,10 @@ jobs:
               compgen -G "$pattern" > /dev/null || { echo "Missing package: $pattern" >&2; exit 1; }
             done
             case "$PLATFORM_NAME" in macOS) os=darwin ;; Windows) os=windows ;; Linux) os=linux ;; esac
+            if [[ "$PLATFORM_NAME" == Linux ]] && compgen -G "build/linux-$arch/*~*.deb" > /dev/null; then
+              echo "Linux packages must not keep Debian tilde filenames: GitHub normalizes them in release assets" >&2
+              exit 1
+            fi
             manifest="build/$os-$arch/update-$os-$arch.json"
             test -f "$manifest" || { echo "Missing update manifest for $os/$arch" >&2; exit 1; }
             python3 - "$manifest" <<'PY'
