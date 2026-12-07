@@ -7,8 +7,8 @@
       <stop offset="1" stop-color="#1B1B1F"/>
     </linearGradient>
     <linearGradient id="sel" x1="100" y1="0" x2="924" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3B7BFF" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#3B7BFF" stop-opacity="0.18"/>
+      <stop offset="0" stop-color="#FFD54A" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#FFD54A" stop-opacity="0.24"/>
     </linearGradient>
     <linearGradient id="rim" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
@@ -23,13 +23,13 @@
 
     <!-- Two selected lines, as when copying a link to them -->
     <rect x="0" y="428" width="1024" height="168" fill="url(#sel)"/>
-    <rect x="100" y="428" width="14" height="168" fill="#5B9BFF"/>
+    <rect x="100" y="428" width="14" height="168" fill="#FFD54A"/>
 
     <!-- Gutter -->
     <circle cx="222" cy="290" r="10" fill="#5D5D66"/>
     <circle cx="222" cy="364" r="10" fill="#5D5D66"/>
-    <circle cx="222" cy="476" r="10" fill="#CFE0FF"/>
-    <circle cx="222" cy="550" r="10" fill="#CFE0FF"/>
+    <circle cx="222" cy="476" r="10" fill="#FFF3C4"/>
+    <circle cx="222" cy="550" r="10" fill="#FFF3C4"/>
     <circle cx="222" cy="660" r="10" fill="#5D5D66"/>
     <circle cx="222" cy="734" r="10" fill="#5D5D66"/>
 
@@ -44,14 +44,9 @@
     <rect x="320" y="720" width="140" height="28" rx="14" fill="#74747E"/>
     <rect x="480" y="720" width="180" height="28" rx="14" fill="#74747E"/>
 
+    <path d="M742 100 H924 V226 H792 Q742 226 742 176 Z" fill="#FFD54A"/>
+    <text x="806" y="166" text-anchor="middle" font-family="Inter" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
     <!-- Liquid glass rim of the tile -->
     <use xlink:href="#sq" fill="none" stroke="url(#rim)" stroke-width="10"/>
-  </g>
-
-  <g transform="translate(724 60)">
-    <rect x="7" y="7" width="232" height="68" rx="34" fill="#000000" opacity="0.24"/>
-    <rect width="232" height="68" rx="34" fill="#F6C945"/>
-    <rect x="1.5" y="1.5" width="229" height="65" rx="32.5" fill="none" stroke="#FFE79A" stroke-width="3" opacity="0.72"/>
-    <text x="116" y="44" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="30" fill="#2F2500">Canary</text>
   </g>
 </svg>
