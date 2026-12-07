@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"see/locales"
 )
 
 // The end-to-end tests drive the app as a reader does: a folder opens, its
@@ -36,6 +38,11 @@ func TestOpensAWorkspaceEditsAndSaves(t *testing.T) {
 	if len(h.a.dirtyDocs()) != 1 {
 		t.Fatalf("dirty docs = %d, want the edited file", len(h.a.dirtyDocs()))
 	}
+	h.tt.Frame()
+	editorAccess, ok := h.tt.AccessByRole(ui.RoleTextField, "a.go")
+	if !ok || editorAccess.Description != locales.MsgUnsavedChanges() {
+		t.Fatalf("dirty editor accessibility = %+v, %v", editorAccess, ok)
+	}
 
 	// The edit reaches the disk, and the file is no longer dirty.
 	if !h.a.saveDoc(d, false) {
@@ -48,6 +55,11 @@ func TestOpensAWorkspaceEditsAndSaves(t *testing.T) {
 	}
 	if string(on) != "package a\n\nfunc main() {}\n" {
 		t.Fatalf("on disk %q", on)
+	}
+	h.tt.Frame()
+	editorAccess, ok = h.tt.AccessByRole(ui.RoleTextField, "a.go")
+	if !ok || editorAccess.Description != "" {
+		t.Fatalf("saved editor accessibility = %+v, %v", editorAccess, ok)
 	}
 }
 

@@ -659,16 +659,222 @@ the source of truth in both modes; neither tool defines coverage.
    layer for state-machine contracts.
 2. Author the P0 journeys as framework-neutral scenarios with explicit fixtures
    and observable oracles before choosing runner details.
-3. Build or formalize the minimum live-driver seam around MyGo automation:
-   launch fixture, isolated HOME/config/cache, window selection, element-key
-   actions, settle signal, screenshots, process cleanup, and trace timestamps.
-4. Implement only the highest-risk operation primitives needed by P0 journeys:
-   open workspace, open/edit/save file, external mutation, kill/relaunch,
-   quit decision, Git fixture mutation, process cancellation, and artifact
-   capture.
+3. Keep the live-driver seam narrow: launch fixture, isolated
+   HOME/config/cache, window selection, element-key actions, settle signal,
+   screenshots, process cleanup, and trace timestamps.
+4. Derive only the highest-risk `see.*` operation primitives needed by P0
+   journeys: open workspace, open/edit/save file, external mutation,
+   kill/relaunch, quit decision, Git fixture mutation, process cancellation,
+   and artifact capture.
 5. Use agent exploration against the same fixtures to look for missing
    oracles. Confirmed findings become deterministic journeys or native smoke
    checks; they do not remain model-dependent release gates.
 6. Add performance capture only after correctness evidence is stable, then
    baseline P0 boundaries per platform and fixture. Investigate segment movement
    before changing product code.
+
+## Deterministic operation backbone
+
+The repository has the first cost-sensitive execution seam. It is deliberately
+smaller than a journey runner:
+
+```text
+Go operation author
+  -> internal/e2e typed operation
+  -> Driver capability or ProcessSupervisor lifecycle ownership
+  -> direct result
+  -> events.jsonl plus artifacts/
+  -> separate semantic verification
+```
+
+`internal/e2e` is split by ownership. The root package owns the operation
+runner, recorder, and report; `automation` owns the protocol client, typed
+driver methods, and accessibility queries; `process` owns supervised process
+lifecycles and resource samples; `video` owns capture and MP4 encoding;
+`evidence` owns portable artifact references; and `ops` owns concrete
+operations. The initial `mygo.*` operations are capability operations:
+`windows`, `tree`, `idle`, `capture`, `act`, `input`, and `menu`. They prove
+only what they directly did or observed.
+`see.launch`, `see.kill`, and `see.relaunch` own the application process
+boundary needed by restart and crash journeys. The first implemented
+application-facing slice is `see.document.new`, `see.document.edit`, and
+`see.document.read`. `new` and `edit` cross user-facing input boundaries;
+`read` is a separate accessibility-tree readback. Document text is returned to
+the caller but durable operation results carry only size and hash, while the
+full tree artifact remains evidence. Dirty state is exposed on the editor's
+accessibility description so the readback does not scrape an adjacent glyph.
+
+`NodeQuery` is the accessibility selection contract behind that slice. It
+matches role, stable key, label/value/placeholder/description, states,
+actions, focus, and an optional ancestor scope, and it rejects zero or
+ambiguous matches instead of guessing. Later `see.*` operations still need to
+be derived from the P0 journeys rather than invented as shallow wrappers:
+workspace launch arguments, document opening and saving, Git mutation, and
+cancellation ownership.
+
+The high-level slice is intentionally small and split by ownership. Application-action operations may change the product through the
+same user-facing boundaries a person uses; fixture operations mutate the outside
+world; readback operations return direct state for separate verification. They
+must not collapse those responsibilities into one scripted helper.
+
+| Operation | Ownership | P0 journeys | Direct result / evidence boundary |
+| --- | --- | --- | --- |
+| `see.workspace.open` | application action | J01-J05 | window/project identity after the open boundary, not proof that restoration finished |
+| `see.document.new` / `see.document.open` | application action | J01-J04 | document identity and initial dirty state |
+| `see.document.edit` | application action | J01-J04 | input acceptance; buffer contents remain subject to readback verification |
+| `see.document.save` / `see.document.saveAs` | application action | J01, J02 | save boundary outcome: clean, conflict, cancellation, or error |
+| `see.app.quit` / `see.app.cancelQuit` | application action | J04 | prompt/focus/exit outcome, distinct from force `see.kill` |
+| `see.document.read` | readback | J01-J04 | artifact-backed buffer identity, dirty state, text hash, cursor/view metadata |
+| `fixture.write` / `fixture.atomicReplace` | external world | J01, J05 | exact bytes, logical/real path, and mutation time |
+| `fixture.repo.clone` | external world | pressure journeys | pinned repository identity, checked-out commit, working-tree size, and clone log |
+| `fixture.git` | external world | J07, J08 | repository/worktree/path-scoped mutation result |
+
+This slice is enough to author the first real restart chain without inventing
+journey-shaped primitives too early: open workspace, edit a document, mutate it
+externally, attempt save, kill/relaunch, read recovery state, then explicitly
+resolve or cancel. Split/session state, Git operations, cancellation of tasks,
+and multi-window prompting are later slices owned by their own P0 journeys.
+
+### High-pressure corpus contract
+
+The pressure corpus must not be See itself. See is the product under test, and
+its own tree is too narrow to prove behavior under real workspace pressure.
+The first corpus is `wibus-wee/cradle-app`, pinned to a full commit object ID
+rather than a moving branch. The materialized pin has about 6.9k files and
+102 MB of working-tree content across TypeScript, TSX, Markdown, JSON, SQL,
+Go, Rust, YAML, images, and several app/package boundaries, plus a Git
+submodule. That shape exercises indexing, search, rendering, Git, language
+servers, media, and workspace persistence together instead of reducing E2E to
+toy text files.
+
+`fixture.repo.clone` materializes a fresh mutable checkout for each run. The
+checkout keeps `.git` because repository behavior is part of the product
+surface, initializes submodules when the corpus asks for them, records the
+checked-out commit and working-tree size, and redacts credential-bearing URLs
+before they enter durable traces. The pin is the correctness boundary. CI may
+cache transport objects keyed by URL and commit, but a run must never depend on
+a mutable checkout left behind by another run.
+
+A pressure journey should compose product surfaces concurrently: open the
+corpus as a workspace, let indexing and language work settle, quick-open and
+edit several real files in splits, run workspace search while external tools
+mutate files, inspect Git state, exercise Markdown/media where relevant, then
+persist and restore across restart. Do not collapse this into one opaque
+fixture script. Each mutation remains a typed fixture operation, each user
+action remains an application operation, and each oracle remains a separate
+readback.
+
+The real corpus supplies plausible scale and entropy, not every pathological
+path shape. When a journey needs Unicode names, symlinks, extremely deep
+nesting, very large files, or atomic replacement patterns absent from the real
+tree, fixture setup should add those files explicitly as an overlay in the
+mutable checkout. That keeps real-world pressure and edge-case coverage
+separate and auditable.
+
+`ProcessSupervisor` gives each process name one stable isolated home inside
+the run directory and a monotonically increasing generation across
+kill/relaunch. It starts from the host environment, applies the spec's explicit
+environment overrides, then forces `MYGO_AUTOMATION` to the spec's socket.
+`see.kill` is a force kill, not graceful quit. It records exit
+status plus stdout/stderr/resource evidence references. `see.relaunch` reuses
+the recorded spec; if the previous generation already exited on its own, its
+result carries that exit evidence as `previousExit`. The isolated home keeps
+`HOME` and the per-platform config/cache locations inside the run while
+preserving display access. On X11 it points `XAUTHORITY` at the host authority
+file instead of copying the cookie into the run directory.
+
+Each generation also writes `<generation>.resources.jsonl`. The sampler starts
+with the process and records both views in one ndjson file: rows with
+`aggregate:false` describe the root or one descendant process, while rows with
+`aggregate:true` sum the whole process tree. Rows carry RSS/VMS bytes,
+cumulative user/system CPU seconds, thread count, PID ancestry, executable
+name, and generation. CPU percent is derived between samples rather than baked
+into the file, so readers can choose their own windowing. This measures the
+supervised tree only; a child orphaned by force kill is outside later samples.
+
+`SocketDriver` is the reconnecting driver used with supervised processes. It
+connects lazily, retries until the operation context expires, and lifecycle
+operations reset it after launch, kill, or relaunch. A transport or deadline
+failure also invalidates the connection. A late response from a dead process
+can otherwise arrive on the next request and look like the next process's
+answer.
+
+`VideoRecorder` adds run-level motion evidence. It captures window frames on a
+separate automation connection, both on a small interval and after operation
+boundaries, then `see.video.stop` encodes them as `artifacts/run-video.mp4`
+with ffmpeg. Frame timestamps are preserved, so capture gaps during kill and
+relaunch appear as gaps rather than being compressed into constant-time frames.
+Frames are intermediate data and are removed after a successful
+encode; if encoding fails they remain under `artifacts/video-frames` for
+diagnosis. Capture is observation overhead, so latency-sensitive performance
+runs should either disable video or treat the capture cost as part of the
+measurement design. Videos can contain whatever the window contains; use them
+only with fixture data.
+
+`Recorder.Finish` also renders `report.html` in the run directory. The report
+is a static inspection surface rather than a separate platform service: it
+links the encoded video, operation timeline, direct results, artifacts,
+process logs, and process resource curves with relative paths. The resource
+section can switch between tree aggregate and per-process views from the same
+ndjson evidence file. Operation rows carry time offsets into the video, so a
+hosted preview must support HTTP byte ranges for video seeking; a plain static
+file open also works. The directory is therefore portable across local
+inspection, zipped CI artifacts, and future static preview deployments.
+
+A run directory contains:
+
+- `report.html`: static run inspection page linking video, timeline, results,
+  artifacts, and logs.
+- `events.jsonl`: one synced JSON object per line: run metadata,
+  `operation_start`, `operation_finish`, and final `finish`. A crash after a
+  start record still shows which operation was in flight.
+- `artifacts/`: evidence such as full accessibility trees and PNG captures.
+  Capture results carry dimensions and an artifact reference, never pixel bytes;
+  tree results return the full tree to the Go caller but record a compact
+  summary plus the artifact reference in the trace.
+- `processes/`: per-process isolated homes plus generation-numbered stdout,
+  stderr, and resource ndjson files. Kill and relaunch results reference this
+  evidence relative to the run directory.
+
+Operations whose inputs can contain credentials must implement `TraceParams`
+and redact those fields before the runner writes `operation_start`. Launch
+environment values are redacted as a class because process environments often
+contain credentials.
+
+### Probe a live app
+
+Build See with the automation plugin, launch it with a private socket and an
+isolated fixture, then run the probe:
+
+```sh
+go build -tags e2e -o /tmp/see-e2e/see .
+mkdir -p /tmp/see-e2e/workspace
+MYGO_AUTOMATION=/tmp/see-e2e/auto.sock /tmp/see-e2e/see /tmp/see-e2e/workspace &
+go run ./cmd/see-e2e probe -socket /tmp/see-e2e/auto.sock -out /tmp/see-e2e/runs
+```
+
+The probe lists windows, waits for the focused window to settle, records its
+accessibility tree, and captures a screenshot. It is a smoke check for the
+operation/trace backbone, not a user journey and not release coverage. Use a
+fixture workspace and isolated user configuration when probing manually; never
+point live operations at a workspace whose contents matter.
+
+### Probe process restart
+
+`restart-probe` exercises the lifecycle seam against a real application
+binary. It launches the binary with an isolated home, records windows/tree/
+capture evidence, force-kills generation 1, reconnects after relaunching
+generation 2, records the same evidence again, and kills the final generation.
+It records `artifacts/run-video.mp4` by default; pass `-video=false` when
+ffmpeg is unavailable or when capture overhead would invalidate a measurement.
+All operations share one run directory and one continuous `events.jsonl`
+sequence.
+
+```sh
+go build -tags e2e -o /tmp/see-e2e/see .
+go run ./cmd/see-e2e restart-probe -app /tmp/see-e2e/see -out /tmp/see-e2e/runs
+```
+
+This is still a smoke check for process ownership and reconnection. It is not
+J01/J02/J03 coverage because it does not edit user data or verify semantic
+recovery.
