@@ -50,7 +50,7 @@ func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
 	commit := func() {
 		a.commitGitChanges(kind)
 	}
-	a.gitComposer(c, "git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, 12, commit)
+	a.gitComposer(c, "git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
 }
 
 // commitGitChanges is what the repository's composer does on commit: it
@@ -82,7 +82,7 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 	commit := func() {
 		a.commitGitWorkingCopyChanges(root, workingCopy, kind)
 	}
-	a.gitComposer(c, "git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, gitSidebarTreeIndent+gitSidebarTextOffset, commit)
+	a.gitComposer(c, "git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
 }
 
 func (a *App) commitGitWorkingCopyChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
@@ -151,12 +151,21 @@ func (a *App) askGitCommit(question, yes string, busy func() bool, commit func()
 	a.deleteConfirm = q
 }
 
+// A one-line draft is as tall as the commit control, so its text sits
+// centred in the capsule, and every line after it grows the field below.
+const (
+	gitComposerControlSize = 22
+	gitComposerLineHeight  = 16
+	gitComposerInset       = 3
+	gitComposerTextInset   = 12
+)
+
 // gitComposer draws the commit message input and the commit control of
 // one checkout. As VSCode's input, Enter adds a line and the field grows
 // to eight of them before it scrolls, and only Cmd+Enter, or the control
 // itself, commits. The control stays one keystroke away whatever it asks
 // first: the question answers with a click, not the draft retyped.
-func (a *App) gitComposer(c *ui.Context, key string, message *string, kind gitCommitKind, staged int, merging bool, level int, padLeft float32, commit func()) {
+func (a *App) gitComposer(c *ui.Context, key string, message *string, kind gitCommitKind, staged int, merging bool, level int, commit func()) {
 	can := kind != gitCommitNone
 	tip := locales.Catalog.Format(i18n.Locale(), "msgCommitDStagedChanges", map[string]any{"count": staged})
 	if merging {
@@ -165,12 +174,13 @@ func (a *App) gitComposer(c *ui.Context, key string, message *string, kind gitCo
 	ui.Column(c).Shrink(0).FillWidth().Children(func() {
 		ui.Box(c).FillWidth().Height(1).Background(colors(c).Separator)
 		ui.Row(c).FillWidth().Padding(3, sidebarInset, 3, gitFoldInset(level)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).FillWidth().Radius(14).Background(colors(c).Pill).
-				Padding(3, 3, 3, padLeft).Gap(4).AlignItems(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Radius(gitComposerControlSize/2+gitComposerInset).Background(colors(c).Pill).
+				Padding(gitComposerInset, gitComposerInset, gitComposerInset, gitComposerTextInset).Gap(4).AlignItems(ui.End).Children(func() {
 				in := ui.TextAreaBase(c.Key(key), message).Placeholder(locales.MsgCommitMessage()).Label(locales.MsgCommitMessage()).
-					FontSize(12).Lines(1, 8).Grow(1).Padding(0)
+					FontSize(12).FixedLineHeight(gitComposerLineHeight).Lines(1, 8).Grow(1).
+					Padding((gitComposerControlSize-gitComposerLineHeight)/2, 0)
 				in.OnShortcut(ui.Cmd, ui.KeyEnter, commit)
-				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(22, 22).Radius(11).Center().Disabled(!can).KeepFocus()
+				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(gitComposerControlSize, gitComposerControlSize).Radius(gitComposerControlSize / 2).Center().Disabled(!can).KeepFocus()
 				color := colors(c).Dim
 				if can {
 					b.Background(c.Theme().Accent)
