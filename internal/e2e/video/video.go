@@ -1,4 +1,5 @@
-package e2e
+// Package video owns run-level frame capture and MP4 encoding.
+package video
 
 import (
 	"bytes"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"see/internal/e2e/automation"
+	"see/internal/e2e/evidence"
 	"see/internal/proc"
 )
 
@@ -30,20 +33,20 @@ type VideoStartResult struct {
 }
 
 type VideoResult struct {
-	Window        int         `json:"window"`
-	FPS           int         `json:"fps"`
-	FrameCount    int         `json:"frameCount"`
-	CaptureErrors int         `json:"captureErrors"`
-	FirstError    string      `json:"firstError,omitempty"`
-	LastError     string      `json:"lastError,omitempty"`
-	Video         ArtifactRef `json:"video"`
+	Window        int                  `json:"window"`
+	FPS           int                  `json:"fps"`
+	FrameCount    int                  `json:"frameCount"`
+	CaptureErrors int                  `json:"captureErrors"`
+	FirstError    string               `json:"firstError,omitempty"`
+	LastError     string               `json:"lastError,omitempty"`
+	Video         evidence.ArtifactRef `json:"video"`
 }
 
 // VideoRecorder captures frames for one run. Frames are intermediate evidence:
 // Stop encodes them as MP4 and removes the frame directory. If encoding fails,
 // the frames remain beside the run for diagnosis.
 type VideoRecorder struct {
-	driver *SocketDriver
+	driver *automation.SocketDriver
 	runDir string
 
 	mu      sync.Mutex
@@ -63,7 +66,7 @@ type VideoRecorder struct {
 }
 
 func NewVideoRecorder(runDir, socket string) *VideoRecorder {
-	return &VideoRecorder{driver: NewSocketDriver(socket), runDir: runDir}
+	return &VideoRecorder{driver: automation.NewSocketDriver(socket), runDir: runDir}
 }
 
 func validateVideoSpec(spec VideoSpec) (VideoSpec, error) {
@@ -219,21 +222,21 @@ func writeFrameManifest(dir string, times []time.Time, interval time.Duration) e
 	return os.WriteFile(filepath.Join(dir, "frames.txt"), out.Bytes(), 0o600)
 }
 
-func (v *VideoRecorder) encode(ctx context.Context) (ArtifactRef, error) {
+func (v *VideoRecorder) encode(ctx context.Context) (evidence.ArtifactRef, error) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return ArtifactRef{}, errors.New("ffmpeg is required to encode run video")
+		return evidence.ArtifactRef{}, errors.New("ffmpeg is required to encode run video")
 	}
 	first := filepath.Join(v.framesDir, "000001.png")
 	width, height, err := firstFrameSize(first)
 	if err != nil {
-		return ArtifactRef{}, fmt.Errorf("read first video frame: %w", err)
+		return evidence.ArtifactRef{}, fmt.Errorf("read first video frame: %w", err)
 	}
 	outPath := filepath.Join(v.runDir, "artifacts", "run-video.mp4")
 	scale := fmt.Sprintf("scale=%d:%d", evenDimension(width), evenDimension(height))
 	interval := time.Second / time.Duration(v.fps)
 	if err := writeFrameManifest(v.framesDir, v.frameTimes, interval); err != nil {
-		return ArtifactRef{}, err
+		return evidence.ArtifactRef{}, err
 	}
 	cmd := proc.CommandContext(ctx, ffmpeg,
 		"-hide_banner", "-loglevel", "error", "-y",
@@ -253,9 +256,9 @@ func (v *VideoRecorder) encode(ctx context.Context) (ArtifactRef, error) {
 		if message == "" {
 			message = err.Error()
 		}
-		return ArtifactRef{}, fmt.Errorf("encode run video: %s", message)
+		return evidence.ArtifactRef{}, fmt.Errorf("encode run video: %s", message)
 	}
-	return fileArtifact(v.runDir, outPath, "video/mp4"), nil
+	return evidence.FileArtifact(v.runDir, outPath, "video/mp4"), nil
 }
 
 // Stop ends capture and encodes the video. A stopped recorder cannot be
@@ -300,25 +303,3 @@ func (v *VideoRecorder) Stop(ctx context.Context) (VideoResult, error) {
 
 // VideoStartOp starts run-level capture. Frames are not operations; only the
 // start/stop boundaries appear in events.jsonl.
-type VideoStartOp VideoSpec
-
-func (VideoStartOp) Name() string { return "see.video.start" }
-
-func (op VideoStartOp) Run(ctx context.Context, c *OperationContext) (VideoStartResult, error) {
-	if c.Video == nil {
-		return VideoStartResult{}, errors.New("e2e: operation needs a video recorder")
-	}
-	return c.Video.Start(VideoSpec(op))
-}
-
-// VideoStopOp stops run-level capture and encodes the MP4 artifact.
-type VideoStopOp struct{}
-
-func (VideoStopOp) Name() string { return "see.video.stop" }
-
-func (op VideoStopOp) Run(ctx context.Context, c *OperationContext) (VideoResult, error) {
-	if c.Video == nil {
-		return VideoResult{}, errors.New("e2e: operation needs a video recorder")
-	}
-	return c.Video.Stop(ctx)
-}

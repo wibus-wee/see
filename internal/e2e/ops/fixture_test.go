@@ -1,23 +1,24 @@
-package e2e
+package ops
 
 import (
 	"context"
 	"os"
 	"path/filepath"
+	"see/internal/e2e"
 	"strings"
 	"testing"
 )
 
 func TestFixtureOperationsMutateAndRecordEvidence(t *testing.T) {
 	dir := t.TempDir()
-	recorder, err := NewRecorder(filepath.Join(dir, "run"))
+	recorder, err := e2e.NewRecorder(filepath.Join(dir, "run"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	target := filepath.Join(dir, "workspace", "note.txt")
 
-	write, err := Do(context.Background(), runner, FixtureWriteOp{Path: target, Content: "external edit"})
+	write, err := e2e.Do(context.Background(), runner, FixtureWriteOp{Path: target, Content: "external edit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +30,7 @@ func TestFixtureOperationsMutateAndRecordEvidence(t *testing.T) {
 		t.Fatalf("target = %q, %v", data, err)
 	}
 
-	replaced, err := Do(context.Background(), runner, FixtureAtomicReplaceOp{Path: target, Content: "atomic revision"})
+	replaced, err := e2e.Do(context.Background(), runner, FixtureAtomicReplaceOp{Path: target, Content: "atomic revision"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,9 @@
-package e2e
+package ops
 
 import (
 	"context"
 	"errors"
+	"see/internal/e2e/process"
 )
 
 func operationProcesses(c *OperationContext) (*ProcessSupervisor, error) {
@@ -21,12 +22,12 @@ func resetOperationDriver(c *OperationContext) {
 // LaunchOp starts a named application process with an isolated home by
 // default. The operation returns after its automation socket accepts a
 // connection, not merely after fork/exec.
-type LaunchOp ProcessSpec
+type LaunchOp process.ProcessSpec
 
 func (LaunchOp) Name() string { return "see.launch" }
 
 func (op LaunchOp) TraceParams() any {
-	spec := copySpec(ProcessSpec(op))
+	spec := process.CopySpec(process.ProcessSpec(op))
 	for key := range spec.Env {
 		spec.Env[key] = "[redacted]"
 	}

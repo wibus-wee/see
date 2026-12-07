@@ -1,4 +1,4 @@
-package e2e
+package process
 
 import (
 	"encoding/json"
@@ -8,13 +8,13 @@ import (
 	gopsprocess "github.com/shirou/gopsutil/v4/process"
 )
 
-const processResourceSampleInterval = 500 * time.Millisecond
+const ResourceSampleInterval = 500 * time.Millisecond
 
-// processResourceSample is one ndjson row in a generation's resources file.
+// ResourceSample is one ndjson row in a generation's resources file.
 // Rows with aggregate=false describe one process. Rows with aggregate=true
 // describe the whole process tree rooted at the supervised child, so readers
 // can filter either view without another evidence file.
-type processResourceSample struct {
+type ResourceSample struct {
 	Time             time.Time `json:"time"`
 	ProcessName      string    `json:"processName"`
 	Generation       int       `json:"generation"`
@@ -30,29 +30,29 @@ type processResourceSample struct {
 	Processes        int       `json:"processes,omitempty"`
 }
 
-type processResourceSampler struct {
+type resourceSampler struct {
 	file     *os.File
 	done     chan struct{}
 	finished chan struct{}
 }
 
-func startProcessResourceSampler(file *os.File, processName string, generation int, pid int) *processResourceSampler {
-	s := &processResourceSampler{file: file, done: make(chan struct{}), finished: make(chan struct{})}
+func startProcessResourceSampler(file *os.File, processName string, generation int, pid int) *resourceSampler {
+	s := &resourceSampler{file: file, done: make(chan struct{}), finished: make(chan struct{})}
 	go s.run(processName, generation, int32(pid))
 	return s
 }
 
-func (s *processResourceSampler) stop() {
+func (s *resourceSampler) stop() {
 	close(s.done)
 	<-s.finished
 	s.file.Close()
 }
 
-func (s *processResourceSampler) run(processName string, generation int, pid int32) {
+func (s *resourceSampler) run(processName string, generation int, pid int32) {
 	defer close(s.finished)
 	enc := json.NewEncoder(s.file)
 	enc.SetEscapeHTML(false)
-	ticker := time.NewTicker(processResourceSampleInterval)
+	ticker := time.NewTicker(ResourceSampleInterval)
 	defer ticker.Stop()
 	for {
 		if !writeProcessResourceSample(enc, processName, generation, pid, time.Now().UTC()) {
@@ -72,8 +72,8 @@ func writeProcessResourceSample(enc *json.Encoder, processName string, generatio
 		return true
 	}
 	processes := resourceProcessTree(root)
-	rows := make([]processResourceSample, 0, len(processes)+1)
-	aggregate := processResourceSample{
+	rows := make([]ResourceSample, 0, len(processes)+1)
+	aggregate := ResourceSample{
 		Time: at, ProcessName: processName, Generation: generation,
 		Aggregate: true, PID: pid, Executable: processName, Processes: len(processes),
 	}
@@ -122,8 +122,8 @@ func resourceProcessTree(root *gopsprocess.Process) []*gopsprocess.Process {
 	return out
 }
 
-func sampleOneResourceProcess(item *gopsprocess.Process, at time.Time, processName string, generation int) (processResourceSample, bool) {
-	row := processResourceSample{
+func sampleOneResourceProcess(item *gopsprocess.Process, at time.Time, processName string, generation int) (ResourceSample, bool) {
+	row := ResourceSample{
 		Time: at, ProcessName: processName, Generation: generation, PID: item.Pid,
 	}
 	if ppid, err := item.Ppid(); err == nil {

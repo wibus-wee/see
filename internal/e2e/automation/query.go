@@ -1,4 +1,4 @@
-package e2e
+package automation
 
 import (
 	"errors"
@@ -29,7 +29,7 @@ type NodeQuery struct {
 
 var (
 	errNoMatchingNode = errors.New("no accessibility node matches query")
-	errAmbiguousNode  = errors.New("more than one accessibility node matches query")
+	ErrAmbiguousNode  = errors.New("more than one accessibility node matches query")
 )
 
 func FindNodes(tree Tree, query NodeQuery) []Node {
@@ -46,11 +46,11 @@ func FindNode(tree Tree, query NodeQuery) (Node, error) {
 	matches := FindNodes(tree, query)
 	switch len(matches) {
 	case 0:
-		return Node{}, fmt.Errorf("%w: %s", errNoMatchingNode, describeNodeQuery(query))
+		return Node{}, fmt.Errorf("%w: %s", errNoMatchingNode, DescribeNodeQuery(query))
 	case 1:
 		return matches[0], nil
 	default:
-		return Node{}, fmt.Errorf("%w: %d matches for %s", errAmbiguousNode, len(matches), describeNodeQuery(query))
+		return Node{}, fmt.Errorf("%w: %d matches for %s", ErrAmbiguousNode, len(matches), DescribeNodeQuery(query))
 	}
 }
 
@@ -130,7 +130,7 @@ func hasString(list []string, want string) bool {
 	return false
 }
 
-func describeNodeQuery(query NodeQuery) string {
+func DescribeNodeQuery(query NodeQuery) string {
 	parts := make([]string, 0, 5)
 	if query.Role != "" {
 		parts = append(parts, "role="+query.Role)

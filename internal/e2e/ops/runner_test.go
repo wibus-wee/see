@@ -1,13 +1,12 @@
-package e2e
+package ops
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
+	"see/internal/e2e"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +75,7 @@ func readEvents(t *testing.T, dir string) []map[string]any {
 
 func TestRunnerRecordsOperationsAndArtifacts(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "run")
-	recorder, err := NewRecorder(dir)
+	recorder, err := e2e.NewRecorder(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,14 +87,14 @@ func TestRunnerRecordsOperationsAndArtifacts(t *testing.T) {
 		},
 		image: Image{PNG: []byte("png bytes"), Width: 12, Height: 8},
 	}
-	runner := NewRunner(driver, recorder)
+	runner := e2e.NewRunner(driver, recorder)
 	runner.OperationTimeout = 0
 
-	tree, err := Do(context.Background(), runner, TreeOp{Window: 7})
+	tree, err := e2e.Do(context.Background(), runner, TreeOp{Window: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture, err := Do(context.Background(), runner, CaptureOp{Window: 7, Label: "Probe Image"})
+	capture, err := e2e.Do(context.Background(), runner, CaptureOp{Window: 7, Label: "Probe Image"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,15 +161,15 @@ func TestRunnerRecordsOperationsAndArtifacts(t *testing.T) {
 
 func TestRunnerRecordsOperationFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(dir)
+	recorder, err := e2e.NewRecorder(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	boom := errors.New("boom")
-	runner := NewRunner(&fakeDriver{err: boom}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{err: boom}, recorder)
 	runner.OperationTimeout = 0
 
-	if _, err := Do(context.Background(), runner, WindowsOp{}); !errors.Is(err, boom) {
+	if _, err := e2e.Do(context.Background(), runner, WindowsOp{}); !errors.Is(err, boom) {
 		t.Fatalf("operation error = %v", err)
 	}
 	if err := recorder.Finish(boom); err != nil {
@@ -192,18 +191,18 @@ func TestRunnerRecordsOperationFailure(t *testing.T) {
 
 func TestActRequiresExactlyOneSelector(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(dir)
+	recorder, err := e2e.NewRecorder(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	driver := &fakeDriver{}
-	runner := NewRunner(driver, recorder)
+	runner := e2e.NewRunner(driver, recorder)
 	runner.OperationTimeout = 0
 
-	if _, err := Do(context.Background(), runner, ActOp{Action: "press"}); err == nil {
+	if _, err := e2e.Do(context.Background(), runner, ActOp{Action: "press"}); err == nil {
 		t.Fatal("act without a selector succeeded")
 	}
-	if _, err := Do(context.Background(), runner, ActOp{ID: "1", Key: "save", Action: "press"}); err == nil {
+	if _, err := e2e.Do(context.Background(), runner, ActOp{ID: "1", Key: "save", Action: "press"}); err == nil {
 		t.Fatal("act with two selectors succeeded")
 	}
 	if len(driver.acts) != 0 {
@@ -211,63 +210,6 @@ func TestActRequiresExactlyOneSelector(t *testing.T) {
 	}
 	if err := recorder.Finish(nil); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestClientCallRoundTrip(t *testing.T) {
-	serverConn, clientConn := net.Pipe()
-	defer serverConn.Close()
-	client := NewClient(clientConn)
-	defer client.Close()
-
-	go func() {
-		line, err := bufio.NewReader(serverConn).ReadBytes('\n')
-		if err != nil {
-			return
-		}
-		var req map[string]any
-		if json.Unmarshal(line, &req) != nil {
-			return
-		}
-		if req["method"] != "windows" {
-			serverConn.Write([]byte(`{"id":1,"error":{"code":"failed","message":"wrong method"}}` + "\n"))
-			return
-		}
-		serverConn.Write([]byte(`{"id":1,"result":{"windows":[{"id":7,"title":"See","kind":"content","bounds":{"x":0,"y":0,"width":1,"height":1},"contentBounds":{"x":0,"y":0,"width":1,"height":1},"focused":true,"visible":true}]}}` + "\n"))
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	var out struct {
-		Windows []Window `json:"windows"`
-	}
-	if err := client.Call(ctx, "windows", nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Windows) != 1 || out.Windows[0].ID != 7 || !out.Windows[0].Focused {
-		t.Fatalf("windows = %+v", out.Windows)
-	}
-}
-
-func TestClientCallReturnsRemoteError(t *testing.T) {
-	serverConn, clientConn := net.Pipe()
-	defer serverConn.Close()
-	client := NewClient(clientConn)
-	defer client.Close()
-
-	go func() {
-		reader := bufio.NewReader(serverConn)
-		if _, err := reader.ReadBytes('\n'); err == nil {
-			serverConn.Write([]byte(`{"id":1,"error":{"code":"no_window","message":"gone"}}` + "\n"))
-		}
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	err := client.Call(ctx, "tree", nil, nil)
-	var remote *RemoteError
-	if !errors.As(err, &remote) || remote.Code != "no_window" {
-		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -287,14 +229,14 @@ func (secretOperation) Run(context.Context, *OperationContext) (DoneResult, erro
 
 func TestRunnerUsesRedactedTraceParams(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(dir)
+	recorder, err := e2e.NewRecorder(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	runner.OperationTimeout = 0
 
-	if _, err := Do(context.Background(), runner, secretOperation{Token: "secret-token"}); err != nil {
+	if _, err := e2e.Do(context.Background(), runner, secretOperation{Token: "secret-token"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := recorder.Finish(nil); err != nil {

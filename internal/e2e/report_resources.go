@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"see/internal/e2e/process"
 )
 
 type reportResourceLegend struct {
@@ -82,12 +84,12 @@ func parseReportResource(runDir, path string) (reportProcessResource, error) {
 	if err != nil {
 		return reportProcessResource{}, err
 	}
-	var rows []processResourceSample
+	var rows []process.ResourceSample
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		if line == "" {
 			continue
 		}
-		var row processResourceSample
+		var row process.ResourceSample
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return reportProcessResource{}, fmt.Errorf("read resource evidence %s: %w", path, err)
 		}
@@ -118,7 +120,7 @@ func parseReportResource(runDir, path string) (reportProcessResource, error) {
 	individualPIDs := map[int32]bool{}
 	aggregateSamples := 0
 
-	addCPU := func(series *resourceChartSeries, key string, row processResourceSample) {
+	addCPU := func(series *resourceChartSeries, key string, row process.ResourceSample) {
 		state := previousCPU[key]
 		cpu := row.UserCPUSeconds + row.SystemCPUSeconds
 		at := row.Time.UnixNano()

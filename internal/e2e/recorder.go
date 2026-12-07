@@ -12,15 +12,13 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"see/internal/e2e/automation"
+	"see/internal/e2e/evidence"
 )
 
-// ArtifactRef points to evidence inside the run directory. Paths are relative
-// so a run directory can move or be archived without rewriting its trace.
-type ArtifactRef struct {
-	Path      string `json:"path"`
-	MediaType string `json:"mediaType"`
-	Bytes     int    `json:"bytes"`
-}
+// ArtifactRef is the run evidence reference type.
+type ArtifactRef = evidence.ArtifactRef
 
 type errorRecord struct {
 	Code    string `json:"code,omitempty"`
@@ -97,7 +95,7 @@ func operationError(err error) *errorRecord {
 		return nil
 	}
 	out := &errorRecord{Message: err.Error()}
-	var remote *RemoteError
+	var remote *automation.RemoteError
 	if errors.As(err, &remote) {
 		out.Code = remote.Code
 	}

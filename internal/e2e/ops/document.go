@@ -1,4 +1,4 @@
-package e2e
+package ops
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"see/internal/e2e/automation"
 	"strings"
 	"time"
 )
@@ -113,7 +114,7 @@ func (op DocumentReadOp) Run(ctx context.Context, c *OperationContext) (Document
 	if artifactErr != nil {
 		return DocumentReadResult{}, artifactErr
 	}
-	node, err := FindNode(tree, query)
+	node, err := automation.FindNode(tree, query)
 	if err != nil {
 		return DocumentReadResult{}, err
 	}
@@ -130,7 +131,7 @@ func waitForDocument(ctx context.Context, c *OperationContext, window int, query
 		tree, err := c.Driver.Tree(ctx, window)
 		if err == nil {
 			last = tree
-			matches := FindNodes(tree, query)
+			matches := automation.FindNodes(tree, query)
 			if len(matches) == 1 {
 				artifact, artifactErr := writeDocumentTreeArtifact(c, tree)
 				if artifactErr != nil {
@@ -140,7 +141,7 @@ func waitForDocument(ctx context.Context, c *OperationContext, window int, query
 			}
 			if len(matches) > 1 {
 				_, _ = writeDocumentTreeArtifact(c, tree)
-				return DocumentState{}, ArtifactRef{}, fmt.Errorf("%w: %d matches for %s", errAmbiguousNode, len(matches), describeNodeQuery(query))
+				return DocumentState{}, ArtifactRef{}, fmt.Errorf("%w: %d matches for %s", automation.ErrAmbiguousNode, len(matches), automation.DescribeNodeQuery(query))
 			}
 		}
 		select {

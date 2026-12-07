@@ -687,10 +687,14 @@ Go operation author
   -> separate semantic verification
 ```
 
-`internal/e2e` owns the protocol client, typed driver methods, process
-supervisor, operations, runner, and run recorder. The initial `mygo.*`
-operations are capability operations: `windows`, `tree`, `idle`, `capture`,
-`act`, `input`, and `menu`. They prove only what they directly did or observed.
+`internal/e2e` is split by ownership. The root package owns the operation
+runner, recorder, and report; `automation` owns the protocol client, typed
+driver methods, and accessibility queries; `process` owns supervised process
+lifecycles and resource samples; `video` owns capture and MP4 encoding;
+`evidence` owns portable artifact references; and `ops` owns concrete
+operations. The initial `mygo.*` operations are capability operations:
+`windows`, `tree`, `idle`, `capture`, `act`, `input`, and `menu`. They prove
+only what they directly did or observed.
 `see.launch`, `see.kill`, and `see.relaunch` own the application process
 boundary needed by restart and crash journeys. The first implemented
 application-facing slice is `see.document.new`, `see.document.edit`, and

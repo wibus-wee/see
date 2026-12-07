@@ -1,4 +1,4 @@
-package e2e
+package ops
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"see/internal/e2e"
 	"see/internal/proc"
 )
 
@@ -27,7 +28,7 @@ func TestFixtureRepoCloneMaterializesPinnedGitCorpus(t *testing.T) {
 	runGit(t, "-C", source, "commit", "-m", "initial")
 	commit := strings.TrimSpace(runGit(t, "-C", source, "rev-parse", "HEAD"))
 
-	recorder, err := NewRecorder(filepath.Join(dir, "run"))
+	recorder, err := e2e.NewRecorder(filepath.Join(dir, "run"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +38,9 @@ func TestFixtureRepoCloneMaterializesPinnedGitCorpus(t *testing.T) {
 			_ = recorder.Finish(nil)
 		}
 	}()
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	target := filepath.Join(dir, "workspace")
-	result, err := Do(context.Background(), runner, FixtureRepoCloneOp{URL: source, Commit: commit, Dir: target})
+	result, err := e2e.Do(context.Background(), runner, FixtureRepoCloneOp{URL: source, Commit: commit, Dir: target})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,17 +1,18 @@
-package e2e
+package ops
 
 import (
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"see/internal/e2e"
 	"strings"
 	"testing"
 )
 
 func TestDocumentOperationsUseAccessibilityContract(t *testing.T) {
 	dir := t.TempDir()
-	recorder, err := NewRecorder(filepath.Join(dir, "run"))
+	recorder, err := e2e.NewRecorder(filepath.Join(dir, "run"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,23 +28,23 @@ func TestDocumentOperationsUseAccessibilityContract(t *testing.T) {
 			States:      []string{"focusable", "multiline"},
 		}},
 	}}
-	runner := NewRunner(driver, recorder)
+	runner := e2e.NewRunner(driver, recorder)
 
-	created, err := Do(context.Background(), runner, DocumentNewOp{Window: 1})
+	created, err := e2e.Do(context.Background(), runner, DocumentNewOp{Window: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if created.Document.Key != "/run/drafts/untitled" || !created.Document.Dirty || created.Document.Value != "hello" {
 		t.Fatalf("new document = %+v", created.Document)
 	}
-	edited, err := Do(context.Background(), runner, DocumentEditOp{Window: 1, Text: "secret content"})
+	edited, err := e2e.Do(context.Background(), runner, DocumentEditOp{Window: 1, Text: "secret content"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !edited.Accepted || !edited.Settled || edited.Bytes != len("secret content") {
 		t.Fatalf("edit = %+v", edited)
 	}
-	read, err := Do(context.Background(), runner, DocumentReadOp{Window: 1})
+	read, err := e2e.Do(context.Background(), runner, DocumentReadOp{Window: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

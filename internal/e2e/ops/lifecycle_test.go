@@ -1,4 +1,4 @@
-package e2e
+package ops
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"see/internal/e2e"
+	"see/internal/e2e/process"
 	"strings"
 	"testing"
 	"time"
@@ -82,23 +84,23 @@ func tcpAutomationAddress(t *testing.T) string {
 
 func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(runDir)
+	recorder, err := e2e.NewRecorder(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = recorder.Finish(nil) })
-	processes, err := NewProcessSupervisor(runDir)
+	processes, err := process.NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer processes.Close()
 
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	runner.Processes = processes
 	runner.OperationTimeout = 0
 
 	socket := tcpAutomationAddress(t)
-	launch, err := Do(context.Background(), runner, LaunchOp{
+	launch, err := e2e.Do(context.Background(), runner, LaunchOp{
 		ProcessName: "app",
 		Path:        os.Args[0],
 		Args:        []string{"-test.run=TestHelperProcess"},
@@ -120,8 +122,8 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 		t.Fatalf("home %q is outside run dir %q", launch.Home, runDir)
 	}
 
-	time.Sleep(processResourceSampleInterval + 100*time.Millisecond)
-	killed, err := Do(context.Background(), runner, KillOp{ProcessName: "app"})
+	time.Sleep(process.ResourceSampleInterval + 100*time.Millisecond)
+	killed, err := e2e.Do(context.Background(), runner, KillOp{ProcessName: "app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +151,7 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 	var individual, aggregate, childSeen bool
 	maxAggregateProcesses := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(resources)), "\n") {
-		var row processResourceSample
+		var row process.ResourceSample
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			t.Fatalf("resource row %q: %v", line, err)
 		}
@@ -169,14 +171,14 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 		t.Fatalf("resource rows individual=%v aggregate=%v child=%v maxProcesses=%d: %s", individual, aggregate, childSeen, maxAggregateProcesses, resources)
 	}
 
-	relaunched, err := Do(context.Background(), runner, RelaunchOp{ProcessName: "app"})
+	relaunched, err := e2e.Do(context.Background(), runner, RelaunchOp{ProcessName: "app"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if relaunched.Generation != 2 || relaunched.Home != launch.Home {
 		t.Fatalf("relaunch = %+v, launch = %+v", relaunched, launch)
 	}
-	secondKill, err := Do(context.Background(), runner, KillOp{ProcessName: "app"})
+	secondKill, err := e2e.Do(context.Background(), runner, KillOp{ProcessName: "app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,21 +216,21 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 
 func TestRelaunchCollectsUnexpectedExit(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(runDir)
+	recorder, err := e2e.NewRecorder(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = recorder.Finish(nil) })
-	processes, err := NewProcessSupervisor(runDir)
+	processes, err := process.NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer processes.Close()
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	runner.Processes = processes
 
 	socket := tcpAutomationAddress(t)
-	launch, err := Do(context.Background(), runner, LaunchOp{
+	launch, err := e2e.Do(context.Background(), runner, LaunchOp{
 		ProcessName: "app",
 		Path:        os.Args[0],
 		Args:        []string{"-test.run=TestHelperProcess"},
@@ -245,14 +247,7 @@ func TestRelaunchCollectsUnexpectedExit(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		processes.mu.Lock()
-		entry := processes.entries["app"]
-		exited := false
-		if entry != nil && entry.active != nil {
-			_, exited = entry.active.exited()
-		}
-		processes.mu.Unlock()
-		if exited {
+		if processes.ActiveExited("app") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -261,7 +256,7 @@ func TestRelaunchCollectsUnexpectedExit(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	relaunched, err := Do(context.Background(), runner, RelaunchOp{ProcessName: "app"})
+	relaunched, err := e2e.Do(context.Background(), runner, RelaunchOp{ProcessName: "app"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,28 +266,28 @@ func TestRelaunchCollectsUnexpectedExit(t *testing.T) {
 	if relaunched.PreviousExit == nil || relaunched.PreviousExit.Generation != 1 {
 		t.Fatalf("relaunch previous exit = %+v", relaunched.PreviousExit)
 	}
-	if _, err := Do(context.Background(), runner, KillOp{ProcessName: "app"}); err != nil {
+	if _, err := e2e.Do(context.Background(), runner, KillOp{ProcessName: "app"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestLaunchReportsEarlyProcessExit(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run")
-	recorder, err := NewRecorder(runDir)
+	recorder, err := e2e.NewRecorder(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = recorder.Finish(nil) })
-	processes, err := NewProcessSupervisor(runDir)
+	processes, err := process.NewProcessSupervisor(runDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer processes.Close()
-	runner := NewRunner(&fakeDriver{}, recorder)
+	runner := e2e.NewRunner(&fakeDriver{}, recorder)
 	runner.Processes = processes
 
 	socket := tcpAutomationAddress(t)
-	_, err = Do(context.Background(), runner, LaunchOp{
+	_, err = e2e.Do(context.Background(), runner, LaunchOp{
 		ProcessName:         "app",
 		Path:                os.Args[0],
 		Args:                []string{"-test.run=TestHelperProcess"},

@@ -1,11 +1,6 @@
-// Package e2e contains See's deterministic live-UI operation backbone.
-//
-// The package separates three responsibilities: Client owns the newline-JSON
-// automation connection, Driver exposes the automation protocol as typed
-// capabilities, and Runner records operations and their evidence. Operations
-// return direct results; semantic verification is a separate decision rather
-// than something a click or capture proves by itself.
-package e2e
+// Package automation owns the MyGo automation transport and typed driver
+// capabilities used by deterministic UI operations.
+package automation
 
 import (
 	"bufio"

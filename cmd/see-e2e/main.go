@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"see/internal/e2e"
+	"see/internal/e2e/automation"
+	"see/internal/e2e/ops"
+	"see/internal/e2e/process"
+	"see/internal/e2e/video"
 )
 
 func main() {
@@ -60,7 +64,7 @@ func probe(args []string) error {
 		}
 	}()
 
-	runner := e2e.NewRunner(e2e.NewSocketDriver(*socket), recorder)
+	runner := e2e.NewRunner(automation.NewSocketDriver(*socket), recorder)
 	ctx := context.Background()
 
 	stopVideo, err := startVideo(ctx, runner, runDir, *socket, *window, *fps, *video)
@@ -137,19 +141,19 @@ func restartProbe(args []string) error {
 		}
 	}()
 
-	processes, err := e2e.NewProcessSupervisor(runDir)
+	processes, err := process.NewProcessSupervisor(runDir)
 	if err != nil {
 		runErr = err
 		return err
 	}
 	defer processes.Close()
 
-	driver := e2e.NewSocketDriver(*socket)
+	driver := automation.NewSocketDriver(*socket)
 	runner := e2e.NewRunner(driver, recorder)
 	runner.Processes = processes
 	ctx := context.Background()
 
-	launch, err := e2e.Do(ctx, runner, e2e.LaunchOp{
+	launch, err := e2e.Do(ctx, runner, ops.LaunchOp{
 		ProcessName: "app",
 		Path:        *app,
 		Args:        fs.Args(),
@@ -172,12 +176,12 @@ func restartProbe(args []string) error {
 		runErr = err
 		return err
 	}
-	killed, err := e2e.Do(ctx, runner, e2e.KillOp{ProcessName: "app"})
+	killed, err := e2e.Do(ctx, runner, ops.KillOp{ProcessName: "app"})
 	if err != nil {
 		runErr = err
 		return err
 	}
-	relaunched, err := e2e.Do(ctx, runner, e2e.RelaunchOp{ProcessName: "app"})
+	relaunched, err := e2e.Do(ctx, runner, ops.RelaunchOp{ProcessName: "app"})
 	if err != nil {
 		runErr = err
 		return err
@@ -187,7 +191,7 @@ func restartProbe(args []string) error {
 		runErr = err
 		return err
 	}
-	cleanup, err := e2e.Do(ctx, runner, e2e.KillOp{ProcessName: "app"})
+	cleanup, err := e2e.Do(ctx, runner, ops.KillOp{ProcessName: "app"})
 	if err != nil {
 		runErr = err
 		return err
@@ -227,27 +231,27 @@ func restartProbe(args []string) error {
 	return nil
 }
 
-func startVideo(ctx context.Context, runner *e2e.Runner, runDir, socket string, window, fps int, enabled bool) (func() (e2e.VideoResult, error), error) {
+func startVideo(ctx context.Context, runner *e2e.Runner, runDir, socket string, window, fps int, enabled bool) (func() (video.VideoResult, error), error) {
 	if !enabled {
-		return func() (e2e.VideoResult, error) { return e2e.VideoResult{}, nil }, nil
+		return func() (video.VideoResult, error) { return video.VideoResult{}, nil }, nil
 	}
-	runner.Video = e2e.NewVideoRecorder(runDir, socket)
-	if _, err := e2e.Do(ctx, runner, e2e.VideoStartOp{Window: window, FPS: fps}); err != nil {
+	runner.Video = video.NewVideoRecorder(runDir, socket)
+	if _, err := e2e.Do(ctx, runner, ops.VideoStartOp{Window: window, FPS: fps}); err != nil {
 		return nil, err
 	}
 	stopped := false
-	stop := func() (e2e.VideoResult, error) {
+	stop := func() (video.VideoResult, error) {
 		if stopped {
-			return e2e.VideoResult{}, nil
+			return video.VideoResult{}, nil
 		}
-		result, err := e2e.Do(context.Background(), runner, e2e.VideoStopOp{})
+		result, err := e2e.Do(context.Background(), runner, ops.VideoStopOp{})
 		stopped = true
 		return result, err
 	}
 	return stop, nil
 }
 
-func finishVideo(stop func() (e2e.VideoResult, error)) {
+func finishVideo(stop func() (video.VideoResult, error)) {
 	if stop == nil {
 		return
 	}
@@ -264,18 +268,18 @@ type probeSummary struct {
 }
 
 func probeOnce(ctx context.Context, runner *e2e.Runner, window int, label string) (probeSummary, error) {
-	windows, err := e2e.Do(ctx, runner, e2e.WindowsOp{})
+	windows, err := e2e.Do(ctx, runner, ops.WindowsOp{})
 	if err != nil {
 		return probeSummary{}, err
 	}
-	if _, err := e2e.Do(ctx, runner, e2e.IdleOp{Window: window, TimeoutMS: 10_000}); err != nil {
+	if _, err := e2e.Do(ctx, runner, ops.IdleOp{Window: window, TimeoutMS: 10_000}); err != nil {
 		return probeSummary{}, err
 	}
-	tree, err := e2e.Do(ctx, runner, e2e.TreeOp{Window: window})
+	tree, err := e2e.Do(ctx, runner, ops.TreeOp{Window: window})
 	if err != nil {
 		return probeSummary{}, err
 	}
-	capture, err := e2e.Do(ctx, runner, e2e.CaptureOp{Window: window, Label: label})
+	capture, err := e2e.Do(ctx, runner, ops.CaptureOp{Window: window, Label: label})
 	if err != nil {
 		return probeSummary{}, err
 	}

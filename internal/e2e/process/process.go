@@ -1,4 +1,6 @@
-package e2e
+// Package process owns supervised application processes, isolated homes,
+// lifecycle generations, logs, and resource samples.
+package process
 
 import (
 	"context"
@@ -13,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"see/internal/e2e/automation"
+	"see/internal/e2e/evidence"
 	"see/internal/proc"
 )
 
@@ -45,12 +49,12 @@ type ExitStatus struct {
 }
 
 type KillResult struct {
-	Name       string      `json:"name"`
-	Generation int         `json:"generation"`
-	Exit       ExitStatus  `json:"exit"`
-	Stdout     ArtifactRef `json:"stdout"`
-	Stderr     ArtifactRef `json:"stderr"`
-	Resources  ArtifactRef `json:"resources"`
+	Name       string               `json:"name"`
+	Generation int                  `json:"generation"`
+	Exit       ExitStatus           `json:"exit"`
+	Stdout     evidence.ArtifactRef `json:"stdout"`
+	Stderr     evidence.ArtifactRef `json:"stderr"`
+	Resources  evidence.ArtifactRef `json:"resources"`
 }
 
 type RelaunchResult struct {
@@ -77,7 +81,7 @@ type processInstance struct {
 	stderr        *os.File
 	stdoutPath    string
 	stderrPath    string
-	resources     *processResourceSampler
+	resources     *resourceSampler
 	resourcesPath string
 
 	mu        sync.Mutex
@@ -135,7 +139,8 @@ func validateProcessSpec(spec ProcessSpec) error {
 	return nil
 }
 
-func copySpec(spec ProcessSpec) ProcessSpec {
+// CopySpec deep-copies the mutable parts of a process specification.
+func CopySpec(spec ProcessSpec) ProcessSpec {
 	spec.Args = append([]string(nil), spec.Args...)
 	if spec.Env != nil {
 		env := make(map[string]string, len(spec.Env))
@@ -214,9 +219,9 @@ func waitForProcessSocket(ctx context.Context, path string, timeout time.Duratio
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		conn, err := dialAutomation(path)
+		client, err := automation.Dial(path)
 		if err == nil {
-			conn.Close()
+			client.Close()
 			return nil
 		}
 		select {
@@ -258,20 +263,25 @@ func (inst *processInstance) exited() (ExitStatus, bool) {
 	return inst.exit, inst.hasExited
 }
 
-func fileArtifact(runDir, path, mediaType string) ArtifactRef {
-	rel, err := filepath.Rel(runDir, path)
-	if err != nil {
-		rel = path
+// ActiveExited reports whether the named process's active generation has exited.
+// It is intended for lifecycle tests and higher-level journey synchronization.
+func (s *ProcessSupervisor) ActiveExited(name string) bool {
+	s.mu.Lock()
+	entry := s.entries[name]
+	var inst *processInstance
+	if entry != nil {
+		inst = entry.active
 	}
-	ref := ArtifactRef{Path: filepath.ToSlash(rel), MediaType: mediaType}
-	if info, err := os.Stat(path); err == nil {
-		ref.Bytes = int(info.Size())
+	s.mu.Unlock()
+	if inst == nil {
+		return false
 	}
-	return ref
+	_, exited := inst.exited()
+	return exited
 }
 
-func (s *ProcessSupervisor) artifact(path string) ArtifactRef {
-	return fileArtifact(s.runDir, path, "text/plain")
+func (s *ProcessSupervisor) artifact(path string) evidence.ArtifactRef {
+	return evidence.FileArtifact(s.runDir, path, "text/plain")
 }
 
 func (s *ProcessSupervisor) killInstanceLocked(ctx context.Context, entry *processEntry, inst *processInstance) (KillResult, error) {
@@ -293,7 +303,7 @@ func (s *ProcessSupervisor) killInstanceLocked(ctx context.Context, entry *proce
 		Exit:       exit,
 		Stdout:     s.artifact(inst.stdoutPath),
 		Stderr:     s.artifact(inst.stderrPath),
-		Resources:  fileArtifact(s.runDir, inst.resourcesPath, "application/x-ndjson"),
+		Resources:  evidence.FileArtifact(s.runDir, inst.resourcesPath, "application/x-ndjson"),
 	}, nil
 }
 
@@ -387,7 +397,7 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec ProcessSpec) (
 	}
 
 	entry.active = inst
-	entry.spec = copySpec(spec)
+	entry.spec = CopySpec(spec)
 	entry.hasSpec = true
 	return LaunchResult{Name: spec.ProcessName, Generation: generation, PID: cmd.Process.Pid, Socket: spec.Socket, Home: home}, nil
 }
@@ -402,7 +412,7 @@ func (s *ProcessSupervisor) Launch(ctx context.Context, spec ProcessSpec) (Launc
 	if entry != nil && entry.hasSpec {
 		return LaunchResult{}, fmt.Errorf("process %q already has a launch spec: use relaunch", spec.ProcessName)
 	}
-	return s.startLocked(ctx, copySpec(spec))
+	return s.startLocked(ctx, CopySpec(spec))
 }
 
 // Kill force-kills the active generation and returns once it exited. It is
@@ -441,7 +451,7 @@ func (s *ProcessSupervisor) Relaunch(ctx context.Context, name string) (Relaunch
 		exit.Name = name
 		previous = &exit
 	}
-	launched, err := s.startLocked(ctx, copySpec(entry.spec))
+	launched, err := s.startLocked(ctx, CopySpec(entry.spec))
 	if err != nil {
 		return RelaunchResult{}, err
 	}
