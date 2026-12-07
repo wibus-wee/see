@@ -240,7 +240,7 @@ func (a *App) projectNavigatorContent(c *ui.Context) {
 // the tree at its end.
 const (
 	workspaceTreeFontSize  float32 = 13
-	workspaceTreeRowHeight float32 = 24
+	workspaceTreeRowHeight float32 = 26
 )
 
 func (a *App) treeHeading(c *ui.Context) {
@@ -491,10 +491,9 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		name = filepath.Base(p)
 	}
 	dim := a.gitIgnores(p)
-	// Extend the hit area into the outline's row padding and the
-	// sidebar's inset, to the sidebar's edge as AppKit's rows, keeping
+	// Extend the hit area to the sidebar's edge as AppKit's rows, keeping
 	// the disclosure arrow as a separate target.
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6).Margin(-3, 0).MarginEnd(-(6 + sidebarInset)).Padding(3, 0)
+	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6).MarginEnd(-(6 + sidebarInset)).Padding(3, 0)
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
 			treeIcon(c, name, e.Dir, a.tree.Open.Has(p), 16)
