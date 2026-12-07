@@ -194,8 +194,10 @@ func redactRepoURL(raw string) string {
 	if err != nil {
 		return raw
 	}
+	redacted := false
 	if u.User != nil {
 		u.User = url.User("redacted")
+		redacted = true
 	}
 	if len(u.Query()) != 0 {
 		query := u.Query()
@@ -203,6 +205,10 @@ func redactRepoURL(raw string) string {
 			query[key] = []string{"redacted"}
 		}
 		u.RawQuery = query.Encode()
+		redacted = true
+	}
+	if !redacted {
+		return raw
 	}
 	return u.String()
 }
