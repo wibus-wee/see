@@ -80,7 +80,7 @@ func (op FixtureRepoCloneOp) Run(ctx context.Context, c *OperationContext) (Fixt
 		if runErr != nil {
 			return false
 		}
-		cmd := proc.CommandContext(ctx, "git", args...)
+		cmd := proc.CommandContext(ctx, "git", append([]string{"-c", "core.autocrlf=false"}, args...)...)
 		cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
 		cmd.Stdout = &output
 		cmd.Stderr = &output

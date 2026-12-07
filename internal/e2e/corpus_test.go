@@ -31,6 +31,12 @@ func TestFixtureRepoCloneMaterializesPinnedGitCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	finished := false
+	defer func() {
+		if !finished {
+			_ = recorder.Finish(nil)
+		}
+	}()
 	runner := NewRunner(&fakeDriver{}, recorder)
 	target := filepath.Join(dir, "workspace")
 	result, err := Do(context.Background(), runner, FixtureRepoCloneOp{URL: source, Commit: commit, Dir: target})
@@ -49,6 +55,7 @@ func TestFixtureRepoCloneMaterializesPinnedGitCorpus(t *testing.T) {
 	if err := recorder.Finish(nil); err != nil {
 		t.Fatal(err)
 	}
+	finished = true
 	events := readEvents(t, filepath.Join(dir, "run"))
 	params := events[1]["params"].(map[string]any)
 	if params["url"] != source {
