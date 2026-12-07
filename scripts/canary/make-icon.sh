@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the Canary icon from the vector app icon. Needs rsvg-convert and Inter.
+# Regenerate the Canary icon from the vector app icon. Needs rsvg-convert.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -18,8 +18,10 @@ for old, new in replacements.items():
         raise SystemExit(f"icon.svg no longer contains {old}")
     source = source.replace(old, new)
 
-badge = '''    <path d="M742 100 H924 V226 H792 Q742 226 742 176 Z" fill="#FFD54A"/>
-    <text x="806" y="166" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
+badge = '''    <path d="M650 104 H924 V290 C826 260 738 196 650 104 Z" fill="#FFD54A"/>
+    <path d="M650 104 C738 196 826 260 924 290 L924 268 C812 230 738 170 680 105 Z" fill="#3D3E45" opacity="0.96"/>
+    <path d="M680 105 C738 170 812 230 924 268" fill="none" stroke="#000000" stroke-width="8" opacity="0.2"/>
+    <path d="M650 104 C738 196 826 260 924 290" fill="none" stroke="#FFF0B8" stroke-width="4" opacity="0.42"/>
 '''
 insert_at = source.index("    <!-- Liquid glass rim of the tile -->")
 Path("internal/assets/resources/icon-canary.svg").write_text(source[:insert_at] + badge + source[insert_at:], encoding="utf-8")

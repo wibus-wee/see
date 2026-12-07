@@ -44,8 +44,10 @@
     <rect x="320" y="720" width="140" height="28" rx="14" fill="#74747E"/>
     <rect x="480" y="720" width="180" height="28" rx="14" fill="#74747E"/>
 
-    <path d="M742 100 H924 V226 H792 Q742 226 742 176 Z" fill="#FFD54A"/>
-    <text x="806" y="166" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="25" fill="#2D2506">Canary</text>
+    <path d="M650 104 H924 V290 C826 260 738 196 650 104 Z" fill="#FFD54A"/>
+    <path d="M650 104 C738 196 826 260 924 290 L924 268 C812 230 738 170 680 105 Z" fill="#3D3E45" opacity="0.96"/>
+    <path d="M680 105 C738 170 812 230 924 268" fill="none" stroke="#000000" stroke-width="8" opacity="0.2"/>
+    <path d="M650 104 C738 196 826 260 924 290" fill="none" stroke="#FFF0B8" stroke-width="4" opacity="0.42"/>
     <!-- Liquid glass rim of the tile -->
     <use xlink:href="#sq" fill="none" stroke="url(#rim)" stroke-width="10"/>
   </g>
