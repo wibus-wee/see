@@ -381,6 +381,25 @@ pre {
   white-space: nowrap;
 }
 .artifact-size { flex: 0 0 auto; color: var(--faint); font-size: 10.5px; }
+
+.resource-card { padding: 13px 20px 15px; border-bottom: 1px solid var(--line-soft); }
+.resource-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.resource-title { min-width: 0; overflow: hidden; color: #26292e; font-size: 13px; font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+.resource-file { flex: 0 0 auto; color: var(--faint); font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.resource-file:hover { color: var(--blue); }
+.resource-stats { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 9px; color: var(--faint); font-size: 11px; }
+.resource-stats b { color: var(--muted); font-weight: 610; }
+.resource-toggle { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: #f6f7f8; }
+.resource-toggle button { min-height: 22px; padding: 2px 8px; border: 0; border-radius: 6px; color: #656b73; background: transparent; cursor: pointer; font-size: 11px; font-weight: 610; }
+.resource-toggle button.active { color: #141513; background: white; box-shadow: 0 1px 2px rgba(20,24,30,.08); }
+.resource-metric { margin-top: 6px; }
+.resource-metric-label { display: flex; justify-content: space-between; color: var(--faint); font-size: 10px; font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+.resource-svg { display: block; width: 100%; height: auto; margin-top: 2px; }
+.resource-empty { padding: 9px 0; color: var(--faint); font-size: 11px; }
+.resource-legend { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 2px; color: var(--faint); font-size: 10.5px; }
+.resource-legend-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.resource-legend-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
 .run-files { border-bottom: 1px solid var(--line-soft); }
 .run-files summary {
   list-style: none;
@@ -519,6 +538,52 @@ pre {
           </div>
         </section>
 
+
+        {{if .Resources}}
+        <div class="rail-heading"><span>Process resources</span><span>{{len .Resources}}</span></div>
+        {{range .Resources}}
+        <section class="resource-card" data-resource-card>
+          <div class="resource-head">
+            <div class="resource-title">{{.ProcessName}} · generation {{.Generation}}</div>
+            <a class="resource-file" href="{{.Path}}" target="_blank" rel="noreferrer">ndjson</a>
+          </div>
+          <div class="resource-stats">
+            <span><b>{{.Samples}}</b> samples</span>
+            <span><b>{{.Processes}}</b> processes</span>
+            <span>peak RSS <b>{{.PeakRSS}}</b></span>
+            <span>peak CPU <b>{{.PeakCPU}}</b></span>
+          </div>
+          <div class="resource-toggle" aria-label="Process resource scope">
+            <button type="button" class="active" data-resource-mode="aggregate">Aggregate</button>
+            <button type="button" data-resource-mode="individual">Per process</button>
+          </div>
+          <div data-resource-view="aggregate">
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>Memory</span><span>RSS</span></div>
+              {{if .AggregateRSSChart}}{{.AggregateRSSChart}}{{else}}<div class="resource-empty">No memory samples.</div>{{end}}
+            </div>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>CPU</span><span>tree total / wall time</span></div>
+              {{if .AggregateCPUChart}}{{.AggregateCPUChart}}{{else}}<div class="resource-empty">CPU needs at least two samples.</div>{{end}}
+            </div>
+          </div>
+          <div data-resource-view="individual" hidden>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>Memory</span><span>RSS</span></div>
+              {{if .IndividualRSSChart}}{{.IndividualRSSChart}}{{else}}<div class="resource-empty">No process memory samples.</div>{{end}}
+            </div>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>CPU</span><span>per process / wall time</span></div>
+              {{if .IndividualCPUChart}}{{.IndividualCPUChart}}{{else}}<div class="resource-empty">CPU needs at least two samples.</div>{{end}}
+            </div>
+            <div class="resource-legend">
+              {{range .IndividualLegend}}<span class="resource-legend-item" style="color:{{.Color}}"><span class="resource-legend-dot"></span><span>{{.Label}}</span></span>{{end}}
+            </div>
+          </div>
+        </section>
+        {{end}}
+        {{end}}
+
         <div class="rail-heading"><span>Evidence checks</span><span>{{len .Operations}}</span></div>
         <div class="checks">
           {{range .Operations}}
@@ -631,6 +696,19 @@ if (video) {
     speed.textContent = speeds[speedIndex] + '×';
   });
 }
+
+document.querySelectorAll('[data-resource-mode]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const card = button.closest('[data-resource-card]');
+    if (!card) return;
+    const mode = button.dataset.resourceMode;
+    card.querySelectorAll('[data-resource-mode]').forEach((item) => item.classList.toggle('active', item === button));
+    card.querySelectorAll('[data-resource-view]').forEach((view) => {
+      view.hidden = view.dataset.resourceView !== mode;
+    });
+  });
+});
+
 document.querySelectorAll('[data-seek]').forEach((button) => {
   button.addEventListener('click', (event) => {
     event.preventDefault();

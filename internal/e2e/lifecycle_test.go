@@ -2,10 +2,12 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +30,14 @@ func TestHelperProcess(t *testing.T) {
 	if os.Getenv("SEE_E2E_HELPER_EXIT_BEFORE_LISTEN") == "1" {
 		os.Exit(0)
 	}
+	if os.Getenv("SEE_E2E_HELPER_WITH_CHILD") == "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=TestHelperChildProcess")
+		cmd.Env = append(os.Environ(), "SEE_E2E_HELPER_CHILD=1")
+		if err := cmd.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+	}
 	listener, err := helperListener(os.Getenv("SEE_E2E_HELPER_SOCKET"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -48,6 +58,13 @@ func TestHelperProcess(t *testing.T) {
 			_, _ = io.Copy(io.Discard, conn)
 		}()
 	}
+}
+
+func TestHelperChildProcess(t *testing.T) {
+	if os.Getenv("SEE_E2E_HELPER_CHILD") != "1" {
+		return
+	}
+	time.Sleep(2 * time.Second)
 }
 
 func tcpAutomationAddress(t *testing.T) string {
@@ -87,9 +104,10 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 		Args:        []string{"-test.run=TestHelperProcess"},
 		Socket:      socket,
 		Env: map[string]string{
-			"SEE_E2E_HELPER":        "1",
-			"SEE_E2E_HELPER_SOCKET": socket,
-			"SECRET_VALUE":          "secret-token",
+			"SEE_E2E_HELPER":            "1",
+			"SEE_E2E_HELPER_SOCKET":     socket,
+			"SEE_E2E_HELPER_WITH_CHILD": "1",
+			"SECRET_VALUE":              "secret-token",
 		},
 	})
 	if err != nil {
@@ -102,6 +120,7 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 		t.Fatalf("home %q is outside run dir %q", launch.Home, runDir)
 	}
 
+	time.Sleep(processResourceSampleInterval + 100*time.Millisecond)
 	killed, err := Do(context.Background(), runner, KillOp{ProcessName: "app"})
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +141,32 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 	}
 	if !strings.Contains(string(stderr), "helper stderr") {
 		t.Fatalf("stderr log = %q", stderr)
+	}
+	resources, err := os.ReadFile(filepath.Join(runDir, killed.Resources.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var individual, aggregate, childSeen bool
+	maxAggregateProcesses := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(resources)), "\n") {
+		var row processResourceSample
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatalf("resource row %q: %v", line, err)
+		}
+		if row.Aggregate {
+			aggregate = true
+			if row.Processes > maxAggregateProcesses {
+				maxAggregateProcesses = row.Processes
+			}
+		} else {
+			individual = true
+			if row.PID != int32(launch.PID) {
+				childSeen = true
+			}
+		}
+	}
+	if !individual || !aggregate || !childSeen || maxAggregateProcesses < 2 {
+		t.Fatalf("resource rows individual=%v aggregate=%v child=%v maxProcesses=%d: %s", individual, aggregate, childSeen, maxAggregateProcesses, resources)
 	}
 
 	relaunched, err := Do(context.Background(), runner, RelaunchOp{ProcessName: "app"})
@@ -153,6 +198,16 @@ func TestLifecycleOperationsKillAndRelaunch(t *testing.T) {
 	for _, name := range []string{"see.launch", "see.kill", "see.relaunch"} {
 		if !strings.Contains(text, `"name":"`+name+`"`) {
 			t.Fatalf("trace lacks %s: %s", name, text)
+		}
+	}
+	report, err := os.ReadFile(filepath.Join(runDir, "report.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(report)
+	for _, want := range []string{"Process resources", "Aggregate", "Per process", "generation 1", "<svg class=\"resource-svg\"", "ndjson"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("report lacks %q", want)
 		}
 	}
 }

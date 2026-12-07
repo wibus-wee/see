@@ -50,6 +50,7 @@ type KillResult struct {
 	Exit       ExitStatus  `json:"exit"`
 	Stdout     ArtifactRef `json:"stdout"`
 	Stderr     ArtifactRef `json:"stderr"`
+	Resources  ArtifactRef `json:"resources"`
 }
 
 type RelaunchResult struct {
@@ -69,13 +70,15 @@ type processEntry struct {
 }
 
 type processInstance struct {
-	cmd        *exec.Cmd
-	generation int
-	done       chan struct{}
-	stdout     *os.File
-	stderr     *os.File
-	stdoutPath string
-	stderrPath string
+	cmd           *exec.Cmd
+	generation    int
+	done          chan struct{}
+	stdout        *os.File
+	stderr        *os.File
+	stdoutPath    string
+	stderrPath    string
+	resources     *processResourceSampler
+	resourcesPath string
 
 	mu        sync.Mutex
 	exit      ExitStatus
@@ -237,6 +240,9 @@ func monitorProcess(inst *processInstance) {
 	if waitErr != nil {
 		status.Error = waitErr.Error()
 	}
+	if inst.resources != nil {
+		inst.resources.stop()
+	}
 	inst.stdout.Close()
 	inst.stderr.Close()
 	inst.mu.Lock()
@@ -287,6 +293,7 @@ func (s *ProcessSupervisor) killInstanceLocked(ctx context.Context, entry *proce
 		Exit:       exit,
 		Stdout:     s.artifact(inst.stdoutPath),
 		Stderr:     s.artifact(inst.stderrPath),
+		Resources:  fileArtifact(s.runDir, inst.resourcesPath, "application/x-ndjson"),
 	}, nil
 }
 
@@ -339,6 +346,14 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec ProcessSpec) (
 		entry.generation--
 		return LaunchResult{}, err
 	}
+	resourcesPath := filepath.Join(processDir, fmt.Sprintf("%04d.resources.jsonl", generation))
+	resourcesFile, err := os.OpenFile(resourcesPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		stdout.Close()
+		stderr.Close()
+		entry.generation--
+		return LaunchResult{}, err
+	}
 
 	cmd := proc.Command(spec.Path, spec.Args...)
 	cmd.Dir = spec.Dir
@@ -348,13 +363,16 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec ProcessSpec) (
 	if err := cmd.Start(); err != nil {
 		stdout.Close()
 		stderr.Close()
+		resourcesFile.Close()
 		entry.generation--
 		return LaunchResult{}, err
 	}
 	inst := &processInstance{
 		cmd: cmd, generation: generation, done: make(chan struct{}),
 		stdout: stdout, stderr: stderr, stdoutPath: stdoutPath, stderrPath: stderrPath,
+		resourcesPath: resourcesPath,
 	}
+	inst.resources = startProcessResourceSampler(resourcesFile, spec.ProcessName, generation, cmd.Process.Pid)
 	go monitorProcess(inst)
 
 	timeout := time.Duration(spec.WaitSocketTimeoutMS) * time.Millisecond

@@ -772,12 +772,21 @@ the run directory and a monotonically increasing generation across
 kill/relaunch. It starts from the host environment, applies the spec's explicit
 environment overrides, then forces `MYGO_AUTOMATION` to the spec's socket.
 `see.kill` is a force kill, not graceful quit. It records exit
-status plus stdout/stderr log references. `see.relaunch` reuses the recorded
-spec; if the previous generation already exited on its own, its result carries
-that exit evidence as `previousExit`. The isolated home keeps `HOME` and the
-per-platform config/cache locations inside the run while preserving display
-access. On X11 it points `XAUTHORITY` at the host authority file instead of
-copying the cookie into the run directory.
+status plus stdout/stderr/resource evidence references. `see.relaunch` reuses
+the recorded spec; if the previous generation already exited on its own, its
+result carries that exit evidence as `previousExit`. The isolated home keeps
+`HOME` and the per-platform config/cache locations inside the run while
+preserving display access. On X11 it points `XAUTHORITY` at the host authority
+file instead of copying the cookie into the run directory.
+
+Each generation also writes `<generation>.resources.jsonl`. The sampler starts
+with the process and records both views in one ndjson file: rows with
+`aggregate:false` describe the root or one descendant process, while rows with
+`aggregate:true` sum the whole process tree. Rows carry RSS/VMS bytes,
+cumulative user/system CPU seconds, thread count, PID ancestry, executable
+name, and generation. CPU percent is derived between samples rather than baked
+into the file, so readers can choose their own windowing. This measures the
+supervised tree only; a child orphaned by force kill is outside later samples.
 
 `SocketDriver` is the reconnecting driver used with supervised processes. It
 connects lazily, retries until the operation context expires, and lifecycle
@@ -800,11 +809,13 @@ only with fixture data.
 
 `Recorder.Finish` also renders `report.html` in the run directory. The report
 is a static inspection surface rather than a separate platform service: it
-links the encoded video, operation timeline, direct results, artifacts, and
-process logs with relative paths. Operation rows carry time offsets into the
-video, so a hosted preview must support HTTP byte ranges for video seeking; a
-plain static file open also works. The directory is therefore portable across
-local inspection, zipped CI artifacts, and future static preview deployments.
+links the encoded video, operation timeline, direct results, artifacts,
+process logs, and process resource curves with relative paths. The resource
+section can switch between tree aggregate and per-process views from the same
+ndjson evidence file. Operation rows carry time offsets into the video, so a
+hosted preview must support HTTP byte ranges for video seeking; a plain static
+file open also works. The directory is therefore portable across local
+inspection, zipped CI artifacts, and future static preview deployments.
 
 A run directory contains:
 
@@ -817,9 +828,9 @@ A run directory contains:
   Capture results carry dimensions and an artifact reference, never pixel bytes;
   tree results return the full tree to the Go caller but record a compact
   summary plus the artifact reference in the trace.
-- `processes/`: per-process isolated homes plus generation-numbered stdout and
-  stderr logs. Kill and relaunch results reference these logs relative to the
-  run directory.
+- `processes/`: per-process isolated homes plus generation-numbered stdout,
+  stderr, and resource ndjson files. Kill and relaunch results reference this
+  evidence relative to the run directory.
 
 Operations whose inputs can contain credentials must implement `TraceParams`
 and redact those fields before the runner writes `operation_start`. Launch

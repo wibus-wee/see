@@ -58,6 +58,7 @@ type reportModel struct {
 	Operations []reportOperation
 	Files      []reportFile
 	Evidence   []reportFile
+	Resources  []reportProcessResource
 	ExtraFiles int
 }
 
@@ -323,6 +324,10 @@ func WriteReport(runDir string) error {
 		return err
 	}
 	model.Evidence, model.ExtraFiles = selectEvidenceFiles(model.Files)
+	model.Resources, err = collectReportResources(runDir)
+	if err != nil {
+		return err
+	}
 
 	var out bytes.Buffer
 	if err := reportTemplate.Execute(&out, model); err != nil {
