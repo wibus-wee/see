@@ -79,6 +79,26 @@ func focusCommitField(t *testing.T, h *harness) {
 	}
 }
 
+// A one-line draft is centred in the capsule: the field is as tall as
+// the commit control beside it, in the repository's composer and in a
+// discovered repository's.
+func assertCommitFieldCentred(t *testing.T, field, button ui.AccessInfo) {
+	t.Helper()
+	if field.Bounds.Y != button.Bounds.Y || field.Bounds.H != button.Bounds.H {
+		t.Fatalf("commit message is not centred beside the commit control: field=%+v button=%+v", field.Bounds, button.Bounds)
+	}
+}
+
+func TestCommitMessageIsCentredInItsCapsule(t *testing.T) {
+	h := commitSetup(t, map[string]string{"a.txt": "a\n"})
+	field, ok := commitMessageField(h)
+	button, found := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
+	if !ok || !found {
+		t.Fatalf("commit composer missing: field=%v button=%v", ok, found)
+	}
+	assertCommitFieldCentred(t, field, button)
+}
+
 // Enter in the commit message adds a line and the field grows with it;
 // it never commits. Only Cmd+Enter does.
 func TestCommitMessageMultilineEnterDoesNotCommit(t *testing.T) {

@@ -553,6 +553,10 @@ func TestDiscoveredRepositoryCommitComposersShowForUnstagedChanges(t *testing.T)
 	}
 	byY(headers)
 	byY(fields)
+	byY(buttons)
+	for i := range fields {
+		assertCommitFieldCentred(t, fields[i], buttons[i])
+	}
 	byY(sections)
 	byY(fileRows)
 	for i := range headers {
