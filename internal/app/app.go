@@ -135,7 +135,7 @@ type App struct {
 	localHistoryWrites sync.WaitGroup
 	layout             *layout
 	maximized          *group
-	tabDrops           []pendingTabDrop
+	dropActions        []func()
 	recents            []string // the files activated lately, across groups, most recent last
 	focus              *group
 	focusGroupTarget   *group

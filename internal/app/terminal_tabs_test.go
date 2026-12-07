@@ -44,6 +44,35 @@ func TestTerminalTabsBarSelectsTabs(t *testing.T) {
 	_ = t1
 }
 
+func TestTerminalTabDragBackwardReordersAfterTheBuild(t *testing.T) {
+	h, t1, t2 := termTabsHarness(t)
+	p3 := &termPane{id: 3, title: "zsh"}
+	t3 := &termTab{id: 3, name: "gamma", root: &termNode{id: 3, pane: p3}, active: p3}
+	t1.name, t2.name = "alpha", "beta"
+	h.a.term.tabs = append(h.a.term.tabs, t3)
+	h.tt.Frame()
+
+	source, ok := h.tt.Find("gamma")
+	if !ok {
+		t.Fatalf("dragged terminal tab missing: %v", h.tt.Texts())
+	}
+	target, ok := h.tt.Find("alpha")
+	if !ok {
+		t.Fatalf("target terminal tab missing: %v", h.tt.Texts())
+	}
+	h.tt.Press(source.X+source.W/2, source.Y+source.H/2)
+	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Frame()
+
+	want := []*termTab{t3, t1, t2}
+	for i, tab := range want {
+		if h.a.term.tabs[i] != tab {
+			t.Fatalf("terminal tabs after drag: %v", h.a.term.tabs)
+		}
+	}
+}
+
 func TestMoveAndCloseOtherTermTabs(t *testing.T) {
 	h, t1, t2 := termTabsHarness(t)
 	h.a.moveTermTab(t2, 0)

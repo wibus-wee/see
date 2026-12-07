@@ -59,6 +59,31 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 	}
 }
 
+func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	h.a.cfg.Trust(h.a.root)
+	h.open("file.txt")
+	h.a.cfg.QuickHelpInspector = true
+	h.tt.Frame()
+
+	source, ok := h.tt.AccessByRole(ui.RoleRadio, locales.MsgProjectNavigator())
+	if !ok {
+		t.Fatalf("project navigator segment is missing: %v", h.tt.AccessAll())
+	}
+	target, ok := h.tt.Find(inspectorText("inspectorEmpty"))
+	if !ok {
+		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
+	}
+	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
+	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Frame()
+
+	if h.a.rightNavigator != navFiles || h.a.navigator == navFiles {
+		t.Fatalf("active navigator move left=%d right=%d", h.a.navigator, h.a.rightNavigator)
+	}
+}
+
 func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)

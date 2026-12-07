@@ -132,7 +132,7 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 				inspectorButton := glassToolbarButton(c.Key("inspector"), icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen())
 				ui.DragOver[*navigatorDrag](inspectorButton)
 				if drag, ok := ui.Drop[*navigatorDrag](inspectorButton); ok {
-					a.moveNavigatorRight(drag.navigator)
+					a.queueNavigatorDrop(drag.navigator)
 				}
 				if inspectorButton.Clicked() {
 					a.toggleInspector()
@@ -191,7 +191,7 @@ func (a *App) toolbarMore(c *ui.Context, directToggles, projectIcon bool) {
 	if !directToggles {
 		ui.DragOver[*navigatorDrag](button)
 		if drag, ok := ui.Drop[*navigatorDrag](button); ok {
-			a.moveNavigatorRight(drag.navigator)
+			a.queueNavigatorDrop(drag.navigator)
 		}
 	}
 	button.PopoverMenuButton(func(m *ui.Menu) {

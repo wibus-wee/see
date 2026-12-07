@@ -278,7 +278,7 @@ func (a *App) inspectorView(c *ui.Context) {
 	pane := ui.Column(c).Fill().Background(sidebarColor(c, c.Vibrancy())).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator)
 	_, over := ui.DragOver[*navigatorDrag](pane)
 	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.moveNavigatorRight(drag.navigator)
+		a.queueNavigatorDrop(drag.navigator)
 	}
 	pane.Children(func() {
 		a.inspectorTabs(c)

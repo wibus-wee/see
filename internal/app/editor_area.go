@@ -26,13 +26,6 @@ type tabDrag struct {
 	root   string
 }
 
-type pendingTabDrop struct {
-	drag *tabDrag
-	to   *group
-	side side
-	at   int
-}
-
 func (a *App) editorArea(c *ui.Context) {
 	if target := a.focusGroupTarget; target != nil && (a.layout.find(target) == nil || target.focusHandle.FocusWithin(c)) {
 		a.focusGroupTarget = nil
@@ -72,7 +65,7 @@ func (a *App) navigatorDropPane(c *ui.Context) {
 	pane := ui.Column(c).Fill().Background(colors(c).Sidebar).Radius(6)
 	_, over := ui.DragOver[*navigatorDrag](pane)
 	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.moveNavigatorRight(drag.navigator)
+		a.queueNavigatorDrop(drag.navigator)
 	}
 	pane.Children(func() {
 		if over {
@@ -227,7 +220,11 @@ func (a *App) dropArea(c *ui.Context, g *group, content func()) {
 		a.queueTabDrop(v, g, zone, len(g.order))
 	}
 	if paths := area.DroppedFiles(); paths != nil {
-		a.openDropped(g, zone, paths)
+		a.queueDropAction(func() {
+			if a.layout.find(g) != nil {
+				a.openDropped(g, zone, paths)
+			}
+		})
 	}
 	area.Children(func() {
 		content()
@@ -272,25 +269,30 @@ func zoneAt(x, y, w, h float32) side {
 	return sideBottom
 }
 
-func (a *App) queueTabDrop(v *tabDrag, g *group, s side, at int) {
-	a.tabDrops = append(a.tabDrops, pendingTabDrop{drag: v, to: g, side: s, at: at})
+func (a *App) queueDropAction(fn func()) {
+	a.dropActions = append(a.dropActions, fn)
 }
 
-// applyTabDrops moves dropped tabs before any group builds. Applying one
-// where Drop reports it can make the old and new groups bind the same
-// widget state in one pass.
-func (a *App) applyTabDrops() {
-	if len(a.tabDrops) == 0 {
+// applyDropActions runs drops before the view builds. Applying one where
+// Drop reports it can build the same persistent widget state twice in a pass.
+func (a *App) applyDropActions() {
+	if len(a.dropActions) == 0 {
 		return
 	}
-	drops := a.tabDrops
-	a.tabDrops = nil
-	for _, drop := range drops {
-		if a.layout.find(drop.to) == nil || drop.drag.from != nil && a.layout.find(drop.drag.from) == nil {
-			continue
-		}
-		a.dropTab(drop.drag, drop.to, drop.side, drop.at)
+	actions := a.dropActions
+	a.dropActions = nil
+	for _, action := range actions {
+		action()
 	}
+}
+
+func (a *App) queueTabDrop(v *tabDrag, g *group, s side, at int) {
+	a.queueDropAction(func() {
+		if a.layout.find(g) == nil || v.from != nil && a.layout.find(v.from) == nil {
+			return
+		}
+		a.dropTab(v, g, s, at)
+	})
 }
 
 func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {

@@ -94,6 +94,10 @@ type navigatorDrag struct {
 	navigator int
 }
 
+func (a *App) queueNavigatorDrop(navigator int) {
+	a.queueDropAction(func() { a.moveNavigatorRight(navigator) })
+}
+
 func (a *App) moveNavigatorRight(navigator int) {
 	if navigator < navFiles || navigator > navBookmarks {
 		return

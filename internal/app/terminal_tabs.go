@@ -58,7 +58,11 @@ func (a *App) termTabItem(c *ui.Context, tab *termTab) {
 		})
 	}
 	if v, ok := ui.Drop[*termTabDrag](e); ok && v.tab != tab {
-		a.moveTermTab(v.tab, a.termTabIndex(tab))
+		a.queueDropAction(func() {
+			if a.termTabIndex(v.tab) >= 0 && a.termTabIndex(tab) >= 0 {
+				a.moveTermTab(v.tab, a.termTabIndex(tab))
+			}
+		})
 	}
 	if e.Clicked() {
 		if active {

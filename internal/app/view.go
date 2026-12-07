@@ -96,7 +96,7 @@ var startTime = time.Now()
 var startTrace = os.Getenv("SEE_TRACE_STARTUP") != ""
 
 func (a *App) view(c *ui.Context) {
-	a.applyTabDrops()
+	a.applyDropActions()
 	a.updateDiffWhitespace()
 	a.quickHelpRendered = false
 	defer func() {
