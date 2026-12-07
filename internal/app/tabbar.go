@@ -149,8 +149,8 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				tab.Tooltip(a.workspacePath(path))
 			}
 			tab.Children(func() {
-				// The close button shows on the left, as Xcode's, while the
-				// tab is hovered.
+				// The close button reveals on hover, as Safari and Xcode do;
+				// at rest, an unsaved tab shows its dirty indicator in the same slot.
 				nameLabel := d.name
 				if isMarkdownTab(p) {
 					nameLabel += " Preview"
@@ -158,12 +158,15 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				if diff != nil && !diff.page() && diff.revision == nil {
 					nameLabel += " (" + diff.label() + ")"
 				}
+				isModified := d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty()
 				cl := ui.ButtonBase(c).Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Size(16, 16).Radius(4).Center().KeepFocus()
-				if hovered || active {
+				if hovered {
 					cl.Children(func() { symbolIcon(c, icons.Close, 10, colors(c).Muted) })
 					if cl.Hovered() {
 						cl.Background(colors(c).Pill)
 					}
+				} else if isModified {
+					cl.Children(func() { ui.Text(c, "●").FontSize(9).TextColor(c.Theme().Accent) })
 				}
 				cl.OnClick(func() { a.closeTab(g, p) })
 				if diff != nil && diff.search != nil {
@@ -172,9 +175,6 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 					symbolIcon(c, icons.Git, 13, colors(c).Muted)
 				} else {
 					fileIcon(c, d.name, 13)
-				}
-				if d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty() {
-					ui.Text(c, "●").FontSize(10).TextColor(c.Theme().Accent)
 				}
 				name := ui.Text(c, nameLabel).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 				if g.preview == p {
@@ -222,13 +222,14 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 	}
 	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(5).AlignItems(ui.Center).Background(colors(c).Editor).
 		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-		folderGlyph(c, false, 13)
-		repositoryLabel := a.workspaceTitle()
-		if a.git.root != "" {
-			repositoryLabel = a.gitRepositoryLabel(a.git.root)
+		if len(a.workspaceFolders) > 1 || len(a.git.repositories) > 1 {
+			repositoryLabel := a.workspaceTitle()
+			if a.git.root != "" {
+				repositoryLabel = a.gitRepositoryLabel(a.git.root)
+			}
+			ui.Text(c, repositoryLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+			symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 		}
-		ui.Text(c, repositoryLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine()
-		symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
 		label := v.label()
 		if v.search != nil {
 			symbolIcon(c, icons.Search, 12, colors(c).Muted)
@@ -297,7 +298,7 @@ func (a *App) diffJumpBar(c *ui.Context, g *group) {
 				a.toggleDiffLayout()
 			}
 		}
-		if len(g.order) == 1 && len(a.groups()) == 1 {
+		if !a.showsTabBar(g) {
 			label := locales.MsgClose() + filepath.Base(v.name) + " (" + v.label() + ")"
 			if v.branch != nil {
 				label = locales.MsgClose() + v.name
@@ -337,6 +338,10 @@ func jumpBarTextWidth(c *ui.Context, text string) float32 {
 	return w
 }
 
+func jumpBarDirCrumbWidth(c *ui.Context, text string) float32 {
+	return jumpBarTextWidth(c, text) + 6
+}
+
 func jumpBarFileCrumbWidth(c *ui.Context, text string, modified bool) float32 {
 	w := jumpBarTextWidth(c, text) + 23
 	if modified {
@@ -370,11 +375,18 @@ type jumpBarInlinePlan struct {
 
 func jumpBarInlineLayout(c *ui.Context, width float32, root string, parts []string, modified bool, filesMenu bool, symbols []string, current string, currentIcon, showSymbols bool) jumpBarInlinePlan {
 	const separator = float32(13)
-	rootWidth := float32(15) + min(jumpBarTextWidth(c, root), 160)
+	rootWidth := float32(0)
+	if root != "" {
+		rootWidth = min(jumpBarTextWidth(c, root), 160)
+	}
 	partWidths := make([]float32, len(parts))
 	partsWidth := float32(0)
 	for i, part := range parts {
-		partWidths[i] = jumpBarFileCrumbWidth(c, part, modified && i == len(parts)-1)
+		if i == len(parts)-1 {
+			partWidths[i] = jumpBarFileCrumbWidth(c, part, modified)
+		} else {
+			partWidths[i] = jumpBarDirCrumbWidth(c, part)
+		}
 		partsWidth += partWidths[i]
 		if i > 0 {
 			partsWidth += separator
@@ -400,11 +412,11 @@ func jumpBarInlineLayout(c *ui.Context, width float32, root string, parts []stri
 		}
 	}
 	fullPathWidth := rootWidth + partsWidth + symbolsWidth
-	if len(parts) > 0 {
+	if root != "" && len(parts) > 0 {
 		fullPathWidth += separator
 	}
 	plan := jumpBarInlinePlan{fileVisible: len(parts) > 0, symbolsVisible: true, currentWidth: currentNaturalWidth}
-	if fullPathWidth+currentNaturalWidth <= width {
+	if root != "" && fullPathWidth+currentNaturalWidth <= width {
 		plan.rootVisible = true
 		plan.pathWidth = fullPathWidth
 		return plan
@@ -452,7 +464,7 @@ func jumpBarInlineLayout(c *ui.Context, width float32, root string, parts []stri
 	plan.firstFile = len(parts) - 1
 	remaining := pathBudget
 	lastWidth := partWidths[plan.firstFile]
-	if rootWidth+separator+lastWidth <= remaining {
+	if root != "" && rootWidth+separator+lastWidth <= remaining {
 		plan.rootVisible = true
 		remaining -= rootWidth + separator + lastWidth
 	} else {
@@ -507,8 +519,10 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		outside = false
 	}
 	parts := strings.Split(workspace.RelPath(rootPath, p), "/")
-	root := filepath.Base(rootPath)
-	if len(a.workspaceFolders) > 1 && rootPath != "" {
+	root := ""
+	if outside {
+		root = tildePath(filepath.Dir(p))
+	} else if len(a.workspaceFolders) > 1 && rootPath != "" {
 		root = a.workspaceFolderLabel(rootPath)
 	}
 	if d := a.docs[p]; d != nil && d.untitled {
@@ -517,12 +531,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		parts = []string{filepath.Base(p)}
 	}
 	filesMenu := !outside && !(a.docs[p] != nil && a.docs[p].untitled)
-	if outside {
-		root = tildePath(filepath.Dir(p))
-	} else if rootPath == "" {
-		root = a.workspaceTitle()
-	}
-	showClose := len(g.order) == 1 && len(a.groups()) == 1
+	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
 	showPreview := a.hasRenderedPreview(p)
 	symbols := []string(nil)
@@ -609,8 +618,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		ui.Row(c).Gap(2).Padding(0).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(2).Padding(0).Shrink(1).MinWidth(0).MaxWidth(layout.pathWidth).Children(func() {
 				if layout.rootVisible {
-					ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-						folderGlyph(c, false, 13)
+					ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
 						ui.Text(c, root).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(160).MinWidth(0).Shrink(1)
 					})
 				}
@@ -624,8 +632,6 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 						children := func() {
 							if last {
 								fileIcon(c, part, 13)
-							} else {
-								folderGlyph(c, false, 13)
 							}
 							t := ui.Text(c, part).FontSize(12).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 							if !last {
@@ -640,7 +646,18 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 							}
 						}
 						if !filesMenu {
-							ui.Row(c.Key(i)).Gap(4).AlignItems(ui.Center).Padding(1, 3).Shrink(1).MinWidth(0).Children(children)
+							row := ui.Row(c.Key(i)).Gap(4).AlignItems(ui.Center).Padding(1, 3).Shrink(1).MinWidth(0)
+							if last && !a.showsTabBar(g) {
+								if d := a.docs[p]; d != nil {
+									row.ContextMenu(func(m *ui.Menu) {
+										a.tabFileMenu(c, m, tab, d, nil)
+										if m.Item(commandLabel("tab.close")).Chosen() {
+											a.closeTab(g, tab)
+										}
+									})
+								}
+							}
+							row.Children(children)
 							continue
 						}
 						item := filepath.Join(append([]string{rootPath}, parts[:i+1]...)...)
@@ -652,9 +669,26 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 						if last {
 							shrink = 1
 						}
+						wasJumpFiles := g.jumpFiles
 						crumb := jumpCrumb(c, i, part, open, shrink, 0, children, func(m *ui.Menu) { a.jumpFilesMenu(m, g, filepath.Dir(item), p, false) })
+						if last && (crumb.Clicked() || !wasJumpFiles && g.jumpFiles) && g.pendingPreview != nil {
+							a.userActivateIn(g, tab)
+						}
+						if last && !a.showsTabBar(g) {
+							if d := a.docs[p]; d != nil {
+								crumb.ContextMenu(func(m *ui.Menu) {
+									a.tabFileMenu(c, m, tab, d, nil)
+									if m.Item(commandLabel("tab.close")).Chosen() {
+										a.closeTab(g, tab)
+									}
+									if g.preview == tab && m.Item(commandLabel("tab.keepPreview")).Chosen() {
+										a.pinPreview(g, tab)
+									}
+								})
+							}
+						}
 						if last && crumb.DoubleClicked() && g.preview == p {
-							g.preview = ""
+							a.pinPreview(g, p)
 						}
 					}
 				}

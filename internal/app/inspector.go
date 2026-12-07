@@ -88,21 +88,17 @@ func (a *App) setInspectorTabIdx(i int) {
 
 type inspectorSegment struct {
 	icon  *ui.SVG
-	short string
 	label string
 }
 
-// inspectorTabs switches the pane's pages, the same segmented control
-// the navigator bar uses, over a thumb that slides to the choice.
+// inspectorTabs switches the pane's pages with the same icon-only glass
+// segmented track the primary navigator bar uses.
 func (a *App) inspectorTabs(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(8, 10, 10, 10).Children(func() {
-		// The pane is narrow, so the segments share the track equally; the
-		// thumb's pitch is the share the layout gives them.
 		const segGap = 2
 		ids := a.inspectorTabIDs()
 		count := len(ids)
-		// Row padding 10+10, track padding 3+3, and the gaps between segments.
 		segW := (a.inspectorW() - 26 - float32((count-1)*segGap)) / float32(count)
 		in := &a.inspector
 		in.tab = a.inspectorTabIdx()
@@ -113,13 +109,13 @@ func (a *App) inspectorTabs(c *ui.Context) {
 			parts.Track.Border(1, t.Border)
 		}
 		segments := []inspectorSegment{
-			{icons.Page, inspectorText("inspectorFileShort"), inspectorText("inspectorFileTip")},
-			{icons.Clock, inspectorText("inspectorHistoryShort"), inspectorText("inspectorHistoryTip")},
-			{icons.Question, inspectorText("inspectorQuickHelpShort"), inspectorText("inspectorQuickHelpTip")},
+			{icons.Page, inspectorText("inspectorFileTip")},
+			{icons.Clock, inspectorText("inspectorHistoryTip")},
+			{icons.Question, inspectorText("inspectorQuickHelpTip")},
 		}
 		if a.rightNavigator != navNone {
 			icon, label := navigatorViewSpec(a.rightNavigator)
-			segments = append(segments, inspectorSegment{icon: icon, short: label, label: label})
+			segments = append(segments, inspectorSegment{icon: icon, label: label})
 		}
 		at := parts.Track.AnimateTo("thumb", float32(in.tab), thumbSpring)
 		parts.Track.Children(func() {
@@ -127,16 +123,13 @@ func (a *App) inspectorTabs(c *ui.Context) {
 				Material(glass.Glass{Interactive: true}).PassThrough()
 			for i, s := range segments {
 				i, s := i, s
-				seg := parts.Segment(i).Grow(1).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
+				seg := parts.Segment(i).Grow(1).Height(24).Radius(12).Center().Label(s.label).Tooltip(s.label)
 				seg.Children(func() {
 					color := colors(c).Muted
 					if i == in.tab {
 						color = colors(c).Text
 					}
-					ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-						symbolIcon(c, s.icon, 13, color)
-						ui.Text(c, s.short).FontSize(10).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-					})
+					symbolIcon(c, s.icon, 14, color)
 				})
 			}
 		})

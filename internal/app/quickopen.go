@@ -25,16 +25,21 @@ func (a *App) quickOpenPanel(c *ui.Context) {
 		return
 	}
 	ui.Overlay(c, func() {
-		backdrop := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center).Background(ui.RGBA(0, 0, 0, 0.18))
+		near, far := ui.RGBA(0, 0, 0, 0.10), ui.RGBA(0, 0, 0, 0.24)
+		if c.Theme().Dark {
+			near, far = ui.RGBA(0, 0, 0, 0.32), ui.RGBA(0, 0, 0, 0.52)
+		}
+		backdrop := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center).Background(ui.Transparent)
 		backdrop.OnClick(func() { q.open = false })
 		backdrop.Children(func() {
-			panel := ui.Column(c).Margin(90, 0, 0, 0).Width(640).MaxHeight(460).Radius(14).Padding(8).Gap(6).
-				Material(popoverGlass()).Border(1, colors(c).PopoverEdge).Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.5))
+			panel := ui.Column(c).Margin(76, 0, 0, 0).Width(600).MaxWidthPercent(94).MaxHeight(440).Radius(12).Padding(6).Gap(4).
+				Material(popoverGlass()).Border(1, colors(c).PopoverEdge).
+				Shadow(0, 1, 3, 0, near).Shadow(0, 18, 44, 0, far)
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.Children(func() {
-				ui.Row(c).Padding(4, 8).Gap(8).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icons.SearchSolid, 18, colors(c).Muted)
-					in := ui.TextInput(c, &q.query).Label(locales.MsgOpenQuickly()).Placeholder(locales.MsgOpenQuickly()).FontSize(20).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
+				ui.Row(c).Padding(5, 8).Gap(8).AlignItems(ui.Center).Children(func() {
+					symbolIcon(c, icons.SearchSolid, 16, colors(c).Muted)
+					in := ui.TextInput(c, &q.query).Label(locales.MsgOpenQuickly()).Placeholder(locales.MsgOpenQuickly()).FontSize(17).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
 					// The field has the keyboard: it takes the list's keys.
 					switch {
 					case in.Submitted():
@@ -119,49 +124,44 @@ func (a *App) quickOpenPanel(c *ui.Context) {
 func (a *App) quickRow(c *ui.Context, i int) {
 	q := &a.quick
 	r := q.results[i]
+	selected := i == q.sel
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {
 		s := q.symbols[i]
-		row := ui.Row(c.Key(i)).FillWidth().Padding(8).Gap(8).Radius(8).AlignItems(ui.Center)
-		if i == q.sel {
+		row := ui.Row(c.Key(i)).FillWidth().Padding(6, 8).Gap(8).Radius(7).AlignItems(ui.Center)
+		text, sub := colors(c).Text, colors(c).Muted
+		if selected {
 			row.Background(c.Theme().Accent)
+			text, sub = ui.RGB(0xff, 0xff, 0xff), ui.RGBA(0xff, 0xff, 0xff, 0.78)
 		}
 		row.OnClick(func() { a.chooseQuick(i) })
 		row.Children(func() {
-			ui.Text(c, s.name).Grow(1).SingleLine().Ellipsis("…").MinWidth(0)
-			ui.Text(c, fmt.Sprintf("%s:%d", a.workspacePath(s.target.path), s.target.pos.Line+1)).TextColor(colors(c).Muted).SingleLine().Ellipsis("…")
+			ui.Text(c, s.name).TextColor(text).Grow(1).SingleLine().Ellipsis("…").MinWidth(0)
+			ui.Text(c, fmt.Sprintf("%s:%d", a.workspacePath(s.target.path), s.target.pos.Line+1)).FontSize(11.5).TextColor(sub).SingleLine().Ellipsis("…")
 		})
 		return
 	}
 	if strings.HasPrefix(q.query, ">") || strings.HasPrefix(q.query, ":") {
 		enabled := true
-		shortcut, id := "", ""
+		shortcut := ""
 		if i < len(q.commands) {
 			cmd := q.commands[i]
 			enabled = a.commandEnabled(cmd.id)
-			id = cmd.id
 			if cmd.key != "" {
 				shortcut = keyLabel(cmd.mods, cmd.key)
 			}
 		}
-		row := ui.Row(c.Key(r.Path)).FillWidth().Padding(8).Gap(8).Radius(8).AlignItems(ui.Center).Disabled(!enabled)
-		if i == q.sel {
+		row := ui.Row(c.Key(r.Path)).FillWidth().Padding(6, 8).Gap(8).Radius(7).AlignItems(ui.Center).Disabled(!enabled)
+		text, sub := colors(c).Text, colors(c).Muted
+		if selected {
 			row.Background(c.Theme().Accent)
+			text, sub = ui.RGB(0xff, 0xff, 0xff), ui.RGBA(0xff, 0xff, 0xff, 0.80)
 		}
 		row.OnClick(func() { a.chooseQuick(i) })
 		row.Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, r.Path).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0)
-				if id != "" {
-					color := colors(c).Muted
-					if i == q.sel {
-						color = ui.RGBA(0xff, 0xff, 0xff, 0.75)
-					}
-					ui.Text(c, id).FontSize(11).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0)
-				}
-			})
+			ui.Text(c, r.Path).TextColor(text).Grow(1).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0)
 			if shortcut != "" {
-				ui.Text(c, shortcut).TextColor(colors(c).Muted)
+				ui.Text(c, shortcut).FontSize(11.5).TextColor(sub).Shrink(0)
 			}
 		})
 		return
@@ -172,19 +172,19 @@ func (a *App) quickRow(c *ui.Context, i int) {
 		hits = nil
 	}
 	dir, name := filepath.Split(filepath.FromSlash(label))
-	row := ui.Row(c.Key(r.Path)).FillWidth().Padding(5, 8).Gap(10).AlignItems(ui.Center).Radius(8)
-	if i == q.sel {
+	row := ui.Row(c.Key(r.Path)).FillWidth().Padding(5, 8).Gap(10).AlignItems(ui.Center).Radius(7)
+	if selected {
 		row.Background(c.Theme().Accent)
 	}
 	row.OnClick(func() { a.chooseQuick(i) })
 	row.Children(func() {
-		fileIcon(c, name, 22)
+		fileIcon(c, name, 20)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
 			nameStart := len(label) - len(name)
-			highlightText(c, name, hits, nameStart, i == q.sel)
+			highlightText(c, name, hits, nameStart, selected)
 			color := colors(c).Muted
-			if i == q.sel {
-				color = ui.RGBA(0xff, 0xff, 0xff, 0.75)
+			if selected {
+				color = ui.RGBA(0xff, 0xff, 0xff, 0.78)
 			}
 			highlightTextStyle(c, strings.TrimSuffix(filepath.ToSlash(dir), "/"), hits, 0, 11, color)
 		})
@@ -210,7 +210,7 @@ func highlightTextStyle(c *ui.Context, name string, hits []int, off int, fontSiz
 			}
 			t := ui.Text(c, run).FontSize(fontSize).TextColor(color).SingleLine().Ellipsis("…")
 			if bold {
-				t.Bold().Underline()
+				t.FontWeight(600)
 			}
 			run = ""
 		}

@@ -129,48 +129,35 @@ func (a *App) editorInlays(d *doc, st *editor.State) []editor.Inlay {
 }
 
 // blameHoverContent is the commit card a line's trailing blame shows
-// under the pointer: who wrote it and when, its message, and the hash
-// opening it in the Git Log. It follows the quickhelp popover's
-// language: small muted section labels with regular-weight content,
-// sections spaced apart rather than separated by rules.
+// under the pointer: author and relative date on the left, short hash
+// jumping to the Git Log on the right, and the commit subject below.
 func (a *App) blameHoverContent(c *ui.Context, b git.BlameLine) {
 	if b.Uncommitted {
 		ui.Text(c, logText("blameUncommitted")).FontSize(12).TextColor(colors(c).Muted)
 		return
 	}
-	section := func(label string, children func()) {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-			ui.Column(c).FillWidth().Children(children)
-		})
-	}
-	ui.Column(c).MaxWidth(360).FillWidth().Gap(12).Children(func() {
-		section(logText("blameSectionAuthor"), func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				a.personAvatar(c, b.Author, b.Email, 20)
-				ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
-						ui.Text(c, b.Author).FontSize(12).SingleLine().Ellipsis("…").Shrink(1)
-						ui.Text(c, blameDate(b.Date)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
-					})
-					ui.Text(c, b.Date.Local().Format("Mon, Jan 2, 2006 at 15:04")).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…")
+	ui.Column(c).MaxWidth(360).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
+			a.personAvatar(c, b.Author, b.Email, 18)
+			ui.Text(c, b.Author).FontSize(12).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(c, blameDate(b.Date)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0).
+				Tooltip(b.Date.Local().Format("Mon, Jan 2, 2006 at 15:04"))
+			ui.Box(c).Grow(1)
+			hashBtn := ui.ButtonBase(c).Label(commandLabel("git.revealLineCommit")+": "+b.Short).
+				Tooltip(logText("blameViewInGitLog")).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
+			if hashBtn.Hovered() {
+				hashBtn.Background(colors(c).Pill)
+			}
+			hashBtn.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
+				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, b.Short).FontSize(11.5).TextColor(c.Theme().Accent).SingleLine()
+					symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
 				})
 			})
 		})
 		if b.Subject != "" {
-			section(logText("blameSectionMessage"), func() {
-				commitSubject(c, b.Subject, commitSubjectPreview).TextColor(colors(c).Text)
-			})
+			commitSubject(c, b.Subject, commitSubjectPreview).TextColor(colors(c).Text)
 		}
-		section(logText("blameSectionCommit"), func() {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(commandLabel("git.revealLineCommit") + ": " + b.Short).OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
-				ui.Text(c, b.Short).FontSize(13).TextColor(c.Theme().Accent).SingleLine().Shrink(0)
-				ui.Row(c).Grow(1).AlignItems(ui.Center).Justify(ui.End).Gap(3).Children(func() {
-					ui.Text(c, logText("blameViewInGitLog")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-					symbolIcon(c, icons.Chevron, 8, colors(c).Muted)
-				})
-			})
-		})
 	})
 }
 

@@ -44,13 +44,10 @@ type hoverKey struct {
 type hoverResult struct {
 	start, end int
 	markdown   string
-	location   *hoverLocation
+	declared   *target
+	enc        string
+	from       nav.Entry
 	at         time.Time
-}
-
-type hoverLocation struct {
-	path string
-	line int
 }
 
 const hoverCacheTTL = 10 * time.Second
@@ -74,15 +71,39 @@ func (a *App) invalidateHover() {
 	a.quickHelpSeq = 0
 }
 
-func (a *App) showHover(st *editor.State, cmd bool, r hoverResult) {
+func (a *App) groupShowingEditor(path string, st *editor.State) *group {
+	for _, g := range a.groups() {
+		if g.active == path && g.eds[path] == st {
+			return g
+		}
+	}
+	return nil
+}
+
+func (a *App) showHover(d *doc, st *editor.State, cmd bool, r hoverResult) {
 	if cmd && !a.hover.cmd {
 		return // the modifier was let go as the answer came back
 	}
-	st.ShowHover(r.start, r.end, "", func(c *ui.Context) { hoverContent(c, r.markdown, r.location) })
+	var declared *target
+	if cmd {
+		declared = r.declared
+	}
+	st.ShowHover(r.start, r.end, "", func(c *ui.Context) {
+		popoverDocContent(c, r.markdown, declared, func() {
+			if declared == nil {
+				return
+			}
+			if g := a.groupShowingEditor(d.path, st); g != nil {
+				st.Run(editor.Cancel)
+				a.jump(g, r.from, *declared, r.enc)
+			}
+		}, a.root, a.openDocLink, 340)
+	})
 }
 
-// hoverAt answers an editor's hover request: with the symbol's
-// documentation from a language server, or with Cmd held its definition.
+// hoverAt answers an editor's hover request with the symbol's signature and
+// documentation from a language server; when Cmd is held and the symbol is
+// declared elsewhere, it appends a compact link to that declaration.
 // It does not query servers in an untrusted workspace.
 func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 	if a.quickHelp != nil || a.quickHelpRequest == st {
@@ -128,7 +149,7 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 	lineStart := snap.LineStart(pos.Line)
 	key := hoverKey{path: d.path, version: snap.Version(), offset: lineStart + ws, cmd: cmd}
 	if cached, ok := a.hover.cache[key]; ok && r.Offset >= cached.start && r.Offset < cached.end && time.Since(cached.at) < hoverCacheTTL {
-		a.showHover(st, cmd, cached)
+		a.showHover(d, st, cmd, cached)
 		return
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
@@ -145,66 +166,75 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		enc := c.Encoding()
 		at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
 		start, end := lineStart+ws, lineStart+we
-		var md string
-		var location *hoverLocation
-		if cmd {
-			locs, err := c.Definition(ctx, d.uri, at)
-			targets, _ := targetsOf(locs)
-			if err != nil || len(targets) == 0 {
-				return
-			}
-			location = &hoverLocation{path: targets[0].path, line: targets[0].pos.Line + 1}
-			md = definitionPreview(targets[0])
-		} else {
-			text, rng, err := c.Hover(ctx, d.uri, at)
-			if err != nil || strings.TrimSpace(text) == "" {
-				return
-			}
-			md = text
+		text, rng, err := c.Hover(ctx, d.uri, at)
+		md := ""
+		if err == nil {
+			md = strings.TrimSpace(text)
 			if rng != nil && rng.Start.Line == pos.Line && rng.End.Line == pos.Line {
 				start = lineStart + lsp.ColumnFromLSP(line, rng.Start.Character, enc)
 				end = lineStart + lsp.ColumnFromLSP(line, rng.End.Character, enc)
 			}
 		}
+		var declared *target
+		if cmd && c.HasDefinition() {
+			defCtx := ctx
+			var cancelDef context.CancelFunc
+			if md != "" {
+				defCtx, cancelDef = context.WithTimeout(ctx, quickHelpDefinitionTimeout)
+			}
+			locs, defErr := c.Definition(defCtx, d.uri, at)
+			if cancelDef != nil {
+				cancelDef()
+			}
+			if defErr == nil {
+				targets, _ := targetsOf(locs)
+				if len(targets) > 0 && (targets[0].path != d.path || targets[0].pos.Line != pos.Line) {
+					declared = &targets[0]
+				}
+			}
+			if md == "" && declared != nil {
+				md = declarationLineFence(*declared)
+			}
+		}
+		if md == "" && declared == nil {
+			return
+		}
+		from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 		a.post.Post(func() {
 			if a.gen != gen || a.hover.seq != seq || a.hover.epoch != epoch || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != key.version {
 				return // the pointer has moved on
 			}
-			visible := false
-			for _, g := range a.groups() {
-				if g.active == d.path && g.eds[d.path] == st {
-					visible = true
-					break
-				}
-			}
-			if !visible {
+			if a.groupShowingEditor(d.path, st) == nil {
 				return
 			}
 			if a.hover.cache == nil || len(a.hover.cache) >= hoverCacheLimit {
 				a.hover.cache = make(map[hoverKey]hoverResult)
 			}
-			result := hoverResult{start: start, end: end, markdown: md, location: location, at: time.Now()}
+			result := hoverResult{start: start, end: end, markdown: md, declared: declared, enc: enc, from: from, at: time.Now()}
 			a.hover.cache[key] = result
-			a.showHover(st, cmd, result)
+			a.showHover(d, st, cmd, result)
 		})
 	}()
 }
 
 // renderHover keeps the editor's selectable hover and gives it the app's
-// popover colors and a subtle elevation.
+// glass material and popover elevation.
 func (a *App) renderHover(st *editor.State, c *ui.Context, panel ui.Element, h *editor.HoverCard) {
 	editor.DefaultHover(c, panel, h)
+	near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
+	if c.Theme().Dark {
+		near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+	}
 	if a.quickHelp == st {
 		a.quickHelpRendered = true
 		a.quickHelpBounds = panel.LayoutBounds()
-		panel.Label(quickHelpText("quickHelp"))
-		panel.Width(500).MaxWidth(500).MaxWidthPercent(100).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.1))
+		panel.Label(quickHelpText("quickHelp")).
+			Width(480).MaxWidth(480).MaxWidthPercent(100)
 	} else {
-		panel.MaxWidth(620).Padding(10).
-			Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.08))
+		panel.MaxWidth(520).MaxWidthPercent(100)
 	}
-	panel.Radius(8).Background(colors(c).Popover).Border(1, colors(c).PopoverEdge)
+	panel.Padding(10, 12).Radius(10).Material(popoverGlass()).Border(1, colors(c).PopoverEdge).
+		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far)
 }
 
 type quickHelpSections struct {
@@ -408,6 +438,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 			st.ShowHover(start, end, "", func(c *ui.Context) {
 				quickHelpContent(c, md, declared, func() {
 					if declared != nil {
+						a.dismissQuickHelp(st)
 						a.jump(g, from, *declared, enc)
 					}
 				}, a.root, a.openDocLink)
@@ -417,54 +448,96 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 }
 
 func quickHelpContent(c *ui.Context, md string, declared *target, open func(), root string, onLink func(string)) {
+	popoverDocContent(c, md, declared, open, root, onLink, 380)
+}
+
+func popoverDeclarationOptions() *markdown.Options {
+	return &markdown.Options{
+		WrapCode:       true,
+		ShareSelection: true,
+		Theme: &markdown.Theme{
+			FontSize:         12,
+			CodeSize:         1,
+			CodeLineHeight:   1.45,
+			CodeBlockPadding: 0.01,
+		},
+		CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
+			b.Body(c)
+		},
+	}
+}
+
+func popoverProseOptions(c *ui.Context, onLink func(string)) *markdown.Options {
+	return &markdown.Options{
+		OnLink:         onLink,
+		WrapCode:       true,
+		ShareSelection: true,
+		Theme: &markdown.Theme{
+			FontSize:         12,
+			LineHeight:       1.45,
+			CodeSize:         0.92,
+			CodeLineHeight:   1.4,
+			CodeBlockPadding: 0.45,
+			BlockSpacing:     0.55,
+			Rule:             colors(c).Hairline,
+		},
+		CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
+			ui.Column(c).FillWidth().Background(colors(c).Card).Radius(6).Clip().Children(func() {
+				b.Body(c)
+			})
+		},
+	}
+}
+
+func declaredLocationLabel(root string, declared target) string {
+	path := declared.path
+	if rel, err := filepath.Rel(root, path); err == nil && root != "" && !strings.HasPrefix(rel, "..") {
+		path = rel
+	} else {
+		path = filepath.Base(path)
+	}
+	return fmt.Sprintf("%s:%d", filepath.ToSlash(path), declared.pos.Line+1)
+}
+
+func popoverDocContent(c *ui.Context, md string, declared *target, open func(), root string, onLink func(string), maxHeight float32) {
 	sections := splitQuickHelp(md)
-	ui.Scroll(c).Width(480).MaxWidthPercent(100).MaxHeight(400).Shrink(1).Children(func() {
-		ui.Column(c).FillWidth().Padding(4).Gap(12).Children(func() {
-			render := func(label, body string) {
-				if body == "" {
-					return
-				}
-				ui.Column(c).FillWidth().Gap(5).Children(func() {
-					ui.Text(c, quickHelpText(label)).FontSize(12).FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-					markdown.View(c, body, &markdown.Options{OnLink: onLink})
-				})
-			}
-			render("quickHelpSummary", sections.summary)
+	prose := sections.summary
+	if sections.discussion != "" {
+		if prose != "" {
+			prose += "\n\n" + sections.discussion
+		} else {
+			prose = sections.discussion
+		}
+	}
+	ui.Scroll(c).MaxWidthPercent(100).MaxHeight(maxHeight).Shrink(1).Label(locales.MsgHoverDocumentation()).Children(func() {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
 			if sections.declaration != "" {
-				markdown.View(c, sections.declaration, &markdown.Options{
-					CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
-						th := markdown.DefaultTheme(c.Theme())
-						ui.Column(c).FillWidth().Gap(4).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-								ui.Text(c, quickHelpText("quickHelpDeclaration")).FontSize(12).
-									FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-								ui.Spacer(c)
-								b.CopyButton(c)
-							})
-							ui.Column(c).FillWidth().Background(th.CodeBlockBackground).
-								Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip().Children(func() {
-								b.Body(c)
-							})
-						})
-					},
-				})
+				markdown.View(c, sections.declaration, popoverDeclarationOptions())
 			}
-			render("quickHelpDiscussion", sections.discussion)
-			// onLink is nil until set, as a doc link the pane should open
-			// rather than the popover's default.
-			if declared != nil {
-				path := declared.path
-				if rel, err := filepath.Rel(root, path); err == nil && root != "" {
-					path = rel
-				} else {
-					path = filepath.Base(path)
+			if prose != "" {
+				if sections.declaration != "" {
+					ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline)
 				}
-				line := fmt.Sprintf("%s:%d", filepath.ToSlash(path), declared.pos.Line+1)
-				ui.Column(c).FillWidth().Gap(5).Children(func() {
-					ui.Text(c, quickHelpText("quickHelpDeclaredIn")).FontSize(12).FontWeight(600).
-						TextColor(colors(c).Muted).SingleLine()
-					ui.Row(c).FillWidth().Cursor(ui.CursorPointer).Tooltip(declared.path).OnClick(open).Children(func() {
-						ui.Text(c, line).FontSize(12).TextColor(c.Theme().Accent).SingleLine()
+				markdown.View(c, prose, popoverProseOptions(c, onLink))
+			}
+			if declared != nil {
+				if sections.declaration != "" || prose != "" {
+					ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline)
+				}
+				line := declaredLocationLabel(root, *declared)
+				row := ui.ButtonBase(c).Label(line).Tooltip(declared.path).FillWidth().Padding(3, 4).Radius(5).Cursor(ui.CursorPointer)
+				if row.Hovered() {
+					row.Background(colors(c).Pill)
+				}
+				if open != nil {
+					row.OnClick(open)
+				}
+				row.Children(func() {
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						fileIcon(c, filepath.Base(declared.path), 13)
+						ui.Text(c, line).FontSize(11.5).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+						ui.Box(c).Grow(1)
+						symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
 					})
 				})
 			}
@@ -530,54 +603,23 @@ func (a *App) cancelQuickHelpRequest() {
 	}
 }
 
-func hoverContent(c *ui.Context, md string, location *hoverLocation) {
-	ui.Column(c).MaxWidth(600).MaxHeight(420).Gap(8).Children(func() {
-		if location != nil {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Tooltip(fmt.Sprintf("%s:%d", location.path, location.line)).Children(func() {
-				fileIcon(c, filepath.Base(location.path), 13)
-				ui.Row(c).Gap(0).Shrink(1).Children(func() {
-					ui.Text(c, filepath.Base(location.path)).FontSize(12).TextColor(colors(c).Text).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-					ui.Text(c, fmt.Sprintf(":%d", location.line)).FontSize(12).TextColor(colors(c).Text).SingleLine().Shrink(0)
-				})
-				parent := filepath.Base(filepath.Dir(location.path))
-				if parent != "." && parent != string(filepath.Separator) {
-					ui.Text(c, parent).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-				}
-			})
-		}
-		if md != "" {
-			ui.Scroll(c).MaxHeight(380).Shrink(1).Label(locales.MsgHoverDocumentation()).Children(func() {
-				markdown.View(c, md, nil)
-			})
-		}
-	})
-}
-
-// definitionPreview reads the declaration and its surrounding lines as Markdown.
-func definitionPreview(t target) string {
+// declarationLineFence reads only the single declaration line at t as a
+// syntax-highlighted code block when a language server returned no hover text.
+func declarationLineFence(t target) string {
 	data, err := os.ReadFile(t.path)
 	if err != nil || len(data) > 4<<20 {
 		return ""
 	}
 	lines := strings.Split(string(data), "\n")
-	from := max(0, t.pos.Line-docLinesAbove(lines, t.pos.Line))
-	to := min(len(lines), t.pos.Line+12)
-	snippet := strings.TrimRight(strings.ReplaceAll(strings.Join(lines[from:to], "\n"), "\r", ""), "\n")
-	lang := strings.TrimPrefix(filepath.Ext(t.path), ".")
-	return fmt.Sprintf("```%s\n%s\n```", lang, snippet)
-}
-
-// docLinesAbove counts the comment lines right above line, up to 6, so
-// the preview shows a declaration's doc comment.
-func docLinesAbove(lines []string, line int) int {
-	n := 0
-	for i := line - 1; i >= 0 && n < 6; i-- {
-		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "//") {
-			break
-		}
-		n++
+	if t.pos.Line < 0 || t.pos.Line >= len(lines) {
+		return ""
 	}
-	return n
+	line := strings.TrimSpace(strings.ReplaceAll(lines[t.pos.Line], "\r", ""))
+	if line == "" {
+		return ""
+	}
+	lang := strings.TrimPrefix(filepath.Ext(t.path), ".")
+	return fmt.Sprintf("```%s\n%s\n```", lang, line)
 }
 
 // wordAt finds the identifier around byte col of line.

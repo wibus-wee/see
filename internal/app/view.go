@@ -203,24 +203,32 @@ func (a *App) deleteConfirmDialog(c *ui.Context) {
 		return
 	}
 	cancel := q.actions[len(q.actions)-1]
+	pal := colors(c)
+	near, far := ui.RGBA(0, 0, 0, 0.10), ui.RGBA(0, 0, 0, 0.24)
+	if c.Theme().Dark {
+		near, far = ui.RGBA(0, 0, 0, 0.30), ui.RGBA(0, 0, 0, 0.50)
+	}
 	ui.Overlay(c, func() {
-		back := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(12).
-			Background(ui.RGBA(0, 0, 0, 0.18)).Modal()
+		back := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).
+			Background(ui.RGBA(0, 0, 0, 0.08)).Modal()
 		if back.OverlayShortcut(0, ui.KeyEscape) {
 			cancel.fn()
 			return
 		}
 		back.OnClick(cancel.fn)
 		back.Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(400).Radius(12).Padding(16).Gap(14).
-				Background(colors(c).Popover).Border(1, colors(c).PopoverEdge).
-				Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.5)).OnClick(func() {}).Children(func() {
-				ui.Text(c, q.message).FontSize(13).Wrap().FillWidth()
-				ui.Row(c).FillWidth().Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					for i, action := range q.actions {
-						b := ui.Button(c, action.label).Height(26)
+			ui.Column(c).FillWidth().MaxWidth(320).Radius(14).Padding(18, 16, 14, 16).Gap(16).
+				Material(popoverGlass()).Border(1, pal.PopoverEdge).
+				Shadow(0, 1, 3, 0, near).Shadow(0, 16, 40, 0, far).OnClick(func() {}).Children(func() {
+				ui.Text(c, q.message).FontSize(13).FontWeight(500).TextAlign(ui.Center).Wrap().FillWidth()
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					for i := len(q.actions) - 1; i >= 0; i-- {
+						action := q.actions[i]
+						b := ui.Button(c, action.label).Grow(1).Height(28).Radius(7)
 						if i == len(q.actions)-1 {
 							b.AutoFocus()
+						} else if i == 0 {
+							b.TextColor(pal.Err)
 						}
 						if b.Clicked() {
 							action.fn()
