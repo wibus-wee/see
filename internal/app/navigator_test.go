@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -285,5 +286,46 @@ func TestNavigatorBarSegmentsAreAccessible(t *testing.T) {
 		if seg.Checked != (i == h.a.navigator) {
 			t.Errorf("navigator segment %q checked = %v with %d chosen", name, seg.Checked, h.a.navigator)
 		}
+	}
+}
+
+func TestProjectTreeRowsStayInsideSidebarInset(t *testing.T) {
+	changed := "changed-file-with-a-very-long-name-that-middle-truncates-in-the-sidebar.prompt.md"
+	plain := "plain-file-with-a-very-long-name-that-middle-truncates-in-the-sidebar.prompt.md"
+	root := writeTree(t, map[string]string{
+		changed: "x\n",
+		plain:   "x\n",
+	})
+	h := newHarness(t, root)
+	h.a.sidebarW = 260
+	h.a.git.root = root
+	h.a.git.decor = map[string]byte{filepath.Join(root, changed): 'U'}
+	h.tt.Frame()
+
+	visibleEnd := h.a.sidebarW - sidebarInset
+	plainRect, ok := h.tt.Find(plain)
+	if !ok {
+		t.Fatalf("plain file row is missing: %q", h.tt.Texts())
+	}
+	if end := plainRect.X + plainRect.W; end > visibleEnd+0.5 {
+		t.Fatalf("file name reaches past the sidebar's visible inset: end=%v limit=%v", end, visibleEnd)
+	}
+
+	changedRect, ok := h.tt.Find(changed)
+	if !ok {
+		t.Fatalf("changed file row is missing: %q", h.tt.Texts())
+	}
+	statusRect, ok := h.tt.Find("U")
+	if !ok {
+		t.Fatalf("changed file status is missing: %q", h.tt.Texts())
+	}
+	if changedRect.X+changedRect.W >= statusRect.X {
+		t.Fatalf("file name overlaps its git status: name=%+v status=%+v", changedRect, statusRect)
+	}
+	if end := statusRect.X + statusRect.W; end > visibleEnd+0.5 {
+		t.Fatalf("git status reaches past the sidebar's visible inset: end=%v limit=%v", end, visibleEnd)
+	}
+	if gap := visibleEnd - (statusRect.X + statusRect.W); gap < 4.5 || gap > 7.5 {
+		t.Fatalf("git status does not keep the row's trailing padding: gap=%v status=%+v", gap, statusRect)
 	}
 }
