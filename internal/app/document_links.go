@@ -387,13 +387,20 @@ func (a *App) markdownHeadingLine(path, name string) int {
 }
 
 // linkAnchor reads the line and column of a link's fragment, as gopls
-// and clangd write them: #L12 or #L12:8, 1-based.
+// and clangd write them: #L12, #L12:8, or #L12C8, 1-based.
 func linkAnchor(u *url.URL) (line, col int) {
 	f := strings.TrimPrefix(u.Fragment, "L")
 	if f == u.Fragment {
 		return 0, 0
 	}
-	ls, cs, _ := strings.Cut(f, ":")
+	ls, cs, ok := strings.Cut(f, ":")
+	if !ok {
+		if l, c, hasC := strings.Cut(f, "C"); hasC {
+			if _, err := strconv.Atoi(c); err == nil {
+				ls, cs = l, c
+			}
+		}
+	}
 	if n, err := strconv.Atoi(ls); err == nil && n > 0 {
 		line = n
 	}
