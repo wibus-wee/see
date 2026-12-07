@@ -93,6 +93,16 @@ func TestSettingsNavigationFindsIntegrationBySectionAndKeyword(t *testing.T) {
 	}
 }
 
+func TestSettingsSearchFindsFileNesting(t *testing.T) {
+	for _, query := range []string{"nesting", "nested files", "嵌套"} {
+		a := &App{}
+		a.settingsStep(query, false)
+		if a.settings.pane != "general" {
+			t.Errorf("search %q navigated to %q", query, a.settings.pane)
+		}
+	}
+}
+
 func TestSettingsStepFromSearchDetail(t *testing.T) {
 	a := &App{}
 	a.settings.pane = "search/scope"

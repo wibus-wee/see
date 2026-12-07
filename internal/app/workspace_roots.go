@@ -266,6 +266,13 @@ func normalizedWorkspaceSettings(settings workspace.Settings) workspace.Settings
 	return settings
 }
 
+func sameBool(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func sameStringMap(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false
@@ -303,7 +310,9 @@ func (a *App) applyWorkspaceSettings(settings workspace.Settings) {
 		a.workspaceSettings.UseIgnoreFiles() == settings.UseIgnoreFiles() &&
 		a.workspaceSettings.UseGlobalIgnoreFiles() == settings.UseGlobalIgnoreFiles() &&
 		a.workspaceSettings.UseParentIgnoreFiles() == settings.UseParentIgnoreFiles() &&
-		a.workspaceSettings.ExplorerExcludeGitIgnore == settings.ExplorerExcludeGitIgnore {
+		a.workspaceSettings.ExplorerExcludeGitIgnore == settings.ExplorerExcludeGitIgnore &&
+		sameBool(a.workspaceSettings.FileNestingEnabled, settings.FileNestingEnabled) &&
+		sameStringMap(a.workspaceSettings.FileNestingPatterns, settings.FileNestingPatterns) {
 		return
 	}
 	a.workspaceSettings = settings

@@ -91,6 +91,7 @@ type Config struct {
 	GitAutoDiscover      bool                 `json:"gitAutoDiscover,omitempty"`
 	GitAutoFetch         *bool                `json:"gitAutoFetch,omitempty"` // nil uses the default, on
 	HiddenNames          string               `json:"hiddenNames"`
+	FileNesting          string               `json:"fileNesting,omitempty"` // "", "related", "full" or "off"; see filenesting.Mode
 	ConfirmClose         bool                 `json:"confirmClose,omitempty"`
 	KeepAwake            string               `json:"keepAwake,omitempty"`
 	AppIcon              string               `json:"appIcon,omitempty"`

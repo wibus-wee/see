@@ -360,3 +360,34 @@ func TestWorkspaceMembershipEditPreservesFileURIFolders(t *testing.T) {
 		t.Fatalf("removing the last URI folder = %+v, %v", folders, err)
 	}
 }
+
+func TestReadFolderSettingsReadsNesting(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".vscode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Comments, trailing commas and one malformed pattern: a project's say
+	// on nesting is what the tree follows, and one bad rule must not take
+	// the others with it.
+	data := `{
+	// keep the explorer quiet
+	"explorer.fileNesting.enabled": false,
+	"explorer.fileNesting.patterns": {
+		"*.ts": "${capture}.js",
+		"*.tsx": ["not a pattern"],
+	},
+}`
+	if err := os.WriteFile(filepath.Join(root, ".vscode", "settings.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := ReadFolderSettings(root)
+	if s.FileNestingEnabled == nil || *s.FileNestingEnabled {
+		t.Fatalf("explorer.fileNesting.enabled = %v, want false", s.FileNestingEnabled)
+	}
+	if got := s.FileNestingPatterns; len(got) != 1 || got["*.ts"] != "${capture}.js" {
+		t.Fatalf("patterns = %v", got)
+	}
+	if s := ReadFolderSettings(filepath.Join(root, "missing")); s.FileNestingEnabled != nil || len(s.FileNestingPatterns) != 0 {
+		t.Fatalf("a folder without settings read %+v", s)
+	}
+}

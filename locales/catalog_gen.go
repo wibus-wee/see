@@ -9380,6 +9380,26 @@ func (msgs Messages) MsgFileBytes() string {
 	return Catalog.Format(msgs.locale, "msgFileBytes", nil)
 }
 
+// MsgFileNesting says "File nesting"
+// in the language the app shows.
+func MsgFileNesting() string { return In(i18n.Locale()).MsgFileNesting() }
+
+// MsgFileNesting says "File nesting"
+// in the language of msgs.
+func (msgs Messages) MsgFileNesting() string {
+	return Catalog.Format(msgs.locale, "msgFileNesting", nil)
+}
+
+// MsgFileNestingHint says "Group a file's generated companions under it. Related nests only names derived from the parent's, Full adds each proj…"
+// in the language the app shows.
+func MsgFileNestingHint() string { return In(i18n.Locale()).MsgFileNestingHint() }
+
+// MsgFileNestingHint says "Group a file's generated companions under it. Related nests only names derived from the parent's, Full adds each proj…"
+// in the language of msgs.
+func (msgs Messages) MsgFileNestingHint() string {
+	return Catalog.Format(msgs.locale, "msgFileNestingHint", nil)
+}
+
 // MsgREADONLY says "READ ONLY"
 // in the language the app shows.
 func MsgREADONLY() string { return In(i18n.Locale()).MsgREADONLY() }
@@ -9900,6 +9920,26 @@ func MsgOpenFile2() string { return In(i18n.Locale()).MsgOpenFile2() }
 // in the language of msgs.
 func (msgs Messages) MsgOpenFile2() string {
 	return Catalog.Format(msgs.locale, "msgOpenFile2", nil)
+}
+
+// MsgNestRelated says "Related"
+// in the language the app shows.
+func MsgNestRelated() string { return In(i18n.Locale()).MsgNestRelated() }
+
+// MsgNestRelated says "Related"
+// in the language of msgs.
+func (msgs Messages) MsgNestRelated() string {
+	return Catalog.Format(msgs.locale, "msgNestRelated", nil)
+}
+
+// MsgNestFull says "Full"
+// in the language the app shows.
+func MsgNestFull() string { return In(i18n.Locale()).MsgNestFull() }
+
+// MsgNestFull says "Full"
+// in the language of msgs.
+func (msgs Messages) MsgNestFull() string {
+	return Catalog.Format(msgs.locale, "msgNestFull", nil)
 }
 
 // MsgNewFile2 says "New File"

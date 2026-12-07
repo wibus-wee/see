@@ -103,6 +103,7 @@ type App struct {
 	workspaceFolders    []workspace.Folder
 	workspaceChanged    bool
 	workspaceSettings   workspace.Settings
+	folderSettings      map[string]workspace.Settings // a folder's own .vscode settings, where it has any
 	workspaceRootsEpoch uint64
 	gen                 int // bumped when the workspace changes; late results of an old one are dropped
 	wsCtx               context.Context
@@ -654,6 +655,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 		a.tree.Open.Remove(root)
 	}
 	a.workspaceFolders = slices.Clone(folders)
+	a.reloadFolderSettings()
 	a.workspaceChanged = !a.isCodeWorkspace()
 	a.root = folders[0].Path
 	a.realRoot = a.root
@@ -751,6 +753,7 @@ func (a *App) openWorkspace(dir string) {
 	a.closeWorkspace()
 	a.workspaceID = workspaceID
 	a.workspaceFolders = folders
+	a.reloadFolderSettings()
 	a.workspaceSettings = normalizedWorkspaceSettings(settings)
 	a.workspaceChanged = !isCodeWorkspace && a.multiRootWorkspacesEnabled() && len(a.cfg.Workspaces[workspaceID].Folders) > 0
 	a.workspaceRootsEpoch++
@@ -894,6 +897,7 @@ func (a *App) closeWorkspace() {
 	a.root, a.realRoot, a.workspaceID = "", "", ""
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
+	a.folderSettings = nil
 	a.watchCancels = nil
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
@@ -988,7 +992,7 @@ func (a *App) loadDir(dir string) {
 				return
 			}
 			d.entries, d.err, d.loaded = es, nil, true
-			a.computeNested(d)
+			a.computeNested(d, dir)
 		})
 	}()
 }
@@ -1062,10 +1066,9 @@ func (a *App) entryPaths(d *dirState) []string {
 	return out
 }
 
-// computeNested groups the directory's files under their parents, by
-// vscode-file-nesting-config's rules: a component's tests and styles,
-// a config's sibling dotfiles.
-func (a *App) computeNested(d *dirState) {
+// computeNested groups the directory's files under their parents, by the
+// rules in force: a component's tests and styles, a manifest's lockfile.
+func (a *App) computeNested(d *dirState, dir string) {
 	names := make([]string, 0, len(d.entries))
 	byName := map[string]workspace.Entry{}
 	for _, e := range d.entries {
@@ -1076,13 +1079,82 @@ func (a *App) computeNested(d *dirState) {
 		byName[e.Name] = e
 	}
 	d.nested = map[string][]string{}
-	for child, parent := range filenesting.Parents(names) {
+	for child, parent := range a.nestedFiles(dir, names) {
 		pe, ce := byName[parent], byName[child]
 		if pe.Path == "" || ce.Path == "" {
 			continue
 		}
 		d.nested[pe.Path] = append(d.nested[pe.Path], ce.Path)
 	}
+}
+
+// nestedFiles groups a directory's filenames under their parents with the
+// rules in force. A project's explorer.fileNesting.patterns win over the
+// setting's tier, and an explicit off on either side wins over both: hiding a
+// file the project meant to see is the mistake worth guarding against.
+func (a *App) nestedFiles(dir string, names []string) map[string]string {
+	enabled, patterns := a.nestingSettings(dir)
+	mode := filenesting.Related
+	switch a.cfg.FileNesting {
+	case "off":
+		mode = filenesting.Off
+	case "full":
+		mode = filenesting.Full
+	}
+	if enabled != nil && !*enabled {
+		mode = filenesting.Off
+	}
+	if mode == filenesting.Off {
+		return nil
+	}
+	if len(patterns) > 0 {
+		return filenesting.FromPatterns(names, patterns)
+	}
+	return filenesting.Parents(names, mode)
+}
+
+// nestingSettings resolves the nesting settings that apply in dir: a folder's
+// own .vscode settings over the workspace file's, as VS Code resolves its
+// settings, and nil or nothing where neither says.
+func (a *App) nestingSettings(dir string) (*bool, map[string]string) {
+	folder := a.folderSettings[a.workspaceRootForPath(dir)]
+	enabled, patterns := folder.FileNestingEnabled, folder.FileNestingPatterns
+	if enabled == nil {
+		enabled = a.workspaceSettings.FileNestingEnabled
+	}
+	if len(patterns) == 0 {
+		patterns = a.workspaceSettings.FileNestingPatterns
+	}
+	return enabled, patterns
+}
+
+// reloadFolderSettings reads each workspace folder's own .vscode settings. A
+// project carries its nesting rules with it, and its silence about them stays
+// See's to fill.
+func (a *App) reloadFolderSettings() {
+	a.folderSettings = map[string]workspace.Settings{}
+	for _, folder := range a.workspaceFolders {
+		s := workspace.ReadFolderSettings(folder.Path)
+		if s.FileNestingEnabled != nil || len(s.FileNestingPatterns) > 0 {
+			a.folderSettings[folder.Path] = s
+		}
+	}
+}
+
+// regroup works out the nesting of every directory listed again, so a rule
+// that changed shows without reading the folders from disk.
+func (a *App) regroup() {
+	for dir, d := range a.dirs {
+		if d.loaded {
+			a.computeNested(d, dir)
+		}
+	}
+}
+
+// nestingSettingChanged applies a new nesting setting to what is on screen.
+func (a *App) nestingSettingChanged() {
+	a.regroup()
+	a.settingsChanged()
 }
 
 func (a *App) hiddenPath(p string) bool {
