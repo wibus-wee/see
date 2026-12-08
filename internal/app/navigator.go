@@ -88,6 +88,20 @@ func sidebarColor(c *ui.Context, vibrant bool) ui.Color {
 	return colors(c).Sidebar
 }
 
+// navigatorCountBadge is the count at a segment's lower corner, as the
+// source control count of VS Code's activity bar: what the Git
+// navigator holds while it is out of sight.
+func navigatorCountBadge(c *ui.Context, count int) {
+	text := fmt.Sprint(count)
+	if count > 99 {
+		text = "99+"
+	}
+	ui.Box(c).Height(11).MinWidth(11).Radius(6).Center().Padding(0, 3).Background(c.Theme().Accent).
+		Absolute().Right(3).Bottom(0).PassThrough().Children(func() {
+		ui.Text(c, text).FontSize(8).Bold().TextColor(c.Theme().AccentText).PassThrough()
+	})
+}
+
 // navigatorDrag is a whole sidebar view being moved to the secondary
 // sidebar, rather than a row inside that view.
 type navigatorDrag struct {
@@ -141,6 +155,8 @@ func (a *App) navigatorBar(c *ui.Context) {
 				parts.Track.Children(func() {
 					ui.Box(c.Key("navigator-thumb")).Absolute().Start(3 + at*(segW+segGap)).Top(3).Width(segW).Height(24).
 						Radius(12).Material(glass.Glass{Interactive: true}).PassThrough().ZIndex(-1)
+					counts := make([]int, len(segments))
+					counts[navGit] = a.gitUncommittedCount()
 					for i, s := range segments {
 						i, s := i, s
 						seg := parts.Segment(i).Width(segW).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
@@ -154,6 +170,9 @@ func (a *App) navigatorBar(c *ui.Context) {
 								color = colors(c).Text
 							}
 							symbolIcon(c, s.icon, 14, color)
+							if i == navGit && counts[i] > 0 {
+								navigatorCountBadge(c, counts[i])
+							}
 						})
 					}
 				})

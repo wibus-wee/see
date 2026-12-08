@@ -785,6 +785,20 @@ func (a *App) gitAction(args ...string) {
 	a.gitActions([][]string{args})
 }
 
+// gitUncommittedCount is the changed files the navigator bar's badge
+// shows: every checkout's when the list groups them, the selected
+// repository's otherwise.
+func (a *App) gitUncommittedCount() int {
+	if !a.showsRepositoryChanges() {
+		return len(a.git.changes)
+	}
+	count := 0
+	for _, workingCopy := range a.git.workingCopies {
+		count += len(workingCopy.changes)
+	}
+	return count
+}
+
 // gitActions runs git commands one after another in the repository,
 // stopping at the first that fails: staging everything before a commit
 // the composer asks for, for one. A commit among them clears the
