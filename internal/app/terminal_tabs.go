@@ -202,7 +202,13 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 		return
 	}
 	const s = 10
-	pt.Icon(prog.Glyph.icon(), ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}, prog.TileFg)
+	box := ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}
+	icon := prog.Glyph.icon()
+	if img := productSymbol(icon, icons.SystemSymbols); img != nil {
+		paintSymbolImage(pt, box, img, prog.TileFg)
+	} else {
+		pt.Icon(icon, box, prog.TileFg)
+	}
 }
 
 // termRenameField edits a tab's name in place: Enter or moving the focus
