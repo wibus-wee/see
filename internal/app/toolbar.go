@@ -52,7 +52,7 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 	projectRoom := a.toolbarProjectWidth(c)
 	allActions := room >= toolbarPairWidth+projectRoom+toolbarButtonWidth+toolbarActionsRoom+3*toolbarGap
 	directToggles := room >= toolbarPairWidth+projectRoom+4*toolbarButtonWidth+5*toolbarGap
-	projectIcon := room < projectRoom+2*toolbarButtonWidth+2*toolbarGap
+	projectIcon := a.root != "" && room < projectRoom+2*toolbarButtonWidth+2*toolbarGap
 	quickLabel := room >= toolbarPairWidth+projectRoom+toolbarQuickWidth+toolbarActionsRoom+3*toolbarGap
 	quickLeft := (room - toolbarQuickWidth) / 2
 	centerQuick := quickLeft >= max(toolbarActionsRoom+toolbarGap, toolbarPairWidth+projectRoom+2*toolbarGap)
@@ -97,10 +97,12 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 				if projectIcon {
 					a.projectTitle(c, true)
 				} else {
-					ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-						a.projectTitle(c, false)
-						a.branchButton(c)
-					})
+					if a.root != "" {
+						ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+							a.projectTitle(c, false)
+							a.branchButton(c)
+						})
+					}
 					a.activityView(c)
 				}
 			})
@@ -149,6 +151,9 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 }
 
 func (a *App) toolbarProjectWidth(c *ui.Context) float32 {
+	if a.root == "" {
+		return 0
+	}
 	title, _ := c.MeasureText(0, ui.Span{Text: a.workspaceTitle(), Weight: 700})
 	width := title + 5 + 4 + 9 // project button padding, gap and chevron
 	if a.git.branch != "" {

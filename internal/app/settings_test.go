@@ -8,8 +8,84 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
+	"see/internal/workspace"
 	"see/locales"
 )
+
+type settingsTestHost struct {
+	*fakeHost
+	workspaceFocused bool
+}
+
+func (h *settingsTestHost) FocusWorkspace() { h.workspaceFocused = true }
+
+func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing bool
+	}{
+		{name: "from workspace", existing: true},
+		{name: "from welcome with no config yet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "custom-data", "config.json")
+			const contents = `{"hiddenNames":"test-setting"}`
+			var root string
+			if tc.existing {
+				root = t.TempDir()
+				if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := newHarness(t, root)
+			h.a.cfg = config.Load(path)
+			h.a.showWelcome = root == ""
+			host := &settingsTestHost{fakeHost: h.host}
+			h.a.host = host
+			t.Cleanup(func() {
+				if h.a.saveTimer != nil {
+					h.a.saveTimer.Stop()
+				}
+			})
+
+			tt := ui.NewTester(h.a.advancedPane, 760, 250)
+			if _, ok := tt.Find(filepath.Dir(path)); !ok {
+				t.Fatalf("advanced settings did not display data folder %q", filepath.Dir(path))
+			}
+			for range 2 {
+				if err := tt.Click(locales.MsgOpen()); err != nil {
+					t.Fatal(err)
+				}
+				if h.a.showWelcome || !host.workspaceFocused || h.a.root != root {
+					t.Fatal("Open did not bring the editor forward in the same workspace")
+				}
+				if got := h.a.focus.order; len(got) != 1 || got[0] != h.a.focus.active {
+					t.Fatalf("expected one active config tab, got %v (active %q)", got, h.a.focus.active)
+				}
+				d := h.a.docs[h.a.focus.active]
+				if d == nil || d.path != workspace.DiskSpelling(path) {
+					t.Fatalf("active tab is %q, want %q", h.a.focus.active, path)
+				}
+				h.settle(func() bool { return !d.loading })
+				if d.buf == nil || d.err != nil {
+					t.Fatalf("config did not load as an editor buffer: %v", d.err)
+				}
+				if tc.existing && d.buf.Line(0) != contents {
+					t.Fatalf("config opened with %q, want %q", d.buf.Line(0), contents)
+				}
+			}
+			if !h.tt.HasText("config.json") {
+				t.Fatal("the single-file jump bar did not show the config filename")
+			}
+			if _, shown := h.tt.Access(locales.MsgSwitchProject()); shown != (root != "") {
+				t.Fatalf("project control shown = %v, want %v", shown, root != "")
+			}
+		})
+	}
+}
 
 func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	h := newHarness(t, t.TempDir())
