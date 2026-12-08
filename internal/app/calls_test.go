@@ -124,6 +124,15 @@ func TestCallHierarchyIncoming(t *testing.T) {
 	}
 }
 
+func TestCallHierarchyResultRowHeight(t *testing.T) {
+	h, d := callHierarchyHarness(t)
+	h.a.activeEditor().GoTo(d.buf.Pos(strings.Index(d.buf.String(), "call()") + 1))
+	h.a.showCallHierarchy()
+	callRootReady(t, h, "main")
+	h.tt.Frame()
+	assertWorkspaceTreeRowHeights(t, h, h.a.hierarchyText(""), 2)
+}
+
 func TestCallHierarchyPanesResize(t *testing.T) {
 	h, d := callHierarchyHarness(t)
 	h.a.activeEditor().GoTo(d.buf.Pos(strings.Index(d.buf.String(), "call()") + 1))

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -49,6 +50,38 @@ func clickFindFileRow(t *testing.T, h *harness, name string) {
 	row := findFileRow(t, h, name)
 	h.tt.ClickAt(row.Bounds.X+60, row.Bounds.Y+row.Bounds.H/2)
 	h.tt.Frame()
+}
+
+func TestFindNavigatorResultRowHeight(t *testing.T) {
+	h := findCollapseHarness(t)
+	for _, replace := range []bool{false, true} {
+		h.a.find.showReplace = replace
+		h.tt.Frame()
+		assertWorkspaceTreeRowHeights(t, h, locales.MsgFindResults(), 4)
+	}
+}
+
+func assertWorkspaceTreeRowHeights(t *testing.T, h *harness, label string, wantCount int) {
+	t.Helper()
+	tree, ok := h.tt.AccessByRole(ui.RoleTree, label)
+	if !ok {
+		t.Fatalf("missing %q tree", label)
+	}
+	count := 0
+	for _, row := range h.tt.AccessAll() {
+		b := row.Bounds
+		if row.Role != ui.RoleTreeItem || b.X < tree.Bounds.X || b.X >= tree.Bounds.X+tree.Bounds.W ||
+			b.Y < tree.Bounds.Y || b.Y >= tree.Bounds.Y+tree.Bounds.H {
+			continue
+		}
+		count++
+		if math.Abs(float64(b.H-workspaceTreeRowHeight)) > 0.01 {
+			t.Errorf("row %q height = %g, want %g", row.Name, row.Bounds.H, workspaceTreeRowHeight)
+		}
+	}
+	if count != wantCount {
+		t.Fatalf("rendered %d tree rows, want %d", count, wantCount)
+	}
 }
 
 func TestFindNavigatorFileRowClickFoldsAndExpands(t *testing.T) {

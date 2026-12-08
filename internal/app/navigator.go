@@ -887,10 +887,10 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 		return
 	}
 	if k.match < 0 {
-		row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center)
+		row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).Gap(6).AlignItems(ui.Center)
 		row.Children(func() {
 			fileIcon(c, filepath.Base(k.path), 14)
-			ui.Text(c, filepath.Base(k.path)).Bold().SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+			ui.Text(c, filepath.Base(k.path)).FontSize(workspaceTreeFontSize).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
 			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
 				ui.Text(c, dir).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 			}
@@ -903,7 +903,7 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 		return
 	}
 	m := file.Matches[k.match]
-	ui.Row(c).Grow(1).Gap(3).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).Gap(3).AlignItems(ui.Center).Children(func() {
 		a.findMatchText(c, k, m)
 		if a.find.showReplace {
 			label := locales.MsgReplaceThisMatch()
@@ -936,9 +936,9 @@ func (a *App) findMatchText(c *ui.Context, k findKey, m search.Match) {
 		}
 		pre, post := m.Preview[:m.PreStart], m.Preview[m.PreEnd:]
 		trimmed := strings.TrimRight(pre, " \t")
-		ui.Text(c, trimmed).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(c, trimmed).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		gap(len(pre) - len(trimmed))
-		match := ui.Text(c, before).FontSize(12).Bold().Background(colors(c).Match).Radius(3).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		match := ui.Text(c, before).FontSize(workspaceTreeFontSize).Bold().Background(colors(c).Match).Radius(3).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if replacing && before != replacement {
 			match.Strikethrough()
 			ui.Text(c, " → ").FontSize(11).Padding(0, 3).Shrink(0)
@@ -946,11 +946,11 @@ func (a *App) findMatchText(c *ui.Context, k findKey, m search.Match) {
 			if label == "" {
 				label = locales.MsgReplaceDeleteMatch()
 			}
-			ui.Text(c, label).FontSize(12).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Text(c, label).FontSize(workspaceTreeFontSize).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		}
 		trimmed = strings.TrimLeft(post, " \t")
 		gap(len(post) - len(trimmed))
-		ui.Text(c, trimmed).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(c, trimmed).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 	})
 	tip := fmt.Sprintf(locales.MsgLineD(), m.Line+1)
 	if replacing {
