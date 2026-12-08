@@ -104,9 +104,9 @@ func (a *App) termTabItem(tab *termTab) {
 		}
 		label := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center))
 		label.Children(func() {
-			ui.Text(name).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
+			ui.Text(name).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			if detail != "" {
-				ui.Text(detail).Style(style.FontSize(11), style.TextColor(pal.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+				ui.Text(detail).Style(style.FontSize(11), style.TextColor(pal.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(100), style.MinWidth(0))
 			}
 		})
 		closeButton := func() {

@@ -55,6 +55,30 @@ func TestTerminalTabsBarSelectsTabs(t *testing.T) {
 	_ = t1
 }
 
+func TestTerminalTabLongTitleStaysInTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	enableTerminalPanelBeta(h)
+	h.open("a.txt")
+	long := "devin: [Image #1: CleanShot 2026-12-08 at 22.20.00@2x.png, with a much longer suffix]"
+	p := &termPane{id: 1, title: long}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
+	h.tt.Frame()
+
+	name, detail := h.a.termTabLabel(tab)
+	tabRect, ok := h.tt.Find(name + " " + detail)
+	if !ok {
+		t.Fatalf("terminal tab missing: %v", h.tt.Texts())
+	}
+	textRect, ok := h.tt.Find(name)
+	if !ok {
+		t.Fatalf("terminal tab title missing: %v", h.tt.Texts())
+	}
+	if textRect.X+textRect.W > tabRect.X+tabRect.W+0.5 {
+		t.Fatalf("terminal tab title overflows: text %v, tab %v", textRect, tabRect)
+	}
+}
+
 func TestTerminalTabDragBackwardReordersAfterTheBuild(t *testing.T) {
 	h, t1, t2 := termTabsHarness(t)
 	p3 := &termPane{id: 3, title: "zsh"}
