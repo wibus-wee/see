@@ -77,6 +77,12 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 					t.Fatalf("config opened with %q, want %q", d.buf.Line(0), contents)
 				}
 			}
+			if !h.tt.HasText("config.json") {
+				t.Fatal("the single-file jump bar did not show the config filename")
+			}
+			if _, shown := h.tt.Access(locales.MsgSwitchProject()); shown != (root != "") {
+				t.Fatalf("project control shown = %v, want %v", shown, root != "")
+			}
 		})
 	}
 }
