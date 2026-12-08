@@ -4,22 +4,36 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.3.19
+
 ### Added
 
 - On macOS, choose product and file icon themes independently in Settings → Appearance. Xcode uses SF Symbols; See product icons and Pierre file icons remain the defaults. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#244](https://github.com/wibus-wee/see/pull/244)
+- Fold a file's search results with a click on its row or Enter, and fold or expand every file from one control beside the summary; files found while a search is still running follow it. — by [@xixijay1988](https://github.com/xixijay1988) in [#256](https://github.com/wibus-wee/see/pull/256)
+- Badge the navigator's Git segment with the count of changed files while another view is up; a clean repository shows nothing. — by [@wibus-wee](https://github.com/wibus-wee) in [#257](https://github.com/wibus-wee/see/pull/257)
 
 ### Changed
 
 - Find color and icon themes in Appearance, and Git and diff preferences in Source Control, instead of General. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#244](https://github.com/wibus-wee/see/pull/244)
-- Nest files in the navigator by what a name derives — a component's tests and styles, a manifest's lockfile — instead of by the tool each file configures, so a compose file, `tsconfig.json` or `LICENSE` no longer disappears under an unrelated file. Settings → General picks Related, Full or Off, and a project's own `explorer.fileNesting` settings in `.vscode/settings.json` decide for its folders.
-
-- Open a nest as it appears, as VS Code does, so a nested file shows in the tree instead of behind a chevron. Settings → General turns this off, and a project's `explorer.fileNesting.expand` decides for its folders.
+- Collapse the branch switcher from a 700pt two-column dashboard into a 340pt single-column popover that surfaces file notices only when unsaved open files would be affected. — by [@wibus-wee](https://github.com/wibus-wee) in [#239](https://github.com/wibus-wee/see/pull/239)
+- Hide the tab bar when a single editor group holds one file, show tab close buttons on hover only, omit redundant workspace names and intermediate folder icons in the jump bar, and keep healthy language servers silent in the status bar. — by [@wibus-wee](https://github.com/wibus-wee) in [#239](https://github.com/wibus-wee/see/pull/239)
+- Compress the jump bar's middle path segments before folding, so a long path stays readable instead of losing its tail. — by [@wibus-wee](https://github.com/wibus-wee) in [#250](https://github.com/wibus-wee/see/pull/250)
+- Nest files in the navigator by what a name derives — a component's tests and styles, a manifest's lockfile — instead of by the tool each file configures, so a compose file, `tsconfig.json` or `LICENSE` no longer disappears under an unrelated file. Settings → General picks Related, Full or Off, and a project's own `explorer.fileNesting` settings in `.vscode/settings.json` decide for its folders. — by [@wibus-wee](https://github.com/wibus-wee) in [#248](https://github.com/wibus-wee/see/pull/248)
+- Open a nest as it appears, as VS Code does, so a nested file shows in the tree instead of behind a chevron. Settings → General turns this off, and a project's `explorer.fileNesting.expand` decides for its folders. — by [@wibus-wee](https://github.com/wibus-wee) in [#249](https://github.com/wibus-wee/see/pull/249)
 
 ### Fixed
 
-- Keep ordinary comments visibly commented in Reader Mode instead of rendering commented-out C and C-like code as documentation.
-- Mark a navigator row whose nested files changed with the same Git dot a folder shows, so a file written into a nest is visible without opening it.
-- Draw the navigator's disclosure arrow at the size and contrast the app's other folds use, instead of the smallest chevron in the grey reserved for ignored files, so a file that hides others no longer reads as a leaf.
+- Restore the file tree's font size and row height, keep file rows inside the sidebar instead of overflowing it, and match the Problems rows' file names and diagnostic messages to the tree. — by [@wibus-wee](https://github.com/wibus-wee) in [#236](https://github.com/wibus-wee/see/pull/236) and [#237](https://github.com/wibus-wee/see/pull/237), and [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#243](https://github.com/wibus-wee/see/pull/243) and [#246](https://github.com/wibus-wee/see/pull/246)
+- Restore the hairline outline on the terminal's pane cards and the accent ring on the focused pane. — by [@wibus-wee](https://github.com/wibus-wee) in [#238](https://github.com/wibus-wee/see/pull/238)
+- Open `file://` links in the terminal in the editor instead of ignoring them. — by [@wibus-wee](https://github.com/wibus-wee) in [#245](https://github.com/wibus-wee/see/pull/245)
+- Keep language server hover signatures and documentation when Cmd is held, appending a clickable declaration row instead of replacing them with a slice of the target file. — by [@wibus-wee](https://github.com/wibus-wee) in [#239](https://github.com/wibus-wee/see/pull/239)
+- Read Xcode product icon themes in full instead of falling back to blank or generic symbols for unmapped controls. — by [@wibus-wee](https://github.com/wibus-wee) in [#252](https://github.com/wibus-wee/see/pull/252)
+- Drop dragged files and editor tabs onto the workspace reliably instead of losing them when the drop lands mid-draw. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#251](https://github.com/wibus-wee/see/pull/251)
+- Center the commit message inside its capsule in the Git history. — by [@wibus-wee](https://github.com/wibus-wee) in [#247](https://github.com/wibus-wee/see/pull/247)
+- Restore a maximized window before sizing a workspace on Windows; a hidden window kept its maximized geometry after it showed. — by [@xixijay1988](https://github.com/xixijay1988) in [#254](https://github.com/wibus-wee/see/pull/254)
+- Keep ordinary comments visibly commented in Reader Mode instead of rendering commented-out C and C-like code as documentation. — by [@wibus-wee](https://github.com/wibus-wee) in [#258](https://github.com/wibus-wee/see/pull/258)
+- Mark a navigator row whose nested files changed with the same Git dot a folder shows, so a file written into a nest is visible without opening it. — by [@wibus-wee](https://github.com/wibus-wee) in [#248](https://github.com/wibus-wee/see/pull/248)
+- Draw the navigator's disclosure arrow at the size and contrast the app's other folds use, instead of the smallest chevron in the grey reserved for ignored files, so a file that hides others no longer reads as a leaf. — by [@wibus-wee](https://github.com/wibus-wee) in [#249](https://github.com/wibus-wee/see/pull/249)
 
 ## 0.3.18
 
