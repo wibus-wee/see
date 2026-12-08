@@ -578,15 +578,21 @@ def hero_session(root, width=1440, height=860):
         "panelOpen": True,
         "panelPercent": 74,
         "terminals": [{"panes": [{"dir": root, "title": "zsh"}]}],
+        # Compact, over the first editor column: the clamping of the
+        # window's restore keeps it inside the editor workspace whatever
+        # the seed, so the width is what reaches across the columns' seam.
         "regexToolX": width * 0.36,
-        "regexToolY": 96,
+        "regexToolY": 110,
         "regexToolWidth": 470,
-        "regexToolHeight": 500,
+        "regexToolHeight": 480,
         "layout": {
             "vertical": False,
             "percent": 50,
             "first": {
-                "tabs": [{"path": main, "line": 14, "column": 1},
+                # The caret inside pipe.New's `New`: the Quick Help
+                # inspector follows it there and shows the function's
+                # documentation.
+                "tabs": [{"path": main, "line": 16, "column": 12},
                          {"path": store},
                          {"path": pipe}],
                 "active": main,
@@ -642,8 +648,6 @@ def palette(client, text):
 def regex_steps(client):
     palette(client, "Test Regex")
     time.sleep(0.8)
-    if sys.platform == "darwin":
-        place_regex_window()
     client.text("read 3 samples\nwrite err once\ndone")
     time.sleep(0.3)
     for _ in range(4):
@@ -659,8 +663,10 @@ def terminal_steps(client):
     in the bottom panel, whose geometry the seeded session fixes."""
     client.click(720, 800)
     client.idle()
+    time.sleep(0.4)  # the terminal's focus settles before the keystrokes
     client.text("go test ./... && git log --graph --oneline --all --decorate")
     client.idle()
+    time.sleep(0.3)
     client.key("Enter")
     time.sleep(5)  # the run's output settles
     client.idle()
@@ -670,12 +676,16 @@ SCENES = {
     "hero-light": {
         "appearance": "light",
         "session": hero_session,
-        "steps": [("terminal", None)],
+        # The inspector beside the editors, on its Quick Help page: it
+        # follows the caret, which the session seeds inside pipe.New.
+        "config": {"quickHelpInspector": True},
+        "steps": [("regex", None), ("terminal", None)],
     },
     "hero-dark": {
         "appearance": "dark",
         "session": hero_session,
-        "steps": [("terminal", None)],
+        "config": {"quickHelpInspector": True},
+        "steps": [("regex", None), ("terminal", None)],
     },
     "diff": {
         "appearance": "light",
@@ -738,6 +748,7 @@ def write_config(home, root, scene):
         "workspaceSessions": {root: scene["session"](root)
                               if callable(scene["session"]) else scene["session"]},
     }
+    cfg.update(scene.get("config", {}))
     d = config_dir(home)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "config.json"), "w") as f:
@@ -752,34 +763,37 @@ DOCK = 82
 def center_window():
     """macOS opens the window wherever it likes; the wallpaper crop wants
     the same room on every side, so center it in the usable screen: below
-    the menu bar, above the dock."""
+    the menu bar, above the dock. System Events answers only for a
+    terminal with the accessibility permission — without it the call
+    hangs on its permission prompt, so a timeout moves on: the capture
+    is off-center but taken."""
     x = int((1920 - 1440) / 2)
     y = int(25 + (1080 - 25 - DOCK - 860) / 2)
     for proc in ("See", "see-e2e", "see"):
         script = (f'tell application "System Events" to set position of window 1 '
                   f'of process "{proc}" to {{{x}, {y}}}')
-        r = subprocess.run(["osascript", "-e", script],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            r = subprocess.run(["osascript", "-e", script], timeout=5,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            continue
         if r.returncode == 0:
             break
 
 
-def place_regex_window():
-    """The playground is the process's floating window: compact, inside
-    the editor area over the first columns' seam, the editors and the
-    terminal visible around it."""
-    x, y, w, h = 480, 210, 440, 470
-    for proc in ("See", "see-e2e", "see"):
-        script = (f'tell application "System Events" to set position of window 2 '
-                  f'of process "{proc}" to {{{x}, {y}}}')
-        r = subprocess.run(["osascript", "-e", script],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        script = (f'tell application "System Events" to set size of window 2 '
-                  f'of process "{proc}" to {{{w}, {h}}}')
-        subprocess.run(["osascript", "-e", script],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
-            return
+def seed_natives_cache(home):
+    """The terminal's native library downloads into the user's cache on
+    first use. The capture's HOME is empty and the machine may be
+    offline, so copy the real cache's natives over: what the installed
+    app already fetched never downloads again."""
+    if sys.platform == "darwin":
+        real = os.path.expanduser("~/Library/Caches/mygo/natives")
+        seeded = os.path.join(home, "Library", "Caches", "mygo", "natives")
+    else:
+        real = os.path.expanduser("~/.cache/mygo/natives")
+        seeded = os.path.join(home, ".cache", "mygo", "natives")
+    if os.path.isdir(real) and not os.path.exists(seeded):
+        shutil.copytree(real, seeded)
 
 
 def run_scene(see, name, scene, out_dir, work, screencapture=False):
@@ -788,12 +802,20 @@ def run_scene(see, name, scene, out_dir, work, screencapture=False):
     fixture(root)
     os.makedirs(home, exist_ok=True)
     write_config(home, root, scene)
+    seed_natives_cache(home)
 
     sock = os.path.join(work, "see.sock")
     env = dict(os.environ)
     env["MYGO_AUTOMATION"] = sock
     env["HOME"] = home
     env.setdefault("DISPLAY", ":0")
+    # gopls lives in the real home's Go bin directory, which the capture's
+    # empty HOME hides; point at the installed copy so the Quick Help
+    # inspector and the editors' type hints have their server.
+    if "SEE_GOPLS" not in env:
+        gopls = shutil.which("gopls")
+        if gopls:
+            env["SEE_GOPLS"] = os.path.realpath(gopls)
     # X authority is looked up in HOME; point it back at the real one.
     if sys.platform != "darwin":
         env["XAUTHORITY"] = os.path.expanduser("~/.Xauthority")

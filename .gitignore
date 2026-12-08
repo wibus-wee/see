@@ -1,5 +1,6 @@
 /nsr
 /see
+/see-e2e
 /build/
 /.mygo/
 mygo_windows_*.syso
