@@ -4,6 +4,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Fixed
+
+- Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
 ## 0.3.19
 
 ### Added
