@@ -733,6 +733,8 @@ def write_config(home, root, scene):
     cfg = {
         "terminalShell": "/bin/zsh" if os.path.exists("/bin/zsh") else "/bin/bash",
         "appearance": scene.get("appearance", ""),
+        "productIconTheme": scene.get("productIconTheme", "xcode"),
+        "fileIconTheme": scene.get("fileIconTheme", "pierre"),
         "trustedWorkspaces": [root],
         "hiddenNames": ".DS_Store,.git",
         "workspaceSessions": {root: scene["session"](root)
