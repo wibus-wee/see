@@ -783,6 +783,8 @@
   "msgFetchAndRefreshStatus": "Fetch and Refresh Status",
   "msgReadTheFoldersAgain": "Read the folders again",
   "msgCollapseAllFolders": "Collapse All Folders",
+  "msgCollapseAllResults": "Collapse All Results",
+  "msgExpandAllResults": "Expand All Results",
   "msgAllBranches": "All Branches",
   "msgShowLog": "Show Log",
   "msgShowTheLogInATab": "Show the Log in a Tab",

@@ -783,6 +783,8 @@
   "msgFetchAndRefreshStatus": "获取并刷新状态",
   "msgReadTheFoldersAgain": "重新读取文件夹",
   "msgCollapseAllFolders": "全部折叠文件夹",
+  "msgCollapseAllResults": "全部折叠结果",
+  "msgExpandAllResults": "全部展开结果",
   "msgAllBranches": "所有分支",
   "msgShowLog": "显示日志",
   "msgShowTheLogInATab": "在标签页中显示日志",
