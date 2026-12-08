@@ -6,14 +6,11 @@ import (
 	"runtime"
 	"see/locales"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-
-	"see/internal/workspace"
 )
 
 // tabFileMenu adds to a file tab's context menu the items the
@@ -333,252 +330,43 @@ func (a *App) gitDiffPartButton(c *ui.Context, v *gitDiffTab, hunks []editor.Dif
 	button.OnClick(func() { a.applyGitDiffPart(v, part) })
 }
 
-func jumpBarTextWidth(c *ui.Context, text string) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 12})
-	return w
-}
-
-func jumpBarDirCrumbWidth(c *ui.Context, text string) float32 {
-	return jumpBarTextWidth(c, text) + 6
-}
-
-func jumpBarFileCrumbWidth(c *ui.Context, text string, modified bool) float32 {
-	w := jumpBarTextWidth(c, text) + 23
-	if modified {
-		w += 13
-	}
-	return w
-}
-
-func jumpBarFileCrumbMinWidth(modified bool) float32 {
-	w := float32(23 + 32)
-	if modified {
-		w += 13
-	}
-	return w
-}
-
-func jumpBarSymbolCrumbWidth(c *ui.Context, text string) float32 {
-	return jumpBarTextWidth(c, text) + 23
-}
-
-type jumpBarInlinePlan struct {
-	rootVisible    bool
-	fileVisible    bool
-	firstFile      int
-	symbolsVisible bool
-	overflow       bool
-	pathWidth      float32
-	currentWidth   float32
-	currentCapped  bool
-}
-
-func jumpBarInlineLayout(c *ui.Context, width float32, root string, parts []string, modified bool, filesMenu bool, symbols []string, current string, currentIcon, showSymbols bool) jumpBarInlinePlan {
-	const separator = float32(13)
-	rootWidth := float32(0)
-	if root != "" {
-		rootWidth = min(jumpBarTextWidth(c, root), 160)
-	}
-	partWidths := make([]float32, len(parts))
-	partsWidth := float32(0)
-	for i, part := range parts {
-		if i == len(parts)-1 {
-			partWidths[i] = jumpBarFileCrumbWidth(c, part, modified)
-		} else {
-			partWidths[i] = jumpBarDirCrumbWidth(c, part)
-		}
-		partsWidth += partWidths[i]
-		if i > 0 {
-			partsWidth += separator
-		}
-	}
-	symbolWidths := make([]float32, len(symbols))
-	symbolsWidth := float32(0)
-	for i, symbol := range symbols {
-		symbolWidths[i] = jumpBarSymbolCrumbWidth(c, symbol)
-		symbolsWidth += symbolWidths[i]
-		if i > 0 {
-			symbolsWidth += separator
-		}
-	}
-	if len(parts) > 0 && len(symbols) > 0 {
-		symbolsWidth += separator
-	}
-	currentNaturalWidth := float32(0)
-	if showSymbols {
-		currentNaturalWidth = jumpBarTextWidth(c, current) + 21
-		if currentIcon {
-			currentNaturalWidth += 13
-		}
-	}
-	fullPathWidth := rootWidth + partsWidth + symbolsWidth
-	if root != "" && len(parts) > 0 {
-		fullPathWidth += separator
-	}
-	plan := jumpBarInlinePlan{fileVisible: len(parts) > 0, symbolsVisible: true, currentWidth: currentNaturalWidth}
-	if root != "" && fullPathWidth+currentNaturalWidth <= width {
-		plan.rootVisible = true
-		plan.pathWidth = fullPathWidth
-		return plan
-	}
-	withoutRootWidth := partsWidth + symbolsWidth
-	if withoutRootWidth+currentNaturalWidth <= width {
-		plan.pathWidth = withoutRootWidth
-		return plan
-	}
-	canOverflow := filesMenu && len(parts) > 1 || len(symbols) > 0
-	if !canOverflow {
-		plan.rootVisible = false
-		plan.currentWidth = min(currentNaturalWidth, width)
-		plan.currentCapped = plan.currentWidth < currentNaturalWidth
-		plan.pathWidth = min(withoutRootWidth, max(float32(0), width-plan.currentWidth))
-		if len(parts) > 0 && plan.pathWidth < jumpBarFileCrumbMinWidth(modified) {
-			plan.fileVisible = false
-			plan.pathWidth = 0
-			if filesMenu {
-				if showSymbols && plan.currentWidth+26 > width {
-					plan.currentWidth = max(float32(0), width-26)
-					plan.currentCapped = true
-				}
-				plan.overflow = true
-			}
-		}
-		return plan
-	}
-	if showSymbols && currentNaturalWidth+26 > width {
-		plan.currentWidth = max(float32(0), width-26)
-		plan.currentCapped = true
-	}
-	pathBudget := max(float32(0), width-plan.currentWidth-26)
-	plan.rootVisible = false
-	plan.symbolsVisible = false
-	if len(parts) == 0 {
-		plan.overflow = len(symbols) > 0
-		return plan
-	}
-	if pathBudget < jumpBarFileCrumbMinWidth(modified) {
-		plan.fileVisible = false
-		plan.overflow = filesMenu || len(symbols) > 0
-		return plan
-	}
-	plan.firstFile = len(parts) - 1
-	remaining := pathBudget
-	lastWidth := partWidths[plan.firstFile]
-	if root != "" && rootWidth+separator+lastWidth <= remaining {
-		plan.rootVisible = true
-		remaining -= rootWidth + separator + lastWidth
-	} else {
-		remaining -= min(lastWidth, remaining)
-	}
-	if filesMenu {
-		for i := len(parts) - 2; i >= 0; i-- {
-			cost := separator + partWidths[i]
-			if plan.rootVisible {
-				cost += separator
-			}
-			if cost > remaining {
-				break
-			}
-			plan.firstFile = i
-			remaining -= cost
-		}
-	}
-	hiddenFiles := filesMenu && (!plan.fileVisible || plan.firstFile > 0)
-	hiddenSymbols := len(symbols) > 0
-	plan.overflow = hiddenFiles || hiddenSymbols
-	if plan.rootVisible {
-		plan.pathWidth += rootWidth
-	}
-	for i := plan.firstFile; i < len(parts); i++ {
-		if plan.rootVisible || i > plan.firstFile {
-			plan.pathWidth += separator
-		}
-		plan.pathWidth += partWidths[i]
-	}
-	plan.pathWidth = min(plan.pathWidth, pathBudget)
-	return plan
-}
-
-// jumpBar is Xcode's jump bar: back and forward, then the path of the
-// document, whose folders reveal themselves in the navigator.
 func (a *App) jumpBar(c *ui.Context, g *group) {
 	tab := g.active
 	p := tabPath(tab)
 	if p == "" {
-		g.jumpFiles, g.jumpFilesDirect = false, false
-		a.closeJumpSymbolPicker(g, false)
 		return
 	}
 	if g == a.focus {
 		a.refreshOutline()
 	}
-	showSymbols := a.jumpSymbolsShown(g, p)
-	rootPath := a.workspaceRootForPath(p)
-	outside := rootPath == ""
-	if d := a.docs[p]; d != nil && d.untitled {
-		outside = false
-	}
-	parts := strings.Split(workspace.RelPath(rootPath, p), "/")
-	root := ""
-	if outside {
-		root = tildePath(filepath.Dir(p))
-	} else if len(a.workspaceFolders) > 1 && rootPath != "" {
-		root = a.workspaceFolderLabel(rootPath)
-	}
-	if d := a.docs[p]; d != nil && d.untitled {
-		parts = []string{d.name}
-	} else if outside {
-		parts = []string{filepath.Base(p)}
-	}
-	filesMenu := !outside && !(a.docs[p] != nil && a.docs[p].untitled)
+	d := a.docs[p]
+	modified := d != nil && d.buf != nil && d.buf.Modified()
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
 	showPreview := a.hasRenderedPreview(p)
-	symbols := []string(nil)
-	current := outlineText("jumpNoSelection")
-	currentIcon := false
-	if showSymbols {
-		path := symbolPath(a.outline.symbols, a.currentSymbol())
-		if len(path) > 0 {
-			current = a.outline.symbols[path[len(path)-1]].Name
-			currentIcon = true
-			for _, i := range path[:len(path)-1] {
-				symbols = append(symbols, a.outline.symbols[i].Name)
-			}
+	if g.jumpBarTab != tab {
+		if g.jumpBarTab != "" {
+			g.jumpFiles, g.jumpFilesDirect = false, false
+			g.jumpPathMenu, g.jumpSymbolPath = false, nil
+			a.closeJumpSymbolPicker(g, false)
+		}
+		g.jumpBarTab = tab
+	}
+	segments := a.jumpBarSegments(g, p)
+	pane := g.focusHandle.Bounds(c)
+	windowWidth, _ := c.Size()
+	paneWidth := min(pane.W, windowWidth-pane.X)
+	if paneWidth <= 0 {
+		paneWidth = min(windowWidth, 640)
+	}
+	bodyWidth := paneWidth - 12 - 22 - 4
+	for _, shown := range []bool{showClose, showBytes, showPreview} {
+		if shown {
+			bodyWidth -= 19 + 2
 		}
 	}
-	paneWidth := g.focusHandle.Bounds(c).W
-	if paneWidth <= 0 {
-		paneWidth, _ = c.Size()
-		paneWidth = min(paneWidth, float32(640))
-	}
-	rightControls := 0
-	if showClose {
-		rightControls++
-	}
-	if showBytes {
-		rightControls++
-	}
-	if showPreview {
-		rightControls++
-	}
-	pendingLoading := g.pendingPreview != nil && g.pendingPreview.doc.loadingVisible
-	gapCount := rightControls + 2
-	if showSymbols {
-		gapCount++
-	}
-	pendingLoadingWidth := float32(0)
-	if pendingLoading {
-		gapCount++
-		pendingLoadingWidth = 140
-	}
-	bodyWidth := paneWidth - 12 - 22 - float32(rightControls*19) - float32(gapCount*2) - pendingLoadingWidth
-	modified := false
-	if d := a.docs[p]; d != nil && d.buf != nil {
-		modified = d.buf.Modified()
-	}
-	layout := jumpBarInlineLayout(c, max(float32(0), bodyWidth), root, parts, modified, filesMenu, symbols, current, currentIcon, showSymbols)
-	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(2).AlignItems(ui.Center).Background(colors(c).Editor).
+	layout := jumpBarInlineLayout(c, bodyWidth, segments, modified, g.preview == p)
+	ui.Row(c).FillWidth().MinWidth(0).Height(26).Padding(0, 6).Gap(2).AlignItems(ui.Center).Background(colors(c).Editor).
 		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
 		g.relatedBounds = g.relatedHandle.Bounds(c)
 		related := ui.ButtonBase(c.Key("related-items")).Label(locales.MsgRelatedItems()).Tooltip(locales.MsgRelatedItems()).Size(22, 22).Radius(4).Center().Bind(&g.relatedHandle)
@@ -609,166 +397,52 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		if !g.relatedOpen {
 			g.counterpartMenu = nil
 		}
-		if !filesMenu {
-			g.jumpFiles = false
+		a.jumpBarPath(c, g, segments, layout, tab, modified)
+		ui.Box(c.Key("jumpbar-spacer")).Grow(1).MinWidth(0)
+		if showClose {
+			name := filepath.Base(p)
+			if d := a.docs[p]; d != nil {
+				name = d.name
+			}
+			if isMarkdownTab(tab) {
+				name += " " + locales.MsgPreview()
+			}
+			if glyphButton(c, icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
+				a.closeTab(g, tab)
+			}
 		}
-		if !g.jumpFiles {
-			g.jumpFilesDirect = false
+		if showBytes {
+			label, tip := locales.MsgFileBytes(), locales.MsgShowFileBytes()
+			if g.hexPreview[p] {
+				label, tip = locales.MsgFileText(), locales.MsgShowFile()
+			}
+			if glyphToggle(c, icons.Hex, label, tip, g.hexPreview[p], false).Clicked() {
+				if g.hexPreview == nil {
+					g.hexPreview = map[string]bool{}
+				}
+				g.hexPreview[p] = !g.hexPreview[p]
+			}
 		}
-		ui.Row(c).Gap(2).Padding(0).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(2).Padding(0).Shrink(1).MinWidth(0).MaxWidth(layout.pathWidth).Children(func() {
-				if layout.rootVisible {
-					ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, root).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(160).MinWidth(0).Shrink(1)
-					})
-				}
-				if layout.fileVisible {
-					for i := layout.firstFile; i < len(parts); i++ {
-						part := parts[i]
-						if layout.rootVisible || i > layout.firstFile {
-							symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
-						}
-						last := i == len(parts)-1
-						children := func() {
-							if last {
-								fileIcon(c, part, 13)
-							}
-							t := ui.Text(c, part).FontSize(12).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-							if !last {
-								t.TextColor(colors(c).Muted)
-							} else {
-								if g.preview == p {
-									t.Italic()
-								}
-								if modified {
-									ui.Text(c, "●").FontSize(9).TextColor(c.Theme().Accent)
-								}
-							}
-						}
-						if !filesMenu {
-							row := ui.Row(c.Key(i)).Gap(4).AlignItems(ui.Center).Padding(1, 3).Shrink(1).MinWidth(0)
-							if last && !a.showsTabBar(g) {
-								if d := a.docs[p]; d != nil {
-									row.ContextMenu(func(m *ui.Menu) {
-										a.tabFileMenu(c, m, tab, d, nil)
-										if m.Item(commandLabel("tab.close")).Chosen() {
-											a.closeTab(g, tab)
-										}
-									})
-								}
-							}
-							row.Children(children)
-							continue
-						}
-						item := filepath.Join(append([]string{rootPath}, parts[:i+1]...)...)
-						var open *bool
-						if last {
-							open = &g.jumpFiles
-						}
-						shrink := float32(0)
-						if last {
-							shrink = 1
-						}
-						wasJumpFiles := g.jumpFiles
-						crumb := jumpCrumb(c, i, part, open, shrink, 0, children, func(m *ui.Menu) { a.jumpFilesMenu(m, g, filepath.Dir(item), p, false) })
-						if last && (crumb.Clicked() || !wasJumpFiles && g.jumpFiles) && g.pendingPreview != nil {
-							a.userActivateIn(g, tab)
-						}
-						if last && !a.showsTabBar(g) {
-							if d := a.docs[p]; d != nil {
-								crumb.ContextMenu(func(m *ui.Menu) {
-									a.tabFileMenu(c, m, tab, d, nil)
-									if m.Item(commandLabel("tab.close")).Chosen() {
-										a.closeTab(g, tab)
-									}
-									if g.preview == tab && m.Item(commandLabel("tab.keepPreview")).Chosen() {
-										a.pinPreview(g, tab)
-									}
-								})
-							}
-						}
-						if last && crumb.DoubleClicked() && g.preview == p {
-							a.pinPreview(g, p)
-						}
-					}
-				}
-				if showSymbols && layout.symbolsVisible {
-					a.jumpSymbolAncestors(c, g)
-				}
-			})
-			middle := ui.Box(c.Key("jumpbar-overflow-area")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Justify(ui.Center)
-			if layout.overflow {
-				var open *bool
-				if filesMenu && len(parts) > 0 && !layout.fileVisible {
-					open = &g.jumpFiles
-				}
-				middle.MinWidth(26).Label("Jump Bar overflow area").Children(func() {
-					jumpBarOverflowButton(c, open, func(m *ui.Menu) {
-						if g.jumpFilesDirect && filesMenu && len(parts) > 0 {
-							a.jumpFilesMenu(m, g, filepath.Dir(p), p, false)
-							return
-						}
-						a.jumpBarOverflowMenu(m, g, p, parts, filesMenu, showSymbols)
-					})
-				})
+		if showPreview {
+			label, tip := locales.MsgMarkdownPreview(), commandLabel("markdown.preview")
+			if isMermaid(p) {
+				label = locales.MsgMermaidPreview()
 			}
-			if pendingLoading {
-				loading := locales.MsgLoading2() + g.pendingPreview.doc.name + "…"
-				ui.Row(c.Key("pending-preview-loading")).Gap(4).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c).FontSize(10)
-					ui.Text(c, loading).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MaxWidth(120).MinWidth(0).Shrink(1)
-				})
-			}
-			if showSymbols {
-				a.jumpCurrentSymbol(c, g, layout.currentWidth, layout.currentCapped)
-			} else {
-				a.closeJumpSymbolPicker(g, false)
-			}
-			if showClose {
-				name := filepath.Base(p)
-				if d := a.docs[p]; d != nil {
-					name = d.name
-				}
-				if isMarkdownTab(tab) {
-					name += " " + locales.MsgPreview()
-				}
-				if glyphButton(c, icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
-					a.closeTab(g, tab)
-				}
-			}
-			if showBytes {
-				label, tip := locales.MsgFileBytes(), locales.MsgShowFileBytes()
-				if g.hexPreview[p] {
-					label, tip = locales.MsgFileText(), locales.MsgShowFile()
-				}
-				if glyphToggle(c, icons.Hex, label, tip, g.hexPreview[p], false).Clicked() {
-					if g.hexPreview == nil {
-						g.hexPreview = map[string]bool{}
-					}
-					g.hexPreview[p] = !g.hexPreview[p]
-				}
-			}
-			if showPreview {
-				label, tip := locales.MsgMarkdownPreview(), commandLabel("markdown.preview")
+			if g.markdownPreview[p] || isMarkdownTab(tab) {
+				label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
 				if isMermaid(p) {
-					label = locales.MsgMermaidPreview()
-				}
-				if g.markdownPreview[p] || isMarkdownTab(tab) {
-					label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
-					if isMermaid(p) {
-						label, tip = locales.MsgMermaidSource(), locales.MsgShowMermaidSource()
-					}
-				}
-				if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
-					a.setFocusedGroup(g)
-					if isMarkdownTab(tab) || g.markdownPreview[p] {
-						delete(g.markdownPreview, p)
-						a.openIn(g, p, goTo{})
-					} else {
-						a.openMarkdownTab(g)
-					}
+					label, tip = locales.MsgMermaidSource(), locales.MsgShowMermaidSource()
 				}
 			}
-		})
+			if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
+				a.setFocusedGroup(g)
+				if isMarkdownTab(tab) || g.markdownPreview[p] {
+					delete(g.markdownPreview, p)
+					a.openIn(g, p, goTo{})
+				} else {
+					a.openMarkdownTab(g)
+				}
+			}
+		}
 	})
 }

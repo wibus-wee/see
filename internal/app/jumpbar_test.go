@@ -556,14 +556,14 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.tt.SetSize(420, harnessHeight)
+	h.tt.SetSize(315, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	h.tt.Frame()
 
 	r, ok := h.tt.Find(current)
-	if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > 420 {
+	if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > 315 {
 		t.Fatalf("current symbol is not reachable within the narrow editor: bounds=%+v found=%v", r, ok)
 	}
 
@@ -590,10 +590,8 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 		h.tt.Frame()
 	}
 
-	if err := h.tt.Click("Jump Bar overflow"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.tt.Menu(); !slices.Contains(got, parent) || !slices.Contains(got, "branch") {
+	openJumpBarOverflow(t, h, func(items []string) bool { return slices.Contains(items, parent) })
+	if got := h.tt.Menu(); slices.Contains(got, "a.go") || slices.Contains(got, current) {
 		t.Fatalf("overflow items = %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -607,18 +605,13 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if err := h.tt.Click("Jump Bar overflow"); err != nil {
-		t.Fatal(err)
-	}
+	openJumpBarOverflow(t, h, func(items []string) bool { return slices.Contains(items, parent) })
 	if err := h.tt.ChooseMenuItem(parent, symbols[5].Name); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if err := h.tt.Click("Jump Bar overflow"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.tt.Menu(); !slices.Contains(got, "deep") {
-		t.Fatalf("file ancestor menu = %q", got)
+	if h.tt.Menu() != nil {
+		t.Fatal("choosing a hidden symbol sibling did not dismiss the menu")
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	files := jumpShortcut(t, "Show Group Files")
@@ -675,8 +668,6 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing current symbol %q", current)
 	}
-	fullImage := h.tt.Image()
-
 	h.tt.SetSize(harnessWidth, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
@@ -685,23 +676,18 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing current symbol %q at normal width", current)
 	}
-	actualImage := h.tt.Image()
-	if !sameJumpBarLabelPixels(t, fullImage, fullBounds, actualImage, actualBounds) {
+	if actualBounds.W < fullBounds.W-0.5 || actualBounds.H != fullBounds.H ||
+		actualBounds.X < 0 || actualBounds.X+actualBounds.W > harnessWidth {
 		t.Fatalf("current symbol %q is truncated despite free space: full=%+v normal=%+v", current, fullBounds, actualBounds)
-	}
-	if err := h.tt.Click("Jump Bar overflow"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.tt.Menu(); !slices.Contains(got, "AncestorAncestorF") {
-		t.Fatalf("ancestor overflow menu = %q", got)
 	}
 }
 
 func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
-	h, current, parent, fileName := newSplitJumpBarHarness(t)
+	h, current, _, fileName := newSplitJumpBarHarness(t)
 
-	h.tt.SetSize(1800, harnessHeight)
+	h.tt.SetSize(2800, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
+	h.tt.Frame()
 	h.tt.Frame()
 	fullBounds, ok := h.tt.Find(current)
 	if !ok {
@@ -711,7 +697,6 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing long filename %q at wide split width", fileName)
 	}
-	fullImage := h.tt.Image()
 
 	h.tt.SetSize(1280, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
@@ -729,42 +714,23 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	if !pillOK {
 		t.Fatal("missing Jump Bar overflow pill")
 	}
-	middleBounds, middleOK := h.tt.Find("Jump Bar overflow area")
-	if !middleOK {
-		t.Fatal("missing Jump Bar overflow area")
-	}
-	if pillBounds.W > 32 || pillBounds.H > 24 || pillBounds.X < middleBounds.X || pillBounds.X+pillBounds.W > middleBounds.X+middleBounds.W || pillBounds.X+pillBounds.W > actualBounds.X {
-		t.Fatalf("overflow pill is not a small control in the path/current-symbol gap: pill=%+v middle=%+v current=%+v", pillBounds, middleBounds, actualBounds)
-	}
-	gapCenter := middleBounds.X + middleBounds.W/2
-	pillCenter := pillBounds.X + pillBounds.W/2
-	centerDelta := pillCenter - gapCenter
-	if centerDelta < 0 {
-		centerDelta = -centerDelta
-	}
-	if centerDelta > 2 {
-		t.Fatalf("overflow pill is not centered in the gap: pill=%+v middle=%+v current=%+v", pillBounds, middleBounds, actualBounds)
+	if pillBounds.W > 32 || pillBounds.H > 24 || pillBounds.X+pillBounds.W >= actualFileBounds.X {
+		t.Fatalf("directory capsule is not before the visible file: pill=%+v file=%+v", pillBounds, actualFileBounds)
 	}
 	actualImage := h.tt.Image()
 	bytesBounds, bytesOK := h.tt.Find(locales.MsgFileBytes())
 	if !bytesOK {
 		t.Fatal("missing file-bytes toggle in split pane")
 	}
-	t.Logf("current symbol at 640px pane: %+v; filename: %+v (wide: %+v); file-bytes toggle: %+v; intervening gap: %.1fpx", actualBounds, actualFileBounds, fullFileBounds, bytesBounds, bytesBounds.X-(actualBounds.X+actualBounds.W))
-	if !sameJumpBarLabelPixels(t, fullImage, fullBounds, actualImage, actualBounds) {
-		t.Fatalf("current symbol %q is truncated in a 640px split pane despite free space: parent=%+v wide-parent=%+v", current, actualBounds, fullBounds)
-	}
+	t.Logf("current symbol at 640px pane: %+v; filename: %+v (wide: %+v); file-bytes toggle: %+v", actualBounds, actualFileBounds, fullFileBounds, bytesBounds)
 	if actualFileBounds.W+1 >= fullFileBounds.W {
-		t.Fatalf("long filename was not shortened before the current symbol: narrow=%+v wide=%+v", actualFileBounds, fullFileBounds)
+		t.Fatalf("long filename was not shortened: narrow=%+v wide=%+v", actualFileBounds, fullFileBounds)
 	}
-	for _, hidden := range []string{
-		"WorkspaceRepository", "WorkspaceMachine", "WorkspaceMachineAccordion",
-		"WorkspaceMachineAccordionRowModel", "WorkspaceMachineAccordionRowConfiguration", parent,
-		"packages", "components", "src", "settings",
-	} {
-		if bounds, ok := h.tt.Find(hidden); ok {
-			t.Fatalf("collapsed Jump Bar crumb %q remains visible at %+v", hidden, bounds)
-		}
+	if actualBounds.W < 56+23 || actualFileBounds.W < 56+23 {
+		t.Fatalf("destinations lost their readable label budgets: file=%+v current=%+v", actualFileBounds, actualBounds)
+	}
+	if _, ok := jumpBarButtonBounds(h.tt, "settings", actualBounds); !ok {
+		t.Fatal("nearest directory should stay visible")
 	}
 
 	if out := os.Getenv("SEE_JUMPBAR_SPLIT_SCREENSHOT"); out != "" {
@@ -799,7 +765,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, fileName) || !slices.Contains(got, parent) {
+	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "settings") {
 		t.Fatalf("split-pane overflow items = %q", got)
 	}
 	if out := os.Getenv("SEE_JUMPBAR_SPLIT_LIGHT_MENU_SCREENSHOT"); out != "" {
@@ -816,9 +782,9 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	}
 }
 
-func TestJumpBarOmitsUnreadableFileCrumbAt510DIP(t *testing.T) {
+func TestJumpBarKeepsFileAndSymbolCrumbsAt510DIP(t *testing.T) {
 	const current = "WorkspaceMachineAccordionRowWithAnIntentionallyLongName"
-	h, _, parent, fileName := newSplitJumpBarHarnessWithSize(t, 1020, current)
+	h, _, _, fileName := newSplitJumpBarHarnessWithSize(t, 1020, current)
 	h.tt.SetDark(false)
 	h.tt.Frame()
 	currentTextBounds, ok := h.tt.Find(current)
@@ -829,33 +795,14 @@ func TestJumpBarOmitsUnreadableFileCrumbAt510DIP(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing current-symbol button for %q", current)
 	}
-	if fileBounds, visible := jumpBarButtonBounds(h.tt, fileName, currentTextBounds); visible {
-		t.Fatalf("unreadable filename crumb remains in the 510-DIP Jump Bar: %+v", fileBounds)
+	fileBounds, visible := jumpBarButtonBounds(h.tt, fileName, currentTextBounds)
+	if !visible || fileBounds.W < 56+23 {
+		t.Fatalf("missing readable filename crumb in the 510-DIP Jump Bar: %+v", fileBounds)
 	}
 	pillBounds, ok := h.tt.Find("Jump Bar overflow")
-	if !ok {
-		t.Fatal("missing overflow pill when the file crumb is omitted")
+	if !ok || pillBounds.W > 32 || pillBounds.H > 24 || pillBounds.X+pillBounds.W > fileBounds.X || pillBounds.X+pillBounds.W > currentBounds.X {
+		t.Fatalf("directory capsule missing or out of order: pill=%+v file=%+v current=%+v", pillBounds, fileBounds, currentBounds)
 	}
-	middleBounds, ok := h.tt.Find("Jump Bar overflow area")
-	if !ok {
-		t.Fatal("missing overflow area when the file crumb is omitted")
-	}
-	if pillBounds.W > 32 || pillBounds.H > 24 || pillBounds.X < middleBounds.X || pillBounds.X+pillBounds.W > middleBounds.X+middleBounds.W {
-		t.Fatalf("overflow pill is outside its allocated area: pill=%+v middle=%+v", pillBounds, middleBounds)
-	}
-	if pillBounds.X+pillBounds.W > currentBounds.X {
-		t.Fatalf("overflow pill overlaps the current-symbol button: pill=%+v current=%+v", pillBounds, currentBounds)
-	}
-	gapCenter := middleBounds.X + middleBounds.W/2
-	pillCenter := pillBounds.X + pillBounds.W/2
-	delta := pillCenter - gapCenter
-	if delta < 0 {
-		delta = -delta
-	}
-	if delta > 2 {
-		t.Fatalf("overflow pill is not centered in its allocated gap: pill=%+v middle=%+v", pillBounds, middleBounds)
-	}
-	t.Logf("510-DIP pane geometry: current=%+v pill=%+v middle=%+v; file crumb omitted", currentBounds, pillBounds, middleBounds)
 	saveJumpBarScreenshot(t, "SEE_JUMPBAR_510_LIGHT_SCREENSHOT", h.tt.Image())
 	icon := fileIconSVG(fileIconTheme.fileIconOf(fileName), false).Image(13, 13, nil)
 	if jumpBarPillHasFileIconPaint(h.tt.Image(), pillBounds, icon) {
@@ -899,7 +846,7 @@ func TestJumpBarOmitsUnreadableFileCrumbAt510DIP(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, parent) || !slices.Contains(got, fileName) || slices.Contains(got, "neighbor.go") {
+	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "neighbor.go") {
 		t.Fatalf("mouse capsule did not return to full overflow after dismiss: %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -929,7 +876,7 @@ func TestJumpBarOmitsUnreadableFileCrumbAt510DIP(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, parent) || !slices.Contains(got, "packages") {
+	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, "neighbor.go") {
 		t.Fatalf("mouse capsule did not return to full overflow after selection: %q", got)
 	}
 	if got, want := h.a.activePath(), neighbor; got != want {
@@ -938,7 +885,7 @@ func TestJumpBarOmitsUnreadableFileCrumbAt510DIP(t *testing.T) {
 }
 
 func TestJumpBarOverflowOpensFromKeyboard(t *testing.T) {
-	h, _, parent, fileName := newSplitJumpBarHarness(t)
+	h, _, _, fileName := newSplitJumpBarHarness(t)
 	const label = "Jump Bar overflow"
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
@@ -950,7 +897,7 @@ func TestJumpBarOverflowOpensFromKeyboard(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if got := h.tt.Menu(); !slices.Contains(got, fileName) || !slices.Contains(got, parent) {
+	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
 		t.Fatalf("keyboard-opened overflow items = %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -960,17 +907,89 @@ func TestJumpBarOverflowOpensFromKeyboard(t *testing.T) {
 	}
 }
 
+func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
+	const first = "日本語のとても長いディレクトリ名"
+	const second = "別のとても長いディレクトリの名前"
+	const filename = "非常に長いドキュメントのファイル名.go"
+	path := filepath.Join(first, second, "System", "Library", filename)
+	primary := writeTree(t, map[string]string{"primary.go": "package main"})
+	secondary := writeTree(t, map[string]string{
+		path:           "package main",
+		"secondary.go": "package main",
+	})
+	h := newMultiRootHarness(t, primary)
+	h.a.addWorkspaceFolder(secondary)
+	h.a.openIn(h.a.focus, filepath.Join(secondary, path), goTo{})
+	h.settle(func() bool { return h.a.activeEditor() != nil })
+	h.a.sidebarOff = true
+	resize := func(width int) {
+		h.tt.SetSize(width, harnessHeight)
+		h.tt.Advance(300 * time.Millisecond)
+		h.tt.Frame()
+		h.tt.Frame()
+	}
+	resize(1400)
+	wide, ok := h.tt.AccessByRole(ui.RoleMenuButton, first)
+	if !ok {
+		t.Fatal("missing full Unicode directory label")
+	}
+	resize(600)
+	if _, ok := h.tt.Find("Jump Bar overflow"); ok {
+		t.Fatal("directories folded before reaching minimum width")
+	}
+	narrow, ok := h.tt.AccessByRole(ui.RoleMenuButton, first)
+	if !ok || narrow.Bounds.W < 22 || narrow.Bounds.W >= wide.Bounds.W {
+		t.Fatalf("Unicode directory did not compress: wide=%+v narrow=%+v", wide.Bounds, narrow.Bounds)
+	}
+	for _, name := range []string{"System", "Library", filename} {
+		if _, ok := h.tt.AccessByRole(ui.RoleMenuButton, name); !ok {
+			t.Fatalf("missing segment %q after compression", name)
+		}
+	}
+	h.tt.ClickAt(narrow.Bounds.X+narrow.Bounds.W/2, narrow.Bounds.Y+narrow.Bounds.H/2)
+	h.settle(func() bool {
+		d := h.a.dirs[secondary]
+		return d != nil && d.loaded
+	})
+	if got := h.tt.Menu(); !slices.Contains(got, "secondary.go") {
+		t.Fatalf("compressed directory menu = %q, want secondary.go (roots: %q)", got, h.a.workspaceFolderPaths())
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+
+	resize(310)
+	rootName := h.a.workspaceFolderLabel(secondary)
+	root, rootOK := h.tt.AccessByRole(ui.RoleMenuButton, rootName)
+	pill, pillOK := h.tt.AccessByRole(ui.RoleMenuButton, "Jump Bar overflow")
+	file, fileOK := h.tt.AccessByRole(ui.RoleMenuButton, filename)
+	if !rootOK || !pillOK || !fileOK || root.Bounds.X+root.Bounds.W >= pill.Bounds.X || pill.Bounds.X+pill.Bounds.W >= file.Bounds.X {
+		t.Fatalf("root, overflow and file are out of order: root=%+v pill=%+v file=%+v", root.Bounds, pill.Bounds, file.Bounds)
+	}
+	if err := h.tt.Click("Jump Bar overflow"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.tt.Menu(); !slices.Contains(got, first) || slices.Contains(got, filename) || slices.Contains(got, rootName) {
+		t.Fatalf("overflow repeated a visible segment or omitted the hidden directory: %q", got)
+	}
+	if err := h.tt.ChooseMenuItem(first, "secondary.go"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.a.activePath(); got != filepath.Join(secondary, "secondary.go") {
+		t.Fatalf("opening a collapsed directory sibling used the wrong root: %q", got)
+	}
+}
+
 func TestJumpBarOverflowUsesDarkAppTheme(t *testing.T) {
-	h, _, parent, fileName := newSplitJumpBarHarness(t)
+	h, _, _, fileName := newSplitJumpBarHarness(t)
 	h.tt.SetDark(true)
 	h.tt.Frame()
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, fileName) || !slices.Contains(got, parent) {
+	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
 		t.Fatalf("split-pane overflow items = %q", got)
 	}
-	itemBounds, ok := h.tt.Find("settings")
+	itemBounds, ok := h.tt.Find("packages")
 	if !ok {
 		t.Fatal("Jump Bar overflow menu is not drawn in the app window")
 	}
@@ -991,6 +1010,23 @@ func TestJumpBarOverflowUsesDarkAppTheme(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func openJumpBarOverflow(t *testing.T, h *harness, matches func([]string) bool) {
+	t.Helper()
+	for _, item := range h.tt.AccessAll() {
+		if item.Name != "Jump Bar overflow" {
+			continue
+		}
+		r := item.Bounds
+		h.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		if matches(h.tt.Menu()) {
+			return
+		}
+		h.tt.Key(0, ui.KeyEscape)
+		h.tt.Frame()
+	}
+	t.Fatal("no matching Jump Bar overflow capsule")
 }
 
 func newSplitJumpBarHarness(t *testing.T) (*harness, string, string, string) {
@@ -1101,30 +1137,4 @@ func jumpBarButtonBounds(tt *ui.Tester, name string, row ui.Rect) (ui.Rect, bool
 		}
 	}
 	return ui.Rect{}, false
-}
-
-func sameJumpBarLabelPixels(t *testing.T, want *image.RGBA, wantRect ui.Rect, got *image.RGBA, gotRect ui.Rect) bool {
-	t.Helper()
-	wantX, wantY := int(wantRect.X+0.5), int(wantRect.Y+0.5)
-	gotX, gotY := int(gotRect.X+0.5), int(gotRect.Y+0.5)
-	const labelWidth = 320
-	w, h := labelWidth, int(wantRect.H+0.5)
-	if int(wantRect.W) < w {
-		w = int(wantRect.W)
-	}
-	if int(gotRect.W) < w {
-		w = int(gotRect.W)
-	}
-	if w <= 0 || h <= 0 || int(gotRect.H+0.5) < h || wantX < 0 || wantY < 0 || gotX < 0 || gotY < 0 || wantX+w > want.Bounds().Max.X || wantY+h > want.Bounds().Max.Y || gotX+w > got.Bounds().Max.X || gotY+h > got.Bounds().Max.Y {
-		return false
-	}
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			if want.RGBAAt(wantX+x, wantY+y) != got.RGBAAt(gotX+x, gotY+y) {
-				t.Logf("rendered label differs at offset (%d,%d) of %dpx content", x, y, w)
-				return false
-			}
-		}
-	}
-	return true
 }

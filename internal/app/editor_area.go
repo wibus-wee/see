@@ -138,6 +138,14 @@ func (a *App) groupView(c *ui.Context, g *group) {
 				a.jumpBar(c, g)
 			}
 		}
+		if len(g.order) == 0 || isDiffTab(g.active) {
+			g.jumpBarTab = ""
+			g.jumpPathMenu, g.jumpSymbolPath = false, nil
+			g.jumpFiles, g.jumpFilesDirect = false, false
+			if g.jumpSymbols {
+				a.closeJumpSymbolPicker(g, false)
+			}
+		}
 		if g == a.focus {
 			if a.trustAsk && g.eds[g.active] != nil {
 				a.trustBanner(c)
@@ -167,6 +175,14 @@ func (a *App) groupView(c *ui.Context, g *group) {
 					}
 				}
 				ui.Box(c).Grow(1)
+				if pending := g.pendingPreview; pending != nil && pending.doc.loadingVisible {
+					loading := locales.MsgLoading2() + pending.doc.name + "…"
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+						ui.Spinner(c).FontSize(10)
+						ui.Text(c, loading).FontSize(11).TextColor(colors(c).Muted).
+							SingleLine().Ellipsis("…").MaxWidth(120).Shrink(1).MinWidth(0).Tooltip(loading)
+					})
+				}
 				if d != nil && d.buf != nil {
 					a.documentLanguageMenu(c, d)
 				}

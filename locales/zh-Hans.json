@@ -416,6 +416,8 @@
   "outlineUpdating": "正在更新…",
   "outlineLoading": "正在加载符号…",
   "outlineEmpty": "此文件中没有符号",
+  "jumpFolderEmpty": "此文件夹为空",
+  "jumpFolderError": "无法读取此文件夹",
   "outlineOpenText": "打开文本文件以查看其大纲。",
   "noMatchingSymbols": "没有匹配的符号",
   "outlineLine": "第 {line} 行",
