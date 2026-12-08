@@ -69,6 +69,14 @@ func (h *windowHost) Focused() bool {
 	return h.welcome != nil && h.welcome.IsFocused()
 }
 
+func (h *windowHost) FocusWorkspace() {
+	if h.wins != nil {
+		h.wins.sync(nil)
+	}
+	h.win.Focus()
+	h.win.Update(func() {})
+}
+
 func (h *windowHost) SetWorkspaceSize(width, height int) {
 	if h.own {
 		h.welcomeSized = false

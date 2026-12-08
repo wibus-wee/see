@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1709,19 +1710,35 @@ func (a *App) betaPane(c *ui.Context) {
 	}
 }
 
+func (a *App) openSettingsConfig(path string) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if err := a.cfg.Save(); err != nil {
+			a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
+			return
+		}
+	}
+	if d := a.openFile(path, nil); d != nil {
+		a.showWelcome = false
+		a.host.FocusWorkspace()
+	}
+}
+
 func (a *App) advancedPane(c *ui.Context) {
+	path := a.cfg.Path()
 	card(c,
 		func() { a.devSettingRow(c) },
 		func() {
 			labeled(c, locales.MsgConfigFile(), locales.MsgOpenSeeSConfigurationFile())
-			if ui.Button(c, locales.MsgOpen()).Clicked() {
-				// reveal config dir
+			if ui.Button(c, locales.MsgOpen()).Disabled(path == "").Clicked() {
+				a.openSettingsConfig(path)
 			}
-			ui.Text(c, a.cfg.Path()).TextColor(theme.Of(c).Muted).FontSize(12)
+			ui.Text(c, path).TextColor(theme.Of(c).Muted).FontSize(12)
 		},
 		func() {
-			labeled(c, locales.MsgDataFolder(), locales.MsgOpenSeeSApplicationDataFolder())
-			ui.Text(c, "~/.config/See").TextColor(theme.Of(c).Muted).FontSize(12)
+			labeled(c, locales.MsgDataFolder(), "")
+			if path != "" {
+				ui.Text(c, filepath.Dir(path)).TextColor(theme.Of(c).Muted).FontSize(12)
+			}
 		},
 		func() {
 			labeled(c, locales.MsgResetSettings(), locales.MsgResetAllSettingsToTheirDefaults())

@@ -6,6 +6,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Fixed
 
+- Open the config file in a See editor tab from Settings → Advanced and show the actual data folder path. — by Wibus
 - Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#262](https://github.com/wibus-wee/see/pull/262)
 - Keep the right Inspector fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
 
