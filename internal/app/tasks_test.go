@@ -50,7 +50,7 @@ func TestTaskPanelLinksAndStop(t *testing.T) {
 }
 
 func TestGoBuildTrustAndExecution(t *testing.T) {
-	h := newHarness(t, writeTree(t, map[string]string{"go.mod": "module example.test/tasks\n\ngo 1.18\n", "a.go": "package main\n\nfunc main() {}\n"}))
+	h := newHarness(t, writeTree(t, map[string]string{"go.mod": "module example.test/tasks\n\ngo 1.18\n", "a.go": "package tasks\n\nfunc Value() int { return 1 }\n"}))
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyB)
 	h.tt.Frame()
 	if !h.a.trustAsk || h.a.task != nil {

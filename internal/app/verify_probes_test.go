@@ -22,7 +22,8 @@ func TestVerifyTaskTruncationIsVisible(t *testing.T) {
 	defer cancel()
 	run := &taskRun{kind: tasks.Build, output: &tasks.Output{}, cancel: cancel, status: "taskFailed"}
 	h.a.task = run
-	if _, err := run.output.Write([]byte(strings.Repeat("x", tasks.MaxOutput+4096))); err != nil {
+	line := strings.Repeat("x", 79) + "\n"
+	if _, err := run.output.Write([]byte(strings.Repeat(line, tasks.MaxOutput/len(line)+1))); err != nil {
 		t.Fatal(err)
 	}
 	if _, truncated := run.output.Snapshot(); !truncated {
