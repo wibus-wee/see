@@ -17,6 +17,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Fixed
 
+- Keep ordinary comments visibly commented in Reader Mode instead of rendering commented-out C and C-like code as documentation.
 - Mark a navigator row whose nested files changed with the same Git dot a folder shows, so a file written into a nest is visible without opening it.
 - Draw the navigator's disclosure arrow at the size and contrast the app's other folds use, instead of the smallest chevron in the grey reserved for ignored files, so a file that hides others no longer reads as a leaf.
 
