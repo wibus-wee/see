@@ -4,6 +4,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Fixed
+
+- Keep the right Inspector fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
+
 ## 0.3.19
 
 ### Added

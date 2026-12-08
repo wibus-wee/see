@@ -152,6 +152,9 @@ func (a *App) view(c *ui.Context) {
 	progress := min(max(root.AnimateTo("sidebar", target, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}}), 0), 1)
 	windowWidth, _ := c.Size()
 	sidebarLimit := max(0, windowWidth-c.TitleBar().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
+	if a.inspectorOpen() {
+		sidebarLimit = min(sidebarLimit, max(0, windowWidth-a.inspectorW()-1))
+	}
 	shownWidth := min(a.visibleSidebarWidth(), sidebarLimit) * progress
 	root.Children(func() {
 		a.toolbar(c, shownWidth, vibrant)
@@ -165,7 +168,7 @@ func (a *App) view(c *ui.Context) {
 				return
 			}
 			resizedWidth := shownWidth
-			if ui.Split(c, &resizedWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
+			if ui.Split(c, &resizedWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).MinWidth(0).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
 				resizedWidth = min(resizedWidth, sidebarLimit)
 				if a.navigator == navGit {
 					resizedWidth = max(resizedWidth, gitSidebarMinimumWidth)

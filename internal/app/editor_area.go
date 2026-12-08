@@ -31,7 +31,7 @@ func (a *App) editorArea(c *ui.Context) {
 		a.focusGroupTarget = nil
 	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
+		ui.Column(c).Grow(1).FillHeight().ClipX().Children(func() {
 			a.editorsAndPanel(c, func() {
 				ui.Column(c.Key("regex-tool-editor-workspace")).Fill().Bind(&a.regexToolWindow.workspaceHandle).Children(func() {
 					if g := a.maximized; g != nil && a.layout.find(g) != nil && len(a.groups()) > 1 {

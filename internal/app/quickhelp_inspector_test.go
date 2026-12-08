@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"see/internal/config"
 )
 
 func TestInspectorFollowsCaret(t *testing.T) {
@@ -100,6 +102,34 @@ func TestInspectorWidthClamp(t *testing.T) {
 	h.a.cfg.QuickHelpWidth = 999
 	if got := h.a.inspectorW(); got != inspectorMaxWidth {
 		t.Fatalf("inspectorW above max = %v, want %v", got, inspectorMaxWidth)
+	}
+}
+
+func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
+	h := newHarness(t, writeTree(t, referencesFixture()))
+	defer h.a.lsp.StopWait(5e9)
+	d := h.open("a.go")
+	h.a.splitActive(sideRight)
+	findReferencesOf(t, h, d)
+	h.a.pinReferences(h.a.choices)
+	h.a.cfg.QuickHelpInspector = true
+
+	for _, beta := range []bool{false, true} {
+		h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, beta)
+		const wide = 1280
+		h.tt.SetSize(wide, 600)
+		wideTabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
+		if !ok || wideTabs.W <= 0 || wideTabs.X+wideTabs.W >= wide {
+			t.Fatalf("beta panel=%v: Inspector tabs must fit at full width: %+v (found=%v)", beta, wideTabs, ok)
+		}
+		inset := wide - wideTabs.X - wideTabs.W
+		for _, width := range []int{800, 680, 480} {
+			h.tt.SetSize(width, 600)
+			tabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
+			if !ok || tabs.W != wideTabs.W || tabs.X+tabs.W != float32(width)-inset {
+				t.Errorf("beta panel=%v, width=%d: Inspector tabs must retain their width at the right edge: %+v (found=%v)", beta, width, tabs, ok)
+			}
+		}
 	}
 }
 
