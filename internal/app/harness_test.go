@@ -15,6 +15,7 @@ import (
 
 	"see/internal/avatar"
 	"see/internal/config"
+	"see/internal/localhistory"
 	"see/internal/lsp"
 	"see/internal/platform"
 
@@ -128,6 +129,7 @@ func newHarnessWithConfig(t *testing.T, root string, cfg *config.Config) *harnes
 	}
 	h := &harness{t: t, q: make(chan func(), 1024), fc: &fakeClient{enc: lsp.UTF16}, host: &fakeHost{}}
 	h.a = newApp(cfg)
+	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
 	t.Cleanup(func() { releaseStandalonePaths(h.a) })
 	h.a.hasWelcome = true
 	h.a.host = h.host
