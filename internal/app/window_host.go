@@ -76,8 +76,24 @@ func (h *windowHost) SetWorkspaceSize(width, height int) {
 		h.win.SetMinimizable(true)
 		h.win.SetMaximizable(true)
 	}
-	h.win.SetSize(width, height)
-	h.win.Center()
+	setWorkspaceWindowSize(h.win, width, height)
+}
+
+type workspaceWindow interface {
+	IsMaximized() bool
+	Unmaximize()
+	SetSize(width, height int)
+	Center()
+}
+
+func setWorkspaceWindowSize(w workspaceWindow, width, height int) {
+	// Windows keeps a hidden window zoomed when a normal size is applied to
+	// it, leaving its client area at the maximized geometry after it shows.
+	if w.IsMaximized() {
+		w.Unmaximize()
+	}
+	w.SetSize(width, height)
+	w.Center()
 }
 
 // popupMenu opens a native menu: PopupAt waits for the menu to close, so
