@@ -48,6 +48,41 @@ func jumpShortcut(t *testing.T, name string) command {
 	return command{}
 }
 
+func TestFolderlessJumpBarStartsAtFile(t *testing.T) {
+	dir := writeTree(t, map[string]string{"sub/a.go": outlineSource, "sub/neighbor.txt": "neighbor"})
+	h := newHarness(t, "")
+	d := h.open(filepath.Join(dir, "sub", "a.go"))
+	g := h.a.focus
+	st := h.a.activeEditor()
+	at := st.Buffer.Offset(editor.Pos{Line: 3, Col: 3})
+	st.Select(at, at)
+	h.a.outline.shown = outlineKey{path: d.path, doc: d}
+	h.a.outline.symbols = outlineSymbols()
+	h.a.outline.enc = lsp.UTF16
+	var names []string
+	for _, segment := range h.a.jumpBarSegments(g, d.path) {
+		names = append(names, segment.name)
+	}
+	if !slices.Equal(names, []string{"a.go", "Server", "Name"}) {
+		t.Fatalf("folderless jump bar = %q, want file and symbols only", names)
+	}
+	related, ok := h.tt.Find(locales.MsgRelatedItems())
+	if !ok {
+		t.Fatal("missing jump bar")
+	}
+	h.tt.ClickAt(related.X+related.W+10, related.Y+related.H/2)
+	h.settle(func() bool {
+		dir := h.a.dirs[filepath.Dir(d.path)]
+		return dir != nil && dir.loaded
+	})
+	if err := h.tt.ChooseMenuItem("neighbor.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.a.activePath(); got != filepath.Join(filepath.Dir(d.path), "neighbor.txt") {
+		t.Fatalf("file crumb did not open the selected sibling (active=%q)", got)
+	}
+}
+
 func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource, "notes.txt": "plain", "sub/b.go": "package sub\n"}))
 	h.a.cfg.Trust(h.a.root)

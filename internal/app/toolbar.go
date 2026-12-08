@@ -49,13 +49,24 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 	width := max(closedWidth, sidebarWidth+1)
 	windowWidth, _ := c.Size()
 	room := windowWidth - width - bar.Right - toolbarLeftPad - toolbarRightPad
-	projectRoom := a.toolbarProjectWidth(c)
-	allActions := room >= toolbarPairWidth+projectRoom+toolbarButtonWidth+toolbarActionsRoom+3*toolbarGap
-	directToggles := room >= toolbarPairWidth+projectRoom+4*toolbarButtonWidth+5*toolbarGap
-	projectIcon := a.root != "" && room < projectRoom+2*toolbarButtonWidth+2*toolbarGap
-	quickLabel := room >= toolbarPairWidth+projectRoom+toolbarQuickWidth+toolbarActionsRoom+3*toolbarGap
+	titleRoom, actionsRoom := a.toolbarProjectWidth(c), float32(toolbarActionsRoom)
+	var document *doc
+	if a.root == "" {
+		actionsRoom -= toolbarButtonWidth + toolbarGap
+		if a.focus != nil {
+			document = a.docs[tabPath(a.focus.active)]
+			if document != nil {
+				nameWidth, _ := c.MeasureText(0, ui.Span{Text: document.name, Size: 12, Weight: 700})
+				titleRoom = min(nameWidth+16+4, 200)
+			}
+		}
+	}
+	allActions := room >= toolbarPairWidth+titleRoom+toolbarButtonWidth+actionsRoom+3*toolbarGap
+	directToggles := room >= toolbarPairWidth+titleRoom+4*toolbarButtonWidth+5*toolbarGap
+	projectIcon := a.root != "" && room < titleRoom+2*toolbarButtonWidth+2*toolbarGap
+	quickLabel := room >= toolbarPairWidth+titleRoom+toolbarQuickWidth+actionsRoom+3*toolbarGap
 	quickLeft := (room - toolbarQuickWidth) / 2
-	centerQuick := quickLeft >= max(toolbarActionsRoom+toolbarGap, toolbarPairWidth+projectRoom+2*toolbarGap)
+	centerQuick := quickLeft >= max(actionsRoom+toolbarGap, toolbarPairWidth+titleRoom+2*toolbarGap)
 	// The sidebar runs up to the window's top edge, as macOS 27's: the
 	// toolbar's hairline is under the content alone, and the sidebar's
 	// header joins the navigator bar below it without a line.
@@ -102,6 +113,12 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 							a.projectTitle(c, false)
 							a.branchButton(c)
 						})
+					} else if document != nil {
+						ui.Row(c.Key("document-title")).FillWidth().Height(20).Gap(4).AlignItems(ui.Center).ClipX().
+							Label(document.name).Tooltip(document.name).Children(func() {
+							fileIcon(c, document.name, 16)
+							ui.Text(c, document.name).FontSize(12).Bold().SingleLine().TruncateMiddle().MinWidth(0).Shrink(1)
+						})
 					}
 					a.activityView(c)
 				}
@@ -120,11 +137,13 @@ func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
 						a.splitActive(sideBottom)
 					}
 				})
-				logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
-				logButton := glassToolbarButton(c.Key("log"), icons.Git, locales.MsgShowLog(),
-					locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
-				if logButton.Clicked() {
-					a.openGitLog()
+				if a.root != "" {
+					logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
+					logButton := glassToolbarButton(c.Key("log"), icons.Git, locales.MsgShowLog(),
+						locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
+					if logButton.Clicked() {
+						a.openGitLog()
+					}
 				}
 			}
 			if directToggles {
@@ -221,7 +240,7 @@ func (a *App) toolbarMore(c *ui.Context, directToggles, projectIcon bool) {
 		if m.Item(commandLabel("editorGroup.splitDown")).Chosen() {
 			a.splitActive(sideBottom)
 		}
-		if m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").Chosen() {
+		if a.root != "" && m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").Chosen() {
 			a.openGitLog()
 		}
 		if !directToggles {

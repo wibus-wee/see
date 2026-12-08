@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +10,52 @@ import (
 	"see/internal/config"
 	"see/locales"
 )
+
+func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
+	dir := writeTree(t, map[string]string{"first-file.txt": "first", "second-file.txt": "second"})
+	h := newHarness(t, "")
+	h.tt.SetSize(1000, 600)
+	first := h.open(filepath.Join(dir, "first-file.txt"))
+	checkTitle := func(name string) {
+		t.Helper()
+		if title, ok := h.tt.Find(name); !ok || title.Y+title.H > toolbarHeight {
+			t.Fatalf("%q missing from toolbar: bounds=%+v found=%v", name, title, ok)
+		}
+	}
+	checkTitle(first.name)
+	if _, ok := h.tt.Find(locales.MsgOpenFiles()); ok {
+		t.Fatal("one folderless document should not show a tab bar")
+	}
+	for _, label := range []string{locales.MsgNavigator(), locales.MsgSwitchProject(), locales.MsgShowLog()} {
+		if _, ok := h.tt.Find(label); ok {
+			t.Errorf("folderless toolbar shows workspace control %q", label)
+		}
+	}
+	for _, label := range []string{locales.MsgOpenQuickly(), commandLabel("editorGroup.splitRight"), locales.Terminal(), inspectorText("inspectorPane")} {
+		if _, ok := h.tt.Find(label); !ok {
+			t.Errorf("folderless toolbar is missing %q", label)
+		}
+	}
+	second := h.open(filepath.Join(dir, "second-file.txt"))
+	checkTitle(second.name)
+	if _, ok := h.tt.Find(locales.MsgOpenFiles()); !ok {
+		t.Fatal("two folderless documents should show the tab bar")
+	}
+	h.a.activateTabNumber(1)
+	h.tt.Frame()
+	checkTitle(first.name)
+	if title, ok := h.tt.Find(second.name); ok && title.Y < toolbarHeight {
+		t.Fatal("inactive document is still shown in the toolbar")
+	}
+	h.tt.SetTitleBar(ui.TitleBar{Height: toolbarHeight, Right: 150, Bottom: toolbarHeight})
+	h.tt.SetSize(480, 600)
+	if err := h.tt.Click(toolbarMoreLabel()); err != nil {
+		t.Fatal(err)
+	}
+	if items := h.tt.Menu(); !slices.Contains(items, commandLabel("editorGroup.splitRight")) || slices.Contains(items, locales.MsgShowLog()) {
+		t.Fatalf("unexpected folderless toolbar overflow: %v", items)
+	}
+}
 
 func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	root := writeTree(t, map[string]string{"see/main.go": "package main\n"})
