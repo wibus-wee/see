@@ -54,6 +54,7 @@ type findState struct {
 	rgErr       error
 	tree        ui.OutlineState[findKey]
 	row         int
+	collapseNew bool // files a search in progress finds stay folded
 }
 
 // findKey is a row of the results: a file, or one of its matches.
@@ -205,6 +206,7 @@ func (a *App) runFind() {
 	f.results, f.stats, f.err = nil, search.Stats{}, nil
 	f.tree.Open = ui.Selection[findKey]{}
 	f.row = -1
+	f.collapseNew = false
 	f.ran = f.opts
 	if strings.TrimSpace(f.opts.Query) == "" || a.root == "" {
 		f.running = false
@@ -324,7 +326,9 @@ func (a *App) addFindResults(files []search.File) {
 			continue
 		}
 		f.results = slices.Insert(f.results, i, file)
-		f.tree.Open.Add(findKey{path: file.Path, match: -1})
+		if !f.collapseNew {
+			f.tree.Open.Add(findKey{path: file.Path, match: -1})
+		}
 		f.stats.Files++
 		f.stats.Matches += len(file.Matches)
 	}
@@ -359,6 +363,32 @@ func (a *App) findFile(path string) *search.File {
 	return &a.find.results[i]
 }
 
+// toggleFile folds a file's matches, or shows them again.
+func (f *findState) toggleFile(path string) {
+	key := findKey{path: path, match: -1}
+	if f.tree.Open.Has(key) {
+		f.tree.Open.Remove(key)
+	} else {
+		f.tree.Open.Add(key)
+	}
+}
+
+// collapseAll folds every file's matches, and the files of a search still
+// running as they arrive.
+func (f *findState) collapseAll() {
+	f.tree.Open.Clear()
+	f.collapseNew = true
+}
+
+// expandAll shows every file's matches, and the files of a search still
+// running as they arrive.
+func (f *findState) expandAll() {
+	for _, r := range f.results {
+		f.tree.Open.Add(findKey{path: r.Path, match: -1})
+	}
+	f.collapseNew = false
+}
+
 // findChildren lists a result row's children: a file's matches.
 func (a *App) findChildren(k findKey) []findKey {
 	if k.match >= 0 {
@@ -373,6 +403,15 @@ func (a *App) findChildren(k findKey) []findKey {
 		out[i] = findKey{path: k.path, match: i}
 	}
 	return out
+}
+
+// activateFindRow folds a file row, or opens the match a match row names.
+func (a *App) activateFindRow(k findKey) {
+	if k.match < 0 {
+		a.find.toggleFile(k.path)
+		return
+	}
+	a.openMatch(k)
 }
 
 // openMatch shows a match in the focused group, selected.

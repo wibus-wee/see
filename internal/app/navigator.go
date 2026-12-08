@@ -694,6 +694,21 @@ func (a *App) findNavigator(c *ui.Context) {
 			a.findSummary(c)
 			ui.Box(c).Grow(1)
 			if len(f.results) > 0 {
+				open := 0
+				for _, r := range f.results {
+					if f.tree.Open.Has(findKey{path: r.Path, match: -1}) {
+						open++
+					}
+				}
+				// One control in one place: it folds everything while any file
+				// is open, and opens everything once all are folded.
+				if open > 0 {
+					if glyphButton(c, icons.Collapse, locales.MsgCollapseAllResults(), locales.MsgCollapseAllResults(), false, false).Clicked() {
+						f.collapseAll()
+					}
+				} else if glyphButton(c, icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).Clicked() {
+					f.expandAll()
+				}
 				b := ui.Button(c, searchEditText("searchEditOpen")).FontSize(11).Height(20).Padding(1, 7).Shrink(0).KeepFocus().
 					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint"))
 				b.OnClick(func() { a.openSearchEdit() })
@@ -711,7 +726,7 @@ func (a *App) findNavigator(c *ui.Context) {
 	f.tree.Prefix = outlinePrefix(c, 6)
 	list := ui.Outline(c, &f.tree, roots, a.findChildren, func(k findKey) { a.findRow(c, k) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.MsgFindResults())
 	if list.Submitted() && f.row >= 0 && f.row < f.tree.Rows() {
-		a.openMatch(f.tree.Item(f.row))
+		a.activateFindRow(f.tree.Item(f.row))
 	}
 }
 
@@ -849,7 +864,8 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 		return
 	}
 	if k.match < 0 {
-		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
+		row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center)
+		row.Children(func() {
 			fileIcon(c, filepath.Base(k.path), 14)
 			ui.Text(c, filepath.Base(k.path)).Bold().SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
 			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
@@ -858,6 +874,9 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 			ui.Box(c).Grow(1)
 			ui.Text(c, fmt.Sprint(len(file.Matches))).FontSize(11).TextColor(colors(c).Muted).Padding(0, 6).Radius(8).Background(colors(c).Pill)
 		})
+		if row.RowClicked() {
+			a.find.toggleFile(k.path)
+		}
 		return
 	}
 	m := file.Matches[k.match]

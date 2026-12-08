@@ -7994,6 +7994,26 @@ func (msgs Messages) MsgCollapseAllFolders() string {
 	return Catalog.Format(msgs.locale, "msgCollapseAllFolders", nil)
 }
 
+// MsgCollapseAllResults says "Collapse All Results"
+// in the language the app shows.
+func MsgCollapseAllResults() string { return In(i18n.Locale()).MsgCollapseAllResults() }
+
+// MsgCollapseAllResults says "Collapse All Results"
+// in the language of msgs.
+func (msgs Messages) MsgCollapseAllResults() string {
+	return Catalog.Format(msgs.locale, "msgCollapseAllResults", nil)
+}
+
+// MsgExpandAllResults says "Expand All Results"
+// in the language the app shows.
+func MsgExpandAllResults() string { return In(i18n.Locale()).MsgExpandAllResults() }
+
+// MsgExpandAllResults says "Expand All Results"
+// in the language of msgs.
+func (msgs Messages) MsgExpandAllResults() string {
+	return Catalog.Format(msgs.locale, "msgExpandAllResults", nil)
+}
+
 // MsgAllBranches says "All Branches"
 // in the language the app shows.
 func MsgAllBranches() string { return In(i18n.Locale()).MsgAllBranches() }
