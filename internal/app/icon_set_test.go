@@ -3,6 +3,10 @@ package app
 import (
 	"reflect"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"see/internal/config"
 )
 
 // A theme may fill only some slots by starting from the default set, so
@@ -17,6 +21,32 @@ func TestDefaultIconSetFillsEverySlot(t *testing.T) {
 	}
 	if icons.SystemSymbols {
 		t.Error("the drawn set must not defer to AppKit's symbols")
+	}
+}
+
+func TestXcodeMapsEveryProductIcon(t *testing.T) {
+	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
+	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	applyIconThemesForPlatform(&config.Config{ProductIconTheme: "xcode"}, "darwin")
+	if !icons.SystemSymbols {
+		t.Fatal("Xcode product theme did not enable system symbols")
+	}
+
+	v := reflect.ValueOf(icons)
+	for i := 0; i < v.NumField(); i++ {
+		if icon, ok := v.Field(i).Interface().(*ui.SVG); ok && symbolName(icon) == "" {
+			t.Errorf("icon %s has no Xcode symbol", v.Type().Field(i).Name)
+		}
+	}
+	for icon, want := range map[*ui.SVG]string{
+		icons.Inspector: "sidebar.right",
+		icons.Page:      "doc",
+		icons.Clock:     "clock",
+		icons.Question:  "questionmark.circle",
+	} {
+		if got := symbolName(icon); got != want {
+			t.Errorf("Inspector icon uses %q, want %q", got, want)
+		}
 	}
 }
 
