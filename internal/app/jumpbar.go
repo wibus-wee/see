@@ -88,10 +88,8 @@ func (a *App) jumpBarSegments(g *group, p string) []jumpSegment {
 	p = filepath.Clean(p)
 	root := a.workspaceRootForPath(p)
 	var segments []jumpSegment
-	if root == "" {
-		dir := filepath.Dir(p)
-		segments = append(segments, jumpSegment{id: jumpSegmentID{kind: jumpRoot, path: dir}, name: tildePath(dir)})
-	} else {
+	switch {
+	case root != "":
 		root = filepath.Clean(root)
 		segments = append(segments, jumpSegment{
 			id:   jumpSegmentID{kind: jumpRoot, path: root},
@@ -104,6 +102,9 @@ func (a *App) jumpBarSegments(g *group, p string) []jumpSegment {
 		for i := len(dirs) - 1; i >= 0; i-- {
 			segments = append(segments, jumpSegment{id: jumpSegmentID{kind: jumpDir, path: dirs[i]}, name: filepath.Base(dirs[i])})
 		}
+	case a.root != "":
+		dir := filepath.Dir(p)
+		segments = append(segments, jumpSegment{id: jumpSegmentID{kind: jumpRoot, path: dir}, name: tildePath(dir)})
 	}
 	segments = append(segments, jumpSegment{id: jumpSegmentID{kind: jumpFile, path: p}, name: filepath.Base(p)})
 	if !a.jumpSymbolsShown(g, p) {

@@ -983,6 +983,9 @@ func (a *App) loadDir(dir string) {
 	d.loading = true
 	d.seq++
 	seq, gen, ctx := d.seq, a.gen, a.wsCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	go func() {
 		es, err := workspace.ReadDir(ctx, dir)
 		a.post.Post(func() {
