@@ -6,6 +6,9 @@ checks, and the changelog tests. `SEE_RG` and `SEE_GOPLS` may select absolute to
 paths; otherwise the script resolves them from PATH before the app harness
 isolates its home directory. Missing integration tools fail this command instead
 of silently reducing the checks.
+The verification script runs the app tests in separate processes, one shard per
+available logical CPU, alongside the other Go packages. It checks that every
+app test listed by the test binary runs exactly once.
 
 The PR workflow runs this command on Linux, macOS and Windows with gopls
 v0.24.0. The Python release fixtures run on Linux/macOS because they execute a

@@ -11,7 +11,7 @@ if [[ "${OS:-}" == "Windows_NT" ]]; then
   export SEE_GOPLS="$(cygpath -m "$SEE_GOPLS")"
 fi
 
-CGO_ENABLED=0 go test -count=1 -timeout=5m ./...
+CGO_ENABLED=0 go run ./scripts/verifyapp
 go tool mygo vet .
 
 # Release-body fixtures execute a POSIX shell script directly.
