@@ -65,7 +65,7 @@ func (a *App) navigatorDropPane(c *ui.Context) {
 	pane := ui.Column(c).Fill().Background(colors(c).Sidebar).Radius(6)
 	_, over := ui.DragOver[*navigatorDrag](pane)
 	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.moveNavigatorRight(drag.navigator)
+		a.queueNavigatorDrop(drag.navigator)
 	}
 	pane.Children(func() {
 		if over {
@@ -233,10 +233,14 @@ func (a *App) dropArea(c *ui.Context, g *group, content func()) {
 		zone = zoneAt(x, y, b.W, b.H)
 	}
 	if v, ok := ui.Drop[*tabDrag](area); ok {
-		a.dropTab(v, g, zone, len(g.order))
+		a.queueTabDrop(v, g, zone, len(g.order))
 	}
 	if paths := area.DroppedFiles(); paths != nil {
-		a.openDropped(g, zone, paths)
+		a.queueDropAction(func() {
+			if a.layout.find(g) != nil {
+				a.openDropped(g, zone, paths)
+			}
+		})
 	}
 	area.Children(func() {
 		content()
@@ -279,6 +283,32 @@ func zoneAt(x, y, w, h float32) side {
 		return sideTop
 	}
 	return sideBottom
+}
+
+func (a *App) queueDropAction(fn func()) {
+	a.dropActions = append(a.dropActions, fn)
+}
+
+// applyDropActions runs drops before the view builds. Applying one where
+// Drop reports it can build the same persistent widget state twice in a pass.
+func (a *App) applyDropActions() {
+	if len(a.dropActions) == 0 {
+		return
+	}
+	actions := a.dropActions
+	a.dropActions = nil
+	for _, action := range actions {
+		action()
+	}
+}
+
+func (a *App) queueTabDrop(v *tabDrag, g *group, s side, at int) {
+	a.queueDropAction(func() {
+		if a.layout.find(g) == nil || v.from != nil && a.layout.find(v.from) == nil {
+			return
+		}
+		a.dropTab(v, g, s, at)
+	})
 }
 
 func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {

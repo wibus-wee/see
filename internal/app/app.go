@@ -104,7 +104,7 @@ type App struct {
 	workspaceChanged    bool
 	workspaceSettings   workspace.Settings
 	folderSettings      map[string]workspace.Settings // a folder's own .vscode settings, where it has any
-	offeredNests        map[string]bool                // nests opening has shown, so a collapse stays closed
+	offeredNests        map[string]bool               // nests opening has shown, so a collapse stays closed
 	workspaceRootsEpoch uint64
 	gen                 int // bumped when the workspace changes; late results of an old one are dropped
 	wsCtx               context.Context
@@ -135,6 +135,7 @@ type App struct {
 	localHistoryWrites sync.WaitGroup
 	layout             *layout
 	maximized          *group
+	dropActions        []func()
 	recents            []string // the files activated lately, across groups, most recent last
 	focus              *group
 	focusGroupTarget   *group

@@ -68,7 +68,7 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 	tabs := ui.TabsBase(c, &g.tabSel, len(g.order))
 	tabs.List.Background(colors(c).TabBar).FillWidth().Height(30).AlignItems(ui.Stretch).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline).Label(locales.MsgOpenFiles())
 	if v, ok := ui.Drop[*tabDrag](tabs.List); ok {
-		a.dropTab(v, g, sideNone, len(g.order))
+		a.queueTabDrop(v, g, sideNone, len(g.order))
 	}
 	tabs.List.Children(func() {
 		for i, p := range g.order {
@@ -129,7 +129,7 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				})
 			}
 			if v, ok := ui.Drop[*tabDrag](tab); ok {
-				a.dropTab(v, g, sideNone, i)
+				a.queueTabDrop(v, g, sideNone, i)
 			}
 			hovered := tab.Hovered()
 			switch {
