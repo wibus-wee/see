@@ -17,18 +17,56 @@ import (
 // gitWorktrees are the checkouts of the selected repository, as git
 // worktree list names them: its own, then the ones added.
 type gitWorktrees struct {
-	list    []git.Worktree
-	root    string // the repository the list is of
-	read    bool   // the list was read for root once
-	seq     uint64
-	loading bool
-	stale   bool
-	err     string
+	list []git.Worktree
+	root string // the repository the list is of
+	read bool   // the list was read for root once
+	// revealed names the checkouts the user chose to show in Changes,
+	// keyed by clean and canonical path. Worktrees are not scanned
+	// into Changes merely because git lists them.
+	revealed map[string]bool
+	seq      uint64
+	loading  bool
+	stale    bool
+	err      string
 }
 
-// resetGitWorktrees forgets the list, for the next repository selected.
+// resetGitWorktrees forgets the list and the checkouts chosen for
+// Changes, for the next repository selected.
 func (a *App) resetGitWorktrees() {
 	a.git.worktrees = gitWorktrees{}
+}
+
+func (w *gitWorktrees) reveal(path string) {
+	if w.revealed == nil {
+		w.revealed = map[string]bool{}
+	}
+	// Keep both spellings so choosing through a symlinked path still
+	// matches the canonical path git worktree list reports, while later
+	// lookups stay map lookups rather than repeated filesystem resolves.
+	clean := filepath.Clean(path)
+	w.revealed[clean] = true
+	w.revealed[canonicalDiskPath(path)] = true
+}
+
+func (w *gitWorktrees) reveals(path string) bool {
+	return w.revealed[filepath.Clean(path)]
+}
+
+// pruneRevealed forgets checkouts whose row no longer can show changes,
+// so removing one and later creating another at the same path does not
+// scan the new checkout before it is chosen.
+func (w *gitWorktrees) pruneRevealed() {
+	valid := map[string]bool{}
+	for _, worktree := range w.list {
+		if !worktree.Bare && !worktree.Prunable {
+			valid[filepath.Clean(worktree.Path)] = true
+		}
+	}
+	for path := range w.revealed {
+		if !valid[path] {
+			delete(w.revealed, path)
+		}
+	}
 }
 
 // markGitWorktreesStale reads the worktrees again the next time they
@@ -64,10 +102,11 @@ func (a *App) syncGitWorktrees() {
 				w.list, w.err = nil, err.Error()
 			} else {
 				w.list, w.err = list, ""
+				w.pruneRevealed()
 			}
-			// The changes list groups each checkout. Only a checkout the
-			// list adds needs a status read; the repositories discovery
-			// shows beside this one already have events of their own.
+			// The changes list groups each chosen checkout. Only a checkout
+			// whose membership changed needs reconciling here; a newly listed
+			// worktree alone is not scanned before the user chooses it.
 			after := a.workingCopyRoots()
 			if !slices.Equal(before, after) {
 				a.reconcileGitWorkingCopies()
@@ -192,16 +231,24 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 	})
 }
 
-// revealGitWorktreeChanges shows the checkout's changes in the Working
-// Copy page, unfolded, as choosing its row does.
+// revealGitWorktreeChanges opts another checkout into the Working Copy
+// page and shows it unfolded, as choosing its row does. Other worktrees
+// stay unread until their rows are chosen too.
 func (a *App) revealGitWorktreeChanges(root string) {
 	defer bumpGitView(a.git.viewRevision)
+	_, listed := a.gitCheckoutAt(root)
+	if listed {
+		a.git.worktrees.reveal(root)
+		a.reconcileGitWorkingCopies()
+	}
 	a.git.repositoryView.open = false
 	a.git.changesClosed = false
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
-		workingCopy.closed, workingCopy.closedSet = false, true
+		workingCopy.closed = false
 	}
-	a.refreshGitWorkingCopies()
+	if listed && !sameDirectory(root, a.git.root) {
+		a.refreshGitWorkingCopy(root)
+	}
 }
 
 // confirmRemoveGitWorktree asks before removing a worktree, then removes
@@ -348,6 +395,8 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 // git removed: its changes group, its diff and conflict tabs, and the
 // documents read from it.
 func (a *App) forgetGitWorktree(path string) {
+	delete(a.git.worktrees.revealed, filepath.Clean(path))
+	delete(a.git.worktrees.revealed, canonicalDiskPath(path))
 	for root := range a.git.workingCopies {
 		if sameDirectory(root, path) {
 			delete(a.git.workingCopies, root)

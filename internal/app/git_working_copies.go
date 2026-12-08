@@ -29,27 +29,8 @@ type gitWorkingCopy struct {
 	busy                                           bool
 	merging                                        bool
 	closed                                         bool
-	// closedSet records that closed was decided, so a checkout that is
-	// not the one showing starts folded while its own is decided too.
-	closedSet  bool
-	refreshSeq uint64
-	diffSeq    uint64
-}
-
-// closedByDefault reports whether the checkout at root starts folded in
-// the Changes list: other checkouts of the selected repository do, so
-// that the changes the window shows, and those of repositories it
-// discovered, stay the ones in the way.
-func (a *App) workingCopyClosedByDefault(root string) bool {
-	if sameDirectory(root, a.git.root) || len(a.git.worktrees.list) < 2 {
-		return false
-	}
-	for _, repository := range a.git.repositories {
-		if sameDirectory(repository, root) {
-			return false
-		}
-	}
-	return true
+	refreshSeq                                     uint64
+	diffSeq                                        uint64
 }
 
 func (a *App) showsRepositoryChanges() bool {
@@ -59,14 +40,14 @@ func (a *App) showsRepositoryChanges() bool {
 	if a.gitRepositorySelectionEnabled() && a.git.repositoriesLoaded && len(a.git.repositories) > 0 {
 		return true
 	}
-	return a.selectedRepositoryHasWorktrees()
+	return a.selectedRepositoryHasRevealedWorktrees()
 }
 
-// selectedRepositoryHasWorktrees reports whether the changes list has
-// more than the repository's own checkout to show.
-func (a *App) selectedRepositoryHasWorktrees() bool {
+// selectedRepositoryHasRevealedWorktrees reports whether the user chose
+// another checkout to show beside the one the window opened.
+func (a *App) selectedRepositoryHasRevealedWorktrees() bool {
 	for _, worktree := range a.git.worktrees.list {
-		if !worktree.Main && !worktree.Bare && !worktree.Prunable {
+		if !worktree.Bare && !worktree.Prunable && !sameDirectory(worktree.Path, a.git.root) && a.git.worktrees.reveals(worktree.Path) {
 			return true
 		}
 	}
@@ -74,8 +55,8 @@ func (a *App) selectedRepositoryHasWorktrees() bool {
 }
 
 // workingCopyRoots are the checkouts whose changes the Changes list
-// shows: the workspace's repositories, or the selected one, and the
-// worktrees added to it. Each is read with git status of its own, and
+// shows: the workspace's repositories, or the selected one, and linked
+// worktrees the user chose. Each is read with git status of its own, and
 // staged, committed and discarded there.
 func (a *App) workingCopyRoots() []string {
 	var roots []string
@@ -85,7 +66,7 @@ func (a *App) workingCopyRoots() []string {
 		roots = []string{a.git.root}
 	}
 	for _, worktree := range a.git.worktrees.list {
-		if worktree.Bare || worktree.Prunable || sameDirectory(worktree.Path, a.git.root) {
+		if worktree.Bare || worktree.Prunable || sameDirectory(worktree.Path, a.git.root) || !a.git.worktrees.reveals(worktree.Path) {
 			continue
 		}
 		if !slices.ContainsFunc(roots, func(root string) bool { return sameDirectory(root, worktree.Path) }) {
@@ -196,9 +177,6 @@ func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, leve
 			unstaged++
 		}
 	}
-	if !workingCopy.closedSet {
-		workingCopy.closed, workingCopy.closedSet = a.workingCopyClosedByDefault(root), true
-	}
 	worktree, isWorktree := a.gitWorktreeAt(root)
 	label := a.gitRepositoryLabel(root)
 	icon := icons.Git
@@ -294,11 +272,11 @@ func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, leve
 	})
 }
 
-// gitWorktreeAt names the worktree of the selected repository at root,
-// and whether a worktree is there rather than the repository itself.
-func (a *App) gitWorktreeAt(root string) (git.Worktree, bool) {
+// gitCheckoutAt names any usable checkout of the selected repository at
+// root, including its main checkout when the window opened a linked one.
+func (a *App) gitCheckoutAt(root string) (git.Worktree, bool) {
 	for _, worktree := range a.git.worktrees.list {
-		if worktree.Main || worktree.Bare || worktree.Prunable {
+		if worktree.Bare || worktree.Prunable {
 			continue
 		}
 		if sameDirectory(worktree.Path, root) {
@@ -308,12 +286,22 @@ func (a *App) gitWorktreeAt(root string) (git.Worktree, bool) {
 	return git.Worktree{}, false
 }
 
+// gitWorktreeAt names the linked worktree of the selected repository at
+// root, and whether a worktree is there rather than the repository itself.
+func (a *App) gitWorktreeAt(root string) (git.Worktree, bool) {
+	worktree, ok := a.gitCheckoutAt(root)
+	if !ok || worktree.Main {
+		return git.Worktree{}, false
+	}
+	return worktree, true
+}
+
 func (a *App) gitWorkingCopyRows(root string, workingCopy *gitWorkingCopy, staged bool, rowInset float32) {
 	a.gitChangeRows(root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged}, rowInset)
 }
 
 func (a *App) reconcileGitWorkingCopies() {
-	if !a.gitRepositorySelectionEnabled() && !a.selectedRepositoryHasWorktrees() {
+	if !a.gitRepositorySelectionEnabled() && !a.selectedRepositoryHasRevealedWorktrees() {
 		a.git.workingCopies = nil
 		a.reconcileGitMetadataWatches()
 		a.reconcileGitWorkingTreeWatches()

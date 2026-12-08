@@ -169,10 +169,11 @@ func worktreeChangesHarness(t *testing.T) (h *harness, root, linked string) {
 	h = newHarness(t, root)
 	h.readGit()
 	h.a.navigator.Set(navGit)
-	// The Changes view reads the checkouts itself; its first frame starts
-	// that read.
+	// The Changes view reads the worktree list itself; choosing the row
+	// then starts that checkout's status read.
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	h.a.revealGitWorktreeChanges(linked)
 	h.settle(func() bool {
 		workingCopy := h.a.workingCopyAt(linked)
 		return workingCopy != nil && !workingCopy.loading && len(workingCopy.changes) == 1
@@ -181,38 +182,107 @@ func worktreeChangesHarness(t *testing.T) (h *harness, root, linked string) {
 	return h, root, linked
 }
 
-// A worktree's changes show under Working Copy's Changes, next to the
-// repository's own, rather than as a project of their own.
+// A linked checkout is only a row in Repositories until the user chooses
+// it: Changes neither scans nor counts it by default.
+func TestGitWorktreeChangesStayClosedUntilChosen(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	writeFile(t, root, "a.txt", "repository change\n")
+	writeFile(t, linked, "a.txt", "worktree change\n")
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+
+	if h.a.showsRepositoryChanges() {
+		t.Fatalf("an unchosen worktree grouped the changes: %+v", h.a.workingCopyRoots())
+	}
+	if workingCopy := h.a.workingCopyAt(linked); workingCopy != nil {
+		t.Fatalf("an unchosen worktree was scanned: %+v", workingCopy)
+	}
+	if got := h.a.gitUncommittedCount(); got != 1 {
+		t.Fatalf("uncommitted count = %d, want only the repository's one change", got)
+	}
+}
+
+// Choosing a worktree row opts that checkout into Working Copy's Changes:
+// its status is read then, and its group opens beside the repository's own.
+func TestChoosingGitWorktreeShowsItsChanges(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	writeFile(t, root, "a.txt", "repository change\n")
+	writeFile(t, linked, "a.txt", "worktree change\n")
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.showWorktreesForTest()
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	if h.a.workingCopyAt(linked) != nil {
+		t.Fatal("the worktree was scanned before it was chosen")
+	}
+
+	if err := h.tt.Click(filepath.Base(linked) + " topic"); err != nil {
+		t.Fatalf("click worktree row: %v; text=%q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(linked)
+		return workingCopy != nil && !workingCopy.loading && len(workingCopy.changes) == 1
+	})
+	h.tt.Frame()
+
+	if !h.a.showsRepositoryChanges() {
+		t.Fatalf("the chosen worktree did not group the changes: %+v", h.a.workingCopyRoots())
+	}
+	if workingCopy := h.a.workingCopyAt(linked); workingCopy == nil || workingCopy.closed {
+		t.Fatalf("the chosen worktree did not open: %+v", workingCopy)
+	}
+	if !h.tt.HasText("Unstaged diff: a.txt") {
+		t.Fatalf("the chosen worktree's change did not show: %q", h.tt.Texts())
+	}
+	if got := h.a.gitUncommittedCount(); got != 2 {
+		t.Fatalf("uncommitted count = %d, want the repository's and chosen worktree's changes", got)
+	}
+}
+
+// Opening a linked checkout does not make the repository's main checkout
+// unreachable: its row can be chosen for Changes like any other.
+func TestChoosingMainCheckoutFromLinkedWorktree(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	writeFile(t, root, "a.txt", "main checkout change\n")
+	h := newHarness(t, linked)
+	h.readGit()
+	h.a.showWorktreesForTest()
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+
+	if err := h.tt.Click(filepath.Base(root) + " main"); err != nil {
+		t.Fatalf("click main checkout row: %v; text=%q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	h.settle(func() bool {
+		workingCopy := h.a.workingCopyAt(root)
+		return workingCopy != nil && !workingCopy.loading && len(workingCopy.changes) == 1
+	})
+	if !h.a.showsRepositoryChanges() {
+		t.Fatalf("the chosen main checkout did not group the changes: %+v", h.a.workingCopyRoots())
+	}
+}
+
+// A chosen worktree's changes show under Working Copy's Changes, next to
+// the repository's own, rather than as a project of their own.
 func TestGitWorktreeChangesShowUnderChanges(t *testing.T) {
 	h, root, linked := worktreeChangesHarness(t)
 	if !h.a.showsRepositoryChanges() {
-		t.Fatalf("worktrees did not bring the grouped changes: %+v", h.a.git.worktrees.list)
+		t.Fatalf("the chosen worktree did not group the changes: %+v", h.a.git.worktrees.list)
 	}
-	// The worktree's group starts folded, so the repository's own changes
-	// stay the ones in the way; unfolding it shows its file.
-	texts := h.tt.Texts()
-	for _, want := range []string{filepath.Base(linked) + " topic", "detached"} {
-		found := false
-		for _, text := range texts {
-			if strings.Contains(text, want) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("Changes is missing %q: %q", want, texts)
-		}
+	if !h.tt.HasText(filepath.Base(linked) + " topic") {
+		t.Fatalf("Changes is missing the chosen worktree: %q", h.tt.Texts())
 	}
-	workingCopy := h.a.workingCopyAt(linked)
-	if !workingCopy.closed {
-		t.Fatal("a worktree's changes group does not start folded")
+	if workingCopy := h.a.workingCopyAt(linked); workingCopy == nil || workingCopy.closed {
+		t.Fatalf("the chosen worktree did not open: %+v", workingCopy)
 	}
-	if err := h.tt.Click(filepath.Base(linked) + " topic"); err != nil {
-		t.Fatal(err)
-	}
-	h.tt.Frame()
 	if !h.tt.HasText("Unstaged diff: a.txt") {
-		t.Fatalf("unfolding the worktree shows no change: %q", h.tt.Texts())
+		t.Fatalf("the chosen worktree shows no change: %q", h.tt.Texts())
 	}
 	if !h.a.sameDirectoryGroup(root) {
 		t.Fatalf("the repository's own changes are not grouped beside the worktree's: %v", h.a.workingCopyRoots())
@@ -420,7 +490,7 @@ func TestGitWorktreeStagesInItsOwnIndex(t *testing.T) {
 	}
 }
 
-func TestWorktreeListChangeRefreshesOnlyNewCheckouts(t *testing.T) {
+func TestChoosingWorktreeRefreshesOnlyThatCheckout(t *testing.T) {
 	workspace := t.TempDir()
 	alpha := nestedGitRepo(t, filepath.Join(workspace, "alpha"), "alpha.txt", "base\n", "changed\n")
 	beta := nestedGitRepo(t, filepath.Join(workspace, "beta"), "beta.txt", "base\n", "changed\n")
@@ -442,11 +512,16 @@ func TestWorktreeListChangeRefreshesOnlyNewCheckouts(t *testing.T) {
 	gitRun(t, alpha, "worktree", "add", "-q", "-b", "linked", linked)
 	h.a.markGitWorktreesStale()
 	h.a.syncGitWorktrees()
+	h.settle(func() bool { return !h.a.git.worktrees.loading })
+	if h.a.workingCopyAt(linked) != nil {
+		t.Fatal("a newly listed worktree was scanned before it was chosen")
+	}
+	h.a.revealGitWorktreeChanges(linked)
 	h.settle(func() bool {
 		linkedCopy := h.a.workingCopyAt(linked)
-		return !h.a.git.worktrees.loading && linkedCopy != nil && !linkedCopy.loading
+		return linkedCopy != nil && !linkedCopy.loading
 	})
 	if betaCopy.refreshSeq != betaRefreshes {
-		t.Fatalf("worktree membership refreshed unrelated beta: before=%d after=%d", betaRefreshes, betaCopy.refreshSeq)
+		t.Fatalf("choosing a worktree refreshed unrelated beta: before=%d after=%d", betaRefreshes, betaCopy.refreshSeq)
 	}
 }

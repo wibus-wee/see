@@ -1392,9 +1392,9 @@ func (a *App) gitNavigatorContent() {
 		a.gitNavigatorEmpty(msg)
 		return
 	}
-	// The checkouts decide whether Changes groups them; they are read
-	// here too, off the UI thread, so a repository with worktrees shows
-	// them without the Repositories section being opened first.
+	// The checkout list is read here too, off the UI thread, so the
+	// Repositories section can name worktrees and choosing one can opt it
+	// into Changes without that section being opened first.
 	if a.git.root != "" {
 		a.syncGitWorktrees()
 	}

@@ -105,8 +105,13 @@ func TestGitWorkingTreeWatchRefreshesOutsideWorktree(t *testing.T) {
 	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
 	h.a.markGitWorktreesStale()
 	h.a.syncGitWorktrees()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	if h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil {
+		t.Fatal("an unchosen worktree was watched")
+	}
+	h.a.revealGitWorktreeChanges(worktree)
 	h.settle(func() bool {
-		return !h.a.git.worktrees.loading && h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil
+		return h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil
 	})
 	h.settle(func() bool { return watches.at(worktree) != nil })
 	watch := watches.at(worktree)

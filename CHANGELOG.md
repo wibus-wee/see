@@ -11,6 +11,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 ### Changed
 
 - Open Settings in a larger window so the sidebar density previews and custom controls have more room. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+- Show a linked worktree's changes in **Working Copy** only after choosing it from **Repositories → Worktrees**, so unchosen checkouts are neither scanned nor counted. — by [@wibus-wee](https://github.com/wibus-wee)
 
 ### Fixed
 

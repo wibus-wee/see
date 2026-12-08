@@ -16,10 +16,6 @@ import (
 func TestGitFoldRowsNestInsideTheirParents(t *testing.T) {
 	h, root, linked := worktreeChangesHarness(t)
 	worktree := filepath.Base(linked) + " topic"
-	if err := h.tt.Click(worktree); err != nil {
-		t.Fatal(err)
-	}
-	h.tt.Frame()
 
 	button := func(name string) ui.AccessInfo {
 		t.Helper()
