@@ -197,7 +197,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 			a.renameCancel = nil
 			a.rename = &renameState{
 				doc: d, group: g, st: st, server: m, client: r,
-				pos: at, line: pos.Line, enc: c.Encoding(), rng: rng, name: name, seq: seq,
+				pos: at, line: pos.Line, enc: c.Encoding(), rng: rng, name: name, nameSig: ui.NewSignal(name), seq: seq,
 			}
 		})
 	}()
@@ -252,11 +252,6 @@ func (a *App) renameStrip(bounds ui.Rect, st *editor.State, d *doc, gutter float
 	prefixW := ui.ShapeText(prefix, s.Of(s.Font(st.Font.Family), s.FontSize(fontSize)), 0).Width
 	left := bounds.X + gutter + 4 + prefixW
 	width := float32(220)
-	if r.nameSig == nil {
-		r.nameSig = ui.NewSignal(r.name)
-	} else if r.nameSig.Peek() != r.name {
-		r.nameSig.Set(r.name)
-	}
 	ui.Effect(func() {
 		r.name = r.nameSig.Get()
 	})

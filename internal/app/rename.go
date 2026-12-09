@@ -31,11 +31,6 @@ func (a *App) beginRename(path string) {
 }
 
 func (a *App) renameField(q *renamePrompt) {
-	if q.nameSig == nil {
-		q.nameSig = ui.NewSignal(q.name)
-	} else if q.nameSig.Peek() != q.name {
-		q.nameSig.Set(q.name)
-	}
 	ui.Effect(func() {
 		q.name = q.nameSig.Get()
 	})
