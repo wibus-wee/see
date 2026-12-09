@@ -618,12 +618,13 @@ func (a *App) document(g *group, d *doc) {
 			st.WrapGuides = append(st.WrapGuides, a.cfg.PageGuideColumn())
 		}
 		var ed ui.Element
-		minimap := a.showsMinimap(g, d)
-		ui.Row().Style(style.Grow(1), style.Width(style.Fill)).OnHover(func(over bool) {
+		row := ui.Row().Style(style.Grow(1), style.Width(style.Fill)).OnHover(func(over bool) {
 			if !over {
 				g.pointerInEditor = false
 			}
-		}).Children(func() {
+		})
+		rowSize := row.Size()
+		row.Children(func() {
 			cs := a.completionFor(g)
 			if g != a.focus && (cs.visible || cs.cancel != nil || cs.resolvePending) {
 				a.cancelCompletions(g, st)
@@ -637,9 +638,6 @@ func (a *App) document(g *group, d *doc) {
 				}
 				a.renderCompletions(panel, menu, g, st)
 			}
-			if !minimap {
-				st.RenderFindBar = nil
-			}
 			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 				ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Width(style.Fill))
 				a.stickyScopeHeaders(g, d, st)
@@ -647,21 +645,18 @@ func (a *App) document(g *group, d *doc) {
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)
 			}
-			if minimap {
+			ui.Show(func() bool {
+				a.editorSettingsRevision.Get()
+				room := rowSize.Get().Width
+				return !a.cfg.HideMinimap && (room == 0 || room >= minimapMinEditor+minimapWidth)
+			}, func() {
 				a.minimap(g, d, st)
-			}
+			})
 		})
 		st.LineBackgrounds = backgrounds
 		st.TextBackgrounds = textBackgrounds
 		st.GutterMarks = gutterMarks
 		st.OnGutterClick = nil
-		if row := ed.LayoutBounds().W; row > 0 {
-			m := g.minimapOf(d.path)
-			m.room = row
-			if minimap {
-				m.room += minimapWidth
-			}
-		}
 		st.DiffBase = base
 		ed.OnPointerMove(func(x, y float32) {
 			wx, wy := ed.LocalToWindow(x, y)

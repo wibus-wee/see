@@ -53,7 +53,6 @@ type minimap struct {
 	diagKey    uint64
 	diagSource []editor.Diagnostic
 
-	room       float32
 	drag       bool
 	grab       float32
 	hover      bool
@@ -99,14 +98,6 @@ func (l minimapLayout) scrollFor(boxY float32) float64 {
 	return float64(min(max(boxY/(l.track-l.boxH), 0), 1)) * l.maxScroll
 }
 
-// showsMinimap reports whether the editor of d in g shows the minimap:
-// unless the settings hide it, while the editor and the minimap had room
-// side by side the last frame.
-func (a *App) showsMinimap(g *group, d *doc) bool {
-	m := g.minimaps[d.path]
-	return !a.cfg.HideMinimap && (m == nil || m.room == 0 || m.room >= minimapMinEditor+minimapWidth)
-}
-
 func (g *group) minimapOf(path string) *minimap {
 	if g.minimaps == nil {
 		g.minimaps = map[string]*minimap{}
@@ -124,10 +115,6 @@ func (g *group) minimapOf(path string) *minimap {
 // the lines the view moves to.
 func (a *App) minimap(g *group, d *doc, st *editor.State) {
 	m := g.minimapOf(d.path)
-	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
-		m.find = minimapFind{f.Query().Get(), f.CaseSensitive().Get(), f.WholeWord().Get(), f.Regexp().Get()}
-		editor.DefaultFindBar(bar, f)
-	}
 	t := a.edTheme
 	box := ui.Box().Key(struct {
 		minimap string
@@ -174,9 +161,14 @@ func (a *App) minimap(g *group, d *doc, st *editor.State) {
 		scrollTo(min(max(st.ScrollY()+float64(dy), 0), m.lastLayout.maxScroll))
 		return true
 	})
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
+	var hunks []editor.DiffHunk
+	ui.OnFrame(func(ui.Frame) bool {
 		if a.edTheme == nil {
-			return
+			return true
+		}
+		r := box.LayoutBounds()
+		if r.H <= 0 {
+			return true
 		}
 		lines, version := d.buf.LineCount(), d.buf.Version()
 		var language *editor.Language
@@ -184,25 +176,42 @@ func (a *App) minimap(g *group, d *doc, st *editor.State) {
 			language = d.buf.Language()
 		}
 		l := layoutMinimap(lines, r.H, st.ScrollY(), st.ViewportHeight(), st.LineTop(lines))
+		needsPaint := m.lastLayout != l
 		m.lastLayout = l
 		first := int(l.off / minimapRow)
 		last := min(lines, first+int(r.H/minimapRow)+1)
-		if r.H > 0 && !m.busy && (m.bmp == nil || m.version != version || m.language != language || m.themeGen != a.themeGen || first < m.from || last > m.to) {
+		if !m.busy && (m.bmp == nil || m.version != version || m.language != language || m.themeGen != a.themeGen || first < m.from || last > m.to) {
 			a.renderMinimap(m, d, first, last, box.Repaint)
 		}
-		if count, _ := st.FindMatches(); count == 0 {
-			m.find = minimapFind{}
+		var find minimapFind
+		if count, _ := st.FindMatches(); count > 0 {
+			q := st.FindQuery()
+			find = minimapFind{q.Text, q.CaseSensitive, q.WholeWord, q.Regexp}
+		}
+		if m.find != find {
+			m.find = find
+			needsPaint = true
 		}
 		if !m.matchBusy && (m.find != m.matchKey || m.find.query != "" && m.matchVer != version) {
 			a.findMinimapMatches(m, d, box.Repaint)
 		}
-		a.minimapDiagnostics(m, d)
-		var hunks []editor.DiffHunk
+		needsPaint = a.minimapDiagnostics(m, d) || needsPaint
+		var changes []editor.DiffHunk
 		if d.gitChanges != nil {
-			hunks = d.gitChanges.Hunks()
+			changes = d.gitChanges.Hunks()
 		}
+		if !slices.Equal(hunks, changes) {
+			hunks = changes
+			needsPaint = true
+		}
+		if needsPaint {
+			box.Repaint()
+		}
+		return true
+	})
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, t.Text.Alpha(0.06), 0)
-		p.Clip(r, 0, func() { a.paintMinimap(p, r, m, l, lines, hunks) })
+		p.Clip(r, 0, func() { a.paintMinimap(p, r, m, m.lastLayout, d.buf.LineCount(), hunks) })
 	})
 }
 
@@ -255,14 +264,14 @@ func (a *App) paintMinimap(p *ui.Painter, r ui.Rect, m *minimap, l minimapLayout
 	p.Fill(ui.Rect{X: r.X + 1, Y: r.Y + l.boxY, W: r.W - 1, H: l.boxH}, t.Text.Alpha(alpha), 0)
 }
 
-func (a *App) minimapDiagnostics(m *minimap, d *doc) {
+func (a *App) minimapDiagnostics(m *minimap, d *doc) bool {
 	key := d.diagnosticVersion
 	if key == m.diagKey && len(d.diagnostics) == len(m.diagSource) && (len(d.diagnostics) == 0 || &d.diagnostics[0] == &m.diagSource[0]) {
-		return
+		return false
 	}
 	m.diagKey, m.diagSource, m.diagLines = key, d.diagnostics, m.diagLines[:0]
 	if d.buf.Version() != d.diagnosticVersion {
-		return
+		return true
 	}
 	snap := d.buf.Snapshot()
 	t := a.edTheme
@@ -281,6 +290,7 @@ func (a *App) minimapDiagnostics(m *minimap, d *doc) {
 		}
 		m.diagLines = append(m.diagLines, minimapMark{snap.LineOf(min(max(dg.Start, 0), snap.Len())), c})
 	}
+	return true
 }
 
 func (a *App) renderMinimap(m *minimap, d *doc, first, last int, repaint func()) {

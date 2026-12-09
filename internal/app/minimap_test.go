@@ -143,11 +143,13 @@ func TestMinimapMarksAndSetting(t *testing.T) {
 	}
 
 	h.a.cfg.HideMinimap = true
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if _, ok := h.tt.AccessNamed(locales.MinimapLabel()); ok {
 		t.Fatal("hidden minimap still shows")
 	}
 	h.a.cfg.HideMinimap = false
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if _, ok := h.tt.AccessNamed(locales.MinimapLabel()); !ok {
 		t.Fatal("minimap did not come back")
