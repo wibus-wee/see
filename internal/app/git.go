@@ -21,6 +21,7 @@ import (
 )
 
 type gitState struct {
+	viewRevision           *ui.Signal[uint64]
 	root, branch, message  string
 	repositories           []string
 	repositoryLabels       map[string]string
@@ -96,8 +97,6 @@ type gitState struct {
 	stashing     bool // the stash message field shows under the commit field
 	stashMessage string
 }
-
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type gitPeek struct {
 	doc             *doc
 	group           *group
@@ -381,6 +380,7 @@ func (a *App) refreshSelectedGit() {
 				return
 			}
 			a.git.loading = false
+			defer bumpGitView(a.git.viewRevision)
 			if a.git.root != s.Root || a.git.branch != s.Branch || a.git.head != s.Head || a.git.upstream != s.Upstream || s.RefsErr == nil && a.git.refs != s.Refs {
 				a.git.history.stale = true
 			}
@@ -746,8 +746,8 @@ func (a *App) showGitPeek(g *group, d *doc, st *editor.State, line int) {
 			a.choices = nil
 			a.peek = nil
 			diff.GoToHunk(i)
-			a.git.peek = &gitPeek{doc: d, group: g, line: line, diff: diff}
-			a.git.peek.scroll.Y = diffHunkOffset(st, diff, i)
+			a.git.peek = &gitPeek{doc: d, group: g, line: line, diff: diff, scroll: *ui.NewScrollState()}
+			a.git.peek.scroll.ScrollTo(0, diffHunkOffset(st, diff, i))
 			return
 		}
 	}
@@ -1209,7 +1209,27 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 	}()
 }
 
+func (a *App) gitViewRevision() *ui.Signal[uint64] {
+	if a.git.viewRevision == nil {
+		a.git.viewRevision = ui.NewSignal(uint64(0))
+	}
+	return a.git.viewRevision
+}
+
+func bumpGitView(revision *ui.Signal[uint64]) {
+	if revision != nil {
+		revision.Set(revision.Peek() + 1)
+	}
+}
+
+// gitNavigator shows the selected repository's source control views.
 func (a *App) gitNavigator() {
+	ui.DynamicOn(func() uint64 { return a.gitViewRevision().Get() }, func(uint64) {
+		a.gitNavigatorContent()
+	})
+}
+
+func (a *App) gitNavigatorContent() {
 	if a.git.root == "" && !a.gitRepositorySelectionEnabled() {
 		msg := locales.GitLookingForRepository()
 		if a.git.err != "" {
@@ -1281,14 +1301,13 @@ func (a *App) gitNavigator() {
 								label := fmt.Sprintf("%s (%d)", gitConflictText("gitConflictedFiles"), conflicts)
 								ui.Row().Style(style.Width(style.Fill), style.Height(gitSidebarGroupHeaderHeight), style.Padding(0, sidebarInset+gitSidebarTreeIndent)).Children(func() {
 									ui.Button(label).Style(style.FontSize(gitSidebarGroupLabelSize), style.MinWidth(0), style.Shrink(1)).
-										OnClick(func() { a.git.branchDiffMode = uncommittedMode })
+										OnClick(func() { a.git.branchDiffMode = uncommittedMode; bumpGitView(a.git.viewRevision) })
 								})
 							}
 							a.branchDiffNavigator()
 						} else {
 							if len(a.git.changes) == 0 {
-								// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(locales.MsgNoChanges()).Style(style.FontSize(gitSidebarRowLabelSize), style.TextColor(colors().Muted), style.Padding(gitSidebarEmptyInset, gitSidebarTextInset), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+								ui.Text(locales.MsgNoChanges()).Style(style.FontSize(gitSidebarRowLabelSize), style.TextColor(mutedColor), style.Padding(gitSidebarEmptyInset, gitSidebarTextInset), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 							}
 							if conflicts > 0 {
 								a.gitSection("git-section:conflicted", gitConflictText("gitConflictedFiles"), conflicts, &a.git.conflictedClosed, 1, nil)
@@ -1358,9 +1377,11 @@ func (a *App) layoutGitSections(split *float32, changes, history, repositories f
 		*split = 40
 	}
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	size := ui.NewSignal(*split)
+	ui.Watch(size.Get, func(value, _ float32) { *split = value })
 	switch {
 	case !a.git.historyClosed:
-		ui.SplitVerticalPercent(split,
+		ui.SplitVerticalPercent(size,
 			func() { pane(changes) },
 			func() {
 				lowerPane(func() {
@@ -1369,7 +1390,7 @@ func (a *App) layoutGitSections(split *float32, changes, history, repositories f
 				})
 			}).Style(style.Grow(1), style.Width(style.Fill))
 	case v.open:
-		ui.SplitVerticalPercent(split,
+		ui.SplitVerticalPercent(size,
 			func() { pane(changes) },
 			func() {
 				lowerPane(func() {
@@ -1487,6 +1508,7 @@ func (a *App) gitChangeTreeRows(root string, workingCopy *gitWorkingCopy, change
 }
 
 func (a *App) toggleGitChangeFolder(workingCopy *gitWorkingCopy, key string) {
+	defer bumpGitView(a.git.viewRevision)
 	folded := &a.git.foldedChanges
 	if workingCopy != nil {
 		folded = &workingCopy.foldedChanges
@@ -1504,11 +1526,9 @@ func (a *App) toggleGitChangeFolder(workingCopy *gitWorkingCopy, key string) {
 func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, closed, busy bool, discard, toggle func()) {
 	gitInsetRow(treeInset(rowInset, depth), func() {
 		row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(4), style.Radius(4), style.Align(style.Center))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
-		}
+		row.Style(hoverBackground(pillColor))
+		hovered := ui.NewSignal(false)
+		row.OnHover(hovered.Set)
 		row.Children(func() {
 			// The tree item is the button, so its actions are siblings and stay
 			// in the accessibility tree; a tree item's children are tree rows.
@@ -1519,12 +1539,11 @@ func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, 
 				treeChevron(!closed)
 				treeLabel(treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: 15, FontSize: gitSidebarRowLabelSize})
 			})
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if row.Hovered() && discard != nil {
+			ui.Show(func() bool { return hovered.Get() && discard != nil }, func() {
 				glyphButton(icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).OnClick(func() {
 					discard()
 				})
-			}
+			})
 		})
 	})
 }
@@ -1532,17 +1551,14 @@ func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, 
 func gitFileNameAndPath(path, oldPath string, fontSize float32) {
 	ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		if oldPath != "" {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(filepath.Base(oldPath)).Style(style.FontSize(fontSize), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(" → ").Style(style.FontSize(fontSize), style.TextColor(colors().Muted), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			ui.Text(filepath.Base(oldPath)).Style(style.FontSize(fontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			ui.Text(" → ").Style(style.FontSize(fontSize), style.TextColor(mutedColor), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		}
 		ui.Text(filepath.Base(path)).Style(style.FontSize(fontSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(style.Percent(
 			100)), style.NoShrink(true)).TruncateMiddle()
 
 		if dir := filepath.Dir(path); dir != "." {
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("\u00a0"+filepath.ToSlash(dir)).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			ui.Text("\u00a0"+filepath.ToSlash(dir)).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 		}
 	})
 }
@@ -1562,6 +1578,7 @@ func (a *App) gitChangesViewButton() {
 	// TODO(mygo 1.0): this handler changes a.git.changesFlat, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	glyphButton(icon, label, label, false, false).OnClick(func() {
 		a.git.changesFlat = !a.git.changesFlat
+		bumpGitView(a.git.viewRevision)
 	})
 }
 
@@ -1608,17 +1625,14 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 	tabKey := a.gitChangeTabKey(root, ch, staged)
 	gitInsetRow(treeInset(rowInset, depth), func() {
 		container := ui.Row().Key(fmt.Sprintf("%t:%s", staged, ch.Path)).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(2), style.Radius(4), style.Align(style.Center))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hovered := container.Hovered()
+		hovered := ui.NewSignal(false)
+		container.OnHover(hovered.Set)
 		if selected[changeKey] {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			container.Background(colors().SelectedRow)
+			container.Style(style.Background(func() style.Color { return colors().SelectedRow }))
 		} else if len(selected) == 0 && a.focus.active == tabKey {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			container.Background(colors().SelectedRow)
-		} else if hovered {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			container.Background(colors().Pill)
+			container.Style(style.Background(func() style.Color { return colors().SelectedRow }))
+		} else {
+			container.Style(hoverBackground(pillColor))
 		}
 		container.Children(func() {
 			row := ui.ButtonBase().Label(label+locales.MsgDiff()+ch.Path).Tooltip(ch.Path).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(2, 0), style.Radius(4))
@@ -1634,9 +1648,9 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 					}
 				})
 			})
-			// TODO(mygo 1.0): ClickModifiers is gone: in the element's .OnClick, ui.Current().Modifiers() returns the keys its click was made with
-			mods := row.ClickModifiers()
 			row.OnClick(func() {
+				defer bumpGitView(a.git.viewRevision)
+				mods := ui.Current().Modifiers()
 				if ch.Conflicted() {
 					if workingCopy != nil {
 						workingCopy.selected = nil
@@ -1662,51 +1676,52 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 					}
 				}
 			})
-			if hovered {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') && glyphButton(icons.GitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).Clicked() {
-					a.openGitFileIn(root, ch)
+			ui.Show(hovered, func() {
+				if ch.Work != 'D' && !(ch.Index == 'D' && ch.Work == ' ') {
+					glyphButton(icons.GitOpen, locales.Catalog.Format(i18n.Locale(), "msgOpenFileS", map[string]any{"path": ch.Path}), locales.MsgOpenFileAction(), false, false).OnClick(func() {
+						a.openGitFileIn(root, ch)
+					})
 				}
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if !staged && !ch.Conflicted() && glyphButton(icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).Clicked() {
-					if selected[gitChangeKey(false, ch.Path)] {
-						var targets []git.Change
-						for _, c2 := range changes {
-							if selected[gitChangeKey(false, c2.Path)] {
-								targets = append(targets, c2)
+				if !staged && !ch.Conflicted() {
+					glyphButton(icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": ch.Path}), locales.DiscardChanges(), false, busy).OnClick(func() {
+						if selected[gitChangeKey(false, ch.Path)] {
+							var targets []git.Change
+							for _, c2 := range changes {
+								if selected[gitChangeKey(false, c2.Path)] {
+									targets = append(targets, c2)
+								}
+							}
+							seen := map[string]bool{}
+							var uniq []git.Change
+							for _, t := range targets {
+								if seen[t.Path] {
+									continue
+								}
+								seen[t.Path] = true
+								uniq = append(uniq, t)
+							}
+							if len(uniq) > 1 {
+								if workingCopy != nil {
+									a.discardGitWorkingCopyChanges(root, uniq)
+								} else {
+									a.discardGitChanges(uniq)
+								}
+								return
 							}
 						}
-						seen := map[string]bool{}
-						var uniq []git.Change
-						for _, t := range targets {
-							if seen[t.Path] {
-								continue
-							}
-							seen[t.Path] = true
-							uniq = append(uniq, t)
+						if workingCopy != nil {
+							a.discardGitWorkingCopyChange(root, ch)
+						} else {
+							a.discardGitChange(ch)
 						}
-						if len(uniq) > 1 {
-							if workingCopy != nil {
-								a.discardGitWorkingCopyChanges(root, uniq)
-							} else {
-								a.discardGitChanges(uniq)
-							}
-							return
-						}
-					}
-					if workingCopy != nil {
-						a.discardGitWorkingCopyChange(root, ch)
-					} else {
-						a.discardGitChange(ch)
-					}
+					})
 				}
 				if !ch.Conflicted() {
 					icon := icons.Plus
 					if staged {
 						icon = icons.Minus
 					}
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-					if glyphButton(icon, action+" "+ch.Path, action, false, busy).Clicked() {
+					glyphButton(icon, action+" "+ch.Path, action, false, busy).OnClick(func() {
 						targets := []git.Change{ch}
 						if selected[changeKey] {
 							for _, c2 := range changes {
@@ -1731,9 +1746,9 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 						} else {
 							a.stageGitChanges(staged, targets)
 						}
-					}
+					})
 				}
-			}
+			})
 			status := ch.Work
 			if staged {
 				status = ch.Index
@@ -1741,14 +1756,13 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 			if status == '?' {
 				status = 'U'
 			}
-			if !hovered {
+			ui.Show(func() bool { return !hovered.Get() }, func() {
 				if workingCopy != nil {
 					a.lineCountsIn(ch.Path, staged, workingCopy.counts)
 				} else {
 					a.lineCounts(ch.Path, staged)
 				}
-			}
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor(status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			})
 			ui.Text(string(status)).Style(style.FontSize(11), style.TextColor(a.gitStatusColor(status)), style.Padding(0, 4), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
@@ -1770,11 +1784,9 @@ func (a *App) lineCountsIn(path string, staged bool, counts [2]map[string]git.Fi
 	}
 	ui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 		if f.Added > 0 {
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("+%d", f.Added).Style(style.FontSize(11), style.TextColor(a.gitStatusColor('A')), style.SingleLine(true))
 		}
 		if f.Deleted > 0 {
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("−%d", f.Deleted).Style(style.FontSize(11), style.TextColor(a.gitStatusColor('D')), style.SingleLine(true))
 		}
 	})

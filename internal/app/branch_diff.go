@@ -31,9 +31,8 @@ type branchDiffFile struct {
 	diff      *editor.DiffState
 	patch     editor.FilePatch
 }
-
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type branchDiffView struct {
+	viewRevision      *ui.Signal[uint64]
 	root              string
 	baseRef, baseName string
 	result            *git.BranchDiffResult
@@ -63,6 +62,7 @@ func branchDiffMoreFiles(n int) string {
 
 func (a *App) branchDiffModePicker() {
 	mode := &a.git.branchDiffMode
+	choice := ui.NewSignal(*mode)
 	selected := branchDiffText("gitUncommitted")
 	if *mode == compareBaseMode {
 		selected = branchDiffText("gitCompareAgainstBase")
@@ -71,12 +71,9 @@ func (a *App) branchDiffModePicker() {
 	if *mode == compareBaseMode {
 		iconColor = s.Palette.Accent
 	}
-	selectMode := ui.SelectBase(mode).Key("git-change-mode")
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	selectMode.Trigger.Label(selected).Tooltip(locales.Catalog.Format(i18n.Locale(), "msgCurrentModeSClickToChangeComparisonMode", map[string]any{"mode": selected})).Padding(2, 5).Radius(6).Gap(4).AlignItems(s.Center).KeepFocus()
+	selectMode := ui.SelectBase(choice)
+	selectMode.Trigger.Key("git-change-mode")
+	selectMode.Trigger.Label(selected).Tooltip(locales.Catalog.Format(i18n.Locale(), "msgCurrentModeSClickToChangeComparisonMode", map[string]any{"mode": selected})).Style(s.Padding(2, 5), s.Radius(6), s.Gap(4), s.Align(s.Center)).KeepFocus()
 	selectMode.Trigger.Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			symbolIcon(icons.DiffSplit, 14, iconColor).Style(s.NoShrink(true))
@@ -84,32 +81,28 @@ func (a *App) branchDiffModePicker() {
 		})
 	})
 	selectMode.Popup(func(panel ui.Element) {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		panel.Padding(4).Radius(8).Material(popoverGlass()).Border(1, colors().PopoverEdge)
+		panel.Style(s.Padding(4), s.Radius(8), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge })).Material(popoverGlass())
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, option := range []struct {
 			value branchDiffMode
 			label string
 		}{{uncommittedMode, branchDiffText("gitUncommitted")}, {compareBaseMode, branchDiffText("gitCompareAgainstBase")}} {
-			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			item := selectMode.Item(option.value).Padding(6, 8).Radius(5)
-			if item.Highlighted() {
-				item.Background(colors().Pill)
-			}
+			item := selectMode.Item(option.value).Style(s.Padding(6, 8), s.Radius(5), hoverBackground(pillColor))
 			item.Children(func() { ui.Text(option.label).Style(s.FontSize(12)) })
 		}
 	})
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if selectMode.Trigger.Changed() && *mode == compareBaseMode {
+	selectMode.Trigger.OnChange(func() {
+		*mode = choice.Get()
+		defer bumpGitView(a.git.viewRevision)
+		if *mode != compareBaseMode {
+			return
+		}
 		if a.git.branchPanel == nil {
 			a.openBaseBranchPicker(selectMode.Trigger.Bounds(), nil)
 		} else {
 			a.openBranchDiff(a.focus, a.git.branchPanel.baseRef, a.git.branchPanel.baseName, "")
 		}
-	}
+	})
 }
 
 func (a *App) branchDiffNavigator() {
@@ -129,52 +122,41 @@ func (a *App) branchDiffNavigator() {
 	case v.loading && v.result == nil:
 		ui.Row().Style(s.Height(gitSidebarGroupHeaderHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent), s.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(gitSidebarGroupLabelSize), s.TextColor(colors().Muted))
+			ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(gitSidebarGroupLabelSize), s.TextColor(mutedColor))
 		})
 	case v.err != "":
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(v.err).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Err), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(v.err).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(errColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	case v.result == nil:
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(branchDiffText("gitChooseBaseBranch")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Muted), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(branchDiffText("gitChooseBaseBranch")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	case len(v.files) == 0:
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Muted), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	default:
 		list := func(files []branchDiffFile) {
 			for _, f := range files {
 				row := ui.Row().Key(f.Path).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent), s.Gap(gitSidebarColumnGap), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(f.Path).Tooltip(branchDiffRowTooltip(f.Path, f.OldPath))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if v.selectedPath == f.Path {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(colors().SelectedRow)
-				} else if row.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(colors().Pill)
+					row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+				} else {
+					row.Style(s.Hover(s.Background(pillColor)))
 				}
 				row.OnClick(func() { a.openBranchDiff(a.focus, v.baseRef, v.baseName, f.Path) })
 				row.Children(func() {
 					fileIcon(filepath.Base(f.Path), gitSidebarIconColumn)
 					gitFileNameAndPath(f.Path, f.OldPath, gitSidebarRowLabelSize)
 					if f.Added < 0 {
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(branchDiffText("gitBinary")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
+						ui.Text(branchDiffText("gitBinary")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 					} else {
 						if f.Added > 0 {
-							// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Textf("+%d", f.Added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true), s.NoShrink(true))
 						}
 						if f.Deleted > 0 {
-							// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Textf("−%d", f.Deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true), s.NoShrink(true))
 						}
 					}
 				})
 			}
 		}
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		ui.Column().Key("branch-diff-files").Style(s.Width(s.Fill)).Padding(0, 0, gitSidebarEmptyInset).Children(func() {
+		ui.Column().Key("branch-diff-files").Style(s.Width(s.Fill), s.Padding(0, 0, gitSidebarEmptyInset)).Children(func() {
 			list(v.files)
 		})
 	}
@@ -210,14 +192,13 @@ func (a *App) openBaseBranchPicker(at ui.Rect, target *group) {
 	if a.git.root == "" {
 		return
 	}
-	a.openBranchPicker(at)
-	a.git.picker.compare, a.git.picker.target = true, target
+	a.showBranchPicker(at, true, target)
 }
 
 func (a *App) selectBranchBase(b git.Branch, target *group) {
 	ref, name := branchRef(b), b.Name
 	if a.git.branchPanel == nil || a.git.branchPanel.baseRef != ref {
-		a.git.branchPanel = &branchDiffView{baseRef: ref, baseName: name, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}}
+		a.git.branchPanel = &branchDiffView{scroll: *ui.NewScrollState(), baseRef: ref, baseName: name, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}}
 	}
 	a.git.branchDiffMode = compareBaseMode
 	a.loadBranchDiff(a.git.branchPanel, false)
@@ -232,8 +213,9 @@ func (a *App) openBranchDiff(g *group, baseRef, baseName, path string) {
 		return
 	}
 	a.git.branchDiffMode = compareBaseMode
+	defer bumpGitView(a.git.viewRevision)
 	if a.git.branchPanel == nil || a.git.branchPanel.baseRef != baseRef {
-		a.git.branchPanel = &branchDiffView{baseRef: baseRef, baseName: baseName, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}}
+		a.git.branchPanel = &branchDiffView{scroll: *ui.NewScrollState(), baseRef: baseRef, baseName: baseName, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}}
 		a.loadBranchDiff(a.git.branchPanel, false)
 	}
 	if path != "" {
@@ -241,12 +223,13 @@ func (a *App) openBranchDiff(g *group, baseRef, baseName, path string) {
 	}
 	key := branchDiffTab(baseRef)
 	if v := g.diffs[key]; v != nil && v.branch != nil {
+		defer bumpGitView(v.branch.viewRevision)
 		v.branch.jumpPath = path
 		if path != "" {
 			v.branch.selectedPath = path
 		}
 		if path == "" {
-			v.branch.scroll.Y = 0
+			v.branch.scroll.ScrollTo(0, 0)
 		} else {
 			v.branch.reveal(path)
 		}
@@ -261,11 +244,10 @@ func (a *App) openBranchDiff(g *group, baseRef, baseName, path string) {
 	if path != "" {
 		selectedPath = path
 	}
-	v := &branchDiffView{baseRef: baseRef, baseName: baseName, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}, selectedPath: selectedPath, jumpPath: path}
+	v := &branchDiffView{scroll: *ui.NewScrollState(), baseRef: baseRef, baseName: baseName, shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}, selectedPath: selectedPath, jumpPath: path}
 	if panel.baseRef == baseRef && panel.result != nil && panel.fingerprint == a.git.branchFingerprint {
 		*v = *panel
-		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-		v.scroll, v.jumpPath, v.selectedPath = ui.ScrollState{}, path, selectedPath
+		v.scroll, v.jumpPath, v.selectedPath = *ui.NewScrollState(), path, selectedPath
 		v.collapsed = cloneBoolMap(panel.collapsed)
 		v.viewed = cloneBoolMap(panel.viewed)
 		v.seq = 0
@@ -314,13 +296,11 @@ func (a *App) refreshBranchDiffs() {
 			a.loadBranchDiff(v, false)
 		}
 	}
-	// TODO(mygo 1.0): refresh reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	refresh()
+	refresh(a.git.branchPanel)
 	for _, g := range a.groups() {
 		for _, v := range g.diffs {
 			if v != nil {
-				// TODO(mygo 1.0): refresh reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-				refresh()
+				refresh(v.branch)
 			}
 		}
 	}
@@ -336,6 +316,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	}
 	v.seq++
 	v.loading, v.err = true, ""
+	bumpGitView(v.viewRevision)
 	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.wsCtx
 	go func() {
 		result, err := git.CompareBranch(ctx, root, baseRef)
@@ -354,6 +335,8 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 		return
 	}
 	v.loading = false
+	defer bumpGitView(v.viewRevision)
+	defer bumpGitView(a.git.viewRevision)
 	if err != nil {
 		v.err = gitErrLine(err)
 		v.fingerprint = fingerprint
@@ -399,53 +382,50 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 }
 
 func (a *App) branchDiffContent(g *group, v *branchDiffView) {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(v.viewRevision.Get, func(uint64) { a.branchDiffDocument(g, v) })
+}
+
+func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading && v.result == nil:
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(13), s.TextColor(colors().Muted))
+			ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(13), s.TextColor(mutedColor))
 		})
 	case v.err != "":
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(v.err).Style(s.FontSize(13), s.TextColor(colors().Err), s.Padding(16))
+		ui.Text(v.err).Style(s.FontSize(13), s.TextColor(errColor), s.Padding(16))
 	case v.result == nil:
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(13), s.TextColor(colors().Muted), s.Padding(16))
+		ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(13), s.TextColor(mutedColor), s.Padding(16))
 	case len(v.files) == 0:
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(14), s.TextColor(colors().Muted))
+			ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(14), s.TextColor(mutedColor))
 		})
 	default:
 		ui.ScrollView().Key(v.baseRef).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(branchDiffText("gitCompareAgainstBase")).Children(func() {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			ui.Column().Style(s.Width(s.Fill)).Padding(12, 16, 16).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16)).Children(func() {
 				for i, f := range v.files {
 					if i >= v.shown {
 						rest := len(v.files) - v.shown
 						// TODO(mygo 1.0): this handler changes v.shown, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(branchDiffMoreFiles(rest)).Style(s.FontSize(12)).OnClick(func() {
 							v.shown += branchDiffFilesAtOnce
+							bumpGitView(v.viewRevision)
 						})
 						return
 					}
 					if i > 0 {
-						// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colors().Separator))
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(separatorColor))
 					}
 					a.activityRegion(ui.Column().Key(f.Path), filepath.Join(v.root, f.Path), true).Style(s.Width(s.Fill)).Children(func() {
 						header := ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(f.Path)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if header.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							header.Background(colors().Pill)
-						}
-						header.OnClick(func() { v.collapsed[f.Path] = !v.collapsed[f.Path] })
+						header.Style(s.Hover(s.Background(pillColor)))
+						header.OnClick(func() { v.collapsed[f.Path] = !v.collapsed[f.Path]; bumpGitView(v.viewRevision) })
 						if v.jumpPath == f.Path {
-							// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-							header.ScrollIntoView()
+							header.ScrollIntoView(ui.ScrollIntoViewOptions{})
 							v.jumpPath = ""
 						}
 						header.Children(func() {
@@ -453,8 +433,7 @@ func (a *App) branchDiffContent(g *group, v *branchDiffView) {
 							if v.collapsed[f.Path] {
 								turn = 0
 							}
-							// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-							symbolIcon(icons.Chevron, 9, colors().Muted).Rotate(turn)
+							symbolIcon(icons.Chevron, 9, colors().Muted).Style(s.Rotate(turn))
 							fileIcon(filepath.Base(f.Path), 14)
 							name := filepath.ToSlash(f.Path)
 							if f.OldPath != "" {
@@ -462,32 +441,25 @@ func (a *App) branchDiffContent(g *group, v *branchDiffView) {
 							}
 							nameText := ui.Text(name).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 							if v.viewed[f.Path] {
-								// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-								nameText.TextColor(colors().Muted)
+								nameText.Style(s.TextColor(mutedColor))
 							}
 							ui.Box().Style(s.Grow(1))
 							if f.untracked {
-								// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(branchDiffText("gitUntracked")).Style(s.FontSize(10), s.TextColor(colors().Muted))
+								ui.Text(branchDiffText("gitUntracked")).Style(s.FontSize(10), s.TextColor(mutedColor))
 							}
 							if f.Added < 0 {
-								// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(branchDiffText("gitBinary")).Style(s.FontSize(11), s.TextColor(colors().Muted))
+								ui.Text(branchDiffText("gitBinary")).Style(s.FontSize(11), s.TextColor(mutedColor))
 							} else {
 								added, deleted := a.diffStats(f.diff, f.Added, f.Deleted)
-								// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')))
-								// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')))
 							}
-							viewed := v.viewed[f.Path]
-							// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep viewed in a *ui.Signal and pass it
-							cb := ui.Checkbox(&viewed, branchDiffText("gitViewed")).Key("viewed:"+f.Path).Style(s.FontSize(11), s.NoShrink(true))
-							// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-							if cb.Changed() {
-								v.viewed[f.Path] = viewed
-								v.collapsed[f.Path] = viewed
-							}
+							viewed := ui.NewSignal(v.viewed[f.Path])
+							ui.Checkbox(viewed, branchDiffText("gitViewed")).Key("viewed:"+f.Path).Style(s.FontSize(11), s.NoShrink(true)).OnChange(func() {
+								v.viewed[f.Path] = viewed.Get()
+								v.collapsed[f.Path] = viewed.Get()
+								bumpGitView(v.viewRevision)
+							})
 						})
 						if v.collapsed[f.Path] {
 							return
@@ -496,13 +468,11 @@ func (a *App) branchDiffContent(g *group, v *branchDiffView) {
 						case f.diff != nil && a.diffChangesHidden(f.diff):
 							a.hiddenWhitespaceDiff()
 						case f.diff != nil:
-							editor.DiffView(f.diff).FillWidth()
+							editor.DiffView(f.diff).Style(s.Width(s.Fill))
 						case f.binary:
-							// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(8, 10))
+							ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(8, 10))
 						default:
-							// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(branchDiffText("gitNoTextDiff")).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(8, 10))
+							ui.Text(branchDiffText("gitNoTextDiff")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(8, 10))
 						}
 					})
 				}
@@ -516,21 +486,13 @@ func (a *App) branchDiffStatusBar(g *group, v *branchDiffView) {
 	baseTint, treeTint := laneColor(1), laneColor(3)
 	baseBackground := palette.WarnBg
 	treeBackground := palette.Editor.Mix(treeTint, 0.14)
-	// TODO(mygo 1.0): .BorderColor(palette.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(palette.Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		base := ui.ButtonBase().Label(branchDiffText("gitChangeBase")).Tooltip(branchDiffText("gitChangeBase")).
 			Style(s.Height(20), s.Padding(0, 7), s.Radius(10)).KeepFocus()
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		base.Background(baseBackground)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if base.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			base.Background(baseBackground.Mix(palette.Text, 0.06))
-		}
+		base.Style(s.Background(baseBackground))
+		base.Style(s.Hover(s.Background(baseBackground.Mix(palette.Text, 0.06))))
 		base.Children(func() {
 			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(palette.Text.Mix(baseTint, 0.22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(branchDiffText("gitBase")+" "+v.baseName).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(baseTint, 0.22)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				symbolIcon(icons.Chevron, 9, palette.Muted)
 			})
@@ -538,22 +500,16 @@ func (a *App) branchDiffStatusBar(g *group, v *branchDiffView) {
 		base.OnClick(func() {
 			a.openBaseBranchPicker(base.Bounds(), g)
 		})
-		// TODO(mygo 1.0): .TextColor(palette.Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
-		// TODO(mygo 1.0): .Background(treeBackground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(10), s.Align(s.Center), s.Background(treeBackground)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(palette.Text.Mix(treeTint, 0.22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(branchDiffText("gitWorkingTree")).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(treeTint, 0.22)), s.SingleLine(true))
 		})
 		ui.Box().Style(s.Grow(1))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.result != nil {
 			added, deleted := a.branchDiffTotals(v.files)
-			// TODO(mygo 1.0): .TextColor(palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("%d", len(v.files)).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
 		}
 		refresh := glyphButton(icons.Refresh, branchDiffText("gitRefreshComparison"), branchDiffText("gitRefreshComparison"), false, v.loading)

@@ -207,8 +207,7 @@ func (a *App) diffChangesHidden(d *editor.DiffState) bool {
 
 func (a *App) hiddenWhitespaceDiff() {
 	ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).Style(style.FontSize(12), style.TextColor(colors().Muted))
+		ui.Text(diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).Style(style.FontSize(12), style.TextColor(mutedColor))
 	})
 }
 
@@ -227,7 +226,7 @@ func (a *App) gitPeekDiff(peek *gitPeek, st *editor.State) (*editor.DiffState, b
 	if !a.cfg.HideWhitespaceChanges {
 		if peek.filtered != nil {
 			peek.filtered = nil
-			peek.scroll.Y = diffHunkOffset(st, peek.diff, gitHunkAtLine(peek.diff, peek.line))
+			peek.scroll.ScrollTo(0, diffHunkOffset(st, peek.diff, gitHunkAtLine(peek.diff, peek.line)))
 		}
 		return peek.diff, true
 	}
@@ -243,7 +242,7 @@ func (a *App) gitPeekDiff(peek *gitPeek, st *editor.State) (*editor.DiffState, b
 			for j, h := range d.Hunks() {
 				if h.NewStart < max(raw.NewEnd, raw.NewStart+1) && raw.NewStart < max(h.NewEnd, h.NewStart+1) {
 					d.GoToHunk(j)
-					peek.scroll.Y = diffHunkOffset(st, d, j)
+					peek.scroll.ScrollTo(0, diffHunkOffset(st, d, j))
 					peek.filteredHunk = j
 					break
 				}

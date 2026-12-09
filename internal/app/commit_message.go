@@ -32,19 +32,16 @@ func (a *App) commitDetailsBlock(v *commitView, openInTab bool) {
 // the message and meta, then the files, or what is loading or failed.
 func (a *App) commitDetailContent(g *group, v *commitView, openInTab bool) {
 	a.commitDetailsBlock(v, openInTab)
-	// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(colors().Separator))
+	ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(separatorColor))
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading:
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgReadingTheCommit()).Style(s.FontSize(12), s.TextColor(colors().Muted))
+			ui.Text(locales.MsgReadingTheCommit()).Style(s.FontSize(12), s.TextColor(mutedColor))
 		})
 	case v.err != "":
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(v.err).Style(s.FontSize(12), s.TextColor(colors().Err))
+		ui.Text(v.err).Style(s.FontSize(12), s.TextColor(errColor))
 	default:
 		if !v.filesLoaded {
 			if !v.filesLoading {
@@ -52,8 +49,7 @@ func (a *App) commitDetailContent(g *group, v *commitView, openInTab bool) {
 			}
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgReadingTheCommit()).Style(s.FontSize(12), s.TextColor(colors().Muted))
+				ui.Text(locales.MsgReadingTheCommit()).Style(s.FontSize(12), s.TextColor(mutedColor))
 			})
 			return
 		}
@@ -107,11 +103,9 @@ func (a *App) commitMeta(v *commitView) {
 	c := ui.Current()
 	cm, d := v.commit, v.details
 	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(cm.Short).Style(s.FontSize(12), s.TextColor(colors().Muted)).Selectable().Tooltip(cm.Hash)
+		ui.Text(cm.Short).Style(s.FontSize(12), s.TextColor(mutedColor)).Selectable().Tooltip(cm.Hash)
 		glyphButton(icons.Copy, locales.MsgCopyCommitHash(), locales.MsgCopyCommitHash(), false, false).OnClick(func() {
-			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			c.Services().WriteClipboard(cm.Hash)
+			c.Clipboard().SetText(cm.Hash)
 			a.flash(locales.MsgCopied() + cm.Short + ".")
 		})
 		a.commitSignatureBadge(d.Signature)
@@ -133,8 +127,7 @@ func (a *App) commitHostButton(cm git.Commit) {
 	}
 	label := locales.Catalog.Format(i18n.Locale(), "editorContextOpenOnHost", map[string]any{"host": hostName(a.git.web)})
 	glyphButton(icons.Link, label, label, false, false).OnClick(func() {
-		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		c.Services().OpenURL(link)
+		c.OpenURL(link)
 	})
 }
 
@@ -188,24 +181,16 @@ func commitSubject(subject string, style commitSubjectStyle) ui.Element {
 	text := ui.Text(subject)
 	switch style {
 	case commitSubjectRow:
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-		text.FontSize(12).FontWeight(600)
+		text.Style(s.FontSize(12), s.FontWeight(600))
 	case commitSubjectPreview:
-		// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-		text.FontSize(13)
+		text.Style(s.FontSize(13))
 	case commitSubjectCaption:
-		// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-		text.FontSize(11)
+		text.Style(s.FontSize(11))
 	}
 	if style == commitSubjectPreview {
 		return text
 	}
-	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Ellipsis is an attribute now: put s.Ellipsis(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .SingleLine is an attribute now: put s.SingleLine(true) in the element's Style, given a signal or a function of the state
-	return text.SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+	return text.Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }
 
 // commitSignatureBadge is the key a commit was signed with; an
@@ -215,11 +200,9 @@ func (a *App) commitSignatureBadge(sig git.CommitSignature) {
 		return
 	}
 	label := locales.MsgCommitSignatureKeyID(sig.Key)
-	// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	badge := ui.Row().Style(s.Height(18), s.Padding(0, 6), s.Radius(4), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Background(colors().Pill)).Label(label)
+	badge := ui.Row().Style(s.Height(18), s.Padding(0, 6), s.Radius(4), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Background(pillColor)).Label(label)
 	badge.Children(func() {
 		symbolIcon(icons.Key, 11, colors().Muted)
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 	})
 }

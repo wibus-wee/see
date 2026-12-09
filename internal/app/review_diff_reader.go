@@ -72,17 +72,14 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	for _, f := range files[start:end] {
 		lang := editor.LanguageFor(f.path)
 		folded := "\x00fold:" + f.path
-		// TODO(mygo 1.0): .Border(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.activityRegion(ui.Column().Key(f.path), a.reviewActivityPath(v, f.path), true).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(colors().Hairline)).Children(func() {
-			// TODO(mygo 1.0): .Background(colors().Toolbar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Background(colors().Toolbar), style.Align(style.Center), style.Padding(9, 12), style.Gap(8)).Children(func() {
+		a.activityRegion(ui.Column().Key(f.path), a.reviewActivityPath(v, f.path), true).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(hairlineColor)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Background(toolbarColor), style.Align(style.Center), style.Padding(9, 12), style.Gap(8)).Children(func() {
 				turn := float32(90)
 				if v.expanded[folded] {
 					turn = 0
 				}
 				ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					symbolIcon(icons.Chevron, 10, colors().Muted).Rotate(turn)
+					symbolIcon(icons.Chevron, 10, colors().Muted).Style(style.Rotate(turn))
 				}).Label(prText("prDiffFold")).OnClick(func() {
 					if v.expanded == nil {
 						v.expanded = map[string]bool{}
@@ -93,19 +90,16 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 				if f.OldName != "" && f.NewName != "" && f.OldName != f.NewName {
 					name = f.OldName + " → " + f.NewName
 				}
-				// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				title := ui.Text(name).Style(style.Font(font), style.FontSize(14), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0)).Tooltip(name)
 				ui.Textf("+%d  −%d", f.adds, f.dels).Style(style.Font("monospace"), style.FontSize(11))
 				if v.jump == f.path {
-					// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-					title.ScrollIntoView()
+					title.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					v.jump = ""
 				}
 				key := v.viewKey(f.path)
-				viewed := v.state.Viewed[key] == f.fingerprint
-				// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep viewed in a *ui.Signal and pass it
-				ui.Checkbox(&viewed, prText("prDiffViewed")).OnClick(func() {
-					if viewed {
+				viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+				ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
+					if viewed.Get() {
 						if v.state.Viewed == nil {
 							v.state.Viewed = map[string]string{}
 						}
@@ -132,10 +126,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 				if shown >= limit {
 					break
 				}
-				// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Style(style.Font(font), style.FontSize(12), style.Width(style.Fill), style.Padding(7, 12), style.Background(colors().Card), style.TextColor(colors().Muted))
+				ui.Text(fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Style(style.Font(font), style.FontSize(12), style.Width(style.Fill), style.Padding(7, 12), style.Background(func() style.Color { return colors().Card }), style.TextColor(mutedColor))
 				old, newLine := h.OldStart, h.NewStart
 				for _, s := range h.Lines {
 					if s == "" || s[0] == '\\' {
@@ -159,15 +150,12 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 					row := ui.Row().Style(style.Width(style.Fill), style.Height(22), style.Align(style.Center), style.Padding(0, 6)).Tooltip(s)
 					switch s[0] {
 					case '-':
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						row.Background(colors().Err.Alpha(.10))
+						row.Style(style.Background(colors().Err.Alpha(.10)))
 					case '+':
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						row.Background(style.RGB(47, 150, 82).Alpha(.12))
+						row.Style(style.Background(style.RGB(47, 150, 82).Alpha(.12)))
 					}
 					if v.anchor == k {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						row.Background(colors().SelectedRow)
+						row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
 					}
 					row.OnClick(func() {
 						if v.anchor != k && v.note != "" {
@@ -177,18 +165,12 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 						v.selected = f.path
 						v.anchor = k
 					}).Children(func() {
-						// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Textf("%5d", k.Line).Style(style.Font(font), style.Width(44), style.NoShrink(true), style.FontSize(12), style.TextColor(colors().Muted))
-						// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(string(s[0])).Style(style.Width(18), style.NoShrink(true), style.Font(font), style.FontSize(13), style.TextColor(colors().Muted))
+						ui.Textf("%5d", k.Line).Style(style.Font(font), style.Width(44), style.NoShrink(true), style.FontSize(12), style.TextColor(mutedColor))
+						ui.Text(string(s[0])).Style(style.Width(18), style.NoShrink(true), style.Font(font), style.FontSize(13), style.TextColor(mutedColor))
 						source := strings.ReplaceAll(s[1:], "\t", "    ")
 						if len(source) > 4096 {
-							// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(source).Style(style.Font(font), style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1))
 						} else {
-							// TODO(mygo 1.0): .Font(font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Spans(stickySpans(source, lang, edTheme)).Style(style.Font(font), style.FontSize(13), style.Grow(1), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					})
@@ -218,8 +200,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, t := range v.review.Threads {
 		if !matched[t.ID] {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(colors().Muted))
+			ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
 			a.prDiffThread(v, t)
 		}
 	}
@@ -235,8 +216,6 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 		label += " · " + prText("prDiffResolved")
 	}
 	ui.Column().Key(t.ID).Style(style.Width(style.Fill), style.Padding(6, 16, 6, 34)).Children(func() {
-		// TODO(mygo 1.0): .Border(p.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(p.Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(760), style.Radius(6), style.BorderWidth(1), style.BorderColor(p.Separator), style.Background(p.Editor)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
 				h := ui.ButtonBase().Key("discussion").Style(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Height(31), style.Gap(7), style.Padding(0, 4), style.Align(style.Center), style.Justify(style.Start)).Label(label).Tooltip(label)
@@ -245,15 +224,13 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 					if open {
 						turn = 90
 					}
-					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					symbolIcon(icons.Chevron, 9, p.Muted).Rotate(turn)
+					symbolIcon(icons.Chevron, 9, p.Muted).Style(style.Rotate(turn))
 					if len(t.Comments) > 0 {
 						m := t.Comments[0]
 						a.personAvatar(m.Author.Login, "", 16)
 						ui.Text(m.Author.Login).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
 						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if !open {
-							// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(strings.Join(strings.Fields(m.Body), " ")).Style(style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 						}
 					} else {
@@ -268,13 +245,11 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !open && len(t.Comments) > 1 {
 						ui.Box().Style(style.Grow(1))
-						// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf("%s · %d", prText("prDiffReplies"), len(t.Comments)-1).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					}
 				})
 				if v.jumpThread == t.ID {
-					// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-					h.ScrollIntoView()
+					h.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					v.jumpThread = ""
 				}
 				h.OnClick(func() { v.expanded[t.ID] = !open; v.confirmThread = "" })
@@ -287,7 +262,6 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 			}
 			if t.IsOutdated && len(t.Comments) > 0 {
 				lines := strings.Split(t.Comments[0].OriginalDiffHunk, "\n")
-				// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(strings.Join(lines[max(0, len(lines)-8):], "\n")).Style(style.Font("monospace"), style.FontSize(12), style.Padding(6, 14), style.Background(p.Card))
 			}
 			for i, m := range t.Comments {
@@ -314,17 +288,12 @@ func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
 		return
 	}
 	btn := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Height(24), style.Gap(4), style.Align(style.Center), style.Padding(0, 6), style.Radius(4)).Label(act)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if btn.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(colors().Pill)
-	}
+	btn.Style(style.Hover(style.Background(pillColor)))
 	btn.Children(func() {
 		if !t.IsResolved {
 			symbolIcon(icons.Check, 11, colors().Muted)
 		}
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(act).Style(style.FontSize(11), style.TextColor(colors().Muted))
+		ui.Text(act).Style(style.FontSize(11), style.TextColor(mutedColor))
 	})
 	btn.OnClick(func() { v.confirmThread = t.ID })
 }

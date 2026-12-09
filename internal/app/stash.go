@@ -14,6 +14,7 @@ import (
 // beginStash shows the field that names a stash under the commit field,
 // as Xcode's Stash Changes sheet, in the navigator.
 func (a *App) beginStash() {
+	defer bumpGitView(a.git.viewRevision)
 	if a.git.root == "" || len(a.git.changes) == 0 {
 		return
 	}
@@ -24,6 +25,7 @@ func (a *App) beginStash() {
 }
 
 func (a *App) endStash() {
+	defer bumpGitView(a.git.viewRevision)
 	a.git.stashing, a.git.stashMessage = false, ""
 }
 
@@ -42,19 +44,13 @@ func (a *App) stashBar(level int) {
 		})
 	}
 	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Padding(gitSidebarEmptyInset, sidebarInset, gitSidebarEmptyInset, gitFoldInset(level))).Children(func() {
-		// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Height(gitSidebarComposerHeight), style.Radius(4), style.Background(colors().Pill), style.Padding(0, 3, 0, gitSidebarTextOffset), style.Gap(2), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.git.stashMessage in a *ui.Signal and pass it
-			in := ui.TextInput(&a.git.stashMessage).Placeholder(locales.MsgStashMessageOptional()).Key("git-stash-message").Label(locales.MsgStashMessage()).
+		ui.Row().Style(style.Width(style.Fill), style.Height(gitSidebarComposerHeight), style.Radius(4), style.Background(pillColor), style.Padding(0, 3, 0, gitSidebarTextOffset), style.Gap(2), style.Align(style.Center)).Children(func() {
+			message := ui.NewSignal(a.git.stashMessage)
+			in := ui.TextInput(message).OnChange(func() { a.git.stashMessage = message.Get() }).Placeholder(locales.MsgStashMessageOptional())
+			in.Key("git-stash-message").Label(locales.MsgStashMessage()).
 				Style(style.FontSize(gitSidebarRowLabelSize), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).AutoFocus()
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-			switch {
-			case in.Submitted():
-				stash()
-			case in.Shortcut(0, ui.KeyEscape):
-				a.endStash()
-			}
+			in.OnSubmit(stash)
+			in.OnShortcut(0, ui.KeyEscape, a.endStash)
 			glyphButton(icons.Close, locales.MsgCancelStash(), locales.Cancel(), false, false).OnClick(func() {
 				a.endStash()
 			})
@@ -62,8 +58,7 @@ func (a *App) stashBar(level int) {
 			b := ui.ButtonBase().Label(locales.MsgStash()).Tooltip(tip).Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center)).Disabled(!can).KeepFocus()
 			color := colors().Dim
 			if can {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(style.Palette.Accent)
+				b.Style(style.Background(style.Palette.Accent))
 				color = style.RGB(0xff, 0xff, 0xff)
 			}
 			b.Children(func() { symbolIcon(icons.Stash, 12, color) })
@@ -92,14 +87,12 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 	c := ui.Current()
 	gitInsetRow(gitFoldRowInset(level), func() {
 		row := ui.Row().Key("stash:"+s.EntryKey()).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Radius(4), style.Align(style.Center))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hovered := row.Hovered()
+		hovered := ui.NewSignal(false)
+		row.OnHover(hovered.Set)
 		if a.focus.active == commitTab(s.Hash) {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().SelectedRow)
-		} else if hovered {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
+			row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
+		} else {
+			row.Style(hoverBackground(pillColor))
 		}
 		row.ContextMenu(func(m *ui.Menu) {
 			m.Item(locales.MsgShowStashedChanges()).OnClick(func() {
@@ -114,8 +107,7 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 			})
 			m.Separator()
 			m.Item(locales.MsgCopyStashMessage()).OnClick(func() {
-				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				c.Services().WriteClipboard(s.Message)
+				c.Clipboard().SetText(s.Message)
 			})
 			m.Separator()
 			m.Item(locales.MsgDropStash()).Disabled(a.git.busy).OnClick(func() {
@@ -139,7 +131,7 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 			b.OnClick(func() { a.openStash(s) })
 			ui.Box().Style(style.Width(gitSidebarStashActionWidth), style.Height(gitSidebarRowHeight), style.NoShrink(true)).Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if hovered {
+				ui.Show(hovered, func() {
 					ui.Row().Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(2), style.Align(style.Center)).Children(func() {
 						glyphButton(icons.Stash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).OnClick(func() {
 							a.applyStash(s, false)
@@ -148,7 +140,7 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 							a.dropStash(s)
 						})
 					})
-				}
+				})
 			})
 		})
 	})

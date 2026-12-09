@@ -22,14 +22,15 @@ const branchPreviewDebounce = 140 * time.Millisecond
 // The branch picker, as Xcode's: the branch under the project's name in
 // the toolbar opens a list of the branches to switch to, local ones then
 // remote ones, with a field that filters them and makes a new one.
-
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type branchPicker struct {
+	visible      *ui.Signal[bool]
+	viewRevision *ui.Signal[uint64]
 	open         bool
 	query        string
 	appliedQuery string
 	sel          int
-	list         ui.ListState
+	list         *ui.ListElement[branchItem, string]
+	selection    *ui.Signal[int]
 	branches     []git.Branch
 	loading      bool
 	err          string
@@ -75,17 +76,22 @@ type branchItem struct {
 func (it branchItem) choosable() bool { return it.heading == "" }
 
 // openBranchPicker shows the branches, read again each time it opens.
-func (a *App) openBranchPicker(at ui.Rect) {
+func (a *App) openBranchPicker(at ui.Rect) { a.showBranchPicker(at, false, nil) }
+
+func (a *App) showBranchPicker(at ui.Rect, compare bool, target *group) {
 	if a.git.root == "" {
 		a.fail(locales.MsgThisFolderIsNotInAGitRepository())
 		return
 	}
 	p := &a.git.picker
+	if p.visible == nil {
+		p.visible = ui.NewSignal(false)
+	}
+	defer p.visible.Set(true)
 	a.clearBranchPreview()
 	a.clearBranchHover()
 	p.open, p.query, p.appliedQuery, p.sel, p.err, p.loading, p.at = true, "", "", 0, "", true, at
-	p.compare, p.target = false, nil
-	p.list.Selected = &p.sel
+	p.compare, p.target = compare, target
 	p.seq++
 	seq, gen, scopeSeq, ctx, root := p.seq, a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
 	go func() {
@@ -95,6 +101,7 @@ func (a *App) openBranchPicker(at ui.Rect) {
 				return
 			}
 			p.loading, p.branches = false, bs
+			defer bumpGitView(p.viewRevision)
 			if err != nil {
 				p.err = err.Error()
 			}
@@ -110,6 +117,9 @@ func (a *App) openBranchPicker(at ui.Rect) {
 func (a *App) closeBranchPicker() {
 	p := &a.git.picker
 	p.open = false
+	if p.visible != nil {
+		p.visible.Set(false)
+	}
 	p.seq++
 	a.clearBranchPreview()
 	a.clearBranchHover()
@@ -154,6 +164,7 @@ func (a *App) previewBranchItem(it branchItem) {
 	a.clearBranchPreview()
 	p.previewTarget, p.previewBranch = key, b
 	p.previewLoading = true
+	bumpGitView(p.viewRevision)
 	openFiles := a.branchPreviewOpenFiles()
 	p.previewOpenCount = len(openFiles)
 	branches := slices.Clone(p.branches)
@@ -187,6 +198,7 @@ func (a *App) finishBranchPreview(key string, gen int, seq uint64, ctx context.C
 		p.previewTimer = nil
 	}
 	p.previewCancel, p.previewLoading = nil, false
+	defer bumpGitView(p.viewRevision)
 	if err != nil {
 		p.previewErr = err.Error()
 	} else {
@@ -324,7 +336,12 @@ func (a *App) moveBranchSel(items []branchItem, dir int) {
 	for i := p.sel + dir; i >= 0 && i < len(items); i += dir {
 		if items[i].choosable() {
 			p.sel = i
-			p.list.ScrollTo(i, style.Center)
+			if p.selection != nil {
+				p.selection.Set(i)
+			}
+			if p.list != nil {
+				p.list.ScrollTo(i, style.Center)
+			}
 			a.previewBranchItem(items[i])
 			return
 		}
@@ -415,31 +432,26 @@ func (a *App) branchButton() {
 		return
 	}
 	a.git.picker.anchor = a.branchHandle.Bounds()
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	b := ui.ButtonBase().Label(locales.MsgSwitchBranch()).Tooltip(locales.MsgSwitchBranch2()+a.git.branch).
 		Style(style.Padding(0, 4, 0, 2), style.Radius(5), style.Shrink(1)).KeepFocus().Ref(&a.branchHandle)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if b.Hovered() || b.Pressed() || a.git.picker.open {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
+	b.Style(pressBackground(pillColor))
+	if a.git.picker.open {
+		b.Style(style.Background(pillColor))
 	}
 	b.OnClick(func() {
 		if a.git.picker.open {
 			a.closeBranchPicker()
 			return
 		}
-		a.openBranchPicker(a.git.picker.anchor)
+		a.openBranchPicker(b.Bounds())
 	})
 	b.Children(func() {
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			symbolIcon(icons.Git, 11, colors().Muted).Style(style.NoShrink(true))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.git.branch).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(a.git.branch).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s := aheadBehind(a.git.ahead, a.git.behind); s != "" {
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(s).Style(style.FontSize(10), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
+				ui.Text(s).Style(style.FontSize(10), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
 			}
 			symbolIcon(icons.Chevron, 8, colors().Dim).Style(style.NoShrink(true))
 		})
@@ -448,15 +460,29 @@ func (a *App) branchButton() {
 
 // branchPickerPanel is the picker's popover, under its button.
 func (a *App) branchPickerPanel() {
+	ui.Show(func() bool {
+		p := &a.git.picker
+		if p.visible == nil {
+			p.visible = ui.NewSignal(p.open)
+		}
+		return p.visible.Get()
+	}, a.branchPickerOverlay)
+}
+
+func (a *App) branchPickerOverlay() {
 	c := ui.Current()
 	p := &a.git.picker
+	if p.viewRevision == nil {
+		p.viewRevision = ui.NewSignal(uint64(0))
+	}
 	items := a.branchItems()
 	p.sel = min(max(p.sel, 0), max(len(items)-1, 0))
+	query := ui.NewSignal(p.query)
 	ui.Overlay(func() {
 		backdrop := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 		backdrop.OnClick(a.closeBranchPicker)
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		w, h := c.Size()
+		size := c.Size().Get()
+		w, h := size.Width, size.Height
 		var bounds ui.Rect
 		opensAbove := false
 		if p.compare {
@@ -476,27 +502,17 @@ func (a *App) branchPickerPanel() {
 		if c.Theme().Dark {
 			near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.44)
 		}
-		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		panel := ui.Column().Style(style.Position(style.Absolute), style.Left(left), style.Width(width), style.MaxHeight(height))
 		if opensAbove {
-			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-			panel.Bottom(bottom)
+			panel.Style(style.Bottom(bottom))
 		} else {
-			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-			panel.Top(top)
+			panel.Style(style.Top(top))
 		}
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		panel.Radius(12).Padding(6).Gap(4).Material(popoverGlass()).Border(1, colors().PopoverEdge)
+		panel.Style(style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(func() style.Color { return colors().PopoverEdge })).Material(popoverGlass())
 		if !p.compare {
 			panel.Role(ui.RoleGroup).Label(locales.MsgBranches())
 		}
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		panel.Shadow(0, 1, 3, 0, near).Shadow(0, 12, 32, 0, far)
+		panel.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: near}, style.BoxShadow{Y: 12, Blur: 32, Color: far}))
 		panel.OnClick(func() {})
 		panel.Children(func() {
 			ui.Row().Style(style.Padding(4, 6), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -505,16 +521,12 @@ func (a *App) branchPickerPanel() {
 				if p.compare {
 					placeholder, label = branchDiffText("gitSearchBaseBranch"), branchDiffText("gitChooseBaseBranch")
 				}
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.query in a *ui.Signal and pass it
-				in := ui.TextInput(&p.query).Placeholder(placeholder).Label(label).
-					Style(style.FontSize(13), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0)).AutoFocus()
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-				switch {
-				case in.Changed():
+				in := ui.TextInput(query).Placeholder(placeholder)
+				in.Label(label).Style(style.FontSize(13), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0)).AutoFocus()
+				in.OnChange(func() {
+					p.query = query.Get()
 					if p.query == p.appliedQuery {
-						break
+						return
 					}
 					p.appliedQuery = p.query
 					filtered := a.branchItems()
@@ -522,35 +534,35 @@ func (a *App) branchPickerPanel() {
 					if p.sel < len(filtered) {
 						a.previewBranchItem(filtered[p.sel])
 					}
-				case in.Submitted():
+				})
+				in.OnSubmit(func() {
+					items := a.branchItems()
 					if p.sel < len(items) {
 						a.chooseBranch(items[p.sel])
 					}
-				case in.Shortcut(0, ui.KeyEscape):
-					a.closeBranchPicker()
-				case in.Shortcut(0, ui.KeyDown):
-					a.moveBranchSel(items, 1)
-				case in.Shortcut(0, ui.KeyUp):
-					a.moveBranchSel(items, -1)
+				})
+				in.OnShortcut(0, ui.KeyEscape, a.closeBranchPicker)
+				in.OnShortcut(0, ui.KeyDown, func() { a.moveBranchSel(a.branchItems(), 1) })
+				in.OnShortcut(0, ui.KeyUp, func() { a.moveBranchSel(a.branchItems(), -1) })
+			})
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(separatorColor))
+			ui.Dynamic(func() {
+				p.viewRevision.Get()
+				query.Get()
+				unsaved := a.branchPreviewUnsavedFiles()
+				showNotice := !p.compare && (p.previewErr != "" || len(unsaved) > 0)
+				noticeReserve := float32(0)
+				if showNotice {
+					noticeReserve = 92
+				}
+				listMax := min(float32(360), max(80, height-54-noticeReserve))
+				a.branchPickerList(a.branchItems(), listMax).Style(style.MaxHeight(listMax), style.Width(style.Fill))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if showNotice {
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(separatorColor))
+					a.branchPickerNotice(unsaved)
 				}
 			})
-			// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(colors().Separator))
-			unsaved := a.branchPreviewUnsavedFiles()
-			showNotice := !p.compare && (p.previewErr != "" || len(unsaved) > 0)
-			noticeReserve := float32(0)
-			if showNotice {
-				noticeReserve = 92
-			}
-			listMax := min(float32(360), max(80, height-54-noticeReserve))
-			// TODO(mygo 1.0): .MaxHeight(listMax) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			a.branchPickerList(items, listMax).Style(style.MaxHeight(listMax), style.Width(style.Fill))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if showNotice {
-				// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(colors().Separator))
-				a.branchPickerNotice(unsaved)
-			}
 		})
 	})
 }
@@ -562,25 +574,26 @@ func (a *App) branchPickerList(items []branchItem, maxHeight float32) ui.Element
 	case p.loading:
 		return ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgReadingBranches()).Style(style.FontSize(12), style.TextColor(colors().Muted))
+			ui.Text(locales.MsgReadingBranches()).Style(style.FontSize(12), style.TextColor(mutedColor))
 		})
 	case p.err != "":
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		return ui.Text(p.err).Style(style.FontSize(12), style.TextColor(colors().Err), style.Padding(8))
+		return ui.Text(p.err).Style(style.FontSize(12), style.TextColor(errColor), style.Padding(8))
 	case len(items) == 0:
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		return ui.Text(locales.MsgNoBranches()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(8))
+		return ui.Text(locales.MsgNoBranches()).Style(style.FontSize(12), style.TextColor(mutedColor), style.Padding(8))
 	default:
-		hoveredBranch := false
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-		// TODO(mygo 1.0): .MinHeight(branchPickerListMinHeight(items, maxHeight)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		list := ui.List(&p.list, len(items), func(i int) { a.branchRow(items, i, &hoveredBranch) }).
-			Style(style.MaxHeight(maxHeight), style.MinHeight(branchPickerListMinHeight(items, maxHeight))).Label(locales.MsgBranches())
-		if !p.compare && !hoveredBranch {
-			a.clearBranchHover()
-		}
-		return list
+		p.selection = ui.NewSignal(p.sel)
+		p.list = ui.List(items, func(it branchItem) string {
+			switch {
+			case it.branch != nil:
+				return "branch:" + branchPreviewKey(*it.branch)
+			case it.create != "":
+				return "create:" + it.create
+			default:
+				return "heading:" + it.heading
+			}
+		}, func(it branchItem, row ui.ListRow) { a.branchRow(it, row.Index()) }).EstimatedRowHeight(42).Style(style.MaxHeight(maxHeight), style.MinHeight(branchPickerListMinHeight(items, maxHeight)))
+		p.list.Label(locales.MsgBranches())
+		return p.list.Element
 	}
 }
 
@@ -619,10 +632,8 @@ func (a *App) branchPickerNotice(unsaved []branchPreviewFile) {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 8), style.Gap(4)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.previewErr != "" {
-				// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(branchPreviewText("gitBranchPreviewError")).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(colors().Err))
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(p.previewErr).Style(style.FontSize(11), style.TextColor(colors().Muted))
+				ui.Text(branchPreviewText("gitBranchPreviewError")).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(errColor))
+				ui.Text(p.previewErr).Style(style.FontSize(11), style.TextColor(mutedColor))
 				return
 			}
 			for i, file := range unsaved {
@@ -631,7 +642,6 @@ func (a *App) branchPickerNotice(unsaved []branchPreviewFile) {
 					path = file.OldPath + " → " + file.Path
 				}
 				ui.Row().Key(fmt.Sprintf("branch-preview-unsaved-%d", i)).Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.gitStatusColor(file.Status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(string(file.Status)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(a.gitStatusColor(file.Status)), style.NoShrink(true))
 					ui.Text(path).Style(style.FontSize(11), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1), style.Shrink(1)).TruncateMiddle()
 					ui.Text(branchPreviewText("gitBranchPreviewUnsaved")).Style(style.FontSize(10), style.TextColor(style.Palette.Warning), style.SingleLine(true), style.NoShrink(true))
@@ -683,47 +693,43 @@ func compareBranchPickerBounds(at ui.Rect, width, height float32) ui.Rect {
 	return ui.Rect{X: left, Y: top, W: panelWidth, H: panelHeight}
 }
 
-func (a *App) branchRow(items []branchItem, i int, hoveredBranch *bool) {
+func (a *App) branchRow(it branchItem, i int) {
 	p := &a.git.picker
-	it := items[i]
+	selection := p.selection
 	if it.heading != "" {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(it.heading).Key(i).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(colors().Muted), style.Padding(8, 8, 3, 8))
+		ui.Text(it.heading).Key(i).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(mutedColor), style.Padding(8, 8, 3, 8))
 		return
 	}
 	row := ui.Row().Key(i).Style(style.Width(style.Fill), style.Padding(5, 8), style.Gap(8), style.Radius(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
-	if !p.compare {
-		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-		row.HandleInput(func(ev ui.InputEvent) bool {
-			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-			if ev.Kind == ui.InputPointerMove {
-				p.pointerMoveSeq++
-			}
-			return false
-		})
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := row.Hovered()
-	if !p.compare && hovered && it.branch != nil {
-		*hoveredBranch = true
+	if !p.compare && it.branch != nil {
 		key := branchPreviewKey(*it.branch)
-		if p.hoveredBranchKey != key || p.hoveredBranchSeq != p.pointerMoveSeq {
+		row.OnPointerMove(func(_, _ float32) {
+			p.pointerMoveSeq++
 			p.hoveredBranchKey, p.hoveredBranchSeq = key, p.pointerMoveSeq
 			p.sel = i
+			selection.Set(i)
 			a.previewBranchItem(it)
+		})
+		row.OnHover(func(in bool) {
+			if !in && p.hoveredBranchKey == key {
+				a.clearBranchHover()
+			}
+		})
+	}
+	selected := func() bool { return selection.Get() == i }
+	text := func() style.Color {
+		if selected() {
+			return style.RGB(0xff, 0xff, 0xff)
 		}
+		return textColor()
 	}
-	selected := i == p.sel
-	text, sub := colors().Text, colors().Muted
-	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(style.Palette.Accent)
-		text, sub = style.RGB(0xff, 0xff, 0xff), style.RGBA(0xff, 0xff, 0xff, 0.75)
+	sub := func() style.Color {
+		if selected() {
+			return style.RGBA(0xff, 0xff, 0xff, 0.75)
+		}
+		return mutedColor()
 	}
-	if hovered && !selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().Pill)
-	}
+	row.Style(style.When(selected, style.Background(style.Palette.Accent)), style.When(func() bool { return !selected() }, hoverBackground(pillColor)))
 	row.OnClick(func() { a.chooseBranch(it) })
 	if it.branch != nil {
 		b := it.branch
@@ -736,28 +742,24 @@ func (a *App) branchRow(items []branchItem, i int, hoveredBranch *bool) {
 	}
 	row.Children(func() {
 		if it.create != "" {
-			symbolIcon(icons.Plus, 13, text)
-			// TODO(mygo 1.0): .TextColor(text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			symbolIcon(icons.Plus, 13, text())
 			ui.Text(locales.MsgCreateBranch()+it.create+"”").Style(style.FontSize(13), style.TextColor(text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			return
 		}
 		b := it.branch
 		check := ui.Box().Style(style.Width(13), style.Height(13), style.NoShrink(true))
 		if b.Current {
-			check.Children(func() { symbolIcon(icons.Check, 13, text) })
+			check.Children(func() { symbolIcon(icons.Check, 13, text()) })
 		}
 		ui.Column().Style(style.Grow(1), style.Shrink(1)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(b.Name).Style(style.FontSize(13), style.TextColor(text), style.SingleLine(true), style.Ellipsis("…"))
 			detail := b.Subject
 			if b.Track != "" {
 				detail = b.Track + " · " + detail
 			}
-			// TODO(mygo 1.0): .TextColor(sub) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			commitSubject(detail, commitSubjectCaption).Style(style.TextColor(sub))
 		})
 		if !b.Date.IsZero() {
-			// TODO(mygo 1.0): .TextColor(sub) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(relativeTime(b.Date, time.Now())).Style(style.FontSize(11), style.TextColor(sub), style.SingleLine(true), style.NoShrink(true))
 		}
 	})

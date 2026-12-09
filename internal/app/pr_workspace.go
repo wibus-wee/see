@@ -19,30 +19,32 @@ import (
 const prReadingWidth = 1000
 
 type prReviewPresentation struct {
-	fileFilter                                                  string
-	navTree                                                     []*pathTreeNode[reviewFile]
-	navFilter                                                   string
-	navScope                                                    int
-	folderClosed                                                map[string]bool
-	selected, confirmThread, jumpThread                         string
-	expanded                                                    map[string]bool
-	limits                                                      map[string]int
-	scopeOpen, choosing, submitting, draftsOpen, showNavigation bool
+	readerScroll                                     *ui.ScrollState
+	fileFilter                                       string
+	navTree                                          []*pathTreeNode[reviewFile]
+	navFilter                                        string
+	navScope                                         int
+	folderClosed                                     map[string]bool
+	selected, confirmThread, jumpThread              string
+	expanded                                         map[string]bool
+	limits                                           map[string]int
+	scopeOpen                                        *ui.Signal[bool]
+	choosing, submitting, draftsOpen, showNavigation bool
 }
 
 func prText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 func prCaption(text string) {
-	// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colors().Muted), s.SingleLine(true))
+	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(mutedColor), s.SingleLine(true))
 }
 func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
 	p := colors()
 	r := v.review
-	// TODO(mygo 1.0): .Background(p.Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	if v.readerScroll == nil {
+		v.readerScroll = ui.NewScrollState()
+	}
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor)).Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.msg != "" && !v.busy {
-			// TODO(mygo 1.0): .Background(p.InfoBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -53,8 +55,8 @@ func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r == nil || v.choosing {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.numberText in a *ui.Signal and pass it
-				ui.TextInput(&v.numberText).Placeholder(prText("prNumber")).Style(s.Width(165))
+				number := ui.NewSignal(v.numberText)
+				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
 				ui.Button(prText("prOpen")).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
 				if r != nil {
 					ui.Button(locales.Cancel()).OnClick(func() { v.choosing = false; v.numberText = strconv.Itoa(r.Number) })
@@ -85,7 +87,7 @@ func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
 				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
 				})
-				ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(&v.scroll).Children(func() {
+				ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
 					})
@@ -131,12 +133,9 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
 			a.personAvatar(r.Author, "", 16)
 			ui.Text(r.Author).Style(s.FontSize(12))
-			// TODO(mygo 1.0): .Background(p.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
 			a.prScopePicker(v)
-			// TODO(mygo 1.0): .Background(p.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		})
 	})
@@ -164,15 +163,11 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 		adds += f.adds
 		dels += f.dels
 	}
-	// TODO(mygo 1.0): .Background(p.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(width), s.NoShrink(true), s.Height(s.Fill), s.Background(p.Sidebar), s.BorderColor(p.Hairline), s.Padding(8, 6), s.BorderWidth(0, 1, 0, 0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(27), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 			gitSidebarMainLabel(prText("prChangedFiles"))
 			ui.Box().Style(s.Grow(1))
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
 		})
 		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -193,13 +188,10 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 							selected = files[0].path
 						}
 						row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if !isDir && selected == item.path {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(p.SelectedRow)
-						} else if row.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(p.Pill)
+							row.Style(s.Background(p.SelectedRow))
+						} else {
+							row.Style(s.Hover(s.Background(p.Pill)))
 						}
 						row.Children(func() {
 							if isDir {
@@ -223,7 +215,6 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 								case f.NewName != f.OldName:
 									status = 'R'
 								}
-								// TODO(mygo 1.0): .TextColor(a.gitStatusColor(status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(string(status)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor(status)))
 							}
 						})
@@ -249,13 +240,12 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 				draw(v.navTree, 0)
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(v.navTree) == 0 && query != "" {
-					// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(locales.MsgNoMatches()).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(8))
 				}
 			})
 		})
-		// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep v.fileFilter in a *ui.Signal and pass it
-		ui.SearchField(&v.fileFilter).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
+		filter := ui.NewSignal(v.fileFilter)
+		ui.SearchField(filter).OnChange(func() { v.fileFilter = filter.Get() }).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
 	})
 }
 func (a *App) prScopePicker(v *pullRequestReview) {
@@ -263,31 +253,29 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	p := colors()
 	keys := []string{"prFull", "prSince"}
 	picker := ui.ButtonBase().Key("scope-picker").Style(s.Direction(s.Horizontal), s.Justify(s.Start), s.Align(s.Center), s.Padding(0, 8), s.Gap(5), s.Height(24), s.Radius(4)).Label(prText("prScope")).Tooltip(prText("prScope"))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if picker.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		picker.Background(p.Pill)
-	}
+	picker.Style(s.Hover(s.Background(p.Pill)))
 	picker.Children(func() {
-		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(prText(keys[v.scope])).Style(s.FontSize(12), s.TextColor(p.Muted))
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		symbolIcon(icons.Chevron, 8, p.Muted).Rotate(90)
+		symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
 	})
+	if v.scopeOpen == nil {
+		v.scopeOpen = ui.NewSignal(false)
+	}
 	picker.PopoverMenuButton(func(m *ui.Menu) {
 		for i, k := range keys {
-			// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-			if m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).Chosen() && i != v.scope {
+			m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).OnClick(func() {
+				if i == v.scope {
+					return
+				}
 				v.scope = i
-				// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-				v.scroll = ui.ScrollState{}
+				v.readerScroll.ScrollTo(0, 0)
 				v.anchor = prreview.Draft{}
 				v.note = ""
 				v.selected = ""
 				v.showNavigation = false
-			}
+			})
 		}
-	}, ui.PopoverMenuButtonOptions{Open: &v.scopeOpen, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel})
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
 	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
@@ -296,15 +284,10 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 	}
 	title := prText("prUnresolved")
 	b := ui.ButtonBase().Key("pr-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(4), s.Padding(0, 5)).Label(title).Tooltip(title)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
-	}
+	b.Style(s.Hover(s.Background(pillColor)))
 	b.Children(func() {
 		symbolIcon(icons.ReviewDiscussion, 14, colors().Muted)
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(strconv.Itoa(len(unresolved))).Style(s.FontSize(12), s.TextColor(colors().Muted))
+		ui.Text(strconv.Itoa(len(unresolved))).Style(s.FontSize(12), s.TextColor(mutedColor))
 	})
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		for _, t := range unresolved {
@@ -327,8 +310,7 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 	d := v.anchor
 	allowed := v.scope == 0 || d.Side == "RIGHT" && v.inFullPatch(d)
-	// TODO(mygo 1.0): .Background(colors().Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Gap(5), s.Width(s.Fill), s.Padding(8, 12), s.Background(colors().Sidebar)).Children(func() {
+	ui.Column().Style(s.Gap(5), s.Width(s.Fill), s.Padding(8, 12), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
 		ui.Row().Style(s.Gap(7), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			prCaption(fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Side))
 			ui.Box().Style(s.Grow(1))
@@ -344,9 +326,9 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			return
 		}
 		ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.note in a *ui.Signal and pass it
-			ui.TextInput(&v.note).Placeholder(prText("prDraftHint")).Style(s.Grow(1))
-			ui.Button(prText("prSaveDraft")).Disabled(strings.TrimSpace(v.note) == "").OnClick(func() {
+			note := ui.NewSignal(v.note)
+			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Style(s.Grow(1))
+			ui.Button(prText("prSaveDraft")).Disabled(func() bool { return strings.TrimSpace(note.Get()) == "" }).OnClick(func() {
 				v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, Line: d.Line, Side: d.Side, Body: v.note})
 				v.save()
 				v.anchor = prreview.Draft{}
@@ -368,8 +350,7 @@ func (v *pullRequestReview) inFullPatch(d prreview.Draft) bool {
 	return false
 }
 func (a *App) prDraftList(v *pullRequestReview) {
-	// TODO(mygo 1.0): .Background(colors().Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.ScrollView().Style(s.Width(s.Fill), s.Height(110), s.Background(colors().Sidebar)).Children(func() {
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(110), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(8, 12)).Children(func() {
 			prCaption(prText("prDrafts"))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -391,8 +372,7 @@ func (a *App) prDraftList(v *pullRequestReview) {
 	})
 }
 func (a *App) prSubmitPanel(v *pullRequestReview) {
-	// TODO(mygo 1.0): .Background(colors().Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(s.Fill), s.Background(colors().Sidebar), s.Padding(10, 14), s.Gap(7)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Background(func() s.Color { return colors().Sidebar }), s.Padding(10, 14), s.Gap(7)).Children(func() {
 		prCaption(fmt.Sprintf("%s #%d · %s: %d", prText("prSendTo"), v.review.Number, prText("prDrafts"), len(v.state.Drafts)))
 		choice := 0
 		events := []string{"COMMENT", "APPROVE", "REQUEST_CHANGES"}
@@ -401,14 +381,11 @@ func (a *App) prSubmitPanel(v *pullRequestReview) {
 				choice = i
 			}
 		}
-		// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep choice in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if ui.Segmented(&choice, prText("prComment"), prText("prApprove"), prText("prRequest")).Changed() {
-			v.event = events[choice]
-		}
-		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep v.body in a *ui.Signal and pass it
-		ui.TextArea(&v.body).Placeholder(prText("prSummary")).Style(s.Width(s.Fill), s.Height(58))
+		event := ui.NewSignal(choice)
+		ui.Segmented(event, prText("prComment"), prText("prApprove"), prText("prRequest")).OnChange(func() { v.event = events[event.Get()] })
+		body := ui.NewSignal(v.body)
+		ui.TextArea(body).OnChange(func() { v.body = body.Get() }).Placeholder(prText("prSummary")).Style(s.Width(s.Fill), s.Height(58))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(6)).Children(func() {
 			ui.Button(locales.Cancel()).OnClick(func() { v.submitting = false; v.event = "" })
 			ui.Button(prText("prPublish")).OnClick(func() {
