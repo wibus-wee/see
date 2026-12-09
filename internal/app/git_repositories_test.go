@@ -213,7 +213,9 @@ func TestChildGitRepositoryDiscoveryIsOptInAndSelectionStaysExplicit(t *testing.
 	}
 	// Fold Changes so a repository's name names its choice, not its
 	// working copy group above it.
-	h.a.git.changesClosed = true
+	if err := h.tt.Click(locales.MsgChanges()); err != nil {
+		t.Fatal(err)
+	}
 	h.tt.Frame()
 	if err := h.tt.Click("frontend"); err != nil {
 		t.Fatal(err)
@@ -294,8 +296,9 @@ func TestCodeWorkspaceSelectsEachConfiguredRepositoryWithoutNestedDiscovery(t *t
 		t.Fatalf("configured repository selection = enabled %v, repositories %v, nested discovery %v", h.a.gitRepositorySelectionEnabled(), h.a.git.repositories, h.a.cfg.GitAutoDiscover)
 	}
 
-	h.a.navigator.Set(navGit)
 	h.a.git.repositoryView.open = true
+	h.a.git.changesClosed = true
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if err := h.tt.Click("Backend"); err != nil {
 		t.Fatalf("select backend repository: %v; text=%q", err, h.tt.Texts())

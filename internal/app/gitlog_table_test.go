@@ -60,7 +60,7 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 		t.Fatal("selection did not preserve commit diff")
 	}
 	// Clear through the model because the click moved keyboard focus to the row.
-	v.query = ""
+	v.query.Set("")
 	h.tt.Frame()
 	if h.tt.HasText(logText("gitLogFilteredGraph")) || !h.tt.HasText("Graph "+head.Short) {
 		t.Fatal("clearing filter did not restore graph")
@@ -184,7 +184,7 @@ func TestGitLogFilteredHistoryCanLoadMore(t *testing.T) {
 	// Simulate a page ending before the only matching commit.
 	h.a.git.history.commits = h.a.git.history.commits[:1]
 	h.a.git.history.done = false
-	v.query = "first"
+	v.query.Set("first")
 	h.tt.Frame()
 	if err := h.tt.Click(logText("gitLogLoadMore")); err != nil {
 		t.Fatal(err)

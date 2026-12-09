@@ -564,6 +564,7 @@ func (a *App) scanGitRepositories() {
 			}
 			a.git.repositoryScanLoading = false
 			a.git.repositoriesLoaded = true
+			defer bumpGitView(a.git.viewRevision)
 			if err != nil {
 				a.git.repositories = nil
 				a.git.repositoryLabels = nil

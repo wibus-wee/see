@@ -454,7 +454,7 @@ func (a *App) submitTag(q *gitTagDialog) {
 			if err != nil {
 				q.err = gitErrLine(err)
 			} else {
-				a.git.repositoryView.tag = nil
+				a.setGitTagDialog(nil)
 				a.flash(locales.GitTagCreated(name))
 			}
 			a.refreshGit()

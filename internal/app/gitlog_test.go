@@ -32,10 +32,10 @@ func TestGitLogShowsCommitsAndTheirDiffs(t *testing.T) {
 		t.Fatalf("chose %q, not the newest commit", v.selected)
 	}
 
-	v.query = "side"
+	v.query.Set("side")
 	h.tt.Frame()
 	if h.tt.HasText("first") || !h.tt.HasText("Add B on the side") {
-		t.Fatalf("filtered on %q: %q", v.query, h.tt.Texts())
+		t.Fatalf("filtered on %q: %q", v.query.Peek(), h.tt.Texts())
 	}
 
 	if err := h.tt.Click("Add B on the side"); err != nil {

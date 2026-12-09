@@ -168,6 +168,7 @@ func TestCommitTabShowsOnlySignedCommits(t *testing.T) {
 
 	v := h.a.focus.diffs[commitTab(cm.Hash)]
 	v.commit.details.Signature = git.CommitSignature{Key: "3C1F165A4275D886"}
+	bumpGitView(v.commit.viewRevision)
 	h.tt.Frame()
 	if !h.tt.HasText("3C1F165A4275D886") {
 		t.Fatalf("the signed commit shows no GPG key: %q", h.tt.Texts())

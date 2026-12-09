@@ -333,6 +333,7 @@ func (a *App) showWorktreesForTest() {
 	a.git.repositoryView.open = true
 	// Fold Changes so a checkout's name names only its Worktrees row.
 	a.git.changesClosed = true
+	bumpGitView(a.git.viewRevision)
 }
 
 // The same relative path changed in two checkouts is two diffs: each tab

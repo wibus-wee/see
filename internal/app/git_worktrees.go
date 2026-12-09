@@ -59,6 +59,7 @@ func (a *App) syncGitWorktrees() {
 			}
 			before := a.workingCopyRoots()
 			w.loading, w.read = false, true
+			defer bumpGitView(a.git.viewRevision)
 			if err != nil {
 				w.list, w.err = nil, err.Error()
 			} else {
@@ -194,6 +195,7 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 // revealGitWorktreeChanges shows the checkout's changes in the Working
 // Copy page, unfolded, as choosing its row does.
 func (a *App) revealGitWorktreeChanges(root string) {
+	defer bumpGitView(a.git.viewRevision)
 	a.git.repositoryView.open = false
 	a.git.changesClosed = false
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {

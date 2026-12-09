@@ -519,7 +519,11 @@ func (a *App) loadPendingTabs(repo bool) {
 					v.state, v.patch = nv.state, nv.patch
 				}
 				for _, g := range a.groups() {
-					if g == a.focus && g.diffs[p.key] == v && g.active == p.key {
+					if g.diffs[p.key] != v {
+						continue
+					}
+					g.touch()
+					if g == a.focus && g.active == p.key {
 						if f := a.tabFile(g, p.key); f != "" {
 							a.revealInTree(f)
 						}

@@ -99,14 +99,14 @@ func TestRevealBlameBeyondFirstPage(t *testing.T) {
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	v := h.a.focus.diffs[gitLogTab].log
-	v.query = "obstructing filter"
+	v.query.Set("obstructing filter")
 	h.tt.Frame()
 	h.a.revealLogCommit(hash)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	h.settle(func() bool { return v.selected == hash && v.detail != nil && !v.detail.loading })
-	if v.query != "" || len(h.a.git.history.commits) <= historyPage || !h.tt.HasText("first") {
-		t.Fatalf("reveal: query=%q commits=%d texts=%q", v.query, len(h.a.git.history.commits), h.tt.Texts())
+	if v.query.Peek() != "" || len(h.a.git.history.commits) <= historyPage || !h.tt.HasText("first") {
+		t.Fatalf("reveal: query=%q commits=%d texts=%q", v.query.Peek(), len(h.a.git.history.commits), h.tt.Texts())
 	}
 }
 

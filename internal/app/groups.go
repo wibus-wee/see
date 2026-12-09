@@ -442,6 +442,9 @@ func (a *App) activateIn(g *group, path string) {
 	}
 	a.setFocusedGroup(g)
 	g.active = path
+	if v := g.diffs[path]; v != nil && v.commit != nil && !v.commit.loading && v.commit.err == "" {
+		a.loadCommitFilesView(v.commit)
+	}
 	if !g.cycleActive {
 		g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
 		g.mru = append(g.mru, path)
@@ -951,7 +954,7 @@ func (a *App) splitActive(s side) {
 		if v := g.diffs[path]; v != nil && v.pending {
 			ng.diffs = map[string]*gitDiffTab{path: v} // filled where it is when read
 		} else if v != nil && v.log != nil {
-			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, log: &gitLogView{query: v.log.query}}}
+			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, log: &gitLogView{query: ui.NewSignal(v.log.query.Peek())}}}
 		} else if v != nil && v.branch != nil {
 			branch := &branchDiffView{
 				scroll:       *ui.NewScrollState(),

@@ -25,6 +25,7 @@ const historyPage = 200
 
 type gitHistory struct {
 	viewRevision *ui.Signal[uint64]
+	scroll       *ui.ScrollState
 	commits      []git.Commit
 	lanes        []string // the lanes the commits read leave for the next page
 	lanesW       int      // the most lanes a row has, for the graph's width
@@ -326,7 +327,10 @@ func (a *App) historyNavigator() {
 	case len(h.commits) == 0 && a.git.head == "":
 		ui.Text(locales.MsgNoCommits()).Style(style.FontSize(12), style.TextColor(mutedColor), style.Padding(10, 14))
 	default:
-		ui.List(h.commits, func(cm git.Commit) string { return cm.Hash }, func(_ git.Commit, row ui.ListRow) { a.historyRow(row.Index()) }).RowHeight(historyRowHeight).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory())
+		if h.scroll == nil {
+			h.scroll = ui.NewScrollState()
+		}
+		ui.List(h.commits, func(cm git.Commit) string { return cm.Hash }, func(_ git.Commit, row ui.ListRow) { a.historyRow(row.Index()) }).RowHeight(historyRowHeight).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory()).TrackScroll(h.scroll)
 	}
 }
 

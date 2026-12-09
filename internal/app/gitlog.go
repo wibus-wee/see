@@ -26,7 +26,7 @@ type gitLogView struct {
 	viewRevision *ui.Signal[uint64]
 	pending      string
 	reading      bool
-	query        string
+	query        *ui.Signal[string]
 	path         string // the file its history is of, or "" for the repository's
 	selected     string // the commit chosen, by hash
 	list         *ui.ListElement[int, string]
@@ -47,7 +47,7 @@ func (a *App) openGitLog() {
 	if g.diffs == nil {
 		g.diffs = map[string]*gitDiffTab{}
 	}
-	g.diffs[gitLogTab] = &gitDiffTab{name: locales.GitLogTitle(), log: &gitLogView{viewRevision: ui.NewSignal(uint64(0))}}
+	g.diffs[gitLogTab] = &gitDiffTab{name: locales.GitLogTitle(), log: &gitLogView{viewRevision: ui.NewSignal(uint64(0)), query: ui.NewSignal("")}}
 	g.addTab(gitLogTab, len(g.order))
 	a.activateIn(g, gitLogTab)
 	a.term.maximized = false
@@ -133,10 +133,16 @@ func (a *App) gitLogContent(g *group, v *gitLogView) {
 	if h.viewRevision == nil {
 		h.viewRevision = ui.NewSignal(uint64(0))
 	}
-	ui.DynamicOn(func() [2]uint64 { return [2]uint64{v.viewRevision.Get(), h.viewRevision.Get()} }, func([2]uint64) { a.gitLogTableContent(g, v) })
+	type logState struct {
+		view, history uint64
+		query         string
+	}
+	ui.DynamicOn(func() logState {
+		return logState{v.viewRevision.Get(), h.viewRevision.Get(), v.query.Get()}
+	}, func(state logState) { a.gitLogTableContent(g, v, state.query) })
 }
 
-func (a *App) gitLogTableContent(g *group, v *gitLogView) {
+func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 	h := &a.git.history
 	if h.path != v.path && !h.loading {
 		h.path, h.stale = v.path, true
@@ -144,7 +150,7 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 	a.syncHistory()
 	var rows []int
 	for i, cm := range h.commits {
-		if logMatches(cm, v.query) {
+		if logMatches(cm, query) {
 			rows = append(rows, i)
 		}
 	}
@@ -160,8 +166,7 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 	columns.author = max(logLabelWidth("gitLogAuthor"), logAuthorWidth(h.commits, rows))
 	columns.date = max(logLabelWidth("gitLogDate"), logDateWidth(h.commits, rows))
 	columns.hash = max(logLabelWidth("gitLogHash"), logHashWidth(h.commits, rows))
-	graphVisible := strings.TrimSpace(v.query) == ""
-	query := ui.NewSignal(v.query)
+	graphVisible := strings.TrimSpace(query) == ""
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -177,13 +182,13 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 					cl.Children(func() { symbolIcon(icons.Close, 9, colors().Muted) })
 				})
 			}
-			filter := ui.TextInput(query).OnChange(func() { v.query = query.Get(); bumpGitView(v.viewRevision) })
+			filter := ui.TextInput(v.query)
 			filter.Placeholder(locales.MsgFilterBySubjectAuthorBranchOrHash()).Label(locales.MsgFilterCommits()).
 				Style(s.Grow(1), s.MaxWidth(420), s.Height(24), s.Padding(0, 8), s.FontSize(12))
 			count := locales.MsgDCommitS(len(rows))
 			if !h.done {
 				count = fmt.Sprintf(locales.MsgDOfTheFirstDCommits(), len(rows), len(h.commits))
-				if v.query == "" {
+				if query == "" {
 					count = fmt.Sprintf(locales.MsgDPlusCommits(), len(h.commits))
 					// rev-list counts the whole walk ahead: say how many
 					// there are, not how many are read so far.
@@ -248,8 +253,8 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 							ui.Spinner()
 							ui.Text(locales.MsgReadingHistory()).Style(s.FontSize(12), s.TextColor(mutedColor))
 						})
-					case len(rows) == 0 && v.query != "" && h.done:
-						ui.Text(locales.MsgNoCommitsMatch()+v.query+"”").Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 14))
+					case len(rows) == 0 && query != "" && h.done:
+						ui.Text(locales.MsgNoCommitsMatch()+query+"”").Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 14))
 					case len(h.commits) == 0:
 						ui.Text(locales.MsgNoCommits()).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 14))
 					default:

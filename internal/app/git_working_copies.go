@@ -411,6 +411,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 			}
 			workingCopy.loading = false
 			workingCopy.read = true
+			defer bumpGitView(a.git.viewRevision)
 			a.noteGitDirs(state.Root, state)
 			workingCopy.changes, workingCopy.merging = state.Changes, state.Merging
 			workingCopy.err = ""

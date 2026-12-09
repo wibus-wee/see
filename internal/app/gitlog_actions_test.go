@@ -58,12 +58,12 @@ func TestFileHistoryScopesTheLog(t *testing.T) {
 		t.Fatalf("no scope chip in %q", h.tt.Texts())
 	}
 	// The filter keeps working over the file's commits.
-	v.query = "merge"
+	v.query.Set("merge")
 	h.tt.Frame()
 	if h.tt.HasText("Add B on the side") || !h.tt.HasText("No commits match") {
 		t.Fatalf("filtered %q", h.tt.Texts())
 	}
-	v.query = ""
+	v.query.Set("")
 
 	// Clearing the scope reads the whole history again.
 	h.a.openWholeLog()
