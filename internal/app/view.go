@@ -10,6 +10,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"see/locales"
 )
 
 func (a *App) visibleSidebarWidth() float32 {
@@ -117,7 +119,16 @@ func (a *App) view() {
 	}))
 	// The primary main window hides without a folder; its welcome window
 	// and folderless project windows show these actions.
-	ui.Show(func() bool { return a.workspace.Get() == "" && a.hasWelcome && !a.hasDocuments() }, func() {
+	ui.Show(func() bool {
+		if a.workspace.Get() != "" || !a.hasWelcome {
+			return false
+		}
+		a.layout.revisionSignal().Get()
+		for _, g := range a.groups() {
+			g.revisionSignal().Get()
+		}
+		return !a.hasDocuments()
+	}, func() {
 		a.welcomeShortcuts(true)
 		a.welcomeWindow()
 	}, func() {
@@ -187,7 +198,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 func (a *App) sidebarDivider(limit func() float32, hidden func() bool) {
 	var fromX, fromW float32
 	dragging := false
-	ui.Box().Style(s.Width(1), s.NoShrink(true), s.Height(s.Fill), s.Background(separatorColor)).Hidden(hidden).Children(func() {
+	ui.Box().Style(s.Width(1), s.NoShrink(true), s.Height(s.Fill), s.Background(separatorColor)).Role(ui.RoleSplitter).Label(locales.MsgResizePanes()).Hidden(hidden).Children(func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(-3), s.Width(7), s.Cursor(s.CursorResizeEW)).OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:

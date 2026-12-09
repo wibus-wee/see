@@ -52,7 +52,7 @@ func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
 	if err := h.tt.Click(toolbarMoreLabel()); err != nil {
 		t.Fatal(err)
 	}
-	if items := h.tt.Menu(); !slices.Contains(items, commandLabel("editorGroup.splitRight")) || slices.Contains(items, locales.MsgShowLog()) {
+	if items := drawnMenuItems(h.tt); !slices.Contains(items, commandLabel("editorGroup.splitRight")) || slices.Contains(items, locales.MsgShowLog()) {
 		t.Fatalf("unexpected folderless toolbar overflow: %v", items)
 	}
 }
@@ -105,7 +105,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.ClickAt(ui.Point{X: more.X + more.W/2, Y: more.Y + more.H/2})
-	if err := h.tt.ChooseMenuItem(commandLabel("editorGroup.splitRight")); err != nil {
+	if err := h.tt.Click(commandLabel("editorGroup.splitRight")); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.a.groups()) != 2 {
@@ -126,7 +126,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 
 func alignedWindowToolbarDivider(t *testing.T, h *harness) float32 {
 	t.Helper()
-	divider, ok := h.tt.Find("Divider")
+	divider, ok := h.tt.Find(locales.MsgResizePanes())
 	if !ok || divider.X < 4 {
 		t.Fatalf("Files divider missing: %+v (found=%v)", divider, ok)
 	}

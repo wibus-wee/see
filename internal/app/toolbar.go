@@ -122,9 +122,11 @@ func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 
 // toolbarDocument is the document a folderless window's toolbar names.
 func (a *App) toolbarDocument() *doc {
-	if a.root != "" || a.focus == nil {
+	a.layout.revisionSignal().Get()
+	if a.workspace.Get() != "" || a.focus == nil {
 		return nil
 	}
+	a.focus.revisionSignal().Get()
 	return a.docs[tabPath(a.focus.active)]
 }
 
@@ -169,7 +171,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 				})
 			})
 		}
-		ui.Dynamic(a.activityView)
+		ui.DynamicOn(a.toolbarActivity().Get, func(toolbarActivityState) { a.activityView() })
 	})
 	if l.centerQuick {
 		ui.Box().Style(style.Grow(1))
@@ -186,9 +188,16 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 			})
 		})
 		if l.folder {
-			logOn := func() bool { return a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil }
+			logOn := func() bool {
+				a.layout.revisionSignal().Get()
+				if a.focus == nil {
+					return false
+				}
+				a.focus.revisionSignal().Get()
+				return a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
+			}
 			glassToolbarButton(icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).
-				Disabled(func() bool { return a.git.root == "" }).OnClick(func() {
+				Disabled(func() bool { a.gitViewRevision().Get(); return a.git.root == "" }).OnClick(func() {
 				a.openGitLog()
 			})
 		}
@@ -436,6 +445,41 @@ func (a *App) activityPending(state langserver.State) bool {
 		return true
 	}
 	return false
+}
+
+type toolbarActivityState struct {
+	server      langserver.State
+	name        string
+	serverError string
+	finding     bool
+	findLabel   string
+	searching   bool
+	watchError  string
+	task        *taskRun
+	taskRunning bool
+}
+
+func (a *App) toolbarActivity() *ui.Signal[toolbarActivityState] {
+	read := func() toolbarActivityState {
+		state, err, name, _ := a.activeServer()
+		result := toolbarActivityState{
+			server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
+			task: a.task, taskRunning: a.task != nil && a.task.status == "taskRunning",
+		}
+		if err != nil {
+			result.serverError = shortErr(err)
+		}
+		if a.watchErr != nil {
+			result.watchError = a.watchErr.Error()
+		}
+		return result
+	}
+	snapshot := ui.NewSignal(read())
+	ui.OnFrame(func(ui.Frame) bool {
+		snapshot.Set(read())
+		return true
+	})
+	return snapshot
 }
 
 func (a *App) activityView() {
