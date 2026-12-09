@@ -140,7 +140,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 		result := h.a.focus.counterpartMenu
 		return result != nil && len(result.paths) == 2
 	})
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"Counterparts", "-", "Callers", "References", "Call Hierarchy", "Type Hierarchy"}) {
+	if got := drawnMenuItems(h.tt); !slices.Equal(got, []string{"Counterparts", "Callers", "References", "Call Hierarchy", "Type Hierarchy"}) {
 		t.Fatalf("related items = %v", got)
 	}
 	h.tt.Key(0, ui.KeyDown)
@@ -170,7 +170,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 			}
 		}
 	}
-	if err := h.tt.ChooseMenuItem("Counterparts", "greet.test.ts"); err != nil {
+	if err := h.tt.Click("greet.test.ts"); err != nil {
 		t.Fatal(err)
 	}
 	wantFile := func(name string) {
@@ -182,7 +182,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 		})
 	}
 	wantFile("greet.test.ts")
-	if h.tt.Menu() != nil {
+	if drawnMenuItems(h.tt) != nil {
 		t.Fatal("the menu stayed open after choosing a counterpart")
 	}
 	next, prev := jumpShortcut(t, "Next Counterpart"), jumpShortcut(t, "Previous Counterpart")

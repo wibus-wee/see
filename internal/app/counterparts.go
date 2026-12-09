@@ -132,13 +132,14 @@ func (a *App) showCounterpartFeedback() {
 type counterpartMenu struct {
 	source string
 	paths  []string
+	ready  *ui.Signal[bool]
 }
 
 func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 	label := locales.MsgCounterparts()
 	path := g.active
 	if g.counterpartMenu == nil || g.counterpartMenu.source != path {
-		result := &counterpartMenu{source: path}
+		result := &counterpartMenu{source: path, ready: ui.NewSignal(false)}
 		g.counterpartMenu = result
 		if names := a.counterpartNames(g); len(names) != 0 {
 			go func() {
@@ -146,11 +147,13 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 				a.post.Post(func() {
 					if g.counterpartMenu == result {
 						result.paths = slices.DeleteFunc(paths, func(p string) bool { return p == path })
+						result.ready.Set(true)
 					}
 				})
 			}()
 		}
 	}
+	g.counterpartMenu.ready.Get()
 	paths := g.counterpartMenu.paths
 	if len(paths) == 0 {
 		m.Item(label).Disabled(true)
