@@ -875,6 +875,9 @@ func (a *App) closeWorkspace() {
 	a.saveConfig()
 	a.regexPlayground = nil
 	a.regexToolWindow.resetWorkspace()
+	a.inspector.stopFollowing()
+	a.inspector = quickHelpInspector{}
+	a.rightNavigator = navNone
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
 	}

@@ -3,11 +3,12 @@ package config
 // Workspace stores only navigation and presentation state; file contents
 // remain on disk and are loaded through the normal document pipeline.
 type Workspace struct {
-	Folders        []WorkspaceFolder `json:"folders,omitempty"`
-	Layout         *Layout           `json:"layout,omitempty"`
-	SidebarHidden  bool              `json:"sidebarHidden,omitempty"`
-	Navigator      int               `json:"navigator,omitempty"`
-	RightNavigator *int              `json:"rightNavigator,omitempty"`
+	Folders        []WorkspaceFolder   `json:"folders,omitempty"`
+	Layout         *Layout             `json:"layout,omitempty"`
+	SidebarHidden  bool                `json:"sidebarHidden,omitempty"`
+	Navigator      int                 `json:"navigator,omitempty"`
+	RightNavigator *int                `json:"rightNavigator,omitempty"`
+	Inspector      *WorkspaceInspector `json:"inspector,omitempty"`
 	// ChangesClosed, StashesClosed, and HistoryClosed are the Git
 	// navigator's sections folded away.
 	ChangesClosed   bool    `json:"changesClosed,omitempty"`
@@ -29,6 +30,12 @@ type Workspace struct {
 	// Bookmarks are the waypoints the workspace keeps, in the order the
 	// user marked them.
 	Bookmarks []Bookmark `json:"bookmarks,omitempty"`
+}
+
+type WorkspaceInspector struct {
+	Open  bool    `json:"open,omitempty"`
+	Width float32 `json:"width,omitempty"`
+	Tab   string  `json:"tab,omitempty"`
 }
 
 // WorkspaceFolder is a root in a saved multi-root workspace.

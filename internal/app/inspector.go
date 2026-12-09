@@ -44,12 +44,13 @@ func (a *App) inspectorTabIDs() []string {
 
 // inspectorTab is the page the strip selects, kept over restarts.
 func (a *App) inspectorTab() string {
-	switch a.cfg.InspectorTab {
+	tab := a.inspector.layout.Tab
+	switch tab {
 	case "file", "history":
-		return a.cfg.InspectorTab
+		return tab
 	case inspectorNavigatorTab:
 		if a.rightNavigator != navNone {
-			return a.cfg.InspectorTab
+			return tab
 		}
 	}
 	return "quickhelp"
@@ -58,11 +59,11 @@ func (a *App) inspectorTab() string {
 // setInspectorTab switches the pane's page, as clicking one of Xcode's
 // inspector icons does.
 func (a *App) setInspectorTab(tab string) {
-	if a.cfg.InspectorTab == tab {
+	if a.inspector.layout.Tab == tab {
 		return
 	}
-	a.cfg.InspectorTab = tab
-	a.saveConfigSoon()
+	a.inspector.layout.Tab = tab
+	a.saveInspectorSoon()
 }
 
 // inspectorTabIdx is the strip's index of the page's name.

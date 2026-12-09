@@ -117,7 +117,7 @@ func (a *App) moveNavigatorRight(navigator int) {
 		return
 	}
 	a.rightNavigator = navigator
-	a.cfg.QuickHelpInspector = true
+	a.setInspectorOpen(true)
 	a.setInspectorTab(inspectorNavigatorTab)
 	if a.navigator == navigator {
 		for next := navFiles; next <= navBookmarks; next++ {
@@ -179,7 +179,7 @@ func (a *App) navigatorBar(c *ui.Context) {
 				if parts.Track.Changed() {
 					if a.navigator == a.rightNavigator {
 						a.rightNavigator = navNone
-						if a.cfg.InspectorTab == inspectorNavigatorTab {
+						if a.inspector.layout.Tab == inspectorNavigatorTab {
 							a.setInspectorTab("quickhelp")
 						}
 					}

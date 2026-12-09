@@ -10,7 +10,7 @@ import (
 
 func TestInspectorFollowsCaret(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	st := h.a.focus.eds[d.path]
 
 	// Move the caret onto "helper" and let the debounce fire.
@@ -40,7 +40,7 @@ func TestInspectorFollowsCaret(t *testing.T) {
 
 func TestInspectorPinHoldsSymbol(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -66,7 +66,7 @@ func TestInspectorPinHoldsSymbol(t *testing.T) {
 
 func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -91,15 +91,15 @@ func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 
 func TestInspectorWidthClamp(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.cfg.QuickHelpWidth = 0
+	h.a.inspector.layout.Width = 0
 	if got := h.a.inspectorW(); got != inspectorDefWidth {
 		t.Fatalf("inspectorW with width 0 = %v, want %v", got, inspectorDefWidth)
 	}
-	h.a.cfg.QuickHelpWidth = 50
+	h.a.inspector.layout.Width = 50
 	if got := h.a.inspectorW(); got != inspectorMinWidth {
 		t.Fatalf("inspectorW below min = %v, want %v", got, inspectorMinWidth)
 	}
-	h.a.cfg.QuickHelpWidth = 999
+	h.a.inspector.layout.Width = 999
 	if got := h.a.inspectorW(); got != inspectorMaxWidth {
 		t.Fatalf("inspectorW above max = %v, want %v", got, inspectorMaxWidth)
 	}
@@ -112,7 +112,7 @@ func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
 	h.a.splitActive(sideRight)
 	findReferencesOf(t, h, d)
 	h.a.pinReferences(h.a.choices)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 
 	for _, beta := range []bool{false, true} {
 		h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, beta)
@@ -145,6 +145,34 @@ func TestInspectorToggle(t *testing.T) {
 	h.a.toggleInspector()
 	if h.a.inspectorOpen() {
 		t.Fatal("inspector did not close on toggle")
+	}
+}
+
+func TestInspectorStateIsPerWindowAndWorkspace(t *testing.T) {
+	cfg := &config.Config{}
+	leftRoot := t.TempDir()
+	rightRoot := t.TempDir()
+	left := newHarnessWithConfig(t, leftRoot, cfg).a
+	right := newHarnessWithConfig(t, rightRoot, cfg).a
+
+	left.toggleInspector()
+	left.setInspectorTab("history")
+	left.inspector.layout.Width = 350
+	left.saveConfig()
+	if !left.inspectorOpen() || right.inspectorOpen() || right.inspectorTab() != "quickhelp" || right.inspectorW() != inspectorDefWidth {
+		t.Fatalf("left window changed right Inspector: left open=%v right open=%v tab=%q width=%v",
+			left.inspectorOpen(), right.inspectorOpen(), right.inspectorTab(), right.inspectorW())
+	}
+
+	left.openWorkspace(rightRoot)
+	if left.inspectorOpen() || left.inspectorTab() != "quickhelp" || left.inspectorW() != inspectorDefWidth {
+		t.Fatalf("Inspector carried over to another workspace: open=%v tab=%q width=%v",
+			left.inspectorOpen(), left.inspectorTab(), left.inspectorW())
+	}
+	left.openWorkspace(leftRoot)
+	if !left.inspectorOpen() || left.inspectorTab() != "history" || left.inspectorW() != 350 {
+		t.Fatalf("Inspector state not restored: open=%v tab=%q width=%v",
+			left.inspectorOpen(), left.inspectorTab(), left.inspectorW())
 	}
 }
 

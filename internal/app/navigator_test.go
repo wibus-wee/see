@@ -63,7 +63,7 @@ func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, locales.MsgProjectNavigator())
@@ -88,7 +88,7 @@ func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
@@ -119,7 +119,7 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.cfg.QuickHelpInspector = true
+	h.a.inspector.layout.Open = true
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
@@ -135,8 +135,8 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
 	h.tt.Frame()
 
-	if h.a.cfg.InspectorTab != inspectorNavigatorTab {
-		t.Fatalf("dropped navigator did not become the selected inspector tab: %q", h.a.cfg.InspectorTab)
+	if got := h.a.inspectorTab(); got != inspectorNavigatorTab {
+		t.Fatalf("dropped navigator did not become the selected inspector tab: %q", got)
 	}
 	for _, name := range []string{inspectorText("inspectorFileTip"), inspectorText("inspectorHistoryTip"), inspectorText("inspectorQuickHelpTip")} {
 		if _, ok := h.tt.AccessByRole(ui.RoleRadio, name); !ok {
@@ -171,8 +171,8 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	}
 	h.tt.ClickAt(quick.Bounds.X+quick.Bounds.W/2, quick.Bounds.Y+quick.Bounds.H/2)
 	h.tt.Frame()
-	if h.a.cfg.InspectorTab != "quickhelp" {
-		t.Fatalf("clicking Quick Help selected %q", h.a.cfg.InspectorTab)
+	if got := h.a.inspectorTab(); got != "quickhelp" {
+		t.Fatalf("clicking Quick Help selected %q", got)
 	}
 	if h.a.rightNavigator != navOutline {
 		t.Fatal("switching inspector tabs discarded the moved navigator")
@@ -183,8 +183,8 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 
 	h.tt.ClickAt(right.Bounds.X+right.Bounds.W/2, right.Bounds.Y+right.Bounds.H/2)
 	h.tt.Frame()
-	if h.a.cfg.InspectorTab != inspectorNavigatorTab {
-		t.Fatalf("clicking the moved navigator tab selected %q", h.a.cfg.InspectorTab)
+	if got := h.a.inspectorTab(); got != inspectorNavigatorTab {
+		t.Fatalf("clicking the moved navigator tab selected %q", got)
 	}
 	if h.tt.HasText(inspectorText("inspectorEmpty")) {
 		t.Fatal("moved navigator tab still shows the Quick Help page")
@@ -195,8 +195,8 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	if h.a.rightNavigator != navNone {
 		t.Fatal("choosing the moved navigator in the primary sidebar did not move it back")
 	}
-	if h.a.cfg.InspectorTab != "quickhelp" {
-		t.Fatalf("moving the navigator back left the inspector on %q", h.a.cfg.InspectorTab)
+	if got := h.a.inspectorTab(); got != "quickhelp" {
+		t.Fatalf("moving the navigator back left the inspector on %q", got)
 	}
 	if count, _, _ := outlineSegments(); count != 1 {
 		t.Fatalf("moved-back Outline still has %d segments", count)
@@ -214,13 +214,20 @@ func TestMovedNavigatorInspectorTabPersists(t *testing.T) {
 		t.Fatalf("session did not save the moved navigator: %+v", saved.RightNavigator)
 	}
 	h.a.rightNavigator = navNone
-	h.a.cfg.QuickHelpInspector = false
+	h.a.inspector.layout.Open = false
 	h.a.restoreSession()
 	if h.a.rightNavigator != navOutline || !h.a.inspectorOpen() {
 		t.Fatalf("session did not restore the moved navigator: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())
 	}
 	if h.a.inspectorTab() != inspectorNavigatorTab {
 		t.Fatalf("restored moved navigator is not its inspector tab: %q", h.a.inspectorTab())
+	}
+	h.a.toggleInspector()
+	h.a.captureSession()
+	h.a.inspector.layout.Open = true
+	h.a.restoreSession()
+	if h.a.rightNavigator != navOutline || h.a.inspectorOpen() {
+		t.Fatalf("session reopened a closed inspector with a moved navigator: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())
 	}
 }
 

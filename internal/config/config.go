@@ -36,9 +36,6 @@ type Config struct {
 	Recent               []string             `json:"recentWorkspaces,omitempty"`    // newest first
 	ReopenLast           bool                 `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
 	SidebarWidth         float32              `json:"sidebarWidth,omitempty"`
-	QuickHelpInspector   bool                 `json:"quickHelpInspector,omitempty"` // the inspector beside the editors
-	QuickHelpWidth       float32              `json:"quickHelpWidth,omitempty"`     // its width; 0 is the default
-	InspectorTab         string               `json:"inspectorTab,omitempty"`       // its page: "quickhelp" (default), "file", "history", or "navigator"
 	Appearance           string               `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
 	Language             string               `json:"language,omitempty"`           // "system", or a language tag
 	Trusted              []string             `json:"trustedWorkspaces,omitempty"`
@@ -382,6 +379,10 @@ func (c *Config) decode(data []byte) (betaChanged bool) {
 		}
 	}
 	for key, r := range raw {
+		switch key {
+		case "quickHelpInspector", "quickHelpWidth", "inspectorTab":
+			continue // retired global Inspector state
+		}
 		c.preserve(key, r)
 	}
 	return betaChanged
@@ -425,8 +426,6 @@ func validate(key string, v reflect.Value) string {
 		return in("see", "xcode")
 	case "fileIconTheme":
 		return in("pierre", "xcode")
-	case "inspectorTab":
-		return in("quickhelp", "file", "history", "navigator")
 	case "terminalCursor":
 		return in("block", "bar", "underline")
 	case "terminalRightClick":
