@@ -113,6 +113,7 @@ type gitDiffTab struct {
 	state                *editor.DiffState // nil for a commit
 	patch                editor.FilePatch
 	partial              *gitPartialPatch
+	partRevision         *ui.Signal[uint64]
 	search               *searchEditView
 	oldBuffer, newBuffer *editor.Buffer // source buffers for a CLI file comparison
 	name                 string

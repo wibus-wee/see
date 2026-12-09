@@ -429,6 +429,7 @@ func (a *App) goToChange(dir int) {
 			v.state.SetSelectedLines(editor.DiffLineRange{}, false)
 		}
 		v.state.GoToHunk(nextHunk(i, inside, n, dir))
+		bumpGitView(v.partRevision)
 		a.recordActiveTab(a.focus)
 		return
 	}

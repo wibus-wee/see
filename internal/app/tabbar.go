@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // tabFileMenu adds to a file tab's context menu the items the
@@ -263,22 +262,31 @@ func (a *App) diffJumpBar(g *group) {
 			glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
 				a.toggleDiffUnchanged()
 			})
-			hunks := v.state.Hunks()
-			if v.partial != nil && len(hunks) > 0 {
-				i, _ := v.state.CurrentHunk()
-				ui.Textf("%d / %d", max(0, i)+1, len(hunks)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+			if v.partRevision == nil {
+				v.partRevision = ui.NewSignal(uint64(0))
 			}
-			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).OnClick(func() {
+			ui.Dynamic(func() {
+				v.partRevision.Get()
+				if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
+					i, _ := v.state.CurrentHunk()
+					ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+				}
+			})
+			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(-1)
 			})
-			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).OnClick(func() {
+			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(1)
 			})
-			if v.partial != nil && len(hunks) > 0 {
-				a.gitDiffPartButton(v, hunks)
-			}
+			ui.Dynamic(func() {
+				v.partRevision.Get()
+				a.gitViewRevision().Get()
+				if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
+					a.gitDiffPartButton(v)
+				}
+			})
 			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
 			if a.cfg.DiffUnified {
 				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
@@ -299,16 +307,14 @@ func (a *App) diffJumpBar(g *group) {
 	})
 }
 
-func (a *App) gitDiffPartButton(v *gitDiffTab, hunks []editor.DiffHunk) {
-	part, canStageLines := gitSelectedPart(v.state, hunks)
+func (a *App) gitDiffPartButton(v *gitDiffTab) {
+	_, canStageLines := gitSelectedPart(v.state, v.state.Hunks())
 	_, selected := v.state.SelectedLines()
 	label := gitPartialText("gitStageSelectedLines")
 	if v.staged {
 		label = gitPartialText("gitUnstageSelectedLines")
 	}
 	if !selected {
-		i, _ := v.state.CurrentHunk()
-		part.hunk = hunks[max(0, i)]
 		label = gitPartialText("gitStageHunk")
 		if v.staged {
 			label = gitPartialText("gitUnstageHunk")
@@ -319,7 +325,22 @@ func (a *App) gitDiffPartButton(v *gitDiffTab, hunks []editor.DiffHunk) {
 	if selected {
 		button.Style(s.TextColor(s.Palette.Accent))
 	}
-	button.OnClick(func() { a.applyGitDiffPart(v, part) })
+	button.OnClick(func() {
+		hunks := v.state.Hunks()
+		if len(hunks) == 0 {
+			return
+		}
+		part, ok := gitSelectedPart(v.state, hunks)
+		if _, selected := v.state.SelectedLines(); selected {
+			if !ok {
+				return
+			}
+		} else {
+			i, _ := v.state.CurrentHunk()
+			part.hunk = hunks[max(0, i)]
+		}
+		a.applyGitDiffPart(v, part)
+	})
 }
 
 func (a *App) jumpBar(g *group) {

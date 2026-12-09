@@ -17,22 +17,23 @@ import (
 const localHistoryDiffPrefix = diffTabPrefix + "local-history:"
 
 type localHistoryView struct {
-	viewRevision *ui.Signal[uint64]
-	path         string
-	name         string
-	doc          *doc
-	buffer       *editor.Buffer
-	version      uint64
-	currentText  string
-	snapshots    []localhistory.Snapshot
-	selected     int
-	state        *editor.DiffState
-	loading      bool
-	loadErr      error
-	targetErr    string
-	pickerOpen   *ui.Signal[bool]
-	seq          uint64
-	restored     bool
+	viewRevision      *ui.Signal[uint64]
+	selectionRevision *ui.Signal[uint64]
+	path              string
+	name              string
+	doc               *doc
+	buffer            *editor.Buffer
+	version           uint64
+	currentText       string
+	snapshots         []localhistory.Snapshot
+	selected          int
+	state             *editor.DiffState
+	loading           bool
+	loadErr           error
+	targetErr         string
+	pickerOpen        *ui.Signal[bool]
+	seq               uint64
+	restored          bool
 }
 
 func localHistoryTab(path string) string { return localHistoryDiffPrefix + path }
@@ -147,6 +148,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 	old.SetLanguage(lang)
 	current.SetLanguage(lang)
 	state := &editor.DiffState{Theme: a.edTheme, LineSelection: true}
+	state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(lh.selectionRevision) }
 	setBufferDiffWhitespace(state, old, current, a.cfg.HideWhitespaceChanges)
 	a.applyDiffPrefs(state)
 	state.LineSelection = !a.cfg.HideWhitespaceChanges
@@ -249,6 +251,7 @@ func (a *App) cloneLocalHistoryTab(v *gitDiffTab) *gitDiffTab {
 	clone.snapshots = append([]localhistory.Snapshot(nil), source.snapshots...)
 	clone.state = nil
 	clone.pickerOpen, clone.viewRevision = nil, nil
+	clone.selectionRevision = nil
 	clone.loading = false
 	clone.loadErr = nil
 	copy := &gitDiffTab{name: v.name, localHistory: &clone}
@@ -456,7 +459,9 @@ func (a *App) localHistoryDocument(g *group, v *gitDiffTab) {
 func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 	lh := v.localHistory
 	palette := colors()
-	edits := localHistorySelectedEdits(lh.state)
+	if lh.selectionRevision == nil {
+		lh.selectionRevision = ui.NewSignal(uint64(0))
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		selectedLabel := localHistoryText("localHistoryChooseSnapshot")
 		if lh.selected >= 0 && lh.selected < len(lh.snapshots) {
@@ -501,23 +506,27 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
 			ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
 		}
-		fresh := a.localHistoryTargetCurrent(lh)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !fresh {
-			message := lh.targetErr
-			if message == "" {
-				message = localHistoryText("localHistoryStale")
-			}
-			ui.Text(message).Style(s.FontSize(11), s.TextColor(palette.Err), s.SingleLine(true), s.Ellipsis("…"))
-		} else if len(edits) == 0 && lh.state != nil && !a.diffChangesHidden(lh.state) {
-			ui.Text(localHistoryText("localHistorySelectChangedLines")).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
+		canRestore := func() bool {
+			lh.selectionRevision.Get()
+			return a.localHistoryTargetCurrent(lh) && !lh.loading && lh.loadErr == nil && lh.targetErr == "" && len(localHistorySelectedEdits(lh.state)) > 0
 		}
+		ui.Dynamic(func() {
+			lh.selectionRevision.Get()
+			if !a.localHistoryTargetCurrent(lh) {
+				message := lh.targetErr
+				if message == "" {
+					message = localHistoryText("localHistoryStale")
+				}
+				ui.Text(message).Style(s.FontSize(11), s.TextColor(palette.Err), s.SingleLine(true), s.Ellipsis("…"))
+			} else if !canRestore() && lh.state != nil && !a.diffChangesHidden(lh.state) {
+				ui.Text(localHistoryText("localHistorySelectChangedLines")).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
+			}
+		})
 		ui.Button(localHistoryText("localHistoryRefresh")).Disabled(lh.loading).OnClick(func() {
 			a.refreshLocalHistory(g, g.active, v)
 		})
-		canRestore := fresh && !lh.loading && lh.loadErr == nil && lh.targetErr == "" && len(edits) > 0
 		ui.Button(localHistoryText("localHistoryRestoreSelected")).
-			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(!canRestore).OnClick(func() {
+			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(func() bool { return !canRestore() }).OnClick(func() {
 			a.restoreLocalHistorySelected(g, g.active, v)
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
