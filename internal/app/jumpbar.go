@@ -281,6 +281,7 @@ func (a *App) jumpSymbolsMenu(m *ui.Menu, g *group, parent, current int) {
 			})
 		})
 		it.OnClick(func() {
+			g.jumpPathMenu = false
 			a.observeFocusedGroup(g)
 			a.openOutlineSymbol(j)
 			if st := a.activeEditor(); st != nil {

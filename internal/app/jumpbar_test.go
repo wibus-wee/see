@@ -150,11 +150,11 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"Server", "(*Server).Start", "Helper"}) {
+	if got := drawnMenuItems(h.tt); !slices.Equal(got, []string{"Server", "(*Server).Start", "Helper"}) {
 		t.Fatalf("Server's siblings = %q", got)
 	}
 	shot("SEE_JUMPBAR_MENU_SCREENSHOT")
-	if err := h.tt.ChooseMenuItem("Helper"); err != nil {
+	if err := h.tt.Click("Helper"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
@@ -186,18 +186,18 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	// Show Group Files lists the file's siblings, folders as submenus.
 	files := jumpShortcut(t, "Show Group Files")
 	h.tt.Key(files.shortcutMods, files.shortcutKey)
-	h.settle(func() bool { return slices.Contains(h.tt.Menu(), "notes.txt") })
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"sub", "a.go", "notes.txt"}) {
+	h.settle(func() bool { return slices.Contains(drawnMenuItems(h.tt), "notes.txt") })
+	if got := drawnMenuItems(h.tt); !slices.Equal(got, []string{"sub", "a.go", "notes.txt"}) {
 		t.Fatalf("group files = %q", got)
 	}
-	if err := h.tt.ChooseMenuItem("notes.txt"); err != nil {
+	if err := h.tt.Click("notes.txt"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
 	if got := h.a.activePath(); got != filepath.Join(h.a.root, "notes.txt") {
 		t.Fatalf("active = %q after choosing notes.txt", got)
 	}
-	if h.tt.Menu() != nil {
+	if len(drawnMenuItems(h.tt)) != 0 {
 		t.Fatal("menu still open")
 	}
 	if len(h.a.hist.Back) == 0 {
@@ -626,7 +626,7 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	}
 
 	openJumpBarOverflow(t, h, func(items []string) bool { return slices.Contains(items, parent) })
-	if got := h.tt.Menu(); slices.Contains(got, "a.go") || slices.Contains(got, current) {
+	if got := drawnMenuItems(h.tt); slices.Contains(got, "a.go") || slices.Contains(got, current) {
 		t.Fatalf("overflow items = %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -641,22 +641,22 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	openJumpBarOverflow(t, h, func(items []string) bool { return slices.Contains(items, parent) })
-	if err := h.tt.ChooseMenuItem(parent, symbols[5].Name); err != nil {
+	if err := chooseJumpSubmenuItem(h.tt, parent, symbols[5].Name); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.tt.Menu() != nil {
+	if len(drawnMenuItems(h.tt)) != 0 {
 		t.Fatal("choosing a hidden symbol sibling did not dismiss the menu")
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	files := jumpShortcut(t, "Show Group Files")
 	h.tt.Key(files.shortcutMods, files.shortcutKey)
-	h.settleFrames(func() bool { return slices.Contains(h.tt.Menu(), "a.go") })
-	if got := h.tt.Menu(); !slices.Contains(got, "a.go") {
+	h.settleFrames(func() bool { return slices.Contains(drawnMenuItems(h.tt), "a.go") })
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "a.go") {
 		t.Fatalf("keyboard file menu = %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
-	if h.tt.Menu() != nil {
+	if len(drawnMenuItems(h.tt)) != 0 {
 		t.Fatal("Escape left the file menu open")
 	}
 }
@@ -931,12 +931,12 @@ func TestJumpBarOverflowOpensFromKeyboard(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
 		t.Fatalf("keyboard-opened overflow items = %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if h.tt.Menu() != nil {
+	if len(drawnMenuItems(h.tt)) != 0 {
 		t.Fatal("Escape left the Jump Bar overflow menu open")
 	}
 }
@@ -985,7 +985,7 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 		d := h.a.dirs[secondary]
 		return d != nil && d.loaded
 	})
-	if got := h.tt.Menu(); !slices.Contains(got, "secondary.go") {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "secondary.go") {
 		t.Fatalf("compressed directory menu = %q, want secondary.go (roots: %q)", got, h.a.workspaceFolderPaths())
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -1002,10 +1002,10 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, first) || slices.Contains(got, filename) || slices.Contains(got, rootName) {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, first) || slices.Contains(got, filename) || slices.Contains(got, rootName) {
 		t.Fatalf("overflow repeated a visible segment or omitted the hidden directory: %q", got)
 	}
-	if err := h.tt.ChooseMenuItem(first, "secondary.go"); err != nil {
+	if err := chooseJumpSubmenuItem(h.tt, first, "secondary.go"); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.a.activePath(); got != filepath.Join(secondary, "secondary.go") {
@@ -1020,7 +1020,7 @@ func TestJumpBarOverflowUsesDarkAppTheme(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "packages") || slices.Contains(got, fileName) {
 		t.Fatalf("split-pane overflow items = %q", got)
 	}
 	itemBounds, ok := h.tt.Find("packages")
@@ -1054,13 +1054,29 @@ func openJumpBarOverflow(t *testing.T, h *harness, matches func([]string) bool) 
 		}
 		r := item.Bounds
 		h.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-		if matches(h.tt.Menu()) {
+		if matches(drawnMenuItems(h.tt)) {
 			return
 		}
 		h.tt.Key(0, ui.KeyEscape)
 		h.tt.Frame()
 	}
 	t.Fatal("no matching Jump Bar overflow capsule")
+}
+
+func chooseJumpSubmenuItem(tt *ui.Tester, submenu, name string) error {
+	if err := tt.Click(submenu); err != nil {
+		return err
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyHome)
+	for range drawnMenuItems(tt) {
+		if tt.Focused(name) {
+			tt.Key(0, ui.KeyEnter)
+			return nil
+		}
+		tt.Key(0, ui.KeyDown)
+	}
+	return fmt.Errorf("could not choose %q in submenu %q", name, submenu)
 }
 
 func newSplitJumpBarHarness(t *testing.T) (*harness, string, string, string) {
