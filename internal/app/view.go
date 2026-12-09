@@ -148,6 +148,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	})
 	ui.OnFrame(func(ui.Frame) bool {
 		a.syncSymbolHighlights()
+		a.showCounterpartFeedback()
 		return true
 	})
 	size, bar := c.Size(), c.TitleBar()
