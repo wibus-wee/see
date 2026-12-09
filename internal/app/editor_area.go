@@ -640,11 +640,13 @@ func (a *App) document(g *group, d *doc) {
 			if !minimap {
 				st.RenderFindBar = nil
 			}
-			ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Height(style.Fill))
+			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
+				ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Width(style.Fill))
+				a.stickyScopeHeaders(g, d, st)
+			})
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)
 			}
-			ed.Children(func() { a.stickyScopeHeaders(g, d, st) })
 			if minimap {
 				a.minimap(g, d, st)
 			}

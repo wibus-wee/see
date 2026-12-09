@@ -127,6 +127,7 @@ func pinHarness(t *testing.T) (*harness, *fileSymbolClient) {
 	h.a.lsp = serverOf(h.a.root, client)
 	t.Cleanup(func() { h.a.lsp.StopWait(time.Second) })
 	h.open("a.go")
+	h.tt.Frame()
 	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) > 0 })
 	return h, client
 }
@@ -209,6 +210,7 @@ export class ProjectIndexer {
 	h.a.tsLSP = serverOf(h.a.root, client)
 	defer h.a.tsLSP.StopWait(time.Second)
 	h.open("indexer.ts")
+	h.tt.Frame()
 	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) == 2 })
 	st := h.a.activeEditor()
 	h.scrollTo(st, 15)

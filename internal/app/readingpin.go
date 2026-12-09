@@ -159,14 +159,37 @@ func (p *readingPin) cancelRequest() {
 }
 
 func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
-	c := ui.Current()
-	if a.cfg.HideReadingPin || st.ViewportHeight() == 0 {
-		return
+	type pinFrame struct {
+		headers [maxStickyHeaders]lsp.Position
+		count   int
+		version uint64
+	}
+	current := ui.NewSignal(pinFrame{})
+	ui.OnFrame(func(ui.Frame) bool {
+		headers := a.stickyHeaderPositions(g, d, st)
+		current.Set(pinFrame{headers: headers.items, count: headers.count, version: d.buf.Version()})
+		return true
+	})
+	ui.DynamicOn(current.Get, func(frame pinFrame) {
+		if frame.count > 0 {
+			a.renderStickyHeaders(g, st, frame.headers[:frame.count])
+		}
+	})
+}
+
+type stickyHeaderPositions struct {
+	items [maxStickyHeaders]lsp.Position
+	count int
+}
+
+func (a *App) stickyHeaderPositions(g *group, d *doc, st *editor.State) (positions stickyHeaderPositions) {
+	if a.cfg.HideReadingPin {
+		return positions
 	}
 	a.refreshPin(g, d)
 	p := &g.pin
-	if p.loading || len(p.symbols) == 0 || st.ScrollY() <= 0 {
-		return
+	if p.loading || len(p.symbols) == 0 || st.ViewportHeight() == 0 || st.ScrollY() <= 0 {
+		return positions
 	}
 	font := st.Font
 	if font.Family == "" {
@@ -183,17 +206,35 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 	count := st.Buffer.LineCount()
 	slots := min(maxStickyHeaders, int(st.ViewportHeight()/float64(height))-1)
 	if slots < 1 {
-		return
+		return positions
 	}
 	var lines [maxStickyHeaders + 1]int
 	for i := 0; i <= slots; i++ {
 		y := st.ScrollY() + float64(float32(i)*height)
 		lines[i] = sort.Search(count, func(line int) bool { return st.LineTop(line+1) > y })
 	}
-	headers := stickyScopes(p.symbols, lines[:slots+1])
-	if len(headers) == 0 {
-		return
+	for _, header := range stickyScopes(p.symbols, lines[:slots+1]) {
+		positions.items[positions.count] = header.Position
+		positions.count++
 	}
+	return positions
+}
+
+func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Position) {
+	c := ui.Current()
+	font := st.Font
+	if font.Family == "" {
+		font.Family = "monospace"
+	}
+	if font.Size <= 0 {
+		font.Size = 13
+	}
+	lineHeight := st.LineHeight
+	if lineHeight <= 0 {
+		lineHeight = 1.5
+	}
+	height := font.Size * lineHeight
+	count := st.Buffer.LineCount()
 	charWidth := c.ShapeText("0", style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight))), 0).Width
 	numberWidth := float32(0)
 	if st.LineNumbers != editor.LineNumbersOff {
@@ -236,10 +277,10 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 	if tabSize <= 0 {
 		tabSize = 4
 	}
-	ui.Column().Key("sticky scopes").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(right), style.ZIndex(-1)).
+	ui.Column().Key("sticky scopes").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(right)).
 		Label(locales.ReadingPositionPin()).Children(func() {
-		for _, s := range headers {
-			line := s.Position.Line
+		for _, pos := range headers {
+			line := pos.Line
 			source := stickySource(st.Buffer.Line(line), tabSize)
 			b := ui.ButtonBase().Key(line).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Height(height), style.NoShrink(true), style.Justify(style.Start), style.Align(style.Center), style.Overflow(style.Clip), style.Cursor(style.CursorPointer), style.Background(background), style.BorderColor(palette.Separator), style.BorderWidth(0, 0, 1, 0)).Label(strings.TrimSpace(source))
 
@@ -252,7 +293,12 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 				ui.Spans(stickySpans(source, lang, edTheme)).Style(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(
 					font.Weight)), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.FontFeatures(font.Features))
 			})
-			b.OnClick(func() { a.openPinSymbol(g, s.Position) })
+			b.OnClick(func() { a.openPinSymbol(g, pos) })
+			b.OnScroll(func(ev ui.ScrollEvent) bool {
+				_, dy := ev.Distance()
+				st.SetScrollY(st.ScrollY() + float64(dy))
+				return dy != 0
+			})
 		}
 	})
 }
