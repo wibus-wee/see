@@ -1711,6 +1711,11 @@ func (a *App) scheduleLoadingIndicator(d *doc, seq int, delay time.Duration) {
 			}
 			d.loadingVisible = true
 			d.loadingTimer = nil
+			for _, g := range a.groups() {
+				if p := g.pendingPreview; p != nil && p.doc == d {
+					g.touch()
+				}
+			}
 		})
 	})
 }

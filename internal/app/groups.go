@@ -166,6 +166,9 @@ func (a *App) cancelPendingPreview(g *group) {
 		return
 	}
 	g.pendingPreview = nil
+	if p.doc.loadingVisible {
+		g.touch()
+	}
 	a.releaseIfUnused(p.doc.path)
 }
 
