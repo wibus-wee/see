@@ -19,6 +19,7 @@ func formattingHarness(t *testing.T) (*harness, *doc, *editor.State) {
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
 	d := h.open("main.go")
+	h.settleFrames(func() bool { return h.a.lsp.Current() != nil })
 	return h, d, h.a.activeEditor()
 }
 

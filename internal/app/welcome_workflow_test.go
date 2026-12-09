@@ -50,10 +50,11 @@ func TestWelcomeReopenStaysAboveLaunchCheckbox(t *testing.T) {
 	tt := ui.NewTester(h.a.welcomeView, welcomeWidth, welcomeHeight)
 	tt.Frame()
 
-	reopen, ok := tt.Find(welcomeText("welcomeReopenRecent"))
-	if !ok {
+	reopenAction, ok := tt.AccessByRole(ui.RoleButton, welcomeText("welcomeReopenRecent"))
+	if !ok || reopenAction.Offscreen {
 		t.Fatal("reopen action is missing")
 	}
+	reopen := reopenAction.Bounds
 	checkbox, ok := tt.Find("Show this window when See launches")
 	if !ok {
 		t.Fatal("launch checkbox is missing")
