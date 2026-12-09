@@ -297,6 +297,9 @@ func (a *App) findUsagesPinned() {
 			a.finding = false
 			a.navCancel = nil
 			rl.loading = false
+			if d.buf.Version() != version {
+				return
+			}
 			if err != nil {
 				rl.err = err
 				return
@@ -399,6 +402,15 @@ func (a *App) referencesStale(run *referenceRun) bool {
 	return d.buf.Version() != run.version
 }
 
+func (a *App) dropStaleReferences() {
+	rl := &a.references
+	n := len(rl.runs)
+	rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
+	if len(rl.runs) != n {
+		rl.refreshView()
+	}
+}
+
 // referenceAdvance marks the cursor's row read and walks to the next
 // unread row, wrapping past read ones. Space on a row is this.
 func (a *App) referenceAdvance() {
@@ -499,9 +511,6 @@ func (a *App) referencesView() {
 		rl.revision = ui.NewSignal(0)
 		rl.selection = ui.NewSignal(0)
 	}
-	// A run whose document changed since it was asked is stale: its
-	// positions no longer hold, so it is dropped, recents included.
-	rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
 	pal := colors()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(6, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(pal.Hairline), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -542,7 +551,6 @@ func (a *App) referencesView() {
 		})
 		ui.Dynamic(func() {
 			rl.revision.Get()
-			rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
 			run := rl.activeRun()
 			switch {
 			case rl.err != nil:

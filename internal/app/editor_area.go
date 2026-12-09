@@ -525,6 +525,7 @@ func (a *App) document(g *group, d *doc) {
 			}
 			a.invalidateHover()
 			d.lspVersion = v
+			a.dropStaleReferences()
 			a.captureEditedLocalHistory(d)
 			if a.root == "" {
 				// Make a saved file's recovery record reachable from the shared
