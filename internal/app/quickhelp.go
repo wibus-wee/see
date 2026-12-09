@@ -566,8 +566,7 @@ func (a *App) openDocLink(dest string) {
 // which only hairlines divide.
 func inspectorSection(label string, children func()) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(colors().Muted), style.SingleLine(true), style.Padding(0, 10))
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(mutedColor), style.SingleLine(true), style.Padding(0, 10))
 		ui.Column().Style(style.Width(style.Fill)).Children(children)
 	})
 }

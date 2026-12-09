@@ -164,6 +164,20 @@ func (a *App) groupView(g *group) {
 		})
 	}
 	col.Children(func() {
+		ui.Watch(func() string {
+			g.revisionSignal().Get()
+			return g.active
+		}, func(_, prev string) {
+			if prev == "" {
+				return
+			}
+			g.jumpPathMenu, g.jumpSymbolPath = false, nil
+			g.jumpFiles, g.jumpFilesDirect = false, false
+			if g.jumpFilesMenu != nil {
+				g.jumpFilesMenu.Set(false)
+			}
+			a.closeJumpSymbolPicker(g, false)
+		})
 		ui.DynamicOn(g.revisionSignal().Get, func(_ uint64) {
 			if a.showsTabBar(g) {
 				a.tabBar(g)
@@ -176,14 +190,6 @@ func (a *App) groupView(g *group) {
 						a.outline.viewRevision().Get()
 						a.jumpBar(g, paneSize.Get().Width)
 					})
-				}
-			}
-			if len(g.order) == 0 || isDiffTab(g.active) {
-				g.jumpBarTab = ""
-				g.jumpPathMenu, g.jumpSymbolPath = false, nil
-				g.jumpFiles, g.jumpFilesDirect = false, false
-				if g.jumpSymbols {
-					a.closeJumpSymbolPicker(g, false)
 				}
 			}
 			if g == a.focus {
@@ -205,7 +211,7 @@ func (a *App) groupView(g *group) {
 				pos := st.CursorPos()
 				line := st.Buffer.Line(pos.Line)
 				column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
-				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(separatorColor), style.Background(func() style.Color { return colors().Editor }), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 					a.blameStatus(a.docs[g.active], st)
 					if d := a.docs[g.active]; d != nil {
 						ui.Show(func() bool {
@@ -221,13 +227,13 @@ func (a *App) groupView(g *group) {
 						loading := locales.MsgLoading2() + pending.doc.name + "…"
 						ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 							ui.Spinner().Style(style.FontSize(10))
-							ui.Text(loading).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.Shrink(1), style.MinWidth(0)).Tooltip(loading)
+							ui.Text(loading).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.Shrink(1), style.MinWidth(0)).Tooltip(loading)
 						})
 					}
 					if d != nil && d.buf != nil {
 						a.documentLanguageMenu(d)
 					}
-					ui.Textf(locales.MsgLineDColumnD(), pos.Line+1, column).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+					ui.Textf(locales.MsgLineDColumnD(), pos.Line+1, column).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 				})
 			}
 		})
@@ -255,10 +261,10 @@ func (a *App) documentLanguageButton(c *ui.Context, d *doc) {
 	button := ui.ButtonBase().Key("document-language").Label(label).Tooltip(label).Style(style.Height(20), style.Padding(0, 5), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(d.plain)
 	button.Style(hoverBackground(pillColor))
 	button.Children(func() {
-		ui.Text(name).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+		ui.Text(name).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 	})
-	dark := c.Theme().Dark
 	button.PopoverMenuButton(func(m *ui.Menu) {
+		dark := c.Theme().Dark
 		m.Item(locales.InspectorTypeText()).Icon(fileMenuIcon("file-text-duo", dark)).Radio(current == nil).OnClick(func() {
 			a.selectDocumentLanguage(d, nil)
 		})

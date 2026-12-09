@@ -750,7 +750,6 @@ func (a *App) dirError(dir string, err error) {
 // the matches by file, found with ripgrep.
 func (a *App) findNavigator() {
 	f := &a.find
-	f.syncInputs()
 	toggle := func(signal *ui.Signal[bool], option *bool, label, name, tip string) {
 		ui.Toggle(signal, label).OnChange(func() {
 			*option = signal.Peek()

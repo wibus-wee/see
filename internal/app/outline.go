@@ -226,7 +226,6 @@ func (a *App) openOutlineSymbol(i int) {
 }
 
 func (a *App) outlineNavigator() {
-	a.refreshOutline()
 	o := &a.outline
 	if o.input == nil {
 		o.input = ui.NewSignal(o.query)
@@ -264,10 +263,6 @@ func (a *App) outlineNavigator() {
 		if model := results.Get(); model != nil {
 			a.outlineResults(*model)
 		}
-	})
-	ui.OnFrame(func(ui.Frame) bool {
-		a.refreshOutline()
-		return true
 	})
 }
 

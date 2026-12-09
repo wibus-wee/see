@@ -67,6 +67,7 @@ func TestFindNavigatorResultRowHeight(t *testing.T) {
 	h := findCollapseHarness(t)
 	for _, replace := range []bool{false, true} {
 		h.a.find.showReplace = replace
+		h.a.find.replace.Set(replace)
 		h.tt.Frame()
 		assertWorkspaceTreeRowHeights(t, h, locales.MsgFindResults(), 4)
 	}

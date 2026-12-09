@@ -54,7 +54,6 @@ type group struct {
 	jumpSymbolList                 *ui.ListElement[int, int]
 
 	jumpFilesDirect bool
-	jumpBarTab      string
 	jumpPathMenu    bool
 	jumpSymbolPath  []jumpSegment
 	closing         bool // its tabs are going away with the group

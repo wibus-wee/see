@@ -387,9 +387,11 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 		g.jumpFilesDirect = false
 	}
 	if current < 0 || len(layout) == 0 {
-		if g.jumpSymbols {
-			a.closeJumpSymbolPicker(g, false)
-		}
+		ui.Watch(g.jumpSymbolsMenu.Get, func(open, _ bool) {
+			if open {
+				a.closeJumpSymbolPicker(g, false)
+			}
+		})
 	}
 	ui.Row().Key(tab).Style(style.Gap(2), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX)).Children(func() {
 		for i, slot := range layout {

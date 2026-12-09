@@ -357,22 +357,11 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 	if p == "" {
 		return
 	}
-	if g == a.focus {
-		a.refreshOutline()
-	}
 	d := a.docs[p]
 	modified := d != nil && d.buf != nil && d.buf.Modified()
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
 	showPreview := isMarkdown(p)
-	if g.jumpBarTab != tab {
-		if g.jumpBarTab != "" {
-			g.jumpFiles, g.jumpFilesDirect = false, false
-			g.jumpPathMenu, g.jumpSymbolPath = false, nil
-			a.closeJumpSymbolPicker(g, false)
-		}
-		g.jumpBarTab = tab
-	}
 	segments := a.jumpBarSegments(g, p)
 	windowWidth := c.Size().Get().Width
 	if pane := g.focusHandle.Bounds(); pane.W > 0 {

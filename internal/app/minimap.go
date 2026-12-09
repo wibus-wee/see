@@ -115,14 +115,15 @@ func (g *group) minimapOf(path string) *minimap {
 // the lines the view moves to.
 func (a *App) minimap(g *group, d *doc, st *editor.State) {
 	m := g.minimapOf(d.path)
-	t := a.edTheme
+	c := ui.Current()
 	box := ui.Box().Key(struct {
 		minimap string
-	}{d.path}).Style(s.Width(minimapWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(t.Background)).
+	}{d.path}).Style(s.Width(minimapWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(func() s.Color { return c.Theme().Background })).
 		Label(locales.MinimapLabel()).Role(ui.RoleSlider)
 	size := box.Size()
 	ui.Watch(size.Get, func(_, _ ui.Size) { box.Repaint() })
 	ui.Watch(st.Version, func(_, _ uint64) { box.Repaint() })
+	ui.Watch(c.Theme, func(_, _ *ui.Theme) { box.Repaint() })
 	box.OnHover(func(over bool) { m.hover = over; box.Repaint() })
 	scrollTo := func(y float64) {
 		before := st.ScrollY()
@@ -210,7 +211,7 @@ func (a *App) minimap(g *group, d *doc, st *editor.State) {
 		return true
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, t.Text.Alpha(0.06), 0)
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, p.Theme().Text.Alpha(0.06), 0)
 		p.Clip(r, 0, func() { a.paintMinimap(p, r, m, m.lastLayout, d.buf.LineCount(), hunks) })
 	})
 }

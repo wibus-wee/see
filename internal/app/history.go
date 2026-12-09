@@ -330,7 +330,7 @@ func (a *App) historyNavigator() {
 		if h.scroll == nil {
 			h.scroll = ui.NewScrollState()
 		}
-		ui.List(h.commits, func(cm git.Commit) string { return cm.Hash }, func(_ git.Commit, row ui.ListRow) { a.historyRow(row.Index()) }).RowHeight(historyRowHeight).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory()).TrackScroll(h.scroll)
+		ui.List(h.commits, func(cm git.Commit) string { return cm.Hash }, func(cm git.Commit, _ ui.ListRow) { a.historyRow(cm) }).RowHeight(historyRowHeight).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory()).TrackScroll(h.scroll)
 	}
 }
 
@@ -359,13 +359,12 @@ func laneColor(i int) style.Color { return laneColors[i%len(laneColors)] }
 // author's avatar with the first co-author's over its corner, its
 // subject, and under it the branches and tags at it, when and who; an
 // arrow up marks a commit not pushed yet, as Xcode's.
-func (a *App) historyRow(i int) {
+func (a *App) historyRow(cm git.Commit) {
 	c := ui.Current()
 	h := &a.git.history
-	if i == len(h.commits)-1 && !h.done && !h.loading {
+	if len(h.commits) > 0 && cm.Hash == h.commits[len(h.commits)-1].Hash && !h.done && !h.loading {
 		a.loadHistory(false)
 	}
-	cm := h.commits[i]
 	open := a.focus.active == commitTab(cm.Hash)
 	// The arrows belong to HEAD's lane alone: of every branch, a commit
 	// that is also unpushed or incoming is not one to push or pull here.

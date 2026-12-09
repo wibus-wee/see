@@ -67,26 +67,21 @@ func gitSidebarCount(count int) {
 	if count <= 0 {
 		return
 	}
-	// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(s.Padding(1, 4), s.Radius(4), s.Background(colors().Pill)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(fmt.Sprint(count)).Style(s.FontSize(gitSidebarBadgeFontSize), s.FontFeatures("tnum"), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
+	ui.Box().Style(s.Padding(1, 4), s.Radius(4), s.Background(pillColor)).Children(func() {
+		ui.Text(fmt.Sprint(count)).Style(s.FontSize(gitSidebarBadgeFontSize), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 	})
 }
 
 func gitSidebarMainLabel(title string) {
-	// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(600), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(600), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }
 
 func gitSidebarGroupLabel(title string) {
-	// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(title).Style(s.FontSize(gitSidebarGroupLabelSize), s.FontWeight(400), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+	ui.Text(title).Style(s.FontSize(gitSidebarGroupLabelSize), s.FontWeight(400), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }
 
 // gitSidebarRepositoryLabel names a repository, one step under a view's
 // own header: stronger than a section's label, softer than the view's.
 func gitSidebarRepositoryLabel(title string) {
-	// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(500), s.TextColor(colors().Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(500), s.TextColor(textColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }

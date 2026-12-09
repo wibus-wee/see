@@ -96,7 +96,7 @@ func fileGlyph(icon string, size float32, tint s.Color, native bool) {
 			return
 		}
 	}
-	ui.Image(fileIconSVG(icon, c.Theme().Dark)).Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	ui.Image(func() ui.ImageSource { return fileIconSVG(icon, c.Theme().Dark) }).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 }
 
 func fileSymbolName(icon string) string {
