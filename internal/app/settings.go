@@ -313,6 +313,10 @@ func (a *App) applyEditorPrefs(st *editor.State) {
 		st.Whitespace = editor.WhitespaceAll
 	}
 	st.LineNumbers = editor.LineNumbers(min(max(a.cfg.LineNumbers, 0), 2))
+	st.WrapGuides = st.WrapGuides[:0]
+	if a.cfg.EditorShowPageGuide {
+		st.WrapGuides = append(st.WrapGuides, a.cfg.PageGuideColumn())
+	}
 	if a.cfg.EditorNoLigatures {
 		if st.Font.Features == "" {
 			st.Font.Features = "-liga, -calt"
@@ -1174,6 +1178,7 @@ func (a *App) editorPane() {
 				draft.Set(strconv.Itoa(n))
 				if a.cfg.EditorPageGuide != n {
 					a.cfg.EditorPageGuide = n
+					a.applyEditorPrefsAcrossWindows()
 					a.settingsChanged()
 				}
 			}
@@ -1181,6 +1186,7 @@ func (a *App) editorPane() {
 				if n, err := strconv.Atoi(strings.TrimSpace(draft.Get())); err == nil && n >= 1 && n <= config.MaxPageGuideColumn {
 					if a.cfg.EditorPageGuide != n {
 						a.cfg.EditorPageGuide = n
+						a.applyEditorPrefsAcrossWindows()
 						a.settingsChanged()
 					}
 				}
@@ -1193,6 +1199,7 @@ func (a *App) editorPane() {
 				})
 			settingsSwitch(on, locales.ShowPageGuide()).OnChange(func() {
 				a.cfg.EditorShowPageGuide = on.Get()
+				a.applyEditorPrefsAcrossWindows()
 				a.settingsChanged()
 			})
 		},
