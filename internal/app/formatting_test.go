@@ -120,10 +120,13 @@ func TestFormatSelectionSendsRange(t *testing.T) {
 }
 
 func TestFormatCommandEnabled(t *testing.T) {
-	h, _, st := formattingHarness(t)
+	h, d, st := formattingHarness(t)
 	a := h.a
 	armDocumentFormat(h, nil)
-	h.tt.Frame()
+	h.settleFrames(func() bool {
+		server := a.serverFor(d.path)
+		return server != nil && server.Current() != nil
+	})
 	if !a.commandEnabled("format.document") {
 		t.Fatal("Format Document disabled")
 	}
