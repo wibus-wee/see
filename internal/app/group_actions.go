@@ -46,6 +46,11 @@ func (a *App) requestGroupFocus(g *group) {
 	if isImagePath(g.active) {
 		a.focusPreview = g.active
 	}
+	if !a.groupHasFocusTarget(g) && !isMarkdownTab(g.active) {
+		g.focusHandle.Focus()
+	} else {
+		g.touch()
+	}
 }
 
 func (a *App) toggleMaximizeEditor() {
