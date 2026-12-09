@@ -1554,7 +1554,10 @@ func (a *App) showLoaded(g *group, d *doc) {
 			}
 		}
 	}
-	if to.selLen > 0 {
+	if to.endLine > 0 {
+		end := d.buf.Snapshot().LineEnd(min(to.endLine, d.buf.LineCount()) - 1)
+		st.Select(end, d.buf.Offset(p))
+	} else if to.selLen > 0 {
 		off := d.buf.Offset(p)
 		st.Select(off, min(off+to.selLen, d.buf.Len()))
 	}

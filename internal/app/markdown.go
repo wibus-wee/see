@@ -143,7 +143,7 @@ func (a *App) openMarkdownTab(g *group) {
 // returned from, which AnchorVersion asks again for a heading already
 // there. Everything else opens as a document link's target does.
 func (a *App) openMarkdownLink(d *doc, o *markdown.Options, dest string) {
-	if strings.HasPrefix(dest, "#") {
+	if fragment, ok := strings.CutPrefix(dest, "#"); ok && fileLinkAnchor(fragment).pos == nil {
 		o.Anchor = dest
 		o.AnchorVersion++
 		return

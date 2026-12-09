@@ -4,20 +4,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"see/internal/config"
 	"see/internal/uri"
 	"see/locales"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // The bottom panel: the legacy right-strip terminal list by default, or
@@ -836,72 +833,26 @@ func shellName() string {
 	return "shell"
 }
 
-// termLink matches a path printed with a line, and a column: main.go:12:3.
-var termLink = regexp.MustCompile(`^(.+?)(?::(\d+))?(?::(\d+))?$`)
-
-func parseTermPos(lineStr, colStr string) *editor.Pos {
-	if lineStr == "" {
-		return nil
-	}
-	line, _ := strconv.Atoi(lineStr)
-	col, _ := strconv.Atoi(colStr)
-	return &editor.Pos{Line: max(line-1, 0), Col: max(col-1, 0)}
-}
-
-// resolveTermFileURI maps a file:// URI from terminal output or an OSC 8
-// hyperlink to an existing local file path and optional position.
-// Remote or non-file URIs return ok=false so the system handles them.
-func (a *App) resolveTermFileURI(link string) (path string, pos *editor.Pos, ok bool) {
-	u, err := url.Parse(link)
-	if err != nil || !strings.EqualFold(u.Scheme, "file") {
-		return "", nil, false
-	}
-	path, err = uri.ToPath(link)
-	if err != nil {
-		return "", nil, false
-	}
-	fi, err := os.Stat(path)
-	if err != nil && u.Fragment == "" {
-		if m := termLink.FindStringSubmatch(path); m != nil && m[2] != "" {
-			if fi2, err2 := os.Stat(m[1]); err2 == nil && !fi2.IsDir() {
-				path, fi, err = m[1], fi2, nil
-				pos = parseTermPos(m[2], m[3])
-			}
-		}
-	}
-	if err != nil || fi.IsDir() {
-		return "", nil, false
-	}
-	if pos == nil && u.Fragment != "" {
-		line, col := linkAnchor(u)
-		if line == 0 && isMarkdown(path) {
-			line = a.markdownHeadingLine(path, u.Fragment) + 1
-		}
-		if line > 0 {
-			pos = &editor.Pos{Line: line - 1, Col: col}
-		}
-	}
-	return path, pos, true
-}
-
 // openTermLink opens a file path or local file:// URI a terminal printed
 // (or linked via OSC 8), which Cmd+click opens, in the editor, at its
-// line and column; other links open with the system. It runs on the UI thread.
+// location; other links open with the system. It runs on the UI thread.
 func (a *App) openTermLink(p *termPane, link string) bool {
-	var path string
-	var pos *editor.Pos
+	var path, fragment string
 	if strings.Contains(link, "://") {
-		var ok bool
-		path, pos, ok = a.resolveTermFileURI(link)
-		if !ok {
+		u, err := url.Parse(link)
+		if err != nil {
 			return false
 		}
+		path, err = uri.ToPath(link)
+		if err != nil {
+			return false
+		}
+		fragment = u.Fragment
 	} else {
-		m := termLink.FindStringSubmatch(link)
-		if m == nil {
+		if link == "" {
 			return false
 		}
-		path = m[1]
+		path = link
 		if strings.HasPrefix(path, "~/") {
 			if home, err := os.UserHomeDir(); err == nil {
 				path = filepath.Join(home, path[2:])
@@ -914,14 +865,18 @@ func (a *App) openTermLink(p *termPane, link string) bool {
 			}
 			path = filepath.Join(dir, path)
 		}
-		fi, err := os.Stat(path)
-		if err != nil || fi.IsDir() {
-			return false
+		if base, anchor, ok := strings.Cut(path, "#"); ok && fileLinkAnchor(anchor).pos != nil {
+			if _, err := os.Stat(path); err != nil {
+				path, fragment = base, anchor
+			}
 		}
-		pos = parseTermPos(m[2], m[3])
+	}
+	path, to := a.resolveFileLink(path, fragment)
+	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+		return false
 	}
 	a.cancelNav()
-	d := a.openFile(path, pos)
+	d := a.openFileAt(path, to)
 	if st := a.activeEditor(); st != nil {
 		a.focusEditor = st
 	} else if d != nil && d.loading {

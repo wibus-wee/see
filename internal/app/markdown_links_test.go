@@ -12,6 +12,7 @@ import (
 
 	"see/internal/config"
 	"see/internal/lsp"
+	"see/internal/uri"
 )
 
 // markdownLinkHarness opens a Markdown document no language server
@@ -124,6 +125,43 @@ func TestMarkdownLinkHeadingAnchor(t *testing.T) {
 	h.settle(func() bool { return h.a.focus.eds[target] != nil })
 	if got := h.a.focus.eds[target].CursorPos(); got.Line != 4 {
 		t.Fatalf("cursor %v, want the heading's line 4", got)
+	}
+}
+
+func TestMarkdownLinkLineRange(t *testing.T) {
+	h, d := markdownLinkHarness(t, map[string]string{
+		"README.md": "[colon range](guide.md:2-3)\n[hash range](guide.md#L2-L3)\n",
+		"guide.md":  "one\ntwo\nthree\nfour\n",
+	})
+	h.tt.Frame()
+	if len(d.docLinks) != 2 {
+		t.Fatalf("document links = %+v, want both links", d.docLinks)
+	}
+	path := filepath.Join(h.a.root, "guide.md")
+	checkRange := func() {
+		t.Helper()
+		h.settle(func() bool { return h.a.focus.eds[path] != nil })
+		st := h.a.focus.eds[path]
+		if got := st.CursorPos(); got != (editor.Pos{Line: 1}) {
+			t.Fatalf("cursor = %v, want first line of range", got)
+		}
+		if got := st.SelectedText(); got != "two\nthree" {
+			t.Fatalf("selection = %q, want both lines", got)
+		}
+		st.GoTo(editor.Pos{})
+	}
+	for i := range d.docLinks {
+		h.a.openDocLinkTarget(d, &d.docLinks[i])
+		checkRange()
+	}
+	for _, dest := range []string{uri.FromPath(path) + ":2-3", uri.FromPath(path) + "#L2-L3"} {
+		h.a.openMarkdownLink(d, &markdown.Options{}, dest)
+		checkRange()
+	}
+
+	h.a.openMarkdownLink(d, &markdown.Options{}, "#L1-L2")
+	if got := h.a.focus.eds[d.path].SelectedText(); got != "[colon range](guide.md:2-3)\n[hash range](guide.md#L2-L3)" {
+		t.Fatalf("same-document selection = %q", got)
 	}
 }
 

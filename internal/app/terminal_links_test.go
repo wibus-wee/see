@@ -117,3 +117,26 @@ func TestOpenTermLinkLeavesExternalDirAndMissing(t *testing.T) {
 		t.Fatalf("rejected links opened docs: %+v", h.a.docs)
 	}
 }
+
+func TestOpenTermLinkLineRange(t *testing.T) {
+	root := writeTree(t, map[string]string{"note.md": "one\ntwo\nthree\nfour\n"})
+	path := filepath.Join(root, "note.md")
+	url := uri.FromPath(path)
+	h := newHarness(t, root)
+	for _, link := range []string{"note.md:2-3", "note.md#L2-L3", url + ":2-3", url + "#L2-L3"} {
+		t.Run(link, func(t *testing.T) {
+			if !h.a.openTermLink(nil, link) {
+				t.Fatalf("openTermLink(%q) = false, want true", link)
+			}
+			h.settle(func() bool { return h.a.focus.eds[path] != nil })
+			st := h.a.focus.eds[path]
+			if got := st.CursorPos(); got != (editor.Pos{Line: 1}) {
+				t.Fatalf("cursor = %v, want first line of range", got)
+			}
+			if got := st.SelectedText(); got != "two\nthree" {
+				t.Fatalf("selection = %q, want both lines", got)
+			}
+			st.GoTo(editor.Pos{})
+		})
+	}
+}

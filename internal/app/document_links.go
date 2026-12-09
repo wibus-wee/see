@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -298,6 +297,13 @@ func (a *App) followDocLink(d *doc, target string) {
 		return
 	}
 	u, err := url.Parse(target)
+	// net/url mistakes a bare filename in README.md:12 for a URI scheme.
+	pathPart, _, _ := strings.Cut(target, "#")
+	if base, to := splitFileLinkSuffix(pathPart); to.pos != nil && !strings.ContainsAny(base, ":/") {
+		if err != nil || (u.Scheme != "file" && !ui.SafeToOpen(target)) {
+			u, err = url.Parse("./" + target)
+		}
+	}
 	if err != nil {
 		return
 	}
@@ -328,10 +334,7 @@ func (a *App) followDocLink(d *doc, target string) {
 			if u.Path == "" {
 				path = d.path
 			} else {
-				p, err := url.PathUnescape(u.Path)
-				if err != nil {
-					return
-				}
+				p := u.Path
 				// A POSIX root in a file URI is a Windows drive, as
 				// file:///c:/x.md's /c:/x.md; other POSIX roots are
 				// absolute paths already.
@@ -345,18 +348,9 @@ func (a *App) followDocLink(d *doc, target string) {
 				path = filepath.Clean(path)
 			}
 		}
-		// A link can carry a position, as file:///x.go#L12 or #L12:8, or
-		// a heading's slug, as README.md#install.
-		line, col := linkAnchor(u)
-		if line == 0 && u.Fragment != "" && isMarkdown(path) {
-			line = a.markdownHeadingLine(path, u.Fragment) + 1
-		}
+		path, to := a.resolveFileLink(path, u.Fragment)
 		a.cancelNav()
-		var pos *editor.Pos
-		if line > 0 {
-			pos = &editor.Pos{Line: line - 1, Col: col}
-		}
-		a.recordSourceOpen(a.openFile(path, pos))
+		a.recordSourceOpen(a.openFileAt(path, to))
 	default:
 		// mailto goes to the system; anything else, as javascript:, does
 		// not, the schemes SafeToOpen allows.
@@ -384,30 +378,6 @@ func (a *App) markdownHeadingLine(path, name string) int {
 		return -1
 	}
 	return markdownAnchorLine(string(data), name)
-}
-
-// linkAnchor reads the line and column of a link's fragment, as gopls
-// and clangd write them: #L12, #L12:8, or #L12C8, 1-based.
-func linkAnchor(u *url.URL) (line, col int) {
-	f := strings.TrimPrefix(u.Fragment, "L")
-	if f == u.Fragment {
-		return 0, 0
-	}
-	ls, cs, ok := strings.Cut(f, ":")
-	if !ok {
-		if l, c, hasC := strings.Cut(f, "C"); hasC {
-			if _, err := strconv.Atoi(c); err == nil {
-				ls, cs = l, c
-			}
-		}
-	}
-	if n, err := strconv.Atoi(ls); err == nil && n > 0 {
-		line = n
-	}
-	if n, err := strconv.Atoi(cs); err == nil && n > 0 {
-		col = n - 1
-	}
-	return line, col
 }
 
 // clearDocumentLinks drops a document's links and whatever was fetching
