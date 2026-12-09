@@ -142,6 +142,9 @@ func (a *App) view() {
 func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	c := ui.Current()
 	a.shortcuts()
+	ui.Watch(c.Modifiers, func(mods, _ ui.Modifiers) {
+		a.hover.cmd = mods&ui.Cmd != 0
+	})
 	ui.OnFrame(func(ui.Frame) bool {
 		a.syncSymbolHighlights()
 		return true

@@ -146,8 +146,8 @@ type App struct {
 	focusPreview       string        // a preview to give the keyboard to once loaded
 	closed             []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
 	quickHelp          *editor.State
-	quickHelpBounds    ui.Rect
-	quickHelpRendered  bool
+	quickHelpRange     [2]int
+	quickHelpHide      func()
 	quickHelpRequest   *editor.State
 	quickHelpSeq       uint64
 	inspector          quickHelpInspector

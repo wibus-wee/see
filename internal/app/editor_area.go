@@ -671,6 +671,7 @@ func (a *App) document(g *group, d *doc) {
 			wx, wy := ed.LocalToWindow(x, y)
 			g.pointerAnchor = ui.Point{X: wx, Y: wy}
 			g.pointerInEditor = true
+			a.moveQuickHelpPointer(c, st, ui.Point{X: x, Y: y})
 		})
 		ui.OnCleanup(func() { g.pointerInEditor = false })
 		bounds := ed.LayoutBounds()

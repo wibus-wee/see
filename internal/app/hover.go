@@ -67,7 +67,6 @@ func (a *App) invalidateHover() {
 		a.dismissQuickHelp(st)
 	}
 	a.quickHelp = nil
-	a.quickHelpBounds = ui.Rect{}
 	a.quickHelpRequest = nil
 	a.quickHelpSeq = 0
 }
@@ -228,12 +227,18 @@ func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCar
 		near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 	}
 	if a.quickHelp == st {
-		a.quickHelpRendered = true
-		a.quickHelpBounds = panel.LayoutBounds()
 		panel.Label(quickHelpText("quickHelp")).Style(
 			style.Width(480),
 			style.MaxWidth(style.Percent(100)),
 		)
+		panel.OverlayShortcut(0, ui.KeyEscape, func() { a.dismissQuickHelp(st) })
+		panel.OnPointerMove(func(_, _ float32) { a.cancelQuickHelpHide() })
+		ui.OnCleanup(func() {
+			if a.quickHelp == st {
+				a.cancelQuickHelpHide()
+				a.quickHelp = nil
+			}
+		})
 	} else {
 		panel.Style(style.MaxWidth(520))
 	}
@@ -360,7 +365,7 @@ func (a *App) showQuickHelpAtCaret() {
 	}
 	d, st := a.docs[g.active], a.activeEditor()
 	if d != nil && st != nil {
-		a.focusEditor = st
+		g.textFocusHandle.Focus()
 		a.quickHelpAt(g, d, st, st.Cursor())
 	}
 }
@@ -447,6 +452,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 				return
 			}
 			a.quickHelp = st
+			a.quickHelpRange = [2]int{start, end}
 			st.ShowHover(start, end, "", func() {
 				quickHelpContent(md, declared, func() {
 					if declared != nil {
@@ -569,11 +575,7 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 func (a *App) observeQuickHelp(ev ui.InputEvent) {
 	st := a.quickHelp
 	switch ev.Kind {
-	case ui.InputPointerDown:
-		if st != nil && a.quickHelpBounds.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
-			return
-		}
-	case ui.InputKeyDown, ui.InputText, ui.InputCommand:
+	case ui.InputPointerDown, ui.InputKeyDown, ui.InputText, ui.InputCommand:
 	default:
 		return
 	}
@@ -602,12 +604,34 @@ func (a *App) quickHelpEditorInput(g *group, d *doc, st *editor.State, ev ui.Inp
 
 func (a *App) dismissQuickHelp(st *editor.State) {
 	if a.quickHelp == st {
+		a.cancelQuickHelpHide()
 		a.quickHelp = nil
-		a.quickHelpBounds = ui.Rect{}
 		st.Run(editor.Cancel)
 	}
 	if a.quickHelpRequest == st {
 		a.cancelQuickHelpRequest()
+	}
+}
+
+func (a *App) moveQuickHelpPointer(c *ui.Context, st *editor.State, p ui.Point) {
+	if a.quickHelp != st {
+		return
+	}
+	start, end := a.quickHelpRange[0], a.quickHelpRange[1]
+	if off, ok := st.OffsetAt(p); ok && off >= start && off <= end {
+		a.cancelQuickHelpHide()
+	} else if a.quickHelpHide == nil {
+		a.quickHelpHide = c.After(200*time.Millisecond, func() {
+			a.quickHelpHide = nil
+			a.dismissQuickHelp(st)
+		})
+	}
+}
+
+func (a *App) cancelQuickHelpHide() {
+	if a.quickHelpHide != nil {
+		a.quickHelpHide()
+		a.quickHelpHide = nil
 	}
 }
 
