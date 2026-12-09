@@ -59,6 +59,7 @@ func TestTooLargeFileReadsByWindow(t *testing.T) {
 		g.hexPreview = map[string]bool{}
 	}
 	g.hexPreview[path] = true
+	g.touch()
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 	if !h.tt.HasText(locales.MsgHEXVIEW()) {
@@ -94,6 +95,7 @@ func TestHexViewReanchorsToTheChangedVersion(t *testing.T) {
 		g.hexPreview = map[string]bool{}
 	}
 	g.hexPreview[path] = true
+	g.touch()
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 	pinned := d.hex.sess.Stamp()
@@ -194,6 +196,7 @@ func TestHexPageSurvivesRefreshOfUnchangedFile(t *testing.T) {
 		g.hexPreview = map[string]bool{}
 	}
 	g.hexPreview[path] = true
+	g.touch()
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 
@@ -255,6 +258,7 @@ func TestHexCopyPutsTheSelectedBytesOnTheClipboard(t *testing.T) {
 		g.hexPreview = map[string]bool{}
 	}
 	g.hexPreview[path] = true
+	g.touch()
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 
@@ -290,6 +294,7 @@ func TestHexViewJumpKeepsWindowedReads(t *testing.T) {
 		g.hexPreview = map[string]bool{}
 	}
 	g.hexPreview[path] = true
+	g.touch()
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 

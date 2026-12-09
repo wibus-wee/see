@@ -1683,7 +1683,7 @@ func (a *App) loadDoc(d *doc) {
 				a.loaded(d, f, buf, same, err)
 			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
-				d.hex = nil
+				a.resetHexView(d)
 				d.image = picture
 			}
 		})

@@ -145,7 +145,7 @@ func (a *App) renamed(old, dst string) {
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
 		d.gone = false
 		d.markdownOptions = nil
-		d.hex = nil
+		a.resetHexView(d)
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
 		}

@@ -34,11 +34,31 @@ func hexViewSize(d *doc) int64 {
 // versions. A file change fails the reads, the state is dropped, and the
 // next frame pins the version then on disk.
 type hexState struct {
-	sess    *rangeio.Session
-	pages   map[int64]*hexPage
-	pending map[int64]bool
-	clock   uint64
-	err     error
+	sess     *rangeio.Session
+	pages    map[int64]*hexPage
+	pending  map[int64]bool
+	clock    uint64
+	err      error
+	revision *ui.Signal[uint64]
+}
+
+func (a *App) resetHexView(d *doc) {
+	if d.hex == nil {
+		return
+	}
+	d.hex = nil
+	if a.ctx != nil {
+		a.ctx.Post(func() {
+			if a.docs[d.path] != d {
+				return
+			}
+			for _, g := range a.groups() {
+				if g.active == d.path {
+					g.touch()
+				}
+			}
+		})
+	}
 }
 
 func (a *App) canViewBytes(path string) bool {
@@ -49,7 +69,7 @@ func (a *App) canViewBytes(path string) bool {
 func (a *App) hexView(g *group, d *doc) {
 	c := ui.Current()
 	if d.hex == nil {
-		h := &hexState{pages: map[int64]*hexPage{}, pending: map[int64]bool{}}
+		h := &hexState{pages: map[int64]*hexPage{}, pending: map[int64]bool{}, revision: ui.NewSignal(uint64(0))}
 		sess, err := rangeio.Open(d.path)
 		if err != nil {
 			h.err = err
@@ -63,7 +83,7 @@ func (a *App) hexView(g *group, d *doc) {
 		g.hexControls = map[string]*hexControl{}
 	}
 	if g.hexControls[d.path] == nil {
-		g.hexControls[d.path] = &hexControl{}
+		g.hexControls[d.path] = &hexControl{revision: ui.NewSignal(uint64(0))}
 	}
 	control := g.hexControls[d.path]
 	if control.version != d.seq {
@@ -88,7 +108,6 @@ func (a *App) hexView(g *group, d *doc) {
 	if count > int64(math.MaxInt) {
 		count = int64(math.MaxInt)
 	}
-	needed := map[int64]bool{}
 	charWidth := ui.ShapeText("0", style.Of(style.Font("monospace"), style.FontSize(12)), 0).Width
 	digits := hexOffsetDigits(viewSize)
 	offsetWidth := float32(digits+3) * charWidth
@@ -96,13 +115,9 @@ func (a *App) hexView(g *group, d *doc) {
 	rowWidth := 32 + offsetWidth + hexWidth + 16*charWidth
 	if control.jumpSig == nil {
 		control.jumpSig = ui.NewSignal(control.jump)
-	} else if control.jumpSig.Peek() != control.jump {
-		control.jumpSig.Set(control.jump)
 	}
 	if control.querySig == nil {
 		control.querySig = ui.NewSignal(control.query)
-	} else if control.querySig.Peek() != control.query {
-		control.querySig.Set(control.query)
 	}
 	ui.Effect(func() {
 		control.jump = control.jumpSig.Get()
@@ -132,19 +147,29 @@ func (a *App) hexView(g *group, d *doc) {
 					control.seq++
 					control.searching = false
 					control.message = ""
+					bumpGitView(control.revision)
 				}
 			})
-			ui.Button(locales.MsgFindNext()).Style(style.Height(26)).Disabled(control.searching).OnClick(func() {
+			ui.Button(locales.MsgFindNext()).Style(style.Height(26)).Disabled(func() bool {
+				control.revision.Get()
+				return control.searching
+			}).OnClick(func() {
 				a.findHex(d, control)
 			})
-			if control.searching {
+			ui.Show(func() bool {
+				control.revision.Get()
+				return control.searching
+			}, func() {
 				ui.Button(locales.MsgCancelSearch()).Style(style.Height(26)).OnClick(func() {
 					if control.cancel != nil {
 						control.cancel()
 					}
 				})
-			}
-			ui.Button(locales.MsgCopyHex()).Style(style.Height(26)).Disabled(!control.selected).OnClick(func() {
+			})
+			ui.Button(locales.MsgCopyHex()).Style(style.Height(26)).Disabled(func() bool {
+				control.revision.Get()
+				return !control.selected
+			}).OnClick(func() {
 				a.copyHex(d, control, c)
 			})
 		})
@@ -161,51 +186,69 @@ func (a *App) hexView(g *group, d *doc) {
 				ui.Text("ASCII").Style(style.Width(16*charWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(mutedColor), style.NoShrink(true))
 			})
 		})
-		if h.err != nil {
-			ui.Row().Style(style.Gap(8), style.Padding(12, 16)).Children(func() {
-				ui.Text(locales.MsgCouldNotReadFileBytes()+h.err.Error()).Style(style.FontSize(12), style.TextColor(errColor))
-				ui.Button(locales.Retry()).OnClick(func() {
-					d.hex = nil
+		ui.DynamicOn(func() bool {
+			h.revision.Get()
+			return h.err != nil
+		}, func(failed bool) {
+			if failed {
+				ui.Row().Style(style.Gap(8), style.Padding(12, 16)).Children(func() {
+					ui.Text(locales.MsgCouldNotReadFileBytes()+h.err.Error()).Style(style.FontSize(12), style.TextColor(errColor))
+					ui.Button(locales.Retry()).OnClick(func() {
+						a.resetHexView(d)
+					})
 				})
-			})
-		} else if count == 0 {
-			ui.Text(locales.MsgEmptyFile()).Style(style.Padding(12, 16))
-		} else {
-			rows := make([]int, int(count))
-			for i := range rows {
-				rows[i] = i
-			}
-			list := ui.List(rows, func(i int) int { return i }, func(i int, _ ui.ListRow) {
-				offset := int64(i) * hexview.RowBytes
-				pageOffset := offset / hexview.PageBytes * hexview.PageBytes
-				if page := h.pages[pageOffset]; page != nil {
-					h.clock++
-					page.used = h.clock
-					start := int(offset - pageOffset)
-					end := min(start+hexview.RowBytes, len(page.data))
-					if start < end {
-						a.hexRow(control, offset, page.data[start:end], digits, charWidth, offsetWidth)
-						return
-					}
+			} else if count == 0 {
+				ui.Text(locales.MsgEmptyFile()).Style(style.Padding(12, 16))
+			} else {
+				rows := make([]int, int(count))
+				for i := range rows {
+					rows[i] = i
 				}
-				needed[pageOffset] = true
-				ui.Textf("%0*X  …", digits, offset).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true), style.Padding(3, 16))
-			}).RowWidth(rowWidth).ScrollWith(head).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgFileBytes())
-			list.Key(d.path)
-			control.list = list
-			for _, item := range []struct {
-				key   ui.Key
-				delta int64
-			}{{ui.KeyLeft, -1}, {ui.KeyRight, 1}, {ui.KeyUp, -16}, {ui.KeyDown, 16}} {
-				item := item
-				list.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false) })
-				list.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true) })
+				list := ui.List(rows, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+					offset := int64(i) * hexview.RowBytes
+					pageOffset := offset / hexview.PageBytes * hexview.PageBytes
+					ui.DynamicOn(func() *hexPage {
+						h.revision.Get()
+						return h.pages[pageOffset]
+					}, func(page *hexPage) {
+						if page != nil {
+							h.clock++
+							page.used = h.clock
+							start := int(offset - pageOffset)
+							end := min(start+hexview.RowBytes, len(page.data))
+							if start < end {
+								a.hexRow(control, offset, page.data[start:end], digits, charWidth, offsetWidth)
+								return
+							}
+						}
+						ui.Textf("%0*X  …", digits, offset).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true), style.Padding(3, 16))
+					})
+					ui.Effect(func() {
+						h.revision.Get()
+						if d.hex == h && h.pages[pageOffset] == nil {
+							a.requestHexPage(d, h, pageOffset)
+						}
+					})
+				}).RowHeight(24).RowWidth(rowWidth).ScrollWith(head).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgFileBytes())
+				list.Key(d.path)
+				control.list = list
+				if control.selected {
+					list.ScrollTo(int(control.cursor/hexview.RowBytes), style.Center)
+				}
+				for _, item := range []struct {
+					key   ui.Key
+					delta int64
+				}{{ui.KeyLeft, -1}, {ui.KeyRight, 1}, {ui.KeyUp, -16}, {ui.KeyDown, 16}} {
+					item := item
+					list.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false) })
+					list.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true) })
+				}
+				list.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, c) })
+				if a.focusGroupTarget == g {
+					list.Focus()
+				}
 			}
-			list.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, c) })
-			if a.focusGroupTarget == g {
-				list.Focus()
-			}
-		}
+		})
 		// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 16), style.Gap(12), style.Align(style.Center), style.Background(colors().TabBar), style.BorderColor(colors().Hairline), style.BorderWidth(1, 0, 0, 0)).Children(func() {
@@ -213,24 +256,21 @@ func (a *App) hexView(g *group, d *doc) {
 			ui.Text(locales.MsgREADONLY()).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(colors().Muted))
 			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(size(viewSize)).Style(style.FontSize(11), style.TextColor(colors().Muted))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if control.selected {
+			ui.Text(func() string {
+				control.revision.Get()
+				if !control.selected {
+					return ""
+				}
 				lo, hi := control.bounds()
-				// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf("0x%X – 0x%X  ·  %s", lo, hi-1, hexSelectionSize(hi-lo)).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(colors().Text))
-			}
+				return fmt.Sprintf("0x%X – 0x%X  ·  %s", lo, hi-1, hexSelectionSize(hi-lo))
+			}).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(textColor))
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if control.message != "" {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(control.message).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Shrink(1))
-			}
+			ui.Text(func() string {
+				control.revision.Get()
+				return control.message
+			}).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Shrink(1))
 		})
 	})
-
-	for offset := range needed {
-		a.requestHexPage(d, h, offset)
-	}
 }
 
 func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
@@ -249,6 +289,7 @@ func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
 			// loadDoc's stamp shortcut), so guarding the delete on the
 			// state being current would wedge the page forever.
 			delete(h.pending, offset)
+			defer bumpGitView(h.revision)
 			if a.gen != gen || a.docs[path] != d || d.seq != seq || d.hex != h {
 				return
 			}
@@ -256,7 +297,7 @@ func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
 				// The pinned version is gone, so the view built of it
 				// is dropped entirely and the next frame pins the
 				// version then on disk.
-				d.hex = nil
+				a.resetHexView(d)
 				return
 			}
 			if err != nil {
@@ -304,12 +345,14 @@ func (a *App) hexRow(s *hexControl, offset int64, data []byte, digits int, charW
 
 func hexCell(s *hexControl, pos int64, text string, value byte, width float32) {
 	cell := ui.ButtonBase().Key(fmt.Sprintf("%d:%s", pos, text)).Label(fmt.Sprintf(locales.MsgByteXS(), pos, text)).Style(style.Width(width), style.NoShrink(true), style.Padding(0)).FocusRing(false)
-	if s.selected {
+	cell.Style(style.Dynamic(func() style.Attr {
+		s.revision.Get()
 		lo, hi := s.bounds()
-		if pos >= lo && pos < hi {
-			cell.Style(style.Background(style.Palette.Accent.Alpha(0.25)))
+		if s.selected && pos >= lo && pos < hi {
+			return style.Background(style.Palette.Accent.Alpha(0.25))
 		}
-	}
+		return style.Of()
+	}))
 	cell.Children(func() {
 		t := ui.Text(text).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true))
 		if value == 0 {
