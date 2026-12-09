@@ -585,12 +585,13 @@ func (a *App) settingsStep(q string, up bool) {
 }
 
 func sidebarRow(chosen func() bool, label string, fn func()) ui.Element {
+	palette := colors()
 	row := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Justify(style.Start), style.Width(style.Fill), style.Padding(5, 7), style.Gap(8), style.Radius(7), style.Align(style.Center), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})).Label(label).Role(ui.RoleRow).AccessSelected(chosen)
 	row.Style(style.Dynamic(func() style.Attr {
 		if chosen() {
-			return style.Background(colors().SelectedRow)
+			return style.Background(palette.SelectedRow)
 		}
-		return style.Of(style.Hover(style.Background(colors().Pill)), style.Pressed(style.Background(colors().Pill.Mix(colors().Text, 0.08))))
+		return style.Of(style.Hover(style.Background(palette.Pill)), style.Pressed(style.Background(palette.Pill.Mix(palette.Text, 0.08))))
 	}))
 	row.OnClick(fn)
 	return row

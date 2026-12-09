@@ -416,12 +416,13 @@ func iconButton(icon *ui.SVG, label, tip string, on bool) ui.Element {
 // pressed while on, as the navigator's, the terminal's and the inspector's.
 func glassToolbarButton[V ui.BoolValue](icon *ui.SVG, label, tip string, on V) ui.Element {
 	isOn := boolOf(on)
+	palette := colors()
 	b := ui.ButtonBase().Role(ui.RoleToggleButton).Label(label).Tooltip(tip).Checked(on).Style(s.Width(32), s.Height(32), s.Radius(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().
 		Material(glass.Glass{Interactive: true})
 	b.Children(func() {
 		ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(func() s.Color {
 			if isOn() {
-				return colors().SelectedRow
+				return palette.SelectedRow
 			}
 			return s.Transparent
 		})).Children(func() { symbolIcon(icon, 16, colors().Text) })

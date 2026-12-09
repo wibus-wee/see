@@ -271,7 +271,7 @@ func (a *App) revisionTimeline(v *gitDiffTab) {
 					if index == r.selected {
 						height, color = 18, s.Palette.Accent
 					}
-					ui.Box().Style(s.Width(3), s.Height(height), s.Radius(2), s.Background(color), s.When(func() bool { return index != r.selected && hovered.Get() }, s.Height(14), s.Background(textColor)))
+					ui.Box().Style(s.Width(3), s.Height(height), s.Radius(2), s.Background(color), s.When(func() bool { return index != r.selected && hovered.Get() }, s.Height(14), s.Background(palette.Text)))
 				})
 				b.OnClick(func() {
 					a.selectRevision(v, index)
