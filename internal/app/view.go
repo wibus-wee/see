@@ -144,6 +144,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	a.shortcuts()
 	ui.Watch(c.Modifiers, func(mods, _ ui.Modifiers) {
 		a.hover.cmd = mods&ui.Cmd != 0
+		a.settleTabCycles()
 	})
 	ui.OnFrame(func(ui.Frame) bool {
 		a.syncSymbolHighlights()
