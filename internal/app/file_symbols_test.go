@@ -47,7 +47,7 @@ func TestQuickFileSymbolStatesAndCache(t *testing.T) {
 				t.Fatal("empty symbol query did not list symbols")
 			}
 			for _, query := range []string{"util@heL", "util@missing", "util@"} {
-				h.a.quick.query = query
+				h.a.quick.input.Set(query)
 				h.tt.Frame()
 				if !h.a.quick.fileLoaded || calls.Load() != 1 {
 					t.Fatal("symbol query refetched cached symbols")

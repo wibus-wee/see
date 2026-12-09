@@ -163,6 +163,7 @@ func TestQuickOpenShowsTheListingIsPartial(t *testing.T) {
 
 	// A complete listing carries no such note.
 	h.a.quick.truncated = false
+	h.a.quick.refreshView()
 	h.tt.Frame()
 	if h.tt.HasText(locales.MsgOnlyTheFirstCountFilesAreListed("200000")) {
 		t.Fatalf("complete listing claims to be partial: %v", h.tt.Texts())

@@ -47,18 +47,19 @@ func TestQuickFileSymbolTargetCache(t *testing.T) {
 	h.tt.Frame()
 	first := h.a.quick.targetFiles
 	for _, query := range []string{"util@H", "util@Help", "util@"} {
-		h.a.quick.query = query
+		h.a.quick.input.Set(query)
 		h.tt.Frame()
 		if &h.a.quick.targetFiles[0] != &first[0] || h.a.quick.targetPath != filepath.Join(h.a.root, "pkg/util.go") {
 			t.Fatal("symbol filtering changed the cached target")
 		}
 	}
 	h.a.quick.files = []string{"other/util.go"}
+	h.a.quick.refreshView()
 	h.tt.Frame()
 	if h.a.quick.targetPath != filepath.Join(h.a.root, "other/util.go") {
 		t.Fatal("replacing the file list did not invalidate the target")
 	}
-	h.a.quick.query = "absent@"
+	h.a.quick.input.Set("absent@")
 	h.tt.Frame()
 	if h.a.quick.targetPath != "" {
 		t.Fatal("changing the file query did not invalidate the target")

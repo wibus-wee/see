@@ -29,6 +29,31 @@ func (a *App) quickOpenPanel() {
 func (a *App) quickOpenOverlay(c *ui.Context) {
 	q := &a.quick
 	selection := ui.NewSignal(q.sel)
+	type rankingInput struct {
+		query    string
+		revision int
+	}
+	ranked := ui.NewSignal(uint64(0))
+	ui.Watch(func() rankingInput {
+		return rankingInput{q.input.Get(), q.revision.Get()}
+	}, func(next, _ rankingInput) {
+		q.query = next.query
+		a.rankQuick()
+		selection.Set(q.sel)
+		bumpGitView(ranked)
+	})
+	ui.OnFrame(func(ui.Frame) bool {
+		if strings.HasPrefix(q.query, "@") {
+			path, version := "", uint64(0)
+			if st := a.activeEditor(); st != nil {
+				path, version = a.activePath(), st.Buffer.Version()
+			}
+			if path != q.filePath || version != q.fileVersion {
+				q.refreshView()
+			}
+		}
+		return true
+	})
 	close := func() { q.open.Set(false) }
 	choose := a.chooseQuick
 	ui.Overlay(func() {
@@ -69,10 +94,7 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 					})
 				})
 				ui.Dynamic(func() {
-					q.revision.Get()
-					q.query = q.input.Get()
-					a.rankQuick()
-					selection.Set(q.sel)
+					ranked.Get()
 					scrollTo = nil
 					commandMode := strings.HasPrefix(q.query, ">")
 					_, _, targeted := splitQuickFileSymbol(q.query)
