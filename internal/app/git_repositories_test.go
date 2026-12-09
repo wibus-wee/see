@@ -120,7 +120,8 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 		t.Fatal("tag remains after deleting it")
 	}
 
-	h.tt.Frame()
+	h.tt.Resize(harnessWidth, 1000)
+	h.tt.Advance(300 * time.Millisecond)
 	if err := h.tt.RightClick("topic"); err != nil {
 		t.Fatal(err)
 	}
