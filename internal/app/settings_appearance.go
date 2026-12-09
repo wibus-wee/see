@@ -62,7 +62,6 @@ func applyIconThemesForPlatform(cfg *config.Config, platform string) {
 func refreshIconThemes(cfg *config.Config, platform string) {
 	applyIconThemesForPlatform(cfg, platform)
 	for _, w := range mygo.Windows() {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.Invalidate()
 	}
 }
@@ -97,28 +96,19 @@ func (a *App) appearancePane() {
 }
 
 func (a *App) appearancePaneForPlatform(platform string) {
-	s := &a.settings
-	switch a.cfg.Appearance {
-	case "light":
-		s.appearance = 1
-	case "dark":
-		s.appearance = 2
-	default:
-		s.appearance = 0
-	}
+	appearance := ui.NewSignal(a.cfg.Appearance)
 	card(func() {
 		labeled(locales.Appearance(), locales.MsgFollowsTheSystemOrStaysLightOrDark())
 		ui.Row().Style(style.Gap(6)).Label(locales.Appearance()).Children(func() {
-			for i, choice := range []struct{ value, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
-				// TODO(mygo 1.0): ui.RadioBase takes a signal in 1.0, not a pointer: keep s.appearance in a *ui.Signal and pass it
-				ui.RadioBase(&s.appearance, i).Key(choice.value).Label(choice.label).OnClick(func() {
+			for _, choice := range []struct{ value, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
+				ui.RadioBase(appearance, choice.value).Key(choice.value).Label(choice.label).OnChange(func() {
 					if a.cfg.Appearance != choice.value {
 						a.chooseAppearance(choice.value)
 						a.post.Post(func() {})
 					}
 				}).Children(func() {
 					ui.Column().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
-						appearanceThumbnail(choice.value, s.appearance == i)
+						appearanceThumbnail(choice.value, func() bool { return appearance.Get() == choice.value })
 						ui.Text(choice.label).Style(style.FontSize(11))
 					})
 				})
@@ -136,22 +126,23 @@ func (a *App) iconThemeSettings(platform string) {
 			return
 		}
 		rows = append(rows, func() {
-			active := selectedIconTheme(available, *selected)
+			active := ui.NewSignal(selectedIconTheme(available, *selected).id)
 			label := appearanceSettingsText(key)
 			labeled(label, appearanceSettingsText(key+"Hint"))
 			ui.Row().Style(style.Gap(6)).Label(label).FocusGroup(ui.Horizontal).Children(func() {
 				for _, choice := range available {
-					on := choice.id == active.id
+					on := func() bool { return choice.id == active.Get() }
 					ui.ButtonBase().Key(choice.id).Role(ui.RoleToggleButton).Label(choice.label).Checked(on).Style(style.NoShrink(true)).
 						OnClick(func() {
-							if !on {
+							if !on() {
 								*selected = choice.id
+								active.Set(choice.id)
 								a.saveConfig()
 								refreshIconThemes(a.cfg, platform)
 							}
 						}).Children(func() {
 						ui.Column().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
-							choice.preview(choice.native, on)
+							ui.Dynamic(func() { choice.preview(choice.native, on()) })
 							ui.Text(choice.label).Style(style.FontSize(11))
 						})
 					})
@@ -168,21 +159,19 @@ func (a *App) iconThemeSettings(platform string) {
 
 func productIconThumbnail(native, selected bool) {
 	pal := colors()
-	themeThumbnail(pal.Editor, selected).Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Toolbar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	themeThumbnail(pal.Editor, func() bool { return selected }).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(20), style.Gap(5), style.Align(style.Center), style.Justify(style.Center), style.Radius(3), style.Background(pal.Toolbar)).Children(func() {
 			for _, icon := range []*ui.SVG{icons.Folder, icons.SearchSolid, icons.NavGit} {
 				symbolIconForTheme(icon, 12, pal.Text, native)
 			}
 		})
-		// TODO(mygo 1.0): .Background(pal.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(pal.Separator))
 	})
 }
 
 func fileIconThumbnail(native, selected bool) {
 	pal := colors()
-	themeThumbnail(pal.Sidebar, selected).Children(func() {
+	themeThumbnail(pal.Sidebar, func() bool { return selected }).Children(func() {
 		for i, icon := range []string{fileIconTheme.folderOpen, fileIconTheme.fileIconOf("main.go"), fileIconTheme.fileIconOf("README.md")} {
 			inset, width, tint := float32(9), float32(23-i*3), pal.Muted
 			if i == 0 {
@@ -190,24 +179,22 @@ func fileIconThumbnail(native, selected bool) {
 			}
 			ui.Row().Style(style.Width(style.Fill), style.Height(10), style.Padding(0, 0, 0, inset), style.Gap(4), style.Align(style.Center)).Children(func() {
 				fileGlyph(icon, 10, tint, native)
-				// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(pal.Dim.Alpha(0.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(width), style.Height(2), style.Radius(1), style.Background(pal.Dim.Alpha(0.55)))
 			})
 		}
 	})
 }
 
-func themeThumbnail(background style.Color, selected bool) ui.Element {
-	edge := colors().Separator
-	if selected {
-		edge = style.Palette.Accent
-	}
-	// TODO(mygo 1.0): .Border(edge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Column().Style(style.Width(66), style.Height(40), style.Radius(6), style.Padding(4), style.Background(background), style.BorderWidth(2), style.BorderColor(edge))
+func themeThumbnail(background style.Color, selected func() bool) ui.Element {
+	return ui.Column().Style(style.Width(66), style.Height(40), style.Radius(6), style.Padding(4), style.Background(background), style.BorderWidth(2), style.BorderColor(func() style.Color {
+		if selected() {
+			return style.Palette.Accent
+		}
+		return separatorColor()
+	}))
 }
 
-func appearanceThumbnail(value string, selected bool) {
+func appearanceThumbnail(value string, selected func() bool) {
 	left, right := &theme.Light, &theme.Dark
 	switch value {
 	case "light":
@@ -218,18 +205,13 @@ func appearanceThumbnail(value string, selected bool) {
 	themeThumbnail(left.TabBar, selected).Children(func() {
 		ui.Row().Style(style.Gap(2), style.Height(7), style.Align(style.Center)).Children(func() {
 			for _, col := range []style.Color{style.RGB(246, 99, 88), style.RGB(249, 192, 69), style.RGB(72, 192, 85)} {
-				// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(3), style.Height(3), style.Radius(2), style.Background(col))
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-			// TODO(mygo 1.0): .Background(left.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(12), style.Height(style.Fill), style.Background(left.Sidebar))
-			// TODO(mygo 1.0): .Background(right.Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(right.Editor), style.Padding(3), style.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .Background(right.Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(18), style.Height(2), style.Background(right.Dim))
-				// TODO(mygo 1.0): .Background(right.Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(12), style.Height(2), style.Background(right.Dim))
 			})
 		})
