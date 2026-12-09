@@ -70,6 +70,7 @@ func commandsFor(goos string) []command {
 		{"search.replaceWorkspace", "Replace in Workspace", "Cmd+Shift+", "H", ui.Cmd | ui.Shift, ui.KeyH, func(a *App) {
 			a.openFindNavigator()
 			a.find.showReplace = true
+			a.find.replace.Set(true)
 		}},
 		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
 		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},

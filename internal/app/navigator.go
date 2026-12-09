@@ -851,6 +851,9 @@ func (a *App) savedFindMenu() {
 
 	glyphButton(icons.Bookmark, label, label, saved, a.workspaceID == "" || f.replacing).
 		Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).PopoverMenuButton(func(m *ui.Menu) {
+		current := f.currentQuery()
+		queries := a.cfg.SavedFindQueries[a.workspaceID]
+		saved := slices.Contains(queries, current)
 		m.MaxWidth(320)
 		action := locales.MsgSaveFindQuery()
 		if saved {

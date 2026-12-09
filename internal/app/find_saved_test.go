@@ -75,7 +75,7 @@ func TestSavedFindQueryRerunsWithOptionsAfterReopen(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	clickFindControl(t, h, "Saved Find Queries")
-	if got := h.tt.Menu(); slices.Contains(got, "TODO-[0-9]+") {
+	if got := drawnMenuItems(h.tt); slices.Contains(got, "TODO-[0-9]+") {
 		t.Fatalf("another workspace inherited the saved query: %v", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
@@ -103,7 +103,7 @@ func TestSavedFindQueriesSharedAcrossWindowsAndPreservedOnSettingsReset(t *testi
 	first.tt.Type("TODO")
 	chooseSavedFindItem(t, first, "Save Current Query")
 	clickFindControl(t, second, "Saved Find Queries")
-	if got := second.tt.Menu(); !slices.Contains(got, "TODO") {
+	if got := drawnMenuItems(second.tt); !slices.Contains(got, "TODO") {
 		t.Fatalf("second window did not see the saved query: %v", got)
 	}
 	first.a.closeWorkspace()
@@ -132,7 +132,7 @@ func TestSavedFindQueriesSharedAcrossWindowsAndPreservedOnSettingsReset(t *testi
 func chooseSavedFindItem(t *testing.T, h *harness, label string) {
 	t.Helper()
 	clickFindControl(t, h, "Saved Find Queries")
-	if err := h.tt.ChooseMenuItem(label); err != nil {
-		t.Fatalf("%v; menu = %v", err, h.tt.Menu())
+	if err := h.tt.Click(label); err != nil {
+		t.Fatalf("%v; menu = %v", err, drawnMenuItems(h.tt))
 	}
 }
