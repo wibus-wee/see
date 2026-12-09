@@ -66,7 +66,7 @@ func (a *App) peekFound(g *group, from nav.Entry, targets []target, enc string, 
 		// A symbol with several definitions gets the choice list, as Go
 		// to Definition gives it.
 		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
-		a.git.peek = nil
+		a.setGitPeek(nil)
 		a.loadRelatedPreviews(a.choices)
 	}
 }
@@ -92,7 +92,7 @@ func (a *App) peekDefinitionFound(g *group, from nav.Entry, t target, enc string
 		}
 	}
 	a.choices = nil
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	a.peek = p
 }
 

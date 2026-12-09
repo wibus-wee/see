@@ -53,6 +53,7 @@ type gitState struct {
 	diffSeq                uint64
 	resolvingPath          string
 	peek                   *gitPeek
+	peekRevision           *ui.Signal[uint64]
 	picker                 branchPicker
 	branchDiffMode         branchDiffMode
 	branchPanel            *branchDiffView
@@ -641,10 +642,12 @@ func (a *App) clearGitBase(d *doc) {
 	for _, g := range a.groups() {
 		if st := g.eds[d.path]; st != nil {
 			st.DiffBase = nil
+			st.Refresh()
+			g.touch()
 		}
 	}
 	if a.git.peek != nil && a.git.peek.doc == d {
-		a.git.peek = nil
+		a.setGitPeek(nil)
 	}
 }
 
@@ -709,10 +712,12 @@ func (a *App) loadGitBase(d *doc) {
 			for _, g := range a.groups() {
 				if st := g.eds[path]; st != nil {
 					st.DiffBase = d.gitBase
+					st.Refresh()
+					g.touch()
 				}
 			}
 			if a.git.peek != nil && a.git.peek.doc == d {
-				a.git.peek = nil
+				a.setGitPeek(nil)
 			}
 		})
 	}()
@@ -739,6 +744,20 @@ func (a *App) gitBaseKey(d *doc) string {
 	return root + "\x00" + a.git.head + "\x00" + rel + "\x00" + status
 }
 
+func (a *App) gitPeekRevision() *ui.Signal[uint64] {
+	if a.git.peekRevision == nil {
+		a.git.peekRevision = ui.NewSignal(uint64(0))
+	}
+	return a.git.peekRevision
+}
+
+func (a *App) setGitPeek(peek *gitPeek) {
+	if a.git.peek != peek {
+		a.git.peek = peek
+		bumpGitView(a.git.peekRevision)
+	}
+}
+
 func (a *App) showGitPeek(g *group, d *doc, st *editor.State, line int) {
 	if st.DiffBase != nil {
 		diff := &editor.DiffState{Old: st.DiffBase, New: d.buf, Layout: editor.DiffUnified, Theme: a.edTheme, FitContent: true}
@@ -747,12 +766,13 @@ func (a *App) showGitPeek(g *group, d *doc, st *editor.State, line int) {
 			a.choices = nil
 			a.peek = nil
 			diff.GoToHunk(i)
-			a.git.peek = &gitPeek{doc: d, group: g, line: line, diff: diff, scroll: *ui.NewScrollState()}
-			a.git.peek.scroll.ScrollTo(0, diffHunkOffset(st, diff, i))
+			peek := &gitPeek{doc: d, group: g, line: line, diff: diff, scroll: *ui.NewScrollState()}
+			peek.scroll.ScrollTo(0, diffHunkOffset(st, diff, i))
+			a.setGitPeek(peek)
 			return
 		}
 	}
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	start := d.buf.Offset(editor.Pos{Line: line})
 	end := d.buf.Len()
 	if line+1 < d.buf.LineCount() {
@@ -1157,7 +1177,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 		return
 	}
 	a.term.setLayout(a.term.open, false, a.term.view)
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	if ch.Conflicted() {
 		a.openGitConflictInRepository(root, ch, target, placement, at)
 		return

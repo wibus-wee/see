@@ -291,7 +291,8 @@ func (a *App) selectGitRepository(root string) {
 	a.git.branchFingerprint = ""
 	a.git.lastFetch = time.Time{}
 	a.git.counts = [2]map[string]git.FileStat{}
-	a.git.peek, a.git.branchPanel = nil, nil
+	a.setGitPeek(nil)
+	a.git.branchPanel = nil
 	a.git.stashMessage = ""
 	a.setGitTagDialog(nil)
 	a.deleteConfirm.Set(nil)

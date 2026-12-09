@@ -407,7 +407,7 @@ func (a *App) escape() {
 	a.choices = nil
 	a.peek = nil
 	if !a.quick.open.Peek() {
-		a.git.peek = nil
+		a.setGitPeek(nil)
 	}
 	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
 		if st := a.activeEditor(); st != nil && st == a.scopeModeState {

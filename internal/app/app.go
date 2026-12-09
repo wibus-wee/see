@@ -1483,7 +1483,7 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	}
 	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	path = a.docPath(path)
 	// However the path reached here — typed, dragged, restored or reported
 	// by a server — its identity is the disk's spelling, so that case and
@@ -2032,7 +2032,7 @@ func (a *App) userActivateIn(g *group, path string) {
 	}
 	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	if p := g.pendingPreview; p != nil {
 		if p.doc.path == path {
 			g.pendingPreview = nil
@@ -2239,7 +2239,7 @@ func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc stri
 			a.choices.title = navigationText(kind, "Results")
 			a.choices.navigation = kind
 		}
-		a.git.peek = nil
+		a.setGitPeek(nil)
 		a.loadRelatedPreviews(a.choices)
 	}
 }
@@ -2647,7 +2647,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				return
 			}
 			a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
-			a.git.peek = nil
+			a.setGitPeek(nil)
 			a.loadRelatedPreviews(a.choices)
 		})
 	}()

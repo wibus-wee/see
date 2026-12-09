@@ -306,7 +306,7 @@ func (a *App) findUsagesPinned() {
 				return
 			}
 			ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "references"}
-			a.git.peek = nil
+			a.setGitPeek(nil)
 			a.pushReferenceRun(&referenceRun{
 				choices:   ch,
 				from:      from,

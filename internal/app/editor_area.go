@@ -707,50 +707,6 @@ func (a *App) document(g *group, d *doc) {
 			gutter += fontSize * lineHeight * 0.8
 		}
 		gutter += 6
-		g.changeBars = g.changeBars[:0]
-		if d.gitChanges != nil {
-			// The editor paints its change bars immediately before the fold
-			// gutter; a press on one opens its change.
-			barGutter := float32(10) // 6 for the change bar and 4 for padding
-			if st.LineNumbers != editor.LineNumbersOff {
-				barGutter += (float32(max(3, len(fmt.Sprint(d.buf.LineCount())))) + 1.5) * charWidth
-			}
-			if !st.NoFolding {
-				barGutter += fontSize * lineHeight * 0.8
-			}
-			barX := bounds.X + float32(math.Ceil(float64(barGutter))) - 7
-			if !st.NoFolding {
-				barX -= fontSize * lineHeight * 0.8
-			}
-			first, last := st.VisibleLines()
-			for _, h := range d.gitChanges.Hunks() {
-				line := min(h.NewStart, d.buf.LineCount()-1)
-				end := max(h.NewEnd, line+1)
-				if end <= first || line > last {
-					continue
-				}
-				top := max(bounds.Y, bounds.Y+float32(st.LineTop(line)-st.ScrollY()))
-				bottom := min(bounds.Y+bounds.H, bounds.Y+float32(st.LineTop(min(end, d.buf.LineCount()))-st.ScrollY()))
-				if bottom <= top {
-					continue
-				}
-				bar := changeBar{r: ui.Rect{X: barX - 3, Y: top, W: 9, H: bottom - top}, line: line}
-				g.changeBars = append(g.changeBars, bar)
-				ui.Overlay(func() {
-					key := struct {
-						group *group
-						line  int
-					}{g, h.NewStart}
-					// The bar's face, for the eye and assistive technology:
-					// the pointer passes through to the editor, which keeps
-					// the wheel and takes the press (changeBarInput).
-					b := ui.ButtonBase().Key(key).Style(style.Position(style.Absolute), style.Left(bar.r.X), style.Top(bar.r.Y), style.Width(bar.r.W), style.Height(bar.r.H), style.Radius(3)).
-						PassThrough(true).Label(fmt.Sprintf(locales.MsgShowGitChangeAtLineD(), line+1))
-					b.OnClick(func() { a.showGitPeek(g, d, st, line) })
-				})
-			}
-		}
-		origin := ui.Point{X: bounds.X, Y: bounds.Y}
 		var activity *editorActivity
 		if a.activityEnabled() && !d.untitled {
 			activity = &editorActivity{}
@@ -769,7 +725,8 @@ func (a *App) document(g *group, d *doc) {
 					g.dismissColorPreview()
 				}
 			}
-			if a.changeBarInput(g, d, st, origin, ev) {
+			editorBounds := g.textFocusHandle.Bounds()
+			if a.changeBarInput(g, d, st, ui.Point{X: editorBounds.X, Y: editorBounds.Y}, ev) {
 				return true
 			}
 			if activity != nil {
@@ -815,23 +772,12 @@ func (a *App) document(g *group, d *doc) {
 			}
 			return a.quickHelpEditorInput(g, d, st, in)
 		}
-		if peek := a.git.peek; peek != nil && peek.doc == d && peek.group == g {
-			diff, visible := a.gitPeekDiff(peek, st)
-			height := float32(36)
-			if visible {
-				height = 264
-			}
-			act := &peekAction{label: commandLabel("change.discard"), destructive: true, do: func() { a.discardChangeAt(d, st, peek.line) }}
-			a.editorPeekAction(bounds, st, peek.line, d.name+" — Git changes", "Close Change Preview", height, visible, act, func() { a.git.peek = nil }, func() {
-				if !visible {
-					a.hiddenWhitespaceDiff()
-					return
-				}
-				ui.ScrollView().Style(style.MinHeight(0), style.Width(style.Fill)).TrackScroll(&peek.scroll).Label(locales.MsgGitChangePreview()).Children(func() {
-					editor.DiffView(diff).Style(style.Width(style.Fill))
-				})
-			})
-		}
+		edSize := ed.Size()
+		ui.Dynamic(func() {
+			a.gitPeekRevision().Get()
+			edSize.Get()
+			a.gitPeekView(g, d, st, g.textFocusHandle.Bounds())
+		})
 		if p := a.peek; p != nil && p.group == g && p.doc == d {
 			openDef := &peekAction{
 				icon:  icons.OpenInTab,
@@ -888,6 +834,11 @@ func (a *App) document(g *group, d *doc) {
 			a.signature.revision.Get()
 			b := layout.Get().bounds
 			a.signatureStrip(b, st, g, d, gutter)
+		})
+		ui.Dynamic(func() {
+			l := layout.Get()
+			st.Version()
+			a.editorGitChangeBars(g, d, st, l.bounds, l.scroll, charWidth, fontSize*lineHeight)
 		})
 		a.renameStrip(bounds, st, d, gutter)
 		a.codeActionLightbulb(g, d, st, bounds, gutter, fontSize, lineHeight)
@@ -973,6 +924,52 @@ func (a *App) changeBarInput(g *group, d *doc, st *editor.State, origin ui.Point
 	return false
 }
 
+func (a *App) editorGitChangeBars(g *group, d *doc, st *editor.State, bounds ui.Rect, scroll float64, charWidth, lineDIP float32) {
+	g.changeBars = g.changeBars[:0]
+	if d.gitChanges != nil {
+		// The editor paints its change bars immediately before the fold
+		// gutter; a press on one opens its change.
+		barGutter := float32(10) // 6 for the change bar and 4 for padding
+		if st.LineNumbers != editor.LineNumbersOff {
+			barGutter += (float32(max(3, len(fmt.Sprint(d.buf.LineCount())))) + 1.5) * charWidth
+		}
+		if !st.NoFolding {
+			barGutter += lineDIP * 0.8
+		}
+		barX := bounds.X + float32(math.Ceil(float64(barGutter))) - 7
+		if !st.NoFolding {
+			barX -= lineDIP * 0.8
+		}
+		first, last := st.VisibleLines()
+		for _, h := range d.gitChanges.Hunks() {
+			line := min(h.NewStart, d.buf.LineCount()-1)
+			end := max(h.NewEnd, line+1)
+			if end <= first || line > last {
+				continue
+			}
+			top := max(bounds.Y, bounds.Y+float32(st.LineTop(line)-scroll))
+			bottom := min(bounds.Y+bounds.H, bounds.Y+float32(st.LineTop(min(end, d.buf.LineCount()))-scroll))
+			if bottom <= top {
+				continue
+			}
+			bar := changeBar{r: ui.Rect{X: barX - 3, Y: top, W: 9, H: bottom - top}, line: line}
+			g.changeBars = append(g.changeBars, bar)
+			ui.Overlay(func() {
+				key := struct {
+					group *group
+					line  int
+				}{g, h.NewStart}
+				// The bar's face, for the eye and assistive technology:
+				// the pointer passes through to the editor, which keeps
+				// the wheel and takes the press (changeBarInput).
+				b := ui.ButtonBase().Key(key).Style(style.Position(style.Absolute), style.Left(bar.r.X), style.Top(bar.r.Y), style.Width(bar.r.W), style.Height(bar.r.H), style.Radius(3)).
+					PassThrough(true).Label(fmt.Sprintf(locales.MsgShowGitChangeAtLineD(), line+1))
+				b.OnClick(func() { a.showGitPeek(g, d, st, line) })
+			})
+		}
+	}
+}
+
 func editorObservedInput(ev editor.InputEvent) (ui.InputEvent, bool) {
 	var kind ui.InputKind
 	switch ev.Kind {
@@ -1043,6 +1040,26 @@ func (a *App) editorPeek(bounds ui.Rect, st *editor.State, line int, title, clos
 
 // editorPeekAction is editorPeek with a second header action before the
 // close button, or none for a nil action.
+func (a *App) gitPeekView(g *group, d *doc, st *editor.State, bounds ui.Rect) {
+	if peek := a.git.peek; peek != nil && peek.doc == d && peek.group == g {
+		diff, visible := a.gitPeekDiff(peek, st)
+		height := float32(36)
+		if visible {
+			height = 264
+		}
+		act := &peekAction{label: commandLabel("change.discard"), destructive: true, do: func() { a.discardChangeAt(d, st, peek.line) }}
+		a.editorPeekAction(bounds, st, peek.line, d.name+" — Git changes", "Close Change Preview", height, visible, act, func() { a.setGitPeek(nil) }, func() {
+			if !visible {
+				a.hiddenWhitespaceDiff()
+				return
+			}
+			ui.ScrollView().Style(style.MinHeight(0), style.Width(style.Fill)).TrackScroll(&peek.scroll).Label(locales.MsgGitChangePreview()).Children(func() {
+				editor.DiffView(diff).Style(style.Width(style.Fill))
+			})
+		})
+	}
+}
+
 func (a *App) editorPeekAction(bounds ui.Rect, st *editor.State, line int, title, closeLabel string, contentHeight float32, fitContent bool, act *peekAction, close, content func()) {
 	a.editorPeekSizedContent(bounds, st, line, title, closeLabel, contentHeight, 300, fitContent, act, close, content)
 }
