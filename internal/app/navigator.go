@@ -24,11 +24,10 @@ import (
 // navigatorPane is the primary sidebar, over the window's material where
 // there is one: the navigator selector bar, then the navigator chosen.
 func (a *App) navigatorPane(vibrant ui.Reader[bool]) {
-	// TODO(mygo 1.0): .Background(sidebarColor(vibrant)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sidebarColor(vibrant)))
+	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return sidebarColor(vibrant.Get()) }))
 	pane.Children(func() {
 		a.navigatorBar()
-		a.navigatorContent(a.navigator.Get())
+		ui.DynamicOn(a.navigator.Get, a.navigatorContent)
 	})
 }
 
@@ -63,7 +62,6 @@ const navigatorContentTop float32 = 8
 // navigatorContent draws one navigator without its selector bar. The right
 // sidebar uses the same views after a user moves one there.
 func (a *App) navigatorContent(navigator int) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch navigator {
 	case navGit:
 		// Every navigator starts its content the same distance under the
@@ -72,15 +70,15 @@ func (a *App) navigatorContent(navigator int) {
 			a.gitNavigator()
 		})
 	case navProblems:
-		a.problemsNavigator()
+		ui.DynamicOn(a.workspace.Get, func(string) { a.problemsNavigator() })
 	case navOutline:
 		a.outlineNavigator()
 	case navBookmarks:
-		a.bookmarksNavigator()
+		ui.DynamicOn(a.workspace.Get, func(string) { a.bookmarksNavigator() })
 	case navFind:
 		a.findNavigator()
 	default:
-		a.projectNavigator()
+		ui.DynamicOn(a.workspace.Get, func(string) { a.projectNavigator() })
 	}
 }
 
@@ -145,51 +143,43 @@ func (a *App) navigatorBar() {
 			icon, label := navigatorViewSpec(navigator)
 			segments = append(segments, navigatorSegment{icon: icon, label: label})
 		}
-		// TODO(mygo 1.0): .Background(style.Palette.Text.Alpha(0.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+
 		pill := ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Radius(15), style.Overflow(style.Clip), style.Background(style.Palette.Text.Alpha(0.06)))
 		if c.Preferences().HighContrast {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			pill.Border(1, style.Palette.Border)
+			pill.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 		}
 		pill.Children(func() {
 			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).Children(func() {
-				parts := ui.SegmentedBase(a.navigator).Key("navigator")
-				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				parts.Group.Height(30).Padding(3).Gap(segGap).Label(locales.MsgNavigator())
-				// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-				at := parts.Group.AnimateTo("thumb", float32(a.navigator.Get()), thumbSpring)
+				parts := ui.SegmentedBase(a.navigator)
+
+				parts.Group.Key("navigator").Style(style.Height(30), style.Padding(3), style.Gap(segGap)).Label(locales.MsgNavigator())
+
+				at := ui.AnimateTo(func() float32 { return float32(a.navigator.Get()) }, thumbSpring)
 				parts.Group.Children(func() {
-					// TODO(mygo 1.0): .Start(3 + at*(segW+segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.InsetStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Key("navigator-thumb").Style(style.Position(style.Absolute), style.InsetStart(3+at*(segW+segGap)), style.Top(3), style.Width(segW), style.Height(24), style.Radius(12), style.ZIndex(-1)).Material(glass.Glass{Interactive: true}).PassThrough(true)
+					ui.Box().Key("navigator-thumb").Style(style.Position(style.Absolute), style.InsetStart(func() float32 { return 3 + at.Get()*(segW+segGap) }), style.Top(3), style.Width(segW), style.Height(24), style.Radius(12), style.ZIndex(-1)).Material(glass.Glass{Interactive: true}).PassThrough(true)
 					counts := make([]int, len(segments))
 					counts[navGit] = a.gitUncommittedCount()
 					for i, s := range segments {
 						i, s := i, s
-						// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was i)
-						// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-						// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-						// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-						seg := parts.Segment().Width(segW).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
-						seg.Drag(&navigatorDrag{navigator: i})
-						if seg.Dragging() {
-							a.navigatorDragging = true
-						}
+
+						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12)).Label(s.label).Tooltip(s.label)
+						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) { a.navigatorDragging = dragging })
 						seg.Children(func() {
-							color := colors().Muted
-							if i == a.navigator.Get() {
-								color = colors().Text
-							}
-							symbolIcon(s.icon, 14, color)
-							if i == navGit && counts[i] > 0 {
-								navigatorCountBadge(counts[i])
-							}
+							ui.Dynamic(func() {
+								color := colors().Muted
+								if i == a.navigator.Get() {
+									color = colors().Text
+								}
+								symbolIcon(s.icon, 14, color)
+								if i == navGit && counts[i] > 0 {
+									navigatorCountBadge(counts[i])
+								}
+							})
 						})
 					}
 				})
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				if parts.Group.Changed() {
+
+				parts.Group.OnChange(func() {
 					if a.navigator.Get() == a.rightNavigator {
 						a.rightNavigator = navNone
 						if a.inspector.layout.Tab == inspectorNavigatorTab {
@@ -202,7 +192,7 @@ func (a *App) navigatorBar() {
 					case navProblems:
 						a.startProjectDiagnostics()
 					}
-				}
+				})
 			})
 		})
 	})
@@ -211,29 +201,33 @@ func (a *App) navigatorBar() {
 func (a *App) projectNavigator() {
 	// The tree's folder rows take drops before this root target.
 	container := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
-	// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
-	if paths := container.DroppedFiles(); paths != nil {
-		a.copyInto(a.root, paths)
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if v, ok := ui.Drop[*tabDrag](container); ok && v.from == nil && v.change == nil {
-		a.copyInto(a.root, []string{v.path})
-	}
-	container.Children(func() { a.projectNavigatorContent() })
+
+	container.OnFileDrop(func(paths []string) { a.copyInto(a.root, paths) })
+	container.OnDrop(func(v *tabDrag, _ ui.Point) {
+		if v.from == nil && v.change == nil {
+			a.copyInto(a.root, []string{v.path})
+		}
+	})
+	container.Children(func() {
+		a.filter.initView()
+		ui.Dynamic(func() {
+			a.filter.input.Get()
+			a.filter.revision.Get()
+			a.projectNavigatorContent()
+		})
+		a.filterBar()
+	})
 }
 
 func (a *App) projectNavigatorContent() {
 	a.syncFilter()
 	a.treeHeading()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case a.filtering():
 		switch {
 		case a.quick.err != nil:
 			ui.Column().Style(style.Grow(1), style.Padding(8, 12), style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgCouldNotListTheFiles()+describeErr(a.quick.err)).Style(style.TextColor(colors().Err), style.FontSize(12))
+				ui.Text(locales.MsgCouldNotListTheFiles()+describeErr(a.quick.err)).Style(style.TextColor(errColor), style.FontSize(12))
 				ui.Button(locales.Retry()).OnClick(func() {
 					a.retryFiles()
 				})
@@ -241,13 +235,11 @@ func (a *App) projectNavigatorContent() {
 		case a.quick.files == nil:
 			ui.Row().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgListingFiles()).Style(style.TextColor(colors().Muted))
+				ui.Text(locales.MsgListingFiles()).Style(style.TextColor(mutedColor))
 			})
 		case a.filter.matches == 0:
 			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgNoResults()).Style(style.TextColor(colors().Muted))
+				ui.Text(locales.MsgNoResults()).Style(style.TextColor(mutedColor))
 			})
 		default:
 			a.fileTree(a.filter.roots)
@@ -260,25 +252,16 @@ func (a *App) projectNavigatorContent() {
 		case rootDir == nil || (!rootDir.loaded && rootDir.loading):
 			ui.Row().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgLoading()).Style(style.TextColor(colors().Muted))
+				ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor))
 			})
 		case !rootDir.loaded:
 			a.dirError(a.root, rootDir.err)
 		case len(a.entryPaths(rootDir)) == 0 && a.createEntry == nil:
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgThisFolderIsEmpty()).Style(style.TextColor(colors().Muted), style.Padding(8, 12))
+			ui.Text(locales.MsgThisFolderIsEmpty()).Style(style.TextColor(mutedColor), style.Padding(8, 12))
 		default:
 			a.fileTree(a.withEntryPrompt(a.root, a.entryPaths(rootDir)))
 		}
 	}
-	if a.filter.toList {
-		a.filter.toList = false
-		if a.tree.Rows() > 0 {
-			a.tree.List.Handle.Focus()
-		}
-	}
-	a.filterBar()
 }
 
 // treeHeading is the navigator's title, as a source list's section: small
@@ -297,19 +280,16 @@ func (a *App) treeHeading() {
 			folderGlyph(true, 15)
 		}
 		ui.Text(a.workspaceTitle()).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.filtering() {
 			detail := fmt.Sprintf("%d of %d", a.filter.matches, len(a.quick.files))
 			if a.quick.files == nil {
 				detail = locales.MsgFiltering()
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(detail).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
 		ui.Box().Style(style.Grow(1))
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() && glyphButton(icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).Clicked() {
-			a.addWorkspaceFolderDialog()
+		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() {
+			glyphButton(icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).OnClick(a.addWorkspaceFolderDialog)
 		}
 		glyphButton(icons.Add, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), false)
@@ -317,9 +297,10 @@ func (a *App) treeHeading() {
 		glyphButton(icons.NewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), true)
 		})
-		// TODO(mygo 1.0): this handler changes a.reveal, a.treeRow, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+
 		glyphButton(icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).OnClick(func() {
 			a.treeOpen.Clear()
+			a.filter.selected.Set("")
 			a.reveal = ""
 			a.treeRow = -1
 		})
@@ -337,11 +318,8 @@ func glyphButton(icon *ui.SVG, label, tip string, on, disabled bool) ui.Element 
 	if on {
 		color = style.Palette.Accent
 	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
 	b.Children(func() { symbolIcon(icon, 13, color) })
 	return b
@@ -350,17 +328,13 @@ func glyphButton(icon *ui.SVG, label, tip string, on, disabled bool) ui.Element 
 // glyphToggle is glyphButton for a control that stays on or off, which
 // assistive technology sees as a toggle button pressed while on.
 func glyphToggle(icon *ui.SVG, label, tip string, on, disabled bool) ui.Element {
-	// TODO(mygo 1.0): ui.ToggleBase takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-	b := ui.ToggleBase(&on).Label(label).Tooltip(tip).Style(style.Padding(3), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(disabled)
+	b := ui.ToggleBase(ui.NewSignal(on)).Label(label).Tooltip(tip).Style(style.Padding(3), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(disabled)
 	color := colors().Muted
 	if on {
 		color = style.Palette.Accent
 	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
 	b.Children(func() { symbolIcon(icon, 13, color) })
 	return b
@@ -372,22 +346,20 @@ func (a *App) filterBar() {
 	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Padding(6, sidebarInset, 10, sidebarInset)).Children(func() {
 		// A capsule filled with the label color, borderless, as macOS
 		// 27's search fields in a sidebar.
-		// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.filter.query in a *ui.Signal and pass it
-		// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		field := ui.SearchField(&a.filter.query).Style(style.Width(style.Fill), style.Height(28), style.Radius(14), style.Background(colors().Pill), style.BorderWidth(0)).
-			Label(commandLabel("files.filter")).Bind(&a.filter.field)
-		if a.filter.focus {
-			a.filter.focus = false
-			a.filter.field.Focus()
-		}
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if field.Changed() {
-			a.filter.forQuery, a.filter.tree, a.filter.roots = "", nil, nil
-		}
-		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-		if field.Shortcut(0, ui.KeyDown) {
-			a.filter.toList = true
+
+		f := &a.filter
+		ui.SearchField(f.input).OnChange(func() {
+			f.query = f.input.Peek()
+			f.forQuery, f.tree, f.roots = "", nil, nil
+		}).Style(style.Width(style.Fill), style.Height(28), style.Radius(14), style.Background(pillColor), style.BorderWidth(0)).
+			Label(commandLabel("files.filter")).Ref(&f.field).OnShortcut(0, ui.KeyDown, func() {
+			if len(f.rows) > 0 {
+				f.list.Focus()
+			}
+		})
+		if f.focus {
+			f.focus = false
+			f.field.Focus()
 		}
 	})
 }
@@ -424,9 +396,11 @@ func (a *App) revealInProjectNavigator(path string) {
 	}
 	a.sidebarOff.Set(false)
 	a.navigator.Set(navFiles)
-	a.filter.query, a.filter.focus, a.filter.toList = "", false, false
+	a.filter.clearQuery()
+	a.filter.focus = false
 	a.syncFilter()
 	a.revealInTree(path)
+	a.filter.refreshView()
 }
 
 func (a *App) fileTree(roots []string) {
@@ -440,41 +414,51 @@ func (a *App) fileTree(roots []string) {
 			}
 		}
 	}
-	a.tree.Indent = treeRowStep
-	a.tree.Prefix = outlinePrefix(treeRowStep)
-	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-	tree := ui.Outline(&a.tree, roots, a.children, func(p string) { a.treeItem(p) }).Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.Files())
-	a.tree.List.Handle.OnShortcut(ui.Cmd, ui.KeyC, func() {
-		if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-			p := a.tree.Item(a.treeRow)
-			if !strings.HasSuffix(p, entrySuffix) && !strings.HasSuffix(p, loadingSuffix) && !strings.HasSuffix(p, errorSuffix) {
-				a.copyFile(p)
-			}
-		}
-	})
-	// Choose the row of the active document once it shows.
-	if a.reveal != "" {
-		for i := range a.tree.Rows() {
-			if a.tree.Item(i) == a.reveal {
-				a.tree.List.Choose(i)
-				a.tree.List.ScrollIntoView(i)
-				a.reveal = ""
-				break
-			}
-		}
+	f := &a.filter
+	items := func() []string {
+		f.revision.Get()
+		return roots
 	}
-	// Enter renames the selected item on macOS; elsewhere it opens it.
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	if tree.Submitted() && a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-		p := a.tree.Item(a.treeRow)
-		if runtime.GOOS == "darwin" && !a.isWorkspaceFolder(p) {
+	children := func(p string) []string {
+		f.revision.Get()
+		return a.children(p)
+	}
+	tree := ui.Tree(items, treeKey[string], children, func(p string, _ ui.TreeRow) { a.treeItem(p) }).
+		Expanded(a.treeOpen).Prefix(outlinePrefix(treeRowStep)).Select(f.selected).
+		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.Files())
+	tree.Element.Ref(&f.list).OnShortcut(ui.Cmd, ui.KeyC, func() {
+		if p := f.selected.Peek(); p != "" && !isPlaceholder(p) {
+			a.copyFile(p)
+		}
+	}).OnKey(func(ev ui.KeyEvent) bool {
+		p := f.selected.Peek()
+		if ev.Key == ui.KeyEnter && ev.Mods == 0 && runtime.GOOS == "darwin" && p != "" && !isPlaceholder(p) && !a.isWorkspaceFolder(p) {
 			a.beginRename(p)
-		} else if a.isTreeDir(p) {
+			f.refreshView()
+			return true
+		}
+		return false
+	})
+	tree.OnActivate(func(p string) {
+		if isPlaceholder(p) {
+			return
+		}
+		if a.isTreeDir(p) {
 			a.toggleDir(p)
 		} else {
 			a.openFromTree(p, false)
 		}
-	}
+	})
+	ui.Effect(func() {
+		f.rows = selectedTreeRows(items(), children, a.treeOpen)
+		selected := f.selected.Get()
+		a.treeRow = slices.Index(f.rows, selected)
+		if i := slices.Index(f.rows, a.reveal); i >= 0 && a.reveal != "" {
+			f.selected.Set(a.reveal)
+			tree.ScrollTo(i, style.Center)
+			a.reveal = ""
+		}
+	})
 }
 
 // The chosen row is already visible, so opening it need not reposition the tree.
@@ -485,11 +469,8 @@ func (a *App) openFromTree(path string, preview bool) {
 	} else {
 		a.userOpen(path)
 	}
-	for i := range a.tree.Rows() {
-		if a.tree.Item(i) == path {
-			a.treeRow = i
-			break
-		}
+	if a.filter.selected != nil {
+		a.filter.selected.Set(path)
 	}
 	a.reveal = ""
 }
@@ -530,8 +511,6 @@ func (a *App) nestedStatus(p string) byte {
 }
 
 func (a *App) treeItem(p string) {
-	c := ui.Current()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case strings.HasSuffix(p, entrySuffix):
 		if a.createEntry != nil && p == a.createEntry.dir+entrySuffix {
@@ -539,8 +518,7 @@ func (a *App) treeItem(p string) {
 		}
 		return
 	case strings.HasSuffix(p, loadingSuffix):
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(locales.MsgLoading()).Style(style.TextColor(colors().Muted), style.FontSize(12))
+		ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor), style.FontSize(12))
 		return
 	case strings.HasSuffix(p, errorSuffix):
 		dir := strings.TrimSuffix(p, errorSuffix)
@@ -549,8 +527,7 @@ func (a *App) treeItem(p string) {
 			msg += ": " + describeErr(d.err)
 		}
 		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(msg).Style(style.TextColor(colors().Err), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(msg).Style(style.TextColor(errColor), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			ui.Button(locales.Retry()).Style(style.Padding(0, 6)).OnClick(func() {
 				a.retryDir(dir)
 			})
@@ -585,19 +562,15 @@ func (a *App) treeItem(p string) {
 			Name: name, Dir: e.Dir, Open: a.treeOpen.Has(p), IconSize: 16, FontSize: workspaceTreeFontSize, Dim: dim, Project: isWorkspaceRoot,
 		})
 		if isWorkspaceRoot {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			t.FontWeight(500)
+			t.Style(style.FontWeight(500))
 		}
 		if e.Link {
-			// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
-			t.Italic()
+			t.Style(style.Italic(true))
 			symbolIcon(icons.Link, 11, colors().Dim)
 		}
 		if d := a.docs[p]; d != nil && d.gone {
-			// TODO(mygo 1.0): .Strikethrough is an attribute now: put s.Strikethrough(true) in the element's Style, given a signal or a function of the state
-			t.Strikethrough()
+			t.Style(style.Strikethrough(true))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if rel, err := filepath.Rel(a.git.root, p); err == nil && a.git.root != "" && !isWorkspaceRoot {
 			status := a.git.decor[filepath.Join(a.git.root, rel)]
 			// A row hiding nested files marks their changes as a folder marks
@@ -611,21 +584,17 @@ func (a *App) treeItem(p string) {
 				ui.Row().Style(style.PaddingEnd(6), style.NoShrink(true)).Children(func() {
 					switch {
 					case e.Dir:
-						// TODO(mygo 1.0): .Background(a.gitStatusColor(status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(a.gitStatusColor(status)))
 					case status != 0:
-						// TODO(mygo 1.0): .TextColor(a.gitStatusColor(status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(string(status)).Style(style.FontSize(11), style.TextColor(a.gitStatusColor(status)))
 					default:
-						// TODO(mygo 1.0): .Background(a.gitStatusColor(hidden)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(a.gitStatusColor(hidden)))
 					}
 				})
 			}
 		}
 	})
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+
 	row.ContextMenu(func(m *ui.Menu) {
 		if isWorkspaceRoot && a.multiRootWorkspacesEnabled() {
 			m.Item(workspaceAddFolderLabel()).Disabled(a.find.replacing).OnClick(func() {
@@ -647,30 +616,33 @@ func (a *App) treeItem(p string) {
 			a.beginEntry(dir, true)
 		})
 		m.Separator()
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if !isWorkspaceRoot && m.Item(locales.MsgRenameEllipsis()).Chosen() {
-			a.beginRename(p)
+		if !isWorkspaceRoot {
+			m.Item(locales.MsgRenameEllipsis()).OnClick(func() {
+				a.beginRename(p)
+			})
 		}
 		m.Item(locales.Copy()).OnClick(func() {
 			a.copyFile(p)
 		})
 		m.Item(locales.MsgCopyPath()).OnClick(func() {
-			services.WriteClipboard(p)
+			a.copyText(p)
 		})
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if runtime.GOOS == "darwin" && !isWorkspaceRoot && !e.Dir && m.Item(locales.QuickLook()).Chosen() {
-			if err := a.host.PreviewItem(p); err != nil {
-				a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
-			}
+		if runtime.GOOS == "darwin" && !isWorkspaceRoot && !e.Dir {
+			m.Item(locales.QuickLook()).OnClick(func() {
+				if err := a.host.PreviewItem(p); err != nil {
+					a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
+				}
+			})
 		}
 		m.Item(showInFolderLabel()).OnClick(func() {
 			mygo.Shell.ShowItemInFolder(p)
 		})
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if !e.Dir && m.Item(locales.MsgOpenWithExternalEditor()).Chosen() {
-			if err := mygo.Shell.OpenPath(p); err != nil {
-				a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
-			}
+		if !e.Dir {
+			m.Item(locales.MsgOpenWithExternalEditor()).OnClick(func() {
+				if err := mygo.Shell.OpenPath(p); err != nil {
+					a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
+				}
+			})
 		}
 		if !e.Dir {
 			m.Item(commandLabel("history.file")).OnClick(func() {
@@ -691,52 +663,47 @@ func (a *App) treeItem(p string) {
 			})
 		}
 		m.Separator()
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if !isWorkspaceRoot && m.Item(locales.MoveToTrash()).Chosen() {
-			a.requestTrash(p)
+		if !isWorkspaceRoot {
+			m.Item(locales.MoveToTrash()).OnClick(func() {
+				a.requestTrash(p)
+			})
 		}
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if e.Dir {
-		// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
-		if paths := row.DroppedFiles(); paths != nil {
-			a.copyInto(p, paths)
-		}
-		// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-		if v, ok := ui.Drop[*tabDrag](row); ok && v.from == nil && v.change == nil {
-			a.copyInto(p, []string{v.path})
-		}
-		// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-		_, treeOver := ui.DragOver[*tabDrag](row)
-		// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
-		if row.FileDragOver() || treeOver {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().DropZone)
-		}
-		row.OnClick(func() {
-			for i := range a.tree.Rows() {
-				if a.tree.Item(i) == p {
-					a.treeRow = i
-					break
-				}
+		nativeOver, localOver := ui.NewSignal(false), ui.NewSignal(false)
+		row.OnFileDrop(func(paths []string) { a.copyInto(p, paths) })
+		row.OnDrop(func(v *tabDrag, _ ui.Point) {
+			if v.from == nil && v.change == nil {
+				a.copyInto(p, []string{v.path})
 			}
+		})
+		row.OnDragOver(func(v *tabDrag, over bool) { localOver.Set(over && v.from == nil && v.change == nil) })
+		row.OnFileDragOver(nativeOver.Set)
+		row.Style(style.Dynamic(func() style.Attr {
+			if nativeOver.Get() || localOver.Get() {
+				return style.Background(colors().DropZone)
+			}
+			return style.Of()
+		}))
+		row.OnClick(func() {
+			a.filter.selected.Set(p)
 			a.toggleDir(p)
 		})
 	} else {
 		row.OnClick(func() { a.openFromTree(p, true) })
-		// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-		if row.DoubleClicked() {
-			a.openFromTree(p, true)
-			a.focus.preview = ""
-		}
+		row.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks == 2 {
+				a.openFromTree(p, true)
+				a.focus.preview = ""
+			}
+		})
 	}
 	row.Drag(&tabDrag{path: p})
 }
 
 func (a *App) dirError(dir string, err error) {
 	ui.Column().Style(style.Padding(8, 12), style.Gap(6)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(locales.MsgCouldNotReadThisFolder() + describeErr(err)).Style(style.TextColor(colors().Err))
+		ui.Text(locales.MsgCouldNotReadThisFolder() + describeErr(err)).Style(style.TextColor(errColor))
 		ui.Button(locales.Retry()).OnClick(func() {
 			a.retryDir(dir)
 		})
@@ -747,94 +714,74 @@ func (a *App) dirError(dir string, err error) {
 // the matches by file, found with ripgrep.
 func (a *App) findNavigator() {
 	f := &a.find
+	f.syncInputs()
+	toggle := func(signal *ui.Signal[bool], option *bool, label, name, tip string) {
+		ui.Toggle(signal, label).OnChange(func() {
+			*option = signal.Peek()
+			a.runFind()
+		}).Label(name).Tooltip(tip).KeepFocus()
+	}
 	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 			a.findQueryField()
 			a.savedFindMenu()
 		})
 		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			changed := false
-			// TODO(mygo 1.0): ui.Toggle takes a signal in 1.0, not a pointer: keep f.opts.CaseSensitive in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			changed = ui.Toggle(&f.opts.CaseSensitive, "Aa").Label(locales.MsgMatchCase()).Tooltip(locales.MsgMatchCase()).KeepFocus().Changed() || changed
-			// TODO(mygo 1.0): ui.Toggle takes a signal in 1.0, not a pointer: keep f.opts.WholeWord in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			changed = ui.Toggle(&f.opts.WholeWord, "W").Label(locales.MsgWholeWords()).Tooltip(locales.MsgMatchWholeWords()).KeepFocus().Changed() || changed
-			// TODO(mygo 1.0): ui.Toggle takes a signal in 1.0, not a pointer: keep f.opts.Regexp in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			changed = ui.Toggle(&f.opts.Regexp, ".*").Label(locales.MsgRegularExpression()).Tooltip(locales.MsgRegularExpression()).KeepFocus().Changed() || changed
+			toggle(f.caseSensitive, &f.opts.CaseSensitive, "Aa", locales.MsgMatchCase(), locales.MsgMatchCase())
+			toggle(f.wholeWord, &f.opts.WholeWord, "W", locales.MsgWholeWords(), locales.MsgMatchWholeWords())
+			toggle(f.regexp, &f.opts.Regexp, ".*", locales.MsgRegularExpression(), locales.MsgRegularExpression())
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): ui.Toggle takes a signal in 1.0, not a pointer: keep f.showReplace in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Toggle(&f.showReplace, locales.WorkspaceReplace()).KeepFocus().Changed() {
-				f.confirm = false
-			}
-			// TODO(mygo 1.0): ui.Toggle takes a signal in 1.0, not a pointer: keep f.showFilters in a *ui.Signal and pass it
-			ui.Toggle(&f.showFilters, locales.MsgFilters()).Tooltip(locales.MsgFilesToIncludeAndExclude()).KeepFocus()
-			if changed {
-				a.runFind()
-			}
+			ui.Toggle(f.replace, locales.WorkspaceReplace()).OnChange(func() {
+				f.showReplace, f.confirm = f.replace.Peek(), false
+				f.refreshView()
+			}).KeepFocus()
+			ui.Toggle(f.filters, locales.MsgFilters()).OnChange(func() {
+				f.showFilters = f.filters.Peek()
+			}).Tooltip(locales.MsgFilesToIncludeAndExclude()).KeepFocus()
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.showFilters {
+		ui.Show(f.filters, func() {
 			include, exclude := locales.MsgIncludeGoCmd(), locales.MsgExcludeTestGo()
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.opts.Include in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if ui.TextInput(&f.opts.Include).Placeholder(include).Label(include).Style(style.Width(style.Fill)).Changed() {
-				a.findSoon()
-			}
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.opts.Exclude in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if ui.TextInput(&f.opts.Exclude).Placeholder(exclude).Label(exclude).Style(style.Width(style.Fill)).Changed() {
-				a.findSoon()
-			}
-		}
-		if f.showReplace {
-			a.findReplaceControls()
-		}
+			ui.TextInput(f.include).OnChange(func() { f.opts.Include = f.include.Peek(); a.findSoon() }).
+				Placeholder(include).Label(include).Style(style.Width(style.Fill))
+			ui.TextInput(f.exclude).OnChange(func() { f.opts.Exclude = f.exclude.Peek(); a.findSoon() }).
+				Placeholder(exclude).Label(exclude).Style(style.Width(style.Fill))
+		})
+		ui.Show(f.replace, a.findReplaceControls)
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-			a.findSummary()
+			ui.Dynamic(func() { f.revision.Get(); a.findSummary() })
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(f.results) > 0 {
-				open := 0
-				for _, r := range f.results {
-					if f.tree.Open.Has(findKey{path: r.Path, match: -1}) {
-						open++
-					}
+			ui.Dynamic(func() {
+				f.revision.Get()
+				if len(f.results) == 0 {
+					return
 				}
-				// One control in one place: it folds everything while any file
-				// is open, and opens everything once all are folded.
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if open > 0 {
-					glyphButton(icons.Collapse, locales.MsgCollapseAllResults(), locales.MsgCollapseAllResults(), false, false).OnClick(func() {
-						f.collapseAll()
-					})
-				} else if glyphButton(icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).Clicked() {
-					f.expandAll()
+				if f.expanded.Len() > 0 {
+					glyphButton(icons.Collapse, locales.MsgCollapseAllResults(), locales.MsgCollapseAllResults(), false, false).OnClick(f.collapseAll)
+				} else {
+					glyphButton(icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).OnClick(f.expandAll)
 				}
-				b := ui.Button(searchEditText("searchEditOpen")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7), style.NoShrink(true)).KeepFocus().
-					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint"))
-				b.OnClick(func() { a.openSearchEdit() })
-			}
+				ui.Button(searchEditText("searchEditOpen")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7), style.NoShrink(true)).KeepFocus().
+					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint")).OnClick(a.openSearchEdit)
+			})
 		})
 	})
-	if len(f.results) == 0 {
-		return
-	}
-	roots := make([]findKey, len(f.results))
-	for i, r := range f.results {
-		roots[i] = findKey{path: r.Path, match: -1}
-	}
-	f.tree.Indent = 6
-	f.tree.Prefix = outlinePrefix(6)
-	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-	list := ui.Outline(&f.tree, roots, a.findChildren, func(k findKey) { a.findRow(k) }).Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.MsgFindResults())
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	if list.Submitted() && f.row >= 0 && f.row < f.tree.Rows() {
-		a.activateFindRow(f.tree.Item(f.row))
-	}
+	ui.Tree(func() []findKey {
+		f.revision.Get()
+		roots := make([]findKey, len(f.results))
+		for i, r := range f.results {
+			roots[i] = findKey{path: r.Path, match: -1}
+		}
+		return roots
+	}, treeKey[findKey], func(k findKey) []findKey {
+		f.revision.Get()
+		return a.findChildren(k)
+	}, func(k findKey, _ ui.TreeRow) {
+		ui.Dynamic(func() {
+			f.revision.Get()
+			a.findRow(k)
+		})
+	}).Expanded(f.expanded).Prefix(outlinePrefix(6)).Select(f.selected).OnActivate(a.activateFindRow).
+		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.MsgFindResults())
 }
 
 // findQueryField is the query input of the Find navigator: a magnifying
@@ -844,62 +791,48 @@ func (a *App) findNavigator() {
 // sidebar no room to shrink into: this one's input gives up all of its
 // width, and the row wraps nothing out of view.
 func (a *App) findQueryField() {
-	c := ui.Current()
 	f := &a.find
-	t := c.Theme()
-	row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(4.5, 10), style.Radius(t.Radius), style.Background(style.Palette.
-		Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
-		Border), style.Cursor(style.CursorText)).Label(locales.MsgFindInWorkspace())
+	t := ui.Current().Theme()
+	focused := ui.NewSignal(false)
+	row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(4.5, 10), style.Radius(t.Radius),
+		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Cursor(style.CursorText),
+		style.Dynamic(func() style.Attr {
+			if focused.Get() {
+				return style.BorderColor(style.Palette.Accent)
+			}
+			return style.Hover(style.BorderColor(t.Border.Mix(t.Text, 0.25)))
+		})).Label(locales.MsgFindInWorkspace())
 	row.Children(func() {
 		symbolIcon(icons.Search, 15, colors().Muted)
-		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep f.opts.Query in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		input := ui.TextInputBase(&f.opts.Query).
-			Placeholder(locales.MsgFindInWorkspace()).Style(style.Grow(1), style.MinWidth(0)).Label(locales.MsgFindInWorkspace()).
-			Bind(&f.field)
-		if f.focus {
-			f.focus = false
-			// Selecting the query as a find box opened again does, typing
-			// replaces it — the seeded selection most of all.
-			f.field.SelectAll()
-		}
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if input.Changed() {
+		input := ui.TextInputBase(f.query).OnChange(func() {
+			f.opts.Query = f.query.Peek()
 			a.findSoon()
-		}
-		input.OnSubmit(func() {
-			a.runFind()
-		})
-		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-		if input.Shortcut(0, ui.KeyEscape) && f.opts.Query != "" {
-			f.opts.Query = ""
-			input.SetTextSelection(0, 0)
-			a.findSoon()
-		}
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if input.Focused() {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			row.BorderColor(style.Palette.Accent)
-		} else if row.Hovered() {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			row.BorderColor(t.Border.Mix(t.Text, 0.25))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.opts.Query != "" {
-			clear := ui.ButtonBase().Label(locales.MsgClear()).Tooltip(locales.MsgClear()).Style(style.Padding(2), style.Radius(3), style.NoShrink(true)).KeepFocus()
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if clear.Hovered() || clear.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				clear.Background(colors().Pill)
+		}).OnSubmit(a.runFind)
+		f.field = input
+		input.Placeholder(locales.MsgFindInWorkspace()).Style(style.Grow(1), style.MinWidth(0)).Label(locales.MsgFindInWorkspace()).
+			OnFocus(focused.Set).OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key != ui.KeyEscape || f.query.Peek() == "" {
+				return false
 			}
+			f.opts.Query = ""
+			f.query.Set("")
+			a.findSoon()
+			return true
+		})
+		if f.focus {
+			f.focusField()
+		}
+		ui.Show(func() bool { return f.query.Get() != "" }, func() {
+			clear := ui.ButtonBase().Label(locales.MsgClear()).Tooltip(locales.MsgClear()).
+				Style(style.Padding(2), style.Radius(3), style.NoShrink(true), pressBackground(pillColor)).KeepFocus()
 			clear.Children(func() { symbolIcon(icons.Close, 11, colors().Muted) })
 			clear.OnClick(func() {
 				f.opts.Query = ""
+				f.query.Set("")
 				a.findSoon()
-				f.field.Focus()
+				input.Focus()
 			})
-		}
+		})
 	})
 	row.OnClick(func() { f.field.Focus() })
 }
@@ -910,7 +843,7 @@ func (a *App) savedFindMenu() {
 	queries := a.cfg.SavedFindQueries[a.workspaceID]
 	saved := slices.Contains(queries, current)
 	label := locales.MsgSavedFindQueries()
-	// TODO(mygo 1.0): glyphButton no longer takes a context: give the key to the element it makes with .Key
+
 	glyphButton(icons.Bookmark, label, label, saved, a.workspaceID == "" || f.replacing).
 		Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(320)
@@ -918,11 +851,8 @@ func (a *App) savedFindMenu() {
 		if saved {
 			action = locales.MsgRemoveSavedFindQuery()
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-		if m.Item(action).Disabled(strings.TrimSpace(current.Query) == "").Chosen() {
-			a.setSavedFindQuery(current, !saved)
-			return
-		}
+
+		m.Item(action).Disabled(strings.TrimSpace(current.Query) == "").OnClick(func() { a.setSavedFindQuery(current, !saved) })
 		m.Separator()
 		if len(queries) == 0 {
 			m.Item(locales.MsgNoSavedFindQueries()).Disabled(true)
@@ -948,11 +878,9 @@ func (a *App) savedFindMenu() {
 			if len(details) > 0 {
 				item.Subtitle(strings.Join(details, " · "))
 			}
-			if item.Chosen() {
-				a.rerunSavedFindQuery(query)
-			}
+			item.OnClick(func() { a.rerunSavedFindQuery(query) })
 		}
-	}, ui.PopoverMenuButtonOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel})
 }
 
 func (a *App) findSummary() {
@@ -978,13 +906,12 @@ func (a *App) findSummary() {
 			msg += " (stopped at the limit)"
 		}
 	}
-	// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(msg).Style(style.FontSize(11), style.TextColor(color))
 }
 
 func (a *App) findRow(k findKey) {
 	file := a.findFile(k.path)
-	if file == nil {
+	if file == nil || k.match >= len(file.Matches) {
 		return
 	}
 	if k.match < 0 {
@@ -992,26 +919,18 @@ func (a *App) findRow(k findKey) {
 		row.Children(func() {
 			fileIcon(filepath.Base(k.path), 14)
 			ui.Text(filepath.Base(k.path)).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true)).TruncateMiddle()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(dir).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				ui.Text(dir).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 			}
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(0, 6), style.Radius(8), style.Background(colors().Pill))
+			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(11), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
 		})
-		// TODO(mygo 1.0): RowClicked() is gone: use the collection's OnActivate or a row's OnClick
-		if row.RowClicked() {
-			a.find.toggleFile(k.path)
-		}
+		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFile(k.path) })
 		return
 	}
 	m := file.Matches[k.match]
 	ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Gap(3), style.Align(style.Center)).Children(func() {
 		a.findMatchText(k, m)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.find.showReplace {
 			label := locales.MsgReplaceThisMatch()
 			tip := label
@@ -1021,11 +940,7 @@ func (a *App) findRow(k findKey) {
 			}
 			b := ui.ButtonBase().Label(label).Tooltip(tip).Style(style.Width(23), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Disabled(!a.find.canReplace() || a.find.confirm || protected).OnClick(func() { a.replaceFind(&k) })
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(colors().Pill)
-			}
+			b.Style(hoverBackground(pillColor))
 			b.Children(func() { symbolIcon(icons.ReplaceMatch, 14, colors().Muted) })
 		}
 	})
@@ -1045,15 +960,12 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 		}
 		pre, post := m.Preview[:m.PreStart], m.Preview[m.PreEnd:]
 		trimmed := strings.TrimRight(pre, " \t")
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		gap(len(pre) - len(trimmed))
-		// TODO(mygo 1.0): .Background(colors().Match) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+
 		match := ui.Text(before).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(style.Bold), style.Background(colors().Match), style.Radius(3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if replacing && before != replacement {
-			// TODO(mygo 1.0): .Strikethrough is an attribute now: put s.Strikethrough(true) in the element's Style, given a signal or a function of the state
-			match.Strikethrough()
+			match.Style(style.Strikethrough(true))
 			ui.Text(" → ").Style(style.FontSize(11), style.Padding(0, 3), style.NoShrink(true))
 			label := replacement
 			if label == "" {
@@ -1063,8 +975,7 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 		}
 		trimmed = strings.TrimLeft(post, " \t")
 		gap(len(post) - len(trimmed))
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 	})
 	tip := fmt.Sprintf(locales.MsgLineD(), m.Line+1)
 	if replacing {
@@ -1072,12 +983,7 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 	}
 	row.Tooltip(tip)
 	row.OnClick(func() {
-		for i := 0; i < a.find.tree.Rows(); i++ {
-			if a.find.tree.Item(i) == k {
-				a.find.row = i
-				break
-			}
-		}
+		a.find.selected.Set(k)
 		a.openMatch(k)
 	})
 }

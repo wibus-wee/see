@@ -57,25 +57,25 @@ func referenceTitle(title string) string {
 	return title
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // referenceList is the panel's state: the runs it remembers, the one it
 // shows, and the filter and walking position of that one.
 type referenceList struct {
-	runs     []*referenceRun // recent lists, newest first; the active one is runs[0]
-	filter   string          // narrows rows by path, symbol name or line text
-	cursor   int             // the row Space and Up/Down walk, an index of locs
-	read     map[int]bool    // the rows Space marked read
-	loading  bool            // a Pin References request is in flight
-	err      error           // the last request's failure, shown with Retry
-	noServer bool            // the file has no language server
-	symbol   string          // the word the caret is on, for the request in flight
-	fromG    *group          // the group the request was made from
-	fromD    *doc            // the document the request was made from
-	pending  bool            // a retry should re-ask, after trust or a server appearing
-	field    ui.Handle       // the filter field's focus
-	list     ui.ListState    // the rows' keyboard selection
-	focused  bool            // the list had the keyboard in the last frame
+	runs      []*referenceRun // recent lists, newest first; the active one is runs[0]
+	filter    string          // narrows rows by path, symbol name or line text
+	cursor    int             // the row Space and Up/Down walk, an index of locs
+	read      map[int]bool    // the rows Space marked read
+	loading   bool            // a Pin References request is in flight
+	err       error           // the last request's failure, shown with Retry
+	noServer  bool            // the file has no language server
+	symbol    string          // the word the caret is on, for the request in flight
+	fromG     *group          // the group the request was made from
+	fromD     *doc            // the document the request was made from
+	pending   bool            // a retry should re-ask, after trust or a server appearing
+	field     ui.Element
+	input     *ui.Signal[string]
+	revision  *ui.Signal[int]
+	selection *ui.Signal[int]
+	focused   bool // the list had the keyboard in the last frame
 }
 
 const (
@@ -102,12 +102,22 @@ func referenceGroups(ch *defChoices) (paths []string, groups map[string][]int) {
 // and open are what a click and a double click do, filter hides rows
 // that do not match, and read dims a row the reader finished.
 func (a *App) relatedList(ch *defChoices, collapsed map[string]bool, filter string, read map[int]bool, selectRow, open func(int)) {
+	revision := ui.NewSignal(0)
+	ui.Dynamic(func() {
+		revision.Get()
+		a.relatedRows(ch, collapsed, filter, read, selectRow, open, func() {
+			revision.Set(revision.Peek() + 1)
+		})
+	})
+}
+
+func (a *App) relatedRows(ch *defChoices, collapsed map[string]bool, filter string, read map[int]bool, selectRow, open func(int), refresh func()) {
 	if collapsed == nil {
 		collapsed = make(map[string]bool)
 	}
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	paths, groups := referenceGroups(ch)
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+
 	for _, path := range paths {
 		indices := groups[path]
 		visible := indices[:0]
@@ -120,25 +130,19 @@ func (a *App) relatedList(ch *defChoices, collapsed map[string]bool, filter stri
 			continue
 		}
 		file := ui.ButtonBase().Key(path).Style(s.Width(s.Fill), s.Padding(5, 8), s.Gap(6)).Label(locales.MsgToggle() + ch.title + locales.MsgIn() + a.workspacePath(path)).Tooltip(path)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if file.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			file.Background(colors().Pill)
-		}
+		file.Style(hoverBackground(pillColor))
 		file.Children(func() {
 			turn := float32(90)
 			if collapsed[path] {
 				turn = 0
 			}
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			symbolIcon(icons.Chevron, 9, colors().Muted).Rotate(turn)
+
+			symbolIcon(icons.Chevron, 9, colors().Muted).Style(s.Rotate(turn))
 			ui.Text(filepath.Base(path)).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.workspacePath(filepath.Dir(path))).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1), s.Shrink(1)).TruncateMiddle()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(fmt.Sprint(len(visible))).Style(s.FontSize(11), s.TextColor(colors().Muted))
+			ui.Text(a.workspacePath(filepath.Dir(path))).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1), s.Shrink(1)).TruncateMiddle()
+			ui.Text(fmt.Sprint(len(visible))).Style(s.FontSize(11), s.TextColor(mutedColor))
 		})
-		file.OnClick(func() { collapsed[path] = !collapsed[path] })
+		file.OnClick(func() { collapsed[path] = !collapsed[path]; refresh() })
 		if collapsed[path] {
 			continue
 		}
@@ -153,28 +157,23 @@ func (a *App) relatedList(ch *defChoices, collapsed map[string]bool, filter stri
 				text = label
 			}
 			row := ui.ButtonBase().Key(i).Style(s.Width(s.Fill), s.Padding(4, 8, 4, 25), s.Radius(4), s.Justify(s.Start)).Label(label).Tooltip(locales.MsgSelectToPreviewDoubleClickToOpen())
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case i == ch.selected:
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(colors().SelectedRow)
-			case row.Hovered():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(colors().Pill)
+			if i == ch.selected {
+				row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+			} else {
+				row.Style(hoverBackground(pillColor))
 			}
 			row.Children(func() {
 				tx := ui.Text(text).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				if read != nil && read[i] {
-					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-					tx.TextColor(colors().Muted)
+					tx.Style(s.TextColor(mutedColor))
 				}
 			})
-			// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-			if row.DoubleClicked() {
-				open(i)
-			} else {
-				row.OnClick(func() { selectRow(i) })
-			}
+			row.OnClick(func() { selectRow(i); refresh() })
+			row.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks == 2 {
+					open(i)
+				}
+			})
 		}
 	}
 }
@@ -236,6 +235,7 @@ func (a *App) findUsagesPinned() {
 	}
 	m := a.serverFor(d.path)
 	rl := &a.references
+	defer rl.refreshView()
 	rl.fromG, rl.fromD, rl.pending = g, d, false
 	if m == nil {
 		rl.noServer = true
@@ -286,6 +286,7 @@ func (a *App) findUsagesPinned() {
 		}
 		targets, _ := targetsOf(locations)
 		a.post.Post(func() {
+			defer a.references.refreshView()
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
@@ -336,6 +337,7 @@ func symbolAt(line string, col int) string {
 // oldest past maxReferenceRuns and clearing the last request's state.
 func (a *App) pushReferenceRun(run *referenceRun) {
 	rl := &a.references
+	defer rl.refreshView()
 	if run.collapsed == nil {
 		run.collapsed = make(map[string]bool)
 	}
@@ -344,6 +346,9 @@ func (a *App) pushReferenceRun(run *referenceRun) {
 		rl.runs = rl.runs[:maxReferenceRuns]
 	}
 	rl.filter, rl.cursor = "", -1
+	if rl.input != nil {
+		rl.input.Set("")
+	}
 	rl.read = make(map[int]bool)
 	rl.err, rl.noServer, rl.pending = nil, false, false
 	a.referencesEmpty = false
@@ -395,7 +400,7 @@ func (a *App) referencesStale(run *referenceRun) bool {
 func (a *App) referenceAdvance() {
 	rl := &a.references
 	run := rl.activeRun()
-	if run == nil {
+	if run == nil || len(run.choices.locs) == 0 {
 		return
 	}
 	ch := run.choices
@@ -415,6 +420,7 @@ func (a *App) referenceAdvance() {
 	}
 	rl.cursor = next
 	a.selectRelated(ch, next)
+	rl.refreshSelection()
 }
 
 // referenceMove walks the cursor without marking read, as Up and Down.
@@ -431,6 +437,7 @@ func (a *App) referenceMove(delta int) {
 		if referenceMatches(ch, j, filter) {
 			rl.cursor = j
 			a.selectRelated(ch, j)
+			rl.refreshSelection()
 			return
 		}
 	}
@@ -450,6 +457,7 @@ func (a *App) referenceShowRun(run *referenceRun) {
 		return
 	}
 	rl := &a.references
+	defer rl.refreshView()
 	for i, r := range rl.runs {
 		if r == run {
 			rl.runs = append([]*referenceRun{r}, append(slices.Clone(rl.runs[:i]), rl.runs[i+1:]...)...)
@@ -457,6 +465,9 @@ func (a *App) referenceShowRun(run *referenceRun) {
 		}
 	}
 	rl.filter, rl.cursor = "", -1
+	if rl.input != nil {
+		rl.input.Set("")
+	}
 	rl.read = make(map[int]bool)
 	rl.err, rl.noServer = nil, false
 	a.referencesEmpty = false
@@ -465,23 +476,33 @@ func (a *App) referenceShowRun(run *referenceRun) {
 // referencesView draws the pinned references panel: a filter field with
 // the recents menu, a count, and the shared reference list of the active
 // run, over which Space walks the rows as a reading queue.
+func (rl *referenceList) refreshView() {
+	if rl.revision != nil {
+		rl.revision.Set(rl.revision.Peek() + 1)
+	}
+}
+
+func (rl *referenceList) refreshSelection() {
+	if rl.selection != nil {
+		rl.selection.Set(rl.selection.Peek() + 1)
+	}
+}
+
 func (a *App) referencesView() {
-	c := ui.Current()
 	rl := &a.references
+	if rl.input == nil {
+		rl.input = ui.NewSignal(rl.filter)
+		rl.revision = ui.NewSignal(0)
+		rl.selection = ui.NewSignal(0)
+	}
 	// A run whose document changed since it was asked is stale: its
 	// positions no longer hold, so it is dropped, recents included.
 	rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
-	run := rl.activeRun()
 	pal := colors()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): .BorderColor(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(6, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(pal.Hairline), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			clock := ui.ButtonBase().Label(locales.MsgRecentReferenceLists()).Tooltip(locales.MsgRecentReferenceLists()).Style(s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if clock.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				clock.Background(pal.Pill)
-			}
+			clock.Style(hoverBackground(pillColor))
 			clock.Children(func() { symbolIcon(icons.Clock, 13, pal.Muted) })
 			clock.Menu(func(m *ui.Menu) {
 				if len(rl.runs) == 0 {
@@ -490,108 +511,116 @@ func (a *App) referencesView() {
 				}
 				for _, r := range rl.runs {
 					item := m.Item(r.label())
-					if r == run {
+					if r == rl.activeRun() {
 						item.Checked(true)
 					}
-					if item.Chosen() {
-						a.referenceShowRun(r)
-					}
+					item.OnClick(func() { a.referenceShowRun(r) })
 				}
 			})
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep rl.filter in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-			field := ui.SearchField(&rl.filter).Placeholder(locales.MsgFilterByPathSymbolOrLineText()).Label(locales.MsgFilterReferences()).Style(s.Width(s.Fill), s.Height(26), s.FontSize(12)).Bind(&rl.field)
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if field.Changed() && run != nil {
+			ui.SearchField(rl.input).OnChange(func() {
+				rl.filter = rl.input.Peek()
 				rl.cursor = -1
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if rl.loading {
-				ui.Spinner()
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if run != nil {
-				n, files := referenceCount(run.choices, rl.filter)
-				// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgReferencesCountDInDFiles(fmt.Sprint(n), fmt.Sprint(files))).Style(s.FontSize(12), s.TextColor(pal.Muted), s.SingleLine(true), s.NoShrink(true))
-			}
+				rl.refreshView()
+			}).Placeholder(locales.MsgFilterByPathSymbolOrLineText()).Label(locales.MsgFilterReferences()).
+				Style(s.Width(s.Fill), s.Height(26), s.FontSize(12)).Ref(&rl.field)
+			ui.Dynamic(func() {
+				rl.revision.Get()
+				run := rl.activeRun()
+				if rl.loading {
+					ui.Spinner()
+				}
+				if run != nil {
+					n, files := referenceCount(run.choices, rl.filter)
+					ui.Text(locales.MsgReferencesCountDInDFiles(fmt.Sprint(n), fmt.Sprint(files))).Style(s.FontSize(12), s.TextColor(pal.Muted), s.SingleLine(true), s.NoShrink(true))
+				}
+			})
+
 		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case rl.err != nil:
-			ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(pal.Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(rl.err.Error()).Style(s.FontSize(12), s.TextColor(pal.Err), s.Grow(1), s.Shrink(1))
-				ui.Button(locales.MsgRetry()).Label(locales.MsgRetry()).OnClick(func() {
-					rl.err = nil
-					a.findUsagesPinned()
-				})
-			})
-		case rl.noServer:
-			// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgNoLanguageServerIsConfiguredForThisFile()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
-		case rl.pending && a.trustAsk:
-			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8)).Children(func() {
-				ui.Text(a.trustBannerLead()).Style(s.FontSize(12), s.FontWeight(600), s.Width(s.Fill))
-				// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.TrustBannerDetail()).Style(s.FontSize(11), s.TextColor(pal.Muted), s.Width(s.Fill))
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
-					ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
-						a.trustAsk, a.afterTrust, rl.pending = false, nil, false
-						a.trustDismissed = true
+		ui.Dynamic(func() {
+			rl.revision.Get()
+			rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
+			run := rl.activeRun()
+			switch {
+			case rl.err != nil:
+				ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(rl.err.Error()).Style(s.FontSize(12), s.TextColor(pal.Err), s.Grow(1), s.Shrink(1))
+					ui.Button(locales.MsgRetry()).Label(locales.MsgRetry()).OnClick(func() {
+						rl.err = nil
+						a.findUsagesPinned()
 					})
 				})
-			})
-		case run == nil && a.referencesEmpty:
-			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(12), s.Gap(4)).Children(func() {
-				ui.Text(locales.MsgNoReferencesFound()).Style(s.FontSize(12))
-				// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgReferencesMayMissUnopened()).Style(s.FontSize(11), s.TextColor(pal.Muted))
-			})
-		case run == nil:
-			// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgNoPinnedReferences()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
-		default:
-			ch := run.choices
-			box := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip))
-			box.Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-					ui.Column().Style(s.Grow(2), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-						if ch.previewEditor == nil {
-							message := "Loading code preview…"
-							if ch.buffers != nil {
-								message = "Code preview unavailable"
-							}
-							// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(message).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
-						} else {
-							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-							editor.View(c.Key("reference-code"), ch.previewEditor).Grow(1).FillWidth()
-						}
+			case rl.noServer:
+				ui.Text(locales.MsgNoLanguageServerIsConfiguredForThisFile()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
+			case rl.pending && a.trustAsk:
+				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8)).Children(func() {
+					ui.Text(a.trustBannerLead()).Style(s.FontSize(12), s.FontWeight(600), s.Width(s.Fill))
+					ui.Text(locales.TrustBannerDetail()).Style(s.FontSize(11), s.TextColor(pal.Muted), s.Width(s.Fill))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
+						ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
+							a.trustAsk, a.afterTrust, rl.pending = false, nil, false
+							a.trustDismissed = true
+						})
 					})
-					// TODO(mygo 1.0): .BorderColor(pal.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.BorderColor(pal.Separator), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Label(locales.MsgNavigationResults()).Children(func() {
-							ui.Column().Style(s.Width(s.Fill)).Children(func() {
-								a.relatedList(ch, run.collapsed, rl.filter, rl.read,
-									func(i int) { rl.cursor = i; a.selectRelated(ch, i) },
-									func(i int) { a.jump(ch.g, ch.from, ch.locs[i], ch.enc) })
+				})
+			case run == nil && a.referencesEmpty:
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(12), s.Gap(4)).Children(func() {
+					ui.Text(locales.MsgNoReferencesFound()).Style(s.FontSize(12))
+					ui.Text(locales.MsgReferencesMayMissUnopened()).Style(s.FontSize(11), s.TextColor(pal.Muted))
+				})
+			case run == nil:
+				ui.Text(locales.MsgNoPinnedReferences()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
+			default:
+				ch := run.choices
+				box := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Focusable().Label(locales.MsgNavigationResults())
+				box.Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+						ui.Column().Style(s.Grow(2), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+							ui.DynamicOn(func() *editor.State {
+								rl.selection.Get()
+								return ch.previewEditor
+							}, func(preview *editor.State) {
+								if preview == nil {
+									message := "Loading code preview…"
+									if ch.buffers != nil {
+										message = "Code preview unavailable"
+									}
+									ui.Text(message).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
+								} else {
+									editor.View(preview).Key("reference-code").Style(s.Grow(1), s.Width(s.Fill))
+								}
+							})
+						})
+						ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.BorderColor(pal.Separator), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+							ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Label(locales.MsgNavigationResults()).Children(func() {
+								ui.Column().Style(s.Width(s.Fill)).Children(func() {
+									ui.Dynamic(func() {
+										rl.selection.Get()
+										a.relatedList(ch, run.collapsed, rl.filter, rl.read,
+											func(i int) {
+												box.Focus(ui.FocusOptions{PreventScroll: true})
+												rl.cursor = i
+												a.selectRelated(ch, i)
+												rl.refreshSelection()
+											},
+											func(i int) { a.jump(ch.g, ch.from, ch.locs[i], ch.enc) })
+									})
+								})
 							})
 						})
 					})
 				})
-			})
-			rl.focused = box.FocusWithin()
-			box.OnShortcut(0, ui.KeySpace, a.referenceAdvance)
-			box.OnShortcut(0, ui.KeyDown, func() { a.referenceMove(1) })
-			box.OnShortcut(0, ui.KeyUp, func() { a.referenceMove(-1) })
-			box.OnShortcut(0, ui.KeyEnter, func() {
-				if rl.cursor >= 0 && rl.cursor < len(ch.locs) {
-					a.jump(ch.g, ch.from, ch.locs[rl.cursor], ch.enc)
-				}
-			})
-		}
+				ui.Effect(func() { rl.focused = box.FocusWithin() })
+				box.OnShortcut(0, ui.KeySpace, func() { box.Focus(); a.referenceAdvance() })
+				box.OnShortcut(0, ui.KeyDown, func() { box.Focus(); a.referenceMove(1) })
+				box.OnShortcut(0, ui.KeyUp, func() { box.Focus(); a.referenceMove(-1) })
+				box.OnShortcut(0, ui.KeyEnter, func() {
+					if rl.cursor >= 0 && rl.cursor < len(ch.locs) {
+						a.jump(ch.g, ch.from, ch.locs[rl.cursor], ch.enc)
+					}
+				})
+			}
+		})
 	})
 }
 
