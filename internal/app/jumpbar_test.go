@@ -75,7 +75,7 @@ func TestFolderlessJumpBarStartsAtFile(t *testing.T) {
 		dir := h.a.dirs[filepath.Dir(d.path)]
 		return dir != nil && dir.loaded
 	})
-	if err := h.tt.ChooseMenuItem("neighbor.txt"); err != nil {
+	if err := h.tt.Click("neighbor.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.a.activePath(); got != filepath.Join(filepath.Dir(d.path), "neighbor.txt") {

@@ -111,6 +111,7 @@ type App struct {
 	wsCtx               context.Context
 	wsCancel            context.CancelFunc
 	dirs                map[string]*dirState
+	dirsRevision        *ui.Signal[uint64]
 	treeOpen            *ui.Set[string] // the folders the Files navigator shows open
 	outline             outlineState
 	calls               calls
@@ -428,6 +429,7 @@ func newApp(cfg *config.Config) *App {
 		localHistoryStore:     localHistoryStore,
 		localHistoryErr:       localHistoryErr,
 		dirs:                  map[string]*dirState{},
+		dirsRevision:          ui.NewSignal(uint64(0)),
 		post:                  newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
 		host:                  platform.NoDesktop{},
 		startLSP:              languages.StartGopls,
@@ -1019,6 +1021,7 @@ func (a *App) loadDir(dir string) {
 			}
 			d.loading = false
 			defer a.filter.refreshView()
+			defer bumpGitView(a.dirsRevision)
 			if err != nil {
 				d.err = err
 				return

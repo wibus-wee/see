@@ -148,6 +148,7 @@ func (a *App) requestJumpDir(dir string) {
 
 func (a *App) jumpFilesMenu(m *ui.Menu, g *group, dir, current string) {
 	m.MaxWidth(320)
+	a.dirsRevision.Get()
 	d := a.dirs[dir]
 	switch {
 	case d == nil || d.loading || (!d.loaded && d.err == nil):
