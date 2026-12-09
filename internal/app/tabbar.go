@@ -102,8 +102,13 @@ func (a *App) tabBar(g *group) {
 			tab := tabs.Tab().Style(s.Grow(1), s.Basis(0), s.MaxWidth(260), s.MinWidth(90), s.Padding(0, 8), s.Gap(6),
 				s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(0, 1, 0, 0), s.BorderColor(hairlineColor))
 			tab.OnPointer(func(ev ui.PointerEvent) {
-				if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks > 1 && g.preview == p {
-					a.pinPreview(g, p)
+				if ev.Kind == ui.PointerRelease && ev.Button == 0 {
+					if g.active == p && g.pendingPreview != nil {
+						a.userActivateIn(g, p)
+					}
+					if ev.Clicks > 1 && g.preview == p {
+						a.pinPreview(g, p)
+					}
 				}
 			})
 			tab.ContextMenu(func(m *ui.Menu) {
@@ -153,6 +158,7 @@ func (a *App) tabBar(g *group) {
 				if diff != nil && !diff.page() && diff.revision == nil {
 					nameLabel += " (" + diff.label() + ")"
 				}
+				tab.Label(nameLabel)
 				isModified := d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty()
 				cl := ui.ButtonBase().Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
 				cl.Style(hoverBackground(pillColor)).Children(func() {

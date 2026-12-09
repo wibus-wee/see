@@ -453,13 +453,6 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 						a.jumpSegmentMenu(m, g, s, p, true)
 					}, ui.PopoverMenuButtonOptions{Open: open, Panel: jumpBarMenuPanel()})
 					pathMenus = append(pathMenus, open)
-					if hasFile {
-						ui.Watch(open.Get, func(shown, _ bool) {
-							if shown && g.pendingPreview != nil {
-								a.userActivateIn(g, tab)
-							}
-						})
-					}
 				}
 				if s.id.kind == jumpFile {
 					if d := a.docs[p]; !a.showsTabBar(g) && d != nil {
@@ -475,8 +468,13 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 					}
 					if hasFile {
 						anchor.OnPointer(func(ev ui.PointerEvent) {
-							if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks > 1 && g.preview == p {
-								a.pinPreview(g, p)
+							if ev.Kind == ui.PointerRelease && ev.Button == 0 {
+								if g.pendingPreview != nil {
+									a.userActivateIn(g, tab)
+								}
+								if ev.Clicks > 1 && g.preview == p {
+									a.pinPreview(g, p)
+								}
 							}
 						})
 					}

@@ -208,6 +208,9 @@ func TestExplicitOpenPinsPendingPreviewWithoutDroppingOldPreview(t *testing.T) {
 func TestClickingActiveTabCancelsPendingPreview(t *testing.T) {
 	h, a := newPreviewHarness(t)
 	g := h.a.focus
+	h.open("c.txt")
+	h.a.userActivate(a.path)
+	g.preview = a.path
 	h.a.sidebarOff.Set(true)
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
@@ -218,9 +221,11 @@ func TestClickingActiveTabCancelsPendingPreview(t *testing.T) {
 		t.Fatalf("preview was not pending before clicking active tab: active=%q pending=%+v tabs=%v", g.active, g.pendingPreview, g.order)
 	}
 
-	if err := h.tt.Click("a.txt"); err != nil {
-		t.Fatal(err)
+	tab, ok := h.tt.AccessByRole(ui.RoleTab, "a.txt")
+	if !ok {
+		t.Fatalf("active tab is missing: %q", h.tt.Texts())
 	}
+	clickAccess(t, h.tt, tab)
 	h.tt.Frame()
 	if g.active != a.path || g.pendingPreview != nil || g.has(b.path) || h.a.docs[b.path] != nil || h.a.activeEditor() != g.eds[a.path] {
 		t.Fatalf("clicking active tab did not cancel pending preview: active=%q pending=%+v tabs=%v", g.active, g.pendingPreview, g.order)
