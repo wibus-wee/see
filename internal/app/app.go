@@ -164,6 +164,7 @@ type App struct {
 	findingLabel        string
 	navigationMenuState [8]bool
 	scopeSeq            uint64
+	scopeRevision       *ui.Signal[uint64]
 	scopeCancel         context.CancelFunc
 	scopePendingState   *editor.State
 	scopePendingGroup   *group
@@ -430,6 +431,7 @@ func newApp(cfg *config.Config) *App {
 		localHistoryErr:       localHistoryErr,
 		dirs:                  map[string]*dirState{},
 		dirsRevision:          ui.NewSignal(uint64(0)),
+		scopeRevision:         ui.NewSignal(uint64(0)),
 		post:                  newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
 		host:                  platform.NoDesktop{},
 		startLSP:              languages.StartGopls,

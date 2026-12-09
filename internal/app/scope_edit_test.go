@@ -145,8 +145,7 @@ func TestEditAllInScopeShortcutAndPalette(t *testing.T) {
 				}
 				if palette {
 					h.a.openPalette()
-					h.a.quick.query = ">Edit All in Scope"
-					h.a.rankQuick()
+					h.a.quick.input.Set(">Edit All in Scope")
 					h.tt.Frame()
 					h.tt.Key(0, ui.KeyEnter)
 				} else {

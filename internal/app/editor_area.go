@@ -541,9 +541,12 @@ func (a *App) document(g *group, d *doc) {
 				{locales.Close(), func() { a.closeTab(g, g.active) }},
 			})
 		}
-		if status := a.scopeEditStatus(st); status != "" {
-			ui.Text(status).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(6, 12), style.Width(style.Fill), style.Background(colors().TabBar))
-		}
+		ui.Dynamic(func() {
+			a.scopeRevision.Get()
+			if status := a.scopeEditStatus(st); status != "" {
+				ui.Text(status).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(6, 12), style.Width(style.Fill), style.Background(colors().TabBar))
+			}
+		})
 		if d.plain || d.lossy {
 			msg := "Large file: syntax highlighting is off."
 			if d.lossy {
