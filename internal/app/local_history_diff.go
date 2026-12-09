@@ -17,21 +17,22 @@ import (
 const localHistoryDiffPrefix = diffTabPrefix + "local-history:"
 
 type localHistoryView struct {
-	path        string
-	name        string
-	doc         *doc
-	buffer      *editor.Buffer
-	version     uint64
-	currentText string
-	snapshots   []localhistory.Snapshot
-	selected    int
-	state       *editor.DiffState
-	loading     bool
-	loadErr     error
-	targetErr   string
-	pickerOpen  bool
-	seq         uint64
-	restored    bool
+	viewRevision *ui.Signal[uint64]
+	path         string
+	name         string
+	doc          *doc
+	buffer       *editor.Buffer
+	version      uint64
+	currentText  string
+	snapshots    []localhistory.Snapshot
+	selected     int
+	state        *editor.DiffState
+	loading      bool
+	loadErr      error
+	targetErr    string
+	pickerOpen   *ui.Signal[bool]
+	seq          uint64
+	restored     bool
 }
 
 func localHistoryTab(path string) string { return localHistoryDiffPrefix + path }
@@ -73,6 +74,7 @@ func (a *App) showLocalHistory(g *group, d *doc) {
 func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 	lh := v.localHistory
 	lh.seq++
+	defer bumpGitView(lh.viewRevision)
 	seq := lh.seq
 	lh.loading, lh.loadErr = true, nil
 	if a.localHistoryStore == nil {
@@ -87,6 +89,7 @@ func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 				return
 			}
 			lh.loading, lh.loadErr = false, err
+			defer bumpGitView(lh.viewRevision)
 			if err != nil {
 				return
 			}
@@ -128,6 +131,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 		return
 	}
 	lh := v.localHistory
+	defer bumpGitView(lh.viewRevision)
 	lh.selected = index
 	snapshot := lh.snapshots[index]
 	if snapshot.Corrupt {
@@ -244,7 +248,7 @@ func (a *App) cloneLocalHistoryTab(v *gitDiffTab) *gitDiffTab {
 	clone := *source
 	clone.snapshots = append([]localhistory.Snapshot(nil), source.snapshots...)
 	clone.state = nil
-	clone.pickerOpen = false
+	clone.pickerOpen, clone.viewRevision = nil, nil
 	clone.loading = false
 	clone.loadErr = nil
 	copy := &gitDiffTab{name: v.name, localHistory: &clone}
@@ -387,60 +391,59 @@ func localHistorySelectedEdits(state *editor.DiffState) []editor.Edit {
 
 func (a *App) localHistoryContent(g *group, v *gitDiffTab) {
 	lh := v.localHistory
+	if lh.viewRevision == nil {
+		lh.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(lh.viewRevision.Get, func(uint64) { a.localHistoryDocument(g, v) })
+}
+
+func (a *App) localHistoryDocument(g *group, v *gitDiffTab) {
+	lh := v.localHistory
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			symbolIcon(icons.Clock, 14, s.Palette.Accent)
 			ui.Text(localHistoryText("localHistoryTab")).Style(s.FontSize(12), s.FontWeight(s.Bold))
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("·").Style(s.TextColor(colors().Dim))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(filepath.Base(lh.path)).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text("·").Style(s.TextColor(dimColor))
+			ui.Text(filepath.Base(lh.path)).Style(s.FontSize(12), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"))
 			ui.Box().Style(s.Grow(1))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(localHistoryText("localHistoryLocalOnly")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+			ui.Text(localHistoryText("localHistoryLocalOnly")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		})
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case lh.loading:
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(localHistoryText("localHistoryLoading")).Style(s.FontSize(13), s.TextColor(colors().Muted))
+				ui.Text(localHistoryText("localHistoryLoading")).Style(s.FontSize(13), s.TextColor(mutedColor))
 			})
 		case lh.loadErr != nil:
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(localHistoryText("localHistoryLoadError")+lh.loadErr.Error()).Style(s.FontSize(13), s.TextColor(colors().Err))
+				ui.Text(localHistoryText("localHistoryLoadError")+lh.loadErr.Error()).Style(s.FontSize(13), s.TextColor(errColor))
 				ui.Button(localHistoryText("localHistoryRetry")).OnClick(func() {
 					a.refreshLocalHistory(g, g.active, v)
 				})
 			})
 		case len(lh.snapshots) == 0:
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(localHistoryText("localHistoryNoSnapshots")).Style(s.FontSize(15), s.TextColor(colors().Muted))
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(localHistoryText("localHistoryNoSnapshotsDetail")).Style(s.FontSize(12), s.TextColor(colors().Dim))
+				ui.Text(localHistoryText("localHistoryNoSnapshots")).Style(s.FontSize(15), s.TextColor(mutedColor))
+				ui.Text(localHistoryText("localHistoryNoSnapshotsDetail")).Style(s.FontSize(12), s.TextColor(dimColor))
 			})
 		default:
 			if lh.state != nil && a.diffChangesHidden(lh.state) {
 				a.hiddenWhitespaceDiff()
 			} else if lh.state != nil {
-				view := editor.DiffView(lh.state).Grow(1).FillWidth()
-				a.diffActivity(view, lh.path)
-				if a.focusGroupTarget == g {
-					view.Focus()
-				}
-				if a.focusGroupTarget == nil && view.FocusWithin() {
-					a.observeFocusedGroup(g)
-				}
+				a.activityRegion(ui.Column(), lh.path, true).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					view := editor.DiffView(lh.state).Style(s.Grow(1), s.Width(s.Fill))
+					if a.focusGroupTarget == g {
+						view.Focus()
+					}
+					if a.focusGroupTarget == nil && view.FocusWithin() {
+						a.observeFocusedGroup(g)
+					}
+				})
 			} else if lh.selected >= 0 && lh.selected < len(lh.snapshots) && lh.snapshots[lh.selected].Corrupt {
 				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(localHistoryText("localHistoryCorrupt")).Style(s.FontSize(13), s.TextColor(colors().Err))
-					// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(localHistoryText("localHistoryCorruptDetail")).Style(s.FontSize(12), s.TextColor(colors().Dim))
+					ui.Text(localHistoryText("localHistoryCorrupt")).Style(s.FontSize(13), s.TextColor(errColor))
+					ui.Text(localHistoryText("localHistoryCorruptDetail")).Style(s.FontSize(12), s.TextColor(dimColor))
 				})
 			} else {
 				ui.Box().Style(s.Grow(1))
@@ -454,8 +457,6 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 	lh := v.localHistory
 	palette := colors()
 	edits := localHistorySelectedEdits(lh.state)
-	// TODO(mygo 1.0): .BorderColor(palette.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(palette.Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		selectedLabel := localHistoryText("localHistoryChooseSnapshot")
 		if lh.selected >= 0 && lh.selected < len(lh.snapshots) {
@@ -463,15 +464,16 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 		}
 		picker := ui.ButtonBase().Key("local-history-snapshot").Label(selectedLabel).Tooltip(localHistoryText("localHistoryChooseSnapshot")).
 			Style(s.Height(22), s.Padding(0, 8), s.Radius(11)).KeepFocus().Disabled(lh.loading || len(lh.snapshots) == 0)
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		picker.Background(palette.WarnBg)
+		picker.Style(s.Background(palette.WarnBg))
 		picker.Children(func() {
 			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(selectedLabel).Style(s.FontSize(11), s.TextColor(palette.Text), s.SingleLine(true), s.Ellipsis("…"))
 				symbolIcon(icons.Chevron, 9, palette.Muted)
 			})
 		})
+		if lh.pickerOpen == nil {
+			lh.pickerOpen = ui.NewSignal(false)
+		}
 		picker.PopoverMenuButton(func(menu *ui.Menu) {
 			for i, snapshot := range lh.snapshots {
 				label := snapshot.CreatedAt.Local().Format("2006-01-02 15:04:05")
@@ -485,22 +487,18 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 					a.selectLocalHistorySnapshot(v, i)
 				})
 			}
-		}, ui.PopoverMenuButtonOptions{Open: &lh.pickerOpen, Panel: popoverMenuPanel})
-		// TODO(mygo 1.0): .TextColor(palette.Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		}, ui.PopoverMenuButtonOptions{Open: lh.pickerOpen, Panel: popoverMenuPanel})
 		ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
 		target := localHistoryText("localHistoryWorkingTree")
 		if lh.doc != nil && lh.buffer != nil && lh.buffer.Modified() {
 			target = localHistoryText("localHistoryCurrentUnsaved")
 		}
-		// TODO(mygo 1.0): .TextColor(palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(target).Style(s.FontSize(11), s.TextColor(palette.Text), s.SingleLine(true))
 		ui.Box().Style(s.Grow(1))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if lh.state != nil {
 			added, deleted := lh.state.Stats()
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
-			// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
 		}
 		fresh := a.localHistoryTargetCurrent(lh)
@@ -510,10 +508,8 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 			if message == "" {
 				message = localHistoryText("localHistoryStale")
 			}
-			// TODO(mygo 1.0): .TextColor(palette.Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(message).Style(s.FontSize(11), s.TextColor(palette.Err), s.SingleLine(true), s.Ellipsis("…"))
 		} else if len(edits) == 0 && lh.state != nil && !a.diffChangesHidden(lh.state) {
-			// TODO(mygo 1.0): .TextColor(palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(localHistoryText("localHistorySelectChangedLines")).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
 		}
 		ui.Button(localHistoryText("localHistoryRefresh")).Disabled(lh.loading).OnClick(func() {
@@ -524,14 +520,15 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(!canRestore).OnClick(func() {
 			a.restoreLocalHistorySelected(g, g.active, v)
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if lh.restored && ui.Button(localHistoryText("localHistoryOpenFile")).Clicked() {
-			if g.has(lh.path) {
-				a.activateIn(g, lh.path)
-			} else {
-				a.openIn(g, lh.path, goTo{})
-			}
+		if lh.restored {
+			ui.Button(localHistoryText("localHistoryOpenFile")).OnClick(func() {
+				if g.has(lh.path) {
+					a.activateIn(g, lh.path)
+				} else {
+					a.openIn(g, lh.path, goTo{})
+				}
+			})
 		}
 	})
 }

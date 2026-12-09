@@ -111,9 +111,7 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 	}
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text(locales.MsgDFileSChanged(len(files))).Style(s.FontSize(13), s.FontWeight(s.Bold))
-		// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf("+%d", added).Style(s.FontSize(12), s.TextColor(a.gitStatusColor('A')))
-		// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf("−%d", deleted).Style(s.FontSize(12), s.TextColor(a.gitStatusColor('D')))
 	})
 	if v.collapsed == nil {
@@ -129,15 +127,14 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 			// TODO(mygo 1.0): this handler changes v.shown, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(locales.MsgShowDMoreFileS(rest)).Style(s.FontSize(12)).OnClick(func() {
 				v.shown += commitFilesAtOnce
+				bumpGitView(v.viewRevision)
 			})
 			return
 		}
 		folded, stat := v.collapsed[f.path], stats[i]
-		// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.activityRegion(ui.Column().Key(f.path), filepath.Join(v.root, f.path), true).Style(s.Width(s.Fill), s.Radius(6), s.BorderWidth(1), s.BorderColor(colors().Separator)).Children(func() {
-			// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			head := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(colors().Pill), s.Cursor(s.CursorPointer)).Label(f.path).Tooltip(commitFileHint(folded))
-			head.OnClick(func() { v.collapsed[f.path] = !v.collapsed[f.path] })
+		a.activityRegion(ui.Column().Key(f.path), filepath.Join(v.root, f.path), true).Style(s.Width(s.Fill), s.Radius(6), s.BorderWidth(1), s.BorderColor(separatorColor)).Children(func() {
+			head := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(pillColor), s.Cursor(s.CursorPointer)).Label(f.path).Tooltip(commitFileHint(folded))
+			head.OnClick(func() { v.collapsed[f.path] = !v.collapsed[f.path]; bumpGitView(v.viewRevision) })
 			head.ContextMenu(func(m *ui.Menu) {
 				m.Item(locales.MsgCommitFileOpenDiff()).OnClick(func() {
 					a.openCommitFile(g, cm, git.FileStat{
@@ -154,12 +151,9 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 				ui.Text(name).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				ui.Box().Style(s.Grow(1))
 				if f.added < 0 {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(locales.MsgBinary()).Style(s.FontSize(11), s.TextColor(colors().Muted))
+					ui.Text(locales.MsgBinary()).Style(s.FontSize(11), s.TextColor(mutedColor))
 				} else {
-					// TODO(mygo 1.0): .TextColor(a.gitStatusColor('A')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Textf("+%d", stat.add).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')))
-					// TODO(mygo 1.0): .TextColor(a.gitStatusColor('D')) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Textf("−%d", stat.del).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')))
 				}
 				if folded {
@@ -176,14 +170,13 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 				if f.added < 0 {
 					what = locales.MsgBinaryFileNotShown()
 				}
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(what).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(10, 12))
+				ui.Text(what).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 12))
 				return
 			}
 			if a.diffChangesHidden(f.diff) {
 				a.hiddenWhitespaceDiff()
 			} else {
-				editor.DiffView(f.diff).FillWidth()
+				editor.DiffView(f.diff).Style(s.Width(s.Fill))
 			}
 		})
 	}

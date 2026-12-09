@@ -134,25 +134,19 @@ func (a *App) editorInlays(d *doc, st *editor.State) []editor.Inlay {
 // jumping to the Git Log on the right, and the commit subject below.
 func (a *App) blameHoverContent(b git.BlameLine) {
 	if b.Uncommitted {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(logText("blameUncommitted")).Style(s.FontSize(12), s.TextColor(colors().Muted))
+		ui.Text(logText("blameUncommitted")).Style(s.FontSize(12), s.TextColor(mutedColor))
 		return
 	}
 	ui.Column().Style(s.MaxWidth(360), s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
 			a.personAvatar(b.Author, b.Email, 18)
 			ui.Text(b.Author).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(blameDate(b.Date)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true)).
+			ui.Text(blameDate(b.Date)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true)).
 				Tooltip(b.Date.Local().Format("Mon, Jan 2, 2006 at 15:04"))
 			ui.Box().Style(s.Grow(1))
 			hashBtn := ui.ButtonBase().Label(commandLabel("git.revealLineCommit")+": "+b.Short).
 				Tooltip(logText("blameViewInGitLog")).Style(s.Padding(2, 5), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if hashBtn.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				hashBtn.Background(colors().Pill)
-			}
+			hashBtn.Style(s.Hover(s.Background(pillColor)))
 			hashBtn.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
 				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
 					ui.Text(b.Short).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent), s.SingleLine(true))
@@ -161,8 +155,7 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 			})
 		})
 		if b.Subject != "" {
-			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(colors().Text))
+			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(textColor))
 		}
 	})
 }
@@ -174,21 +167,15 @@ func (a *App) blameStatus(d *doc, st *editor.State) {
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Uncommitted {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(logText("blameUncommitted")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+		ui.Text(logText("blameUncommitted")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		return
 	}
 	label := strings.Join([]string{b.Short, b.Author, blameDate(b.Date)}, " · ")
 	button := ui.ButtonBase().Label(label).Tooltip(b.Subject+"\n"+b.Date.Local().Format("2006-01-02 15:04:05 MST")+"\n"+commandLabel("git.revealLineCommit")).
 		Style(s.Padding(2, 5), s.Radius(4), s.MaxWidth(480), s.Shrink(1), s.Cursor(s.CursorPointer))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if button.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(colors().Pill)
-	}
+	button.Style(s.Hover(s.Background(pillColor)))
 	button.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 	})
 }
 

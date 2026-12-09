@@ -23,29 +23,28 @@ import (
 // historyPage is how many commits are read at a time.
 const historyPage = 200
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type gitHistory struct {
-	commits  []git.Commit
-	lanes    []string // the lanes the commits read leave for the next page
-	lanesW   int      // the most lanes a row has, for the graph's width
-	all      bool     // every branch, not only HEAD's
-	path     string   // only commits that changed it, as the log's file scope
-	head     string   // HEAD when the history was read
-	loading  bool
-	done     bool // no commits are left to read
-	stale    bool // to be read again
-	err      string
-	seq      uint64
-	list     ui.ListState
-	total    int             // how many commits the walk has, -1 while unknown
-	mainline map[string]bool // commits the unpushed and incoming counts are of
-	unpushed map[string]bool // HEAD's commits the branch it tracks has not
-	incoming map[string]bool
+	viewRevision *ui.Signal[uint64]
+	commits      []git.Commit
+	lanes        []string // the lanes the commits read leave for the next page
+	lanesW       int      // the most lanes a row has, for the graph's width
+	all          bool     // every branch, not only HEAD's
+	path         string   // only commits that changed it, as the log's file scope
+	head         string   // HEAD when the history was read
+	loading      bool
+	done         bool // no commits are left to read
+	stale        bool // to be read again
+	err          string
+	seq          uint64
+	total        int             // how many commits the walk has, -1 while unknown
+	mainline     map[string]bool // commits the unpushed and incoming counts are of
+	unpushed     map[string]bool // HEAD's commits the branch it tracks has not
+	incoming     map[string]bool
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // commitView is a commit's details, in a tab or under the log.
 type commitView struct {
+	viewRevision *ui.Signal[uint64]
 	root         string
 	commit       git.Commit
 	details      git.CommitDetails
@@ -61,7 +60,7 @@ type commitView struct {
 }
 
 func newCommitView(cm git.Commit) *commitView {
-	return &commitView{commit: cm, loading: true, shown: commitFilesAtOnce, collapsed: map[string]bool{}}
+	return &commitView{scroll: *ui.NewScrollState(), commit: cm, loading: true, shown: commitFilesAtOnce, collapsed: map[string]bool{}}
 }
 
 // commitTab and commitFileTab are the keys of a commit's tab and of the
@@ -119,6 +118,8 @@ func (a *App) loadHistory(reset bool) {
 				return
 			}
 			h.loading = false
+			defer bumpGitView(h.viewRevision)
+			defer bumpGitView(a.git.viewRevision)
 			if err != nil {
 				h.err = gitErrLine(err)
 				return
@@ -155,13 +156,14 @@ func (a *App) gitChangesHeader() {
 			return
 		}
 		a.gitChangesViewButton()
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if len(a.git.changes) > 0 && glyphButton(icons.Stash, locales.MsgStashChanges(), locales.MsgStashChanges()+"…", a.git.stashing, a.git.busy).Clicked() {
-			if a.git.stashing {
-				a.endStash()
-			} else {
-				a.beginStash()
-			}
+		if len(a.git.changes) > 0 {
+			glyphButton(icons.Stash, locales.MsgStashChanges(), locales.MsgStashChanges()+"…", a.git.stashing, a.git.busy).OnClick(func() {
+				if a.git.stashing {
+					a.endStash()
+				} else {
+					a.beginStash()
+				}
+			})
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.git.syncing != "" {
@@ -261,14 +263,9 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 		height = gitSidebarMainHeaderHeight
 	}
 	inset := gitFoldInset(o.level)
-	// TODO(mygo 1.0): .PaddingStart(inset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PaddingStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Height(height), style.PaddingStart(inset), style.PaddingEnd(sidebarInset)).Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Height(height), style.Gap(2), style.Align(style.Center), style.Radius(5))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
-		}
+		row.Style(style.Hover(style.Background(pillColor)))
 		row.Children(func() {
 			// The title starts inside the row's inset, and the button
 			// grows to the actions so the whole strip folds it.
@@ -282,6 +279,7 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 			b.OnClick(func() {
 				if o.toggle != nil {
 					o.toggle()
+					bumpGitView(a.git.viewRevision)
 				}
 			})
 			turn := float32(90)
@@ -290,8 +288,7 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 			}
 			b.Children(func() {
 				ui.Box().Style(style.Width(gitSidebarIconColumn), style.Height(12), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					symbolIcon(icons.Chevron, 9, colors().Dim).Rotate(turn)
+					symbolIcon(icons.Chevron, 9, colors().Dim).Style(style.Rotate(turn))
 				})
 				if o.icon != nil {
 					symbolIcon(o.icon, 13, colors().Muted)
@@ -320,20 +317,16 @@ func (a *App) historyNavigator() {
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case h.err != "":
-		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(h.err).Style(style.FontSize(12), style.TextColor(colors().Err), style.Padding(10, 14))
+		ui.Text(h.err).Style(style.FontSize(12), style.TextColor(errColor), style.Padding(10, 14))
 	case h.commits == nil && h.loading:
 		ui.Row().Style(style.Padding(8, 14), style.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgReadingHistory()).Style(style.FontSize(12), style.TextColor(colors().Muted))
+			ui.Text(locales.MsgReadingHistory()).Style(style.FontSize(12), style.TextColor(mutedColor))
 		})
 	case len(h.commits) == 0 && a.git.head == "":
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(locales.MsgNoCommits()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(10, 14))
+		ui.Text(locales.MsgNoCommits()).Style(style.FontSize(12), style.TextColor(mutedColor), style.Padding(10, 14))
 	default:
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-		ui.List(&h.list, len(h.commits), func(i int) { a.historyRow(i) }).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory())
+		ui.List(h.commits, func(cm git.Commit) string { return cm.Hash }, func(_ git.Commit, row ui.ListRow) { a.historyRow(row.Index()) }).RowHeight(historyRowHeight).Key("git-history-list").Style(style.Grow(1), style.Width(style.Fill), style.Padding(gitSidebarSectionListTop, sidebarInset, 0, sidebarInset)).Label(locales.MsgHistory())
 	}
 }
 
@@ -378,29 +371,24 @@ func (a *App) historyRow(i int) {
 	row := ui.Row().Key(cm.Hash).Style(style.Width(style.Fill), style.Height(historyRowHeight), style.Padding(0, 8, 0, 0), style.Gap(historyGap), style.Align(style.Center), style.Radius(6)).
 		Label(cm.Subject)
 	// A light selection, for the graph to show through.
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case open:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(style.Palette.Accent.Alpha(0.2))
-	case row.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().Pill)
+		row.Style(style.Background(style.Palette.Accent.Alpha(0.2)))
+	default:
+		row.Style(hoverBackground(pillColor))
 	}
 	row.OnClick(func() { a.openCommit(cm) })
 	row.ContextMenu(func(m *ui.Menu) {
 		m.Item(locales.MsgCopyCommitHash()).OnClick(func() {
-			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			c.Services().WriteClipboard(cm.Hash)
+			c.Clipboard().SetText(cm.Hash)
 		})
 		m.Item(locales.MsgCopySubject()).OnClick(func() {
-			c.Services().WriteClipboard(cm.Subject)
+			c.Clipboard().SetText(cm.Subject)
 		})
 		a.commitRowItems(m, cm)
 	})
 	row.Children(func() {
 		lanes := min(max(h.lanesW, 1), graphMaxLanes)
-		// TODO(mygo 1.0): .Size(graphX(lanes-1) + graphLane) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(graphX(lanes-1)+graphLane), style.Height(historyRowHeight), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 			drawGraphRow(p, r, cm)
 		})
@@ -417,8 +405,7 @@ func (a *App) historyRow(i int) {
 					ui.Text("↓").Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.NoShrink(true)).Tooltip(logText("gitIncomingCommit"))
 				}
 			})
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.commitByline(cm)).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+			ui.Text(a.commitByline(cm)).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 		})
 	})
 }
@@ -488,8 +475,6 @@ func refBadge(name string, current bool) {
 	// MinWidth(0) lets the badge give way inside its column: without it
 	// the text keeps its full width and the column's clip cuts it
 	// mid-glyph, without even the ellipsis.
-	// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(name).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(fg), style.Background(bg), style.Padding(0, 5), style.Radius(4), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(2)).TruncateMiddle()
 }
 
@@ -619,6 +604,7 @@ func (a *App) loadCommitViewWhen(v *commitView, valid func() bool) {
 				return
 			}
 			v.root = root
+			defer bumpGitView(v.viewRevision)
 			v.loading, v.details, v.message, v.files = false, d, msg, files
 			v.filesLoaded = err == nil
 			if err != nil {
@@ -645,6 +631,7 @@ func (a *App) loadCommitFilesView(v *commitView) {
 			}
 			v.root = root
 			v.files, v.filesLoaded, v.filesLoading = files, true, false
+			bumpGitView(v.viewRevision)
 		})
 	}()
 }
@@ -704,20 +691,16 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 // commit it is of, and the permalink of the lines selected at it.
 func (a *App) commitFileBar(v *gitDiffTab) {
 	p := colors()
-	// TODO(mygo 1.0): .BorderColor(p.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(v.rev).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.oldPath != "" {
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(filepath.ToSlash(v.oldPath)+" → "+filepath.ToSlash(v.name)).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 		}
 		ui.Box().Style(style.Grow(1))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.state != nil {
 			add, del := v.state.Stats()
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("+%d −%d", add, del).Style(style.FontSize(11), style.TextColor(p.Muted))
 		}
 		a.diffLinkButton(v, a.commitFileLinkTarget(v))
@@ -745,6 +728,13 @@ func indexOf(s []string, v string) int {
 // commitContent is a commit's tab: its message, who made it and when,
 // and the files it changed.
 func (a *App) commitContent(g *group, v *commitView) {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(v.viewRevision.Get, func(uint64) { a.commitTabContent(g, v) })
+}
+
+func (a *App) commitTabContent(g *group, v *commitView) {
 	cm := v.commit
 	ui.ScrollView().Key(cm.Hash).Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&v.scroll).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(20, 24), style.Gap(14)).Children(func() {

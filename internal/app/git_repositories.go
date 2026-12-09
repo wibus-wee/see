@@ -15,6 +15,7 @@ import (
 )
 
 type repositoryNavigator struct {
+	tagView                                               *ui.Signal[*gitTagDialog]
 	open                                                  bool
 	historyWasOpen                                        bool
 	rootClosed, branchesClosed, tagsClosed, remotesClosed bool
@@ -69,11 +70,9 @@ func (a *App) gitRepositories() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.gitRepositorySelectionEnabled() {
 				if !a.git.repositoriesLoaded {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(locales.GitScanningRepositories()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, sidebarInset+8, 0, sidebarInset))
+					ui.Text(locales.GitScanningRepositories()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				} else if len(a.git.repositories) == 0 {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(locales.GitNoRepositoriesFound()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, sidebarInset+8, 0, sidebarInset))
+					ui.Text(locales.GitNoRepositoriesFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				} else {
 					for _, root := range a.git.repositories {
 						a.gitRepositoryChoice(root)
@@ -81,16 +80,14 @@ func (a *App) gitRepositories() {
 				}
 				if a.git.root == "" {
 					if len(a.git.repositories) > 0 {
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, sidebarInset+8, 0, sidebarInset))
+						ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 					}
 					return
 				}
 			}
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.git.root == "" {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.GitNoRepositoryFound()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, sidebarInset+8, 0, sidebarInset))
+				ui.Text(locales.GitNoRepositoryFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				return
 			}
 			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
@@ -192,13 +189,10 @@ func (a *App) gitRepositoryChoice(root string) {
 	selected := root == a.git.root
 	gitInsetRow(sidebarInset, func() {
 		row := ui.ButtonBase().Key("repository:"+root).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6)).Label(label).Tooltip(root).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if selected {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(s.Palette.Accent.Alpha(0.12))
-		} else if row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
+			row.Style(s.Background(s.Palette.Accent.Alpha(0.12)))
+		} else {
+			row.Style(s.Hover(s.Background(pillColor)))
 		}
 		row.Children(func() {
 			symbolIcon(icons.Git, 13, colors().Muted)
@@ -273,7 +267,11 @@ func (a *App) selectGitRepository(root string) {
 	a.git.diffSeq++
 	a.git.loading, a.git.pending, a.git.busy = false, false, false
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
-	a.git.resolvingPath, a.jumpDate = "", jumpToDate{}
+	if a.jumpDate.visible != nil {
+		a.jumpDate.visible.Set(false)
+	}
+	a.git.resolvingPath = ""
+	a.jumpDate = jumpToDate{visible: a.jumpDate.visible}
 	a.git.root = root
 	a.resetGitWorktrees()
 	for _, d := range a.docs {
@@ -295,9 +293,9 @@ func (a *App) selectGitRepository(root string) {
 	a.git.counts = [2]map[string]git.FileStat{}
 	a.git.peek, a.git.branchPanel = nil, nil
 	a.git.stashMessage = ""
-	a.git.repositoryView.tag = nil
+	a.setGitTagDialog(nil)
 	a.deleteConfirm.Set(nil)
-	a.git.history = gitHistory{all: history.all, seq: history.seq + 1, list: history.list, stale: true}
+	a.git.history = gitHistory{viewRevision: history.viewRevision, all: history.all, seq: history.seq + 1, stale: true}
 	a.reconcileGitWorkingCopies()
 	if root != "" {
 		a.refreshSelectedGit()
@@ -328,8 +326,7 @@ func (a *App) repoDisclosure(level int, title string, icon *ui.SVG, closed bool,
 }
 
 func repoEmpty(level int, label string) {
-	// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(label).Style(s.Height(gitSidebarRowHeight), s.FontSize(12), s.TextColor(colors().Muted), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
+	ui.Text(label).Style(s.Height(gitSidebarRowHeight), s.FontSize(12), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
 }
 
 func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, menu func(*ui.Menu)) {
@@ -346,10 +343,10 @@ func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, 
 				}
 				a.revealLogRef(ref.FullName + "^{commit}")
 			})
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if current || row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(color.Alpha(0.12))
+		if current {
+			row.Style(s.Background(color.Alpha(0.12)))
+		} else {
+			row.Style(s.Hover(s.Background(color.Alpha(0.12))))
 		}
 		if menu != nil {
 			row.ContextMenu(menu)
@@ -366,46 +363,61 @@ func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, 
 
 func (a *App) openCreateTag(hash, target string) {
 	if !a.git.busy && hash != "" {
-		a.git.repositoryView.tag = &gitTagDialog{hash: hash, target: target}
+		a.setGitTagDialog(&gitTagDialog{hash: hash, target: target})
 	}
 }
 
-func (a *App) createTagDialog() {
-	c := ui.Current()
-	q := a.git.repositoryView.tag
-	closeDialog := func() {
-		if !q.saving {
-			a.git.repositoryView.tag = nil
-		}
+func (a *App) gitTagView() *ui.Signal[*gitTagDialog] {
+	v := &a.git.repositoryView
+	if v.tagView == nil {
+		v.tagView = ui.NewSignal(v.tag)
 	}
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(0, ui.KeyEscape) && !q.saving {
-		closeDialog()
+	return v.tagView
+}
+
+func (a *App) setGitTagDialog(q *gitTagDialog) {
+	a.git.repositoryView.tag = q
+	a.gitTagView().Set(q)
+}
+
+func (a *App) createTagDialog() {
+	ui.DynamicOn(func() *gitTagDialog { return a.gitTagView().Get() }, a.gitTagOverlay)
+}
+
+func (a *App) gitTagOverlay(q *gitTagDialog) {
+	if q == nil {
 		return
 	}
+	closeDialog := func() {
+		if !q.saving {
+			a.setGitTagDialog(nil)
+		}
+	}
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if !q.saving {
+			closeDialog()
+		}
+	})
 	ui.Overlay(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(12), s.Background(s.RGBA(0, 0, 0, 0.18))).OnClick(closeDialog).Children(func() {
-			// TODO(mygo 1.0): .Background(colors().Popover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(colors().PopoverEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(380), s.Radius(12), s.Padding(14), s.Gap(6), s.Background(colors().Popover), s.BorderWidth(1), s.BorderColor(colors().PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)})).OnClick(func() {}).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(380), s.Radius(12), s.Padding(14), s.Gap(6), s.Background(func() s.Color { return colors().Popover }), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge }), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)})).OnClick(func() {}).Children(func() {
 				ui.Text(locales.GitCreateTag()).Style(s.FontSize(15), s.FontWeight(s.Bold))
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(q.target).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+				ui.Text(q.target).Style(s.FontSize(12), s.TextColor(mutedColor), s.SingleLine(true))
 				name := locales.GitTagName()
 				ui.Text(name).Style(s.FontSize(12), s.Padding(4, 0, 0, 0))
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep q.name in a *ui.Signal and pass it
-				in := ui.TextInput(&q.name).Placeholder("v1.0.0").Label(name).Style(s.Width(s.Fill), s.Height(28), s.FontSize(13), s.Padding(0, 8)).ReadOnly(q.saving).AutoFocus()
+				nameValue := ui.NewSignal(q.name)
+				in := ui.TextInput(nameValue).OnChange(func() { q.name = nameValue.Get() }).Placeholder("v1.0.0").ReadOnly(q.saving)
+				in.Label(name).Style(s.Width(s.Fill), s.Height(28), s.FontSize(13), s.Padding(0, 8)).AutoFocus()
 				in.OnSubmit(func() {
 					a.submitTag(q)
 				})
 				message := locales.GitTagMessage()
 				ui.Text(message).Style(s.FontSize(12), s.Padding(4, 0, 0, 0))
-				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep q.message in a *ui.Signal and pass it
-				ui.TextArea(&q.message).Label(message).Style(s.Width(s.Fill), s.Height(68), s.FontSize(13), s.Padding(5, 8)).ReadOnly(q.saving)
+				messageValue := ui.NewSignal(q.message)
+				ui.TextArea(messageValue).OnChange(func() { q.message = messageValue.Get() }).Label(message).Style(s.Width(s.Fill), s.Height(68), s.FontSize(13), s.Padding(5, 8)).ReadOnly(q.saving)
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if q.err != "" {
-					// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(q.err).Style(s.FontSize(12), s.TextColor(colors().Err))
+					ui.Text(q.err).Style(s.FontSize(12), s.TextColor(errColor))
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(4, 0, 0, 0), s.Align(s.Center)).Children(func() {
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -416,7 +428,7 @@ func (a *App) createTagDialog() {
 					ui.Button(locales.Cancel()).Style(s.Height(26)).Disabled(q.saving).OnClick(func() {
 						closeDialog()
 					})
-					ui.Button(locales.GitCreateTag()).Style(s.Height(26)).Disabled(a.git.busy || strings.TrimSpace(q.name) == "").OnClick(func() {
+					ui.Button(locales.GitCreateTag()).Style(s.Height(26)).Disabled(func() bool { return a.git.busy || strings.TrimSpace(nameValue.Get()) == "" }).OnClick(func() {
 						a.submitTag(q)
 					})
 				})
@@ -455,8 +467,7 @@ func (a *App) submitTag(q *gitTagDialog) {
 // workspace's folder one.
 func (a *App) gitNavigatorEmpty(msg string) {
 	ui.Column().Style(s.Padding(12, 10), s.Gap(8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(msg).Style(s.TextColor(colors().Muted), s.FontSize(12)).Tooltip(a.git.err)
+		ui.Text(msg).Style(s.TextColor(mutedColor), s.FontSize(12)).Tooltip(a.git.err)
 		if !a.gitRepositoryMissing() {
 			return
 		}

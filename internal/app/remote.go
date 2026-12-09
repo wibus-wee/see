@@ -188,11 +188,8 @@ func countButton(icon *ui.SVG, label, tip string, n int, disabled bool) ui.Eleme
 		return glyphButton(icon, label, tip, false, disabled)
 	}
 	b := ui.ButtonBase().Key(label).Label(label).Tooltip(tip).Style(s.Padding(3, 4, 3, 3), s.Radius(4), s.NoShrink(true)).KeepFocus().Disabled(disabled)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
 	accent := s.Palette.Accent
 	b.Children(func() {

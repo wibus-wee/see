@@ -18,6 +18,8 @@ import (
 
 // jumpToDate is the log's date field's overlay.
 type jumpToDate struct {
+	visible       *ui.Signal[bool]
+	status        *ui.Signal[uint64]
 	open, loading bool
 	query, err    string
 }
@@ -31,6 +33,7 @@ func (a *App) openWholeLog() {
 		return
 	}
 	v.path, v.pending, v.reading = "", "", false
+	defer bumpGitView(v.viewRevision)
 	v.detail, v.selected = nil, ""
 	a.git.history.stale = true
 	a.syncHistory()
@@ -80,51 +83,51 @@ func (a *App) openJumpToDate() {
 	if a.git.root == "" {
 		return
 	}
-	a.jumpDate = jumpToDate{open: true}
+	j := &a.jumpDate
+	j.open, j.loading, j.query, j.err = true, false, "", ""
+	if j.visible == nil {
+		j.visible = ui.NewSignal(false)
+	}
+	j.visible.Set(true)
 }
 
 // jumpToDatePanel is the date field's overlay, as the command palette's.
 func (a *App) jumpToDatePanel() {
-	c := ui.Current()
 	j := &a.jumpDate
-	// TODO(mygo 1.0):  (left as it is: the if has an init, an else, or leaves the function)
-	// TODO(mygo 1.0): c.Shortcut(mods, key) is gone: use ui.Shortcut(mods, key, func() { … })
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	if c.Shortcut(0, ui.KeyEscape) {
-		j.open = false
-		return
+	if j.visible == nil {
+		j.visible = ui.NewSignal(j.open)
 	}
+	ui.Show(j.visible, a.jumpToDateOverlay)
+}
+
+func (a *App) jumpToDateOverlay() {
+	j := &a.jumpDate
+	if j.status == nil {
+		j.status = ui.NewSignal(uint64(0))
+	}
+	closeOverlay := func() { j.open = false; j.visible.Set(false) }
 	ui.Overlay(func() {
 		backdrop := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Background(s.RGBA(0, 0, 0, 0.18)))
-		backdrop.OnClick(func() { j.open = false })
+		backdrop.OnClick(closeOverlay)
 		backdrop.Children(func() {
-			// TODO(mygo 1.0): .Border(colors().PopoverEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			panel := ui.Column().Style(s.Margin(90, 0, 0, 0), s.Width(420), s.Radius(14), s.Padding(8), s.Gap(6), s.BorderWidth(1), s.BorderColor(colors().PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)})).Material(popoverGlass())
+			panel := ui.Column().Style(s.Margin(90, 0, 0, 0), s.Width(420), s.Radius(14), s.Padding(8), s.Gap(6), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge }), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)})).Material(popoverGlass())
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.Children(func() {
 				ui.Row().Style(s.Padding(4, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
 					symbolIcon(icons.Search, 16, colors().Muted)
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep j.query in a *ui.Signal and pass it
-					in := ui.TextInput(&j.query).Placeholder("2006-01-02").Label(logText("gitLogJumpToDate")).
+					query := ui.NewSignal(j.query)
+					in := ui.TextInput(query).OnChange(func() { j.query = query.Get() }).Placeholder("2006-01-02")
+					in.Label(logText("gitLogJumpToDate")).
 						Style(s.FontSize(16), s.Grow(1), s.Background(s.Transparent), s.BorderWidth(0)).AutoFocus()
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-					// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-					switch {
-					case in.Submitted():
-						a.jumpLogToDate()
-					case in.Shortcut(0, ui.KeyEscape):
-						j.open = false
-					}
+					in.OnSubmit(a.jumpLogToDate)
+					in.OnShortcut(0, ui.KeyEscape, closeOverlay)
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if j.loading {
-						ui.Spinner().Style(s.FontSize(12))
-					}
+					ui.Show(func() bool { j.status.Get(); return j.loading }, func() { ui.Spinner().Style(s.FontSize(12)) })
 				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if j.err != "" {
-					// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(j.err).Style(s.TextColor(colors().Err), s.FontSize(12), s.Padding(8))
-				}
+				ui.Show(func() bool { j.status.Get(); return j.err != "" }, func() {
+					ui.Text(func() string { j.status.Get(); return j.err }).Style(s.TextColor(errColor), s.FontSize(12), s.Padding(8))
+				})
 			})
 		})
 	})
@@ -137,12 +140,14 @@ func (a *App) jumpLogToDate() {
 	date := strings.TrimSpace(j.query)
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		j.err = logText("gitLogNotADate")
+		bumpGitView(j.status)
 		return
 	}
 	if j.loading {
 		return
 	}
 	j.loading, j.err = true, ""
+	bumpGitView(j.status)
 	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
 	go func() {
 		hash, err := git.CommitBefore(ctx, root, date)
@@ -151,6 +156,7 @@ func (a *App) jumpLogToDate() {
 				return
 			}
 			j.loading = false
+			defer bumpGitView(j.status)
 			switch {
 			case err != nil:
 				j.err = gitErrLine(err)
@@ -158,6 +164,9 @@ func (a *App) jumpLogToDate() {
 				j.err = logText("gitLogNoCommitOnOrBefore") + date
 			default:
 				j.open = false
+				if j.visible != nil {
+					j.visible.Set(false)
+				}
 				a.revealLogCommit(hash)
 			}
 		})
@@ -240,13 +249,12 @@ func (a *App) commitRowItems(m *ui.Menu, cm git.Commit) {
 	if link := a.commitLink(cm.Hash); link != "" {
 		m.Separator()
 		m.Item(locales.Catalog.Format(i18n.Locale(), "editorContextOpenOnHost", map[string]any{"host": hostName(a.git.web)})).OnClick(func() {
-			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			c.Services().OpenURL(link)
+			c.OpenURL(link)
 		})
 	}
 	if link := a.compareLink(cm); link != "" {
 		m.Item(locales.MsgOpenCompareOn() + hostName(a.git.web)).OnClick(func() {
-			c.Services().OpenURL(link)
+			c.OpenURL(link)
 		})
 	}
 	m.Separator()
