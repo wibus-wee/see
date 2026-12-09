@@ -859,7 +859,7 @@ func (a *App) openGitFileIn(root string, ch git.Change) {
 	if !ok {
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	if root == a.git.root {
 		a.git.diffSeq++
 	}
@@ -1156,7 +1156,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 	if root == "" {
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.peek = nil
 	if ch.Conflicted() {
 		a.openGitConflictInRepository(root, ch, target, placement, at)

@@ -136,9 +136,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 	defer cs.refreshView()
 	a.cancelCalls()
 	cs.types = types
-	a.term.maximized = false
-	a.term.open = true
-	a.term.view = panelCalls
+	a.term.setLayout(true, false, panelCalls)
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()
 	anchor := callAnchor{path: d.path, uri: d.uri}

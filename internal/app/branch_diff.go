@@ -261,7 +261,7 @@ func (a *App) openBranchDiff(g *group, baseRef, baseName, path string) {
 	g.diffs[key] = &gitDiffTab{name: branchDiffText("gitSince") + " " + baseName, branch: v}
 	g.addTab(key, len(g.order))
 	a.activateIn(g, key)
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 }
 
 func (v *branchDiffView) reveal(path string) {

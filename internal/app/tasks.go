@@ -32,7 +32,8 @@ type taskRun struct {
 func taskMessage(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 
 func (a *App) showTasks() {
-	a.term.open, a.term.view, a.term.focus = true, panelTasks, nil
+	a.term.focus = nil
+	a.term.setLayout(true, a.term.maximized, panelTasks)
 }
 
 func (a *App) runGoTask(kind tasks.Kind) {

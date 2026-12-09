@@ -1471,7 +1471,7 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	if a.root == "" && len(a.docs) == 0 {
 		a.host.SetWorkspaceSize(config.DefaultWindowWidth, config.DefaultWindowHeight)
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
 	a.git.peek = nil
 	path = a.docPath(path)
@@ -2014,7 +2014,7 @@ func (a *App) userActivateIn(g *group, path string) {
 	if p := g.pendingPreview; p != nil && p.doc.path == path && !g.has(path) {
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
 	a.git.peek = nil
 	if p := g.pendingPreview; p != nil {
@@ -2564,7 +2564,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 		a.afterTrust = func() { a.findUsagesAt(callers, anchor, validAnchor) }
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()

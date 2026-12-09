@@ -206,7 +206,8 @@ func (a *App) pinReferences(ch *defChoices) {
 		version: a.referenceDocVersion(ch.from),
 		symbol:  a.referenceSymbol(ch.from),
 	})
-	a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+	a.term.focus = nil
+	a.term.setLayout(true, a.term.maximized, panelReferences)
 	a.choices = nil
 }
 
@@ -239,7 +240,8 @@ func (a *App) findUsagesPinned() {
 	rl.fromG, rl.fromD, rl.pending = g, d, false
 	if m == nil {
 		rl.noServer = true
-		a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+		a.term.focus = nil
+		a.term.setLayout(true, a.term.maximized, panelReferences)
 		return
 	}
 	rl.noServer = false
@@ -247,10 +249,11 @@ func (a *App) findUsagesPinned() {
 		rl.pending = true
 		a.trustAsk = true
 		a.afterTrust = func() { a.findUsagesPinned() }
-		a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+		a.term.focus = nil
+		a.term.setLayout(true, a.term.maximized, panelReferences)
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()
@@ -258,7 +261,8 @@ func (a *App) findUsagesPinned() {
 	line := snap.Line(pos.Line)
 	rl.symbol = symbolAt(line, pos.Col)
 	rl.loading, rl.err = true, nil
-	a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+	a.term.focus = nil
+	a.term.setLayout(true, a.term.maximized, panelReferences)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true

@@ -50,7 +50,7 @@ func (a *App) openGitLog() {
 	g.diffs[gitLogTab] = &gitDiffTab{name: locales.GitLogTitle(), log: &gitLogView{viewRevision: ui.NewSignal(uint64(0)), query: ui.NewSignal("")}}
 	g.addTab(gitLogTab, len(g.order))
 	a.activateIn(g, gitLogTab)
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.syncHistory()
 }
 

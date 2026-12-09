@@ -171,19 +171,20 @@ func TestCallHierarchyRowClickPreviewsAndDoubleClickOpens(t *testing.T) {
 	}
 	h.tt.Frame()
 	cs := &h.a.calls
-	if cs.selected.Peek() != 1 || cs.preview == nil || cs.previewFor != 1 {
+	child := cs.nodes[0].children[0]
+	if cs.selected.Peek() != child || cs.preview == nil || cs.previewFor != child {
 		t.Fatalf("clicking a call row did not select and preview it: row=%d preview=%v for=%d", cs.selected.Peek(), cs.preview != nil, cs.previewFor)
 	}
 	if len(cs.preview.LineBackgrounds) != 1 || cs.preview.LineBackgrounds[0].First != 0 {
 		t.Fatalf("preview did not mark the call line: %+v", cs.preview.LineBackgrounds)
 	}
 
-	if err := h.tt.Click("main"); err != nil {
-		t.Fatalf("double-clicking a call row: %v", err)
+	bounds, ok := h.tt.Find("main")
+	if !ok {
+		t.Fatal("call row not found for double click")
 	}
-	if err := h.tt.Click("main"); err != nil {
-		t.Fatalf("double-clicking a call row: %v", err)
-	}
+	h.tt.PressButton(bounds.Center(), 0, 2)
+	h.tt.ReleaseButton(bounds.Center(), 0)
 	h.tt.Frame()
 	if pos := st.CursorPos(); pos.Line != 0 || pos.Col != 8 {
 		t.Fatalf("double-clicking a call row moved to %+v", pos)

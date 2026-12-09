@@ -152,7 +152,7 @@ func commandsFor(goos string) []command {
 		{"go.test", "Go: Test Workspace", "", "", 0, 0, func(a *App) { a.runGoTask(tasks.Test) }},
 		{"tasks.show", "Tasks: Show", "", "", 0, 0, func(a *App) { a.showTasks() }},
 		{"tasks.stop", "Tasks: Stop", "", "", 0, 0, func(a *App) { a.stopGoTask() }},
-		{"output.show", "Show Output", "", "", 0, 0, func(a *App) { a.term.open = true; a.term.view = panelOutput; a.term.focus = nil }},
+		{"output.show", "Show Output", "", "", 0, 0, func(a *App) { a.term.focus = nil; a.term.setLayout(true, a.term.maximized, panelOutput) }},
 		{"terminal.new", "New Terminal", "Ctrl+Shift+", "`", ui.Ctrl | ui.Shift, ui.KeyBackquote, func(a *App) { a.newTerminalTab() }},
 		{"terminal.splitRight", "Split Terminal Right", "Cmd+", "D", 0, 0, func(a *App) { a.splitTerminal(false) }},
 		{"terminal.splitDown", "Split Terminal Down", "Cmd+Shift+", "D", 0, 0, func(a *App) { a.splitTerminal(true) }},

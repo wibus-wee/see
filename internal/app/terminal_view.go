@@ -50,7 +50,7 @@ func (a *App) termViewBar() {
 				maxIcon, maxLabel = icons.Restore, locales.MsgRestoreThePanel()
 			}
 			icon(maxIcon, maxLabel, func() {
-				tp.maximized = !tp.maximized
+				tp.setLayout(tp.open, !tp.maximized, tp.view)
 				if tp.view == panelTerminal && tp.active != nil {
 					tp.focusReq = tp.active.active
 					if tp.active.zoom != nil {
@@ -59,7 +59,7 @@ func (a *App) termViewBar() {
 				}
 			})
 			icon(icons.Close, locales.MsgHideThePanel(), func() {
-				tp.open, tp.maximized = false, false
+				tp.setLayout(false, false, tp.view)
 			})
 		})
 	})
@@ -76,7 +76,7 @@ func (a *App) termViewTab(view panelView, key, label string, icon *ui.SVG) {
 		tab.Style(hoverBackground(func() s.Color { return colors().TabHover }))
 	}
 	tab.OnClick(func() {
-		tp.view = view
+		tp.setLayout(tp.open, tp.maximized, view)
 		if view == panelTerminal {
 			a.selectTermTab(tp.active)
 		} else {

@@ -23,7 +23,8 @@ func termTabsHarness(t *testing.T) (*harness, *termTab, *termTab) {
 	p2 := &termPane{id: 2, title: "zsh"}
 	t1 := &termTab{id: 1, root: &termNode{id: 1, pane: p1}, active: p1}
 	t2 := &termTab{id: 2, name: "build server", root: &termNode{id: 2, pane: p2}, active: p2}
-	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{t1, t2}, active: t1, focus: p1}
+	h.a.term.tabs, h.a.term.active, h.a.term.focus = []*termTab{t1, t2}, t1, p1
+	h.a.term.setLayout(true, false, panelTerminal)
 	return h, t1, t2
 }
 

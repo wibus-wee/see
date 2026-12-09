@@ -39,6 +39,7 @@ type termPanel struct {
 	open      bool
 	view      panelView
 	maximized bool
+	layoutRev *ui.Signal[uint64]
 	tabs      []*termTab
 	active    *termTab
 	pct       float32 // the editors' share of the height, as a percentage
@@ -56,6 +57,11 @@ type termPanel struct {
 	rename    string
 	renameSig *ui.Signal[string]
 	renameOff bool // whether the field had the keyboard
+}
+
+func (tp *termPanel) setLayout(open, maximized bool, view panelView) {
+	tp.open, tp.maximized, tp.view = open, maximized, view
+	bumpGitView(tp.layoutRev)
 }
 
 // termTab is a tab of the panel: one terminal, or a tree of them split
@@ -332,7 +338,7 @@ var termLoaded bool
 func (a *App) toggleTerminal() {
 	tp := &a.term
 	if tp.open {
-		tp.open, tp.maximized = false, false
+		tp.setLayout(false, false, tp.view)
 		tp.focused = false
 		tp.focus = nil
 		if a.focus != nil {
@@ -340,8 +346,7 @@ func (a *App) toggleTerminal() {
 		}
 		return
 	}
-	tp.open = true
-	tp.view = panelTerminal
+	tp.setLayout(true, tp.maximized, panelTerminal)
 	a.focusEditor = nil
 	if len(tp.tabs) == 0 {
 		a.newTerminalTab()
@@ -362,8 +367,7 @@ func (a *App) newTerminalTabAt(dir string) {
 	if dir == "" {
 		return
 	}
-	a.term.open = true
-	a.term.view = panelTerminal
+	a.term.setLayout(true, a.term.maximized, panelTerminal)
 	a.focusEditor = nil
 	a.withTerminal(func() {
 		tp := &a.term
@@ -421,7 +425,7 @@ func (a *App) splitTerminal(vertical bool) {
 			return
 		}
 		tab.active, tp.focus, tp.focusReq = p, p, p
-		tp.open, tp.view = true, panelTerminal
+		tp.setLayout(true, tp.maximized, panelTerminal)
 	})
 }
 
@@ -471,7 +475,7 @@ func (a *App) closePane(p *termPane) {
 			}
 		}
 		if len(tp.tabs) == 0 {
-			tp.open, tp.maximized = false, false
+			tp.setLayout(false, false, tp.view)
 			tp.renaming = nil
 		}
 		return
@@ -489,7 +493,8 @@ func (a *App) selectTermTab(tab *termTab) {
 		return
 	}
 	tp := &a.term
-	tp.active, tp.view = tab, panelTerminal
+	tp.active = tab
+	tp.setLayout(tp.open, tp.maximized, panelTerminal)
 	if tab.zoom != nil {
 		tp.focus = tab.zoom
 	} else {
@@ -556,7 +561,7 @@ func (a *App) closeTermTab(tab *termTab) {
 		}
 	}
 	if len(tp.tabs) == 0 {
-		tp.open, tp.maximized = false, false
+		tp.setLayout(false, false, tp.view)
 		tp.focus = nil
 		if a.focus != nil {
 			a.focusEditor = a.focus.eds[a.focus.active]
@@ -684,7 +689,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 		return
 	}
 	tp := &a.term
-	tp.open, tp.view = s.PanelOpen, panelTerminal
+	tp.setLayout(s.PanelOpen, tp.maximized, panelTerminal)
 	tp.focus = nil
 	a.withTerminal(func() {
 		if a.root == "" || len(tp.tabs) > 0 {
@@ -711,7 +716,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 						p.term.Close()
 					}
 				}
-				tp.open = s.PanelOpen && len(tp.tabs) > 0
+				tp.setLayout(s.PanelOpen && len(tp.tabs) > 0, tp.maximized, tp.view)
 				return
 			}
 			if len(panes) == 0 {
@@ -741,7 +746,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 			}
 		}
 		if len(tp.tabs) == 0 {
-			tp.open = false
+			tp.setLayout(false, tp.maximized, tp.view)
 		}
 	})
 }
@@ -797,7 +802,8 @@ func (a *App) closeTerminals() {
 		}
 	}
 	pct := a.term.pct
-	a.term = termPanel{pct: pct, loadErr: a.term.loadErr}
+	a.term = termPanel{pct: pct, loadErr: a.term.loadErr, layoutRev: a.term.layoutRev}
+	bumpGitView(a.term.layoutRev)
 }
 
 // termDir is where a restored or new terminal starts: dir while it
@@ -896,6 +902,19 @@ func (a *App) openTermLink(p *termPane, link string) bool {
 // divider between them resizes, as Xcode's debug area.
 func (a *App) editorsAndPanel(editors func()) {
 	tp := &a.term
+	if tp.layoutRev == nil {
+		tp.layoutRev = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(func() [2]bool {
+		tp.layoutRev.Get()
+		return [2]bool{tp.open, tp.maximized}
+	}, func(_ [2]bool) {
+		a.editorPanelLayout(editors)
+	})
+}
+
+func (a *App) editorPanelLayout(editors func()) {
+	tp := &a.term
 	if tp.pct <= 0 {
 		tp.pct = float32(a.cfg.EditorPanelPct())
 	}
@@ -910,7 +929,6 @@ func (a *App) editorsAndPanel(editors func()) {
 			}
 		}
 	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !tp.open:
 		editors()
@@ -935,11 +953,16 @@ func (a *App) editorsAndPanel(editors func()) {
 }
 
 func (a *App) terminalPanel() {
-	if a.cfg.BetaEnabled(config.BetaTerminalPanel) {
-		a.terminalPanelBeta()
-		return
-	}
-	a.terminalPanelLegacy()
+	ui.DynamicOn(func() panelView {
+		a.term.layoutRev.Get()
+		return a.term.view
+	}, func(panelView) {
+		if a.cfg.BetaEnabled(config.BetaTerminalPanel) {
+			a.terminalPanelBeta()
+			return
+		}
+		a.terminalPanelLegacy()
+	})
 }
 
 func (a *App) terminalFont() terminal.Font {

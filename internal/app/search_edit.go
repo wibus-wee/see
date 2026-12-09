@@ -202,7 +202,7 @@ func (a *App) openSearchEdit() {
 	g.diffs[searchEditTab] = &gitDiffTab{name: searchEditText("searchEditTab"), search: v}
 	g.addTab(searchEditTab, len(g.order))
 	a.activateIn(g, searchEditTab)
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.loadSearchEdit(v)
 }
 
