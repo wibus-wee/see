@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/config"
 )
 
@@ -11,7 +13,7 @@ func TestFilterSavesOpenFolders(t *testing.T) {
 	root := t.TempDir()
 	keep := filepath.Join(root, "keep")
 	docs := filepath.Join(root, "docs")
-	a := &App{root: root, quick: quickOpen{files: []string{"docs/Guide.md", "keep/a.go"}}}
+	a := &App{root: root, treeOpen: ui.NewSet[string](), quick: quickOpen{files: []string{"docs/Guide.md", "keep/a.go"}}}
 	a.treeOpen.Add(keep)
 
 	a.filter.query = "guide"
@@ -38,7 +40,7 @@ func TestFilterSavesOpenFolders(t *testing.T) {
 
 func TestFilterHidesConfiguredNames(t *testing.T) {
 	root := t.TempDir()
-	a := &App{root: root, cfg: config.Load(""), quick: quickOpen{files: []string{".DS_Store", "docs/.DS_Store", "docs/visible.txt"}}}
+	a := &App{root: root, cfg: config.Load(""), treeOpen: ui.NewSet[string](), quick: quickOpen{files: []string{".DS_Store", "docs/.DS_Store", "docs/visible.txt"}}}
 	a.filter.query = ".DS_Store"
 	a.syncFilter()
 	if a.filter.matches != 0 {
