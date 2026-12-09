@@ -17,15 +17,16 @@ import (
 )
 
 func TestCompletionBadgeIsSquareAndUsesCompactGlyphs(t *testing.T) {
-	var bounds ui.Rect
+	var badge ui.Element
 	tt := ui.NewTester(func() {
 		ui.Row().Style(s.Width(30)).Children(func() {
-			bounds = completionBadgeView(16, editor.CompletionModule).Bounds()
+			badge = completionBadgeView(16, editor.CompletionModule)
 			ui.Text("long label").Style(s.Shrink(1))
 		})
 	}, 80, 40)
 	tt.Frame()
 	tt.Frame()
+	bounds := badge.Bounds()
 	if bounds.W != 16 || bounds.H != 16 || bounds.W != bounds.H {
 		t.Fatalf("completion badge bounds = %+v, want fixed 16px square", bounds)
 	}

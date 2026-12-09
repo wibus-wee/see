@@ -586,8 +586,6 @@ func (a *App) document(g *group, d *doc) {
 				st.RenderFindBar = nil
 			}
 			ed = editor.View(st).Key(d.path).Style(style.Grow(1), style.Height(style.Fill))
-			ed.DrawOver(func(*ui.Painter, ui.Rect) { a.syncInlayHints(d, st) })
-			refreshCompletionsAfterDeletion(st, cs)
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)
 			}
@@ -795,8 +793,29 @@ func (a *App) document(g *group, d *doc) {
 		width := c.ShapeText(prefix, style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 		caretX := min(bounds.X+bounds.W-4, max(bounds.X+gutter, bounds.X+gutter+width))
 		g.caretAnchor = ui.Point{X: caretX, Y: min(bounds.Y+bounds.H-4, max(bounds.Y, bounds.Y+float32(st.LineTop(pos.Line)-st.ScrollY())+fontSize*lineHeight))}
-		a.syncSignature(g, d, st)
-		a.signatureStrip(bounds, st, g, d, gutter)
+		if a.signature.revision == nil {
+			a.signature.revision = ui.NewSignal(uint64(0))
+		}
+		type signatureLayout struct {
+			bounds ui.Rect
+			scroll float64
+		}
+		layout := ui.NewSignal(signatureLayout{})
+		ed.DrawOver(func(*ui.Painter, ui.Rect) {
+			a.syncInlayHints(d, st)
+			cs := a.completionFor(g)
+			refreshCompletionsAfterDeletion(st, cs)
+			if cs.resolvePending && !a.completionResolveCurrent(g, cs, st) {
+				a.cancelCompletionResolve(cs)
+			}
+			a.syncSignature(g, d, st)
+			layout.Set(signatureLayout{ed.LayoutBounds(), st.ScrollY()})
+		})
+		ui.Dynamic(func() {
+			a.signature.revision.Get()
+			b := layout.Get().bounds
+			a.signatureStrip(b, st, g, d, gutter)
+		})
 		a.renameStrip(bounds, st, d, gutter)
 		a.codeActionLightbulb(g, d, st, bounds, gutter, fontSize, lineHeight)
 		switch {

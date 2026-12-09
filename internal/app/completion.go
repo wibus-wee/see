@@ -41,6 +41,7 @@ type completionState struct {
 	originals          map[editor.Completion]lsp.CompletionItem
 	ambiguous          map[editor.Completion]bool
 	resolved           map[editor.Completion]completionMetadata
+	metadataRevision   *ui.Signal[uint64]
 	resolveAttempted   map[editor.Completion]bool
 	resolveSeq         uint64
 	resolveCancel      context.CancelFunc
@@ -363,8 +364,10 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 	cs := a.completionFor(g)
 	items := menu.Items()
 	selected := menu.Selected()
-	selIdx := selected.Peek()
 	canResolve := a.completionResolveCurrent(g, cs, st)
+	if cs.metadataRevision == nil {
+		cs.metadataRevision = ui.NewSignal(uint64(0))
+	}
 	ui.Effect(func() {
 		idx := selected.Get()
 		if canResolve && idx >= 0 && idx < len(items) {
@@ -376,6 +379,16 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 		}
 	})
 
+	panel.Children(func() {
+		ui.Dynamic(func() {
+			cs.metadataRevision.Get()
+			a.completionMenuContent(c, panel, menu, cs, items, selected, canResolve)
+		})
+	})
+}
+
+func (a *App) completionMenuContent(c *ui.Context, panel ui.Element, menu *editor.CompletionMenu, cs *completionState, items []editor.Completion, selected *ui.Signal[int], canResolve bool) {
+	selIdx := selected.Get()
 	t := c.Theme()
 	ct := menu.Theme()
 	font := menu.Font()
@@ -442,7 +455,7 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 		s.MaxWidth(maxPopupWidth),
 		s.MaxHeight(lh*13+t.Space(4)),
 	)
-	panel.Children(func() {
+	func() {
 		ui.ScrollView().Key("rows").Style(s.MaxHeight(lh * 9)).Children(func() {
 			for i, item := range items {
 				if i >= rows {
@@ -485,7 +498,7 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 				}
 			}
 		})
-	})
+	}()
 }
 
 func (a *App) completionResolveCurrent(g *group, cs *completionState, st *editor.State) bool {
@@ -568,6 +581,7 @@ func (a *App) finishCompletionResolve(groupID int, path string, generation int, 
 			detail: resolved.Detail, fallbackDetail: resolved.DisplayDetail(),
 			documentation: resolved.Documentation,
 		}
+		bumpGitView(cs.metadataRevision)
 	}
 }
 

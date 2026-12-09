@@ -21,6 +21,7 @@ import (
 // reply or a parse failure all leave the strip hidden, because the
 // reader did not ask a question they can see.
 type signatureState struct {
+	revision  *ui.Signal[uint64]
 	seq       uint64
 	cancel    context.CancelFunc
 	timer     *time.Timer
@@ -235,6 +236,7 @@ func (a *App) askSignature(g *group, d *doc) {
 				return
 			}
 			s.help = help
+			defer bumpGitView(s.revision)
 			s.version = version
 			s.active = 0
 			if help.ActiveSignature != nil && *help.ActiveSignature >= 0 && *help.ActiveSignature < len(help.Signatures) {
@@ -305,6 +307,7 @@ func (a *App) dismissSignature() {
 	s.dismissed = true
 	s.help = nil
 	a.cancelSignature()
+	bumpGitView(s.revision)
 }
 
 // signatureInput is the editor's view of signature-help keys: Escape
@@ -328,9 +331,11 @@ func (a *App) signatureInput(g *group, st *editor.State, ev ui.InputEvent) bool 
 		switch ev.Key {
 		case ui.KeyUp:
 			s.active = (s.active + len(s.help.Signatures) - 1) % len(s.help.Signatures)
+			bumpGitView(s.revision)
 			return true
 		case ui.KeyDown:
 			s.active = (s.active + 1) % len(s.help.Signatures)
+			bumpGitView(s.revision)
 			return true
 		}
 	}
