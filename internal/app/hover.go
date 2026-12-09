@@ -33,6 +33,37 @@ type hoverState struct {
 	cmd    bool // Cmd held, as the last frame saw
 	cache  map[hoverKey]hoverResult
 	epoch  uint64
+	blame  map[*editor.State]*blameHover
+}
+
+type blameHover struct {
+	end    int
+	cancel func()
+}
+
+func (h *blameHover) stopHide() {
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
+}
+
+func (a *App) moveBlameHover(c *ui.Context, st *editor.State, p ui.Point) {
+	h := a.hover.blame[st]
+	if h == nil {
+		return
+	}
+	r, ok := st.Rect(h.end)
+	if ok && p.X >= r.X && p.Y >= r.Y && p.Y < r.Y+r.H {
+		h.stopHide()
+	} else if h.cancel == nil {
+		h.cancel = c.After(300*time.Millisecond, func() {
+			h.cancel = nil
+			if a.hover.blame[st] == h {
+				st.Run(editor.Cancel)
+			}
+		})
+	}
 }
 
 type hoverKey struct {
@@ -126,6 +157,10 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		}
 		if b, ok := a.lineBlameAt(d, pos.Line); ok {
 			end := snap.LineStart(pos.Line) + len(line)
+			if a.hover.blame == nil {
+				a.hover.blame = make(map[*editor.State]*blameHover)
+			}
+			a.hover.blame[st] = &blameHover{end: end}
 			st.ShowHover(end, end, "", func() { a.blameHoverContent(b) })
 		}
 		return
@@ -240,6 +275,15 @@ func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCar
 			}
 		})
 	} else {
+		if blame := a.hover.blame[st]; blame != nil {
+			panel.OnPointerMove(func(_, _ float32) { blame.stopHide() })
+			ui.OnCleanup(func() {
+				blame.stopHide()
+				if a.hover.blame[st] == blame {
+					delete(a.hover.blame, st)
+				}
+			})
+		}
 		panel.Style(style.MaxWidth(520))
 	}
 	panel.Material(popoverGlass()).Style(

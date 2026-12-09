@@ -690,6 +690,7 @@ func (a *App) document(g *group, d *doc) {
 			g.pointerAnchor = ui.Point{X: wx, Y: wy}
 			g.pointerInEditor = true
 			a.moveQuickHelpPointer(c, st, ui.Point{X: x, Y: y})
+			a.moveBlameHover(c, st, ui.Point{X: x, Y: y})
 		})
 		ui.OnCleanup(func() { g.pointerInEditor = false })
 		bounds := ed.LayoutBounds()
