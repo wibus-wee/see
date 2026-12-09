@@ -120,10 +120,10 @@ func (a *App) personAvatar(name, email string, size float32) ui.Element {
 	c := ui.Current()
 	own := func() float32 { return c.Theme().FontSize * 2.25 }
 	off := func() float32 { return (size - own()) / 2 }
-	return ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Overflow(s.Clip)).Role(ui.RoleImage).Label(name).Children(func() {
+	return ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleImage).Label(name).Children(func() {
 		ui.DynamicOn(func() *ui.Bitmap { return a.avatarOf(email) }, func(bm *ui.Bitmap) {
 			if bm != nil {
-				ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
+				ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Overflow(s.Clip))
 				return
 			}
 			ui.Avatar(name, nil).Style(s.Position(s.Absolute), s.Left(off), s.Top(off), s.Scale(func() float32 { return size / own() }))

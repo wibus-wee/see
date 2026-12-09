@@ -191,7 +191,7 @@ func (a *App) navigatorBar() {
 					for i, s := range segments {
 						i, s := i, s
 
-						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12)).Label(s.label).Tooltip(s.label)
+						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12), style.Justify(style.Center)).Label(s.label).Tooltip(s.label)
 						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) {
 							a.navigatorDragging = dragging
 							bumpGitView(a.inspectorLayoutRev)

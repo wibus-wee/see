@@ -59,6 +59,29 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 	}
 }
 
+func TestSelectedFilesIconIsCentered(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
+	segment, ok := h.tt.AccessByRole(ui.RoleRadio, locales.MsgProjectNavigator())
+	if !ok || !segment.Checked || segment.Bounds.W != 38 {
+		t.Fatalf("selected Files segment: %+v", segment)
+	}
+	img := h.tt.Image()
+	b := segment.Bounds
+	left, right := int(b.X+b.W), -1
+	for y := int(b.Y) + 4; y < int(b.Y+b.H)-4; y++ {
+		for x := int(b.X); x < int(b.X+b.W); x++ {
+			p := img.RGBAAt(x, y)
+			if p.R < 100 && p.G < 100 && p.B < 100 {
+				left, right = min(left, x), max(right, x)
+			}
+		}
+	}
+	mid := (float32(left+right) + 1) / 2
+	if right < left || mid < b.X+b.W/2-2 || mid > b.X+b.W/2+2 {
+		t.Fatalf("Files glyph spans x=%d..%d in segment %+v", left, right, b)
+	}
+}
+
 func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
