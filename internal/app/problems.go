@@ -71,6 +71,13 @@ func (p *problemsState) refreshView() {
 	}
 }
 
+func (p *problemsState) setQuery(query string) {
+	p.query = query
+	if p.input != nil {
+		p.input.Set(query)
+	}
+}
+
 type diskProblems struct {
 	server   *langserver.Server
 	client   langserver.Client
@@ -432,14 +439,23 @@ func (a *App) problemsNavigator() {
 	if !a.problems.initialized {
 		a.problems.init()
 	}
+	var visible []problemLocation
 	ui.Column().Style(s.Width(s.Fill), s.Padding(navigatorContentTop, 10), s.Gap(6)).Children(func() {
-		ui.SearchField(a.problems.input).OnChange(func() { a.problems.query = a.problems.input.Peek() }).Placeholder(problemText("filterProblems")).Label(problemText("filterProblems")).Style(s.Width(s.Fill))
+		ui.SearchField(a.problems.input).OnChange(func() { a.problems.setQuery(a.problems.input.Peek()) }).Placeholder(problemText("filterProblems")).Label(problemText("filterProblems")).Style(s.Width(s.Fill))
 		ui.Text(problemText("problemsProject")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Width(s.Fill))
 	})
 	ui.Dynamic(func() {
 		a.problems.input.Get()
 		a.problems.revision.Get()
 		a.problemResults()
+	})
+	ui.OnFrame(func(ui.Frame) bool {
+		next := a.problemLocations()
+		if !slices.Equal(visible, next) {
+			visible = next
+			a.problems.refreshView()
+		}
+		return true
 	})
 }
 
@@ -478,7 +494,13 @@ func (a *App) problemResults() {
 	for i, file := range a.problemGroups.files {
 		roots[i] = problemKey{path: file, item: -1}
 	}
-	ui.Tree(roots, treeKey[problemKey], a.problemChildren, func(k problemKey, _ ui.TreeRow) { a.problemRow(k) }).
+	var tree *ui.TreeElement[problemKey, problemKey]
+	tree = ui.Tree(roots, treeKey[problemKey], a.problemChildren, func(k problemKey, _ ui.TreeRow) {
+		a.problemRow(k, func() {
+			a.problems.choice.Set(k)
+			tree.Focus()
+		})
+	}).
 		Expanded(a.problems.expanded).Prefix(outlinePrefix(treeRowStep)).Select(a.problems.choice).OnActivate(a.activateProblemRow).
 		Style(s.Grow(1), s.Width(s.Fill), s.Padding(0, sidebarInset)).Label(problemText("problemsList"))
 	ui.Effect(a.reconcileProblemSelection)
@@ -551,7 +573,7 @@ func (a *App) activateProblemRow(k problemKey) {
 	a.openProblem(rows[k.item])
 }
 
-func (a *App) problemRow(k problemKey) {
+func (a *App) problemRow(k problemKey, choose func()) {
 	if k.item < 0 {
 		a.problemFileRow(k.path)
 		return
@@ -560,7 +582,7 @@ func (a *App) problemRow(k problemKey) {
 	if k.item >= len(rows) {
 		return
 	}
-	a.problemDiagnosticRow(rows[k.item], k)
+	a.problemDiagnosticRow(rows[k.item], k, choose)
 }
 
 // problemFileRow is a file's row: its icon, name and folder, with the
@@ -615,7 +637,7 @@ func (a *App) problemFileRow(path string) {
 // problemDiagnosticRow is a diagnostic's row: its severity's glyph and
 // color, the message over the position and source in smaller, quieter
 // text. A click goes to the diagnostic.
-func (a *App) problemDiagnosticRow(p problemLocation, key problemKey) {
+func (a *App) problemDiagnosticRow(p problemLocation, key problemKey, choose func()) {
 	severity := problemSeverityGlyph(p.diagnostic.Severity)
 	color := a.problemSeverityColor(p.diagnostic.Severity)
 	position := fmt.Sprintf("%d:%d", p.pos.Line+1, p.pos.Col+1)
@@ -641,6 +663,7 @@ func (a *App) problemDiagnosticRow(p problemLocation, key problemKey) {
 		rows := a.problemGroups.items[key.path]
 		if key.item < len(rows) {
 			a.previewProblem(rows[key.item])
+			choose()
 		}
 	})
 }
