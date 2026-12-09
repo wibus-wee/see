@@ -13,8 +13,11 @@ import (
 )
 
 type videoPreview struct {
-	player *ui.VideoPlayer
-	err    error
+	player    *ui.VideoPlayer
+	err       error
+	posSig    *ui.Signal[float64]
+	volumeSig *ui.Signal[float64]
+	loopSig   *ui.Signal[bool]
 }
 
 func isVideoPath(path string) bool {
@@ -76,12 +79,14 @@ func (a *App) videoPreview(g *group, d *doc) {
 				}
 			})
 			pos, dur := p.Position().Seconds(), p.Duration().Seconds()
-			// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep pos in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Slider(&pos, 0, max(dur, 0.001)).Key("video-seek").Style(style.Grow(1)).Disabled(dur <= 0).Label(locales.VideoSeek()).Changed() {
-				p.Seek(time.Duration(pos * float64(time.Second)))
+			if v.posSig == nil {
+				v.posSig = ui.NewSignal(pos)
+			} else if v.posSig.Peek() != pos {
+				v.posSig.Set(pos)
 			}
+			ui.Slider(v.posSig, 0, max(dur, 0.001)).Key("video-seek").Style(style.Grow(1)).Disabled(dur <= 0).Label(locales.VideoSeek()).OnChange(func() {
+				p.Seek(time.Duration(v.posSig.Peek() * float64(time.Second)))
+			})
 			clock := func(t time.Duration) string { s := int(t / time.Second); return fmt.Sprintf("%d:%02d", s/60, s%60) }
 			ui.Text(clock(p.Position()) + " / " + clock(p.Duration())).Style(style.SingleLine(true))
 		})
@@ -95,15 +100,23 @@ func (a *App) videoPreview(g *group, d *doc) {
 			})
 			ui.Text(locales.VideoVolume())
 			volume := p.Volume()
-			// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep volume in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Slider(&volume, 0, 1).Key("video-volume").Style(style.Width(140)).Label(locales.VideoVolume()).Changed() {
-				p.SetVolume(volume)
+			if v.volumeSig == nil {
+				v.volumeSig = ui.NewSignal(volume)
+			} else if v.volumeSig.Peek() != volume {
+				v.volumeSig.Set(volume)
 			}
+			ui.Slider(v.volumeSig, 0, 1).Key("video-volume").Style(style.Width(140)).Label(locales.VideoVolume()).OnChange(func() {
+				p.SetVolume(v.volumeSig.Peek())
+			})
 			loop := p.Loop()
-			// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep loop in a *ui.Signal and pass it
-			ui.Checkbox(&loop, locales.VideoLoop()).Key("video-loop").OnClick(func() { p.SetLoop(loop) })
+			if v.loopSig == nil {
+				v.loopSig = ui.NewSignal(loop)
+			} else if v.loopSig.Peek() != loop {
+				v.loopSig.Set(loop)
+			}
+			ui.Checkbox(v.loopSig, locales.VideoLoop()).Key("video-loop").OnChange(func() {
+				p.SetLoop(v.loopSig.Peek())
+			})
 		})
 	})
 }

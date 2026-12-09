@@ -26,12 +26,16 @@ type colorPreviewState struct {
 	version uint64
 	literal colorliteral.Literal
 	open    bool
+	openSig *ui.Signal[bool]
 	seen    bool
 }
 
 func (g *group) dismissColorPreview() {
 	if g.colorPreview != nil {
 		g.colorPreview.open = false
+		if g.colorPreview.openSig != nil {
+			g.colorPreview.openSig.Set(false)
+		}
 		g.colorPreview = nil
 	}
 }
@@ -82,17 +86,12 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 							path   string
 							offset int
 						}{g.id, d.path, r.Start}
-						// TODO(mygo 1.0): .Background(colorliteralColor(literal.Color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						dot = ui.ButtonBase().Key(key).Style(s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.NoShrink(true), s.Cursor(s.CursorPointer), s.Background(colorliteralColor(literal.Color)), s.BorderWidth(1), s.BorderColor(s.Palette.
-							TextMuted)).KeepFocus().
-							Label(label).Tooltip(label)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-						if dot.Hovered() || dot.Pressed() {
-							// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-							dot.BorderWidth(2).BorderColor(s.Palette.Accent)
-						}
+						dot = ui.ButtonBase().Key(key).Style(
+							s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.NoShrink(true), s.Cursor(s.CursorPointer),
+							s.Background(colorliteralColor(literal.Color)), s.BorderWidth(1), s.BorderColor(s.Palette.TextMuted),
+							s.Hover(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+							s.Pressed(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+						).KeepFocus().Label(label).Tooltip(label)
 						dot.OnClick(func() {
 							a.observeFocusedGroup(g)
 							g.colorPreview = &colorPreviewState{
@@ -101,22 +100,19 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 								version: d.buf.Version(),
 								literal: literal,
 								open:    true,
+								openSig: ui.NewSignal(true),
 							}
 						})
-						// TODO(mygo 1.0): .Font(st.Font.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 						ui.Text(glyph).Style(s.Font(st.Font.Family), s.FontSize(fontSize), s.TextColor(s.Palette.Text)).
-							HandleInput(func(ev ui.InputEvent) bool {
-								if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
-									return false
+							OnPointer(func(ev ui.PointerEvent) {
+								if ev.Kind != ui.PointerPress || ev.Button != 0 {
+									return
 								}
 								offset := r.Start
 								if ev.X >= glyphWidth/2 {
 									offset = r.End
 								}
 								st.SetSelections(editor.Selection{Anchor: offset, Head: offset})
-								return true
 							})
 					})
 				})
@@ -125,13 +121,19 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 					return
 				}
 				preview.seen = true
-				// TODO(mygo 1.0): ui.Popover takes a signal in 1.0, not a pointer: keep preview.open in a *ui.Signal and pass it
-				popover := ui.Popover(dot, &preview.open, func() {
+				if preview.openSig == nil {
+					preview.openSig = ui.NewSignal(preview.open)
+				} else if preview.openSig.Peek() != preview.open {
+					preview.openSig.Set(preview.open)
+				}
+				ui.Popover(dot, preview.openSig, func(_ ui.Element) {
 					colorPreviewPanel(preview)
 				})
-				if popover.Dismissed() {
-					g.dismissColorPreview()
-				}
+				ui.Effect(func() {
+					if !preview.openSig.Get() && g.colorPreview == preview {
+						g.dismissColorPreview()
+					}
+				})
 			},
 		})
 	}

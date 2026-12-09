@@ -178,25 +178,26 @@ func (a *App) taskView() {
 			ui.Text(taskMessage("tasksTruncated")).Style(s.TextColor(colors().Muted), s.Padding(4, 12))
 		}
 		lines := strings.Split(text, "\n")
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-		ui.List(&a.taskList, len(lines), func(i int) {
-			line := lines[i]
+		type taskLine struct {
+			index int
+			text  string
+		}
+		items := make([]taskLine, len(lines))
+		for i, line := range lines {
+			items[i] = taskLine{index: i, text: line}
+		}
+		ui.List(items, func(it taskLine) int { return it.index }, func(it taskLine, _ ui.ListRow) {
+			line := it.text
 			path, pos, linked := taskLocation(a.root, line)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if linked {
-				row := ui.ButtonBase().Key(i).Style(s.Justify(s.Start), s.Width(s.Fill), s.Height(24), s.Padding(2, 12), s.Radius(4)).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if row.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(colors().Pill)
-				}
+				row := ui.ButtonBase().Style(s.Justify(s.Start), s.Width(s.Fill), s.Height(24), s.Padding(2, 12), s.Radius(4), hoverBackground(pillColor)).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
 				row.OnClick(func() { a.openTaskLocation(path, pos) })
 				row.Children(func() {
 					ui.Text(line).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Accent))
 				})
 			} else {
-				ui.Text(line).Key(i).Style(s.FontSize(12), s.Padding(2, 12)).Selectable()
+				ui.Text(line).Style(s.FontSize(12), s.Padding(2, 12)).Selectable()
 			}
-		}).Style(s.Grow(1), s.Width(s.Fill)).Label(taskMessage("tasksTitle"))
+		}).Select(a.taskList).Style(s.Grow(1), s.Width(s.Fill)).Label(taskMessage("tasksTitle"))
 	})
 }

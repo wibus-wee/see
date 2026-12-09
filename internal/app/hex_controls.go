@@ -22,10 +22,12 @@ type hexControl struct {
 	anchor, cursor       int64
 	selected             bool
 	jump, query, message string
+	jumpSig, querySig    *ui.Signal[string]
 	searching            bool
 	cancel               context.CancelFunc
 	seq                  uint64
 	version              int
+	list                 *ui.ListElement[int, int]
 }
 
 func (s *hexControl) selectByte(pos int64, extend bool) {
@@ -45,8 +47,7 @@ func (s *hexControl) bounds() (int64, int64) {
 	return min(s.anchor, s.cursor), max(s.anchor, s.cursor) + 1
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (s *hexControl) move(delta, size int64, extend bool, list *ui.ListState) {
+func (s *hexControl) move(delta, size int64, extend bool) {
 	if size <= 0 {
 		return
 	}
@@ -56,11 +57,12 @@ func (s *hexControl) move(delta, size int64, extend bool, list *ui.ListState) {
 	}
 	pos = max(0, min(size-1, pos))
 	s.selectByte(pos, extend)
-	list.ScrollIntoView(int(pos / hexview.RowBytes))
+	if s.list != nil {
+		s.list.Reveal(int(pos/hexview.RowBytes), 0, 0)
+	}
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (a *App) jumpHex(s *hexControl, list *ui.ListState, size int64) {
+func (a *App) jumpHex(s *hexControl, size int64) {
 	text := strings.TrimSpace(s.jump)
 	text = strings.TrimPrefix(strings.TrimPrefix(text, "0x"), "0X")
 	n, err := strconv.ParseUint(text, 16, 63)
@@ -70,11 +72,12 @@ func (a *App) jumpHex(s *hexControl, list *ui.ListState, size int64) {
 	}
 	s.selectByte(int64(n), false)
 	s.message = ""
-	list.ScrollTo(int(n/hexview.RowBytes), style.Center)
+	if s.list != nil {
+		s.list.ScrollTo(int(n/hexview.RowBytes), style.Center)
+	}
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (a *App) findHex(d *doc, s *hexControl, list *ui.ListState) {
+func (a *App) findHex(d *doc, s *hexControl) {
 	pattern, err := hexview.Pattern(s.query)
 	if err != nil || len(pattern) == 0 || len(pattern) > hexview.PageBytes {
 		s.message = "Enter text or hex: followed by pairs of hex digits."
@@ -127,13 +130,14 @@ func (a *App) findHex(d *doc, s *hexControl, list *ui.ListState) {
 			s.selectByte(off, false)
 			s.cursor = off + int64(len(pattern)) - 1
 			s.message = locales.Catalog.Format(i18n.Locale(), "msgMatchAtX", map[string]any{"offset": fmt.Sprintf("0x%X", off)})
-			list.ScrollTo(int(off/hexview.RowBytes), style.Center)
+			if s.list != nil {
+				s.list.ScrollTo(int(off/hexview.RowBytes), style.Center)
+			}
 		})
 	}()
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) copyHex(d *doc, s *hexControl, services ui.Services) {
+func (a *App) copyHex(d *doc, s *hexControl, c *ui.Context) {
 	if !s.selected {
 		return
 	}
@@ -170,7 +174,7 @@ func (a *App) copyHex(d *doc, s *hexControl, services ui.Services) {
 				}
 				b.WriteString(encoded[i : i+2])
 			}
-			services.WriteClipboard(b.String())
+			c.WriteClipboard(b.String())
 			s.message = locales.Catalog.Format(i18n.Locale(), "msgCopiedDBytesAsHex", map[string]any{"count": len(data)})
 		})
 	}()

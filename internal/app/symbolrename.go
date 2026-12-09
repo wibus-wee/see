@@ -40,9 +40,10 @@ type renameState struct {
 	enc      string       // the encoding positions are in
 	rng      *lsp.Range   // what prepareRename validated; nil when unchecked
 	name     string       // the field's text
-	selected bool         // the field selected the seed once
-	seq      uint64       // request generation, for staleness
-	applying bool         // a rename request is on its way
+	nameSig  *ui.Signal[string]
+	selected bool   // the field selected the seed once
+	seq      uint64 // request generation, for staleness
+	applying bool   // a rename request is on its way
 }
 
 // renameDocument checks that g's d and st still show one editable text
@@ -248,37 +249,37 @@ func (a *App) renameStrip(bounds ui.Rect, st *editor.State, d *doc, gutter float
 		}
 	}
 	prefix := strings.ReplaceAll(lineText[:min(startCol, len(lineText))], "\t", "    ")
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	prefixW, _ := c.MeasureText(0, ui.Span{Text: prefix, Style: s.Of(s.Font(st.Font.Family), s.FontSize(fontSize))})
+	prefixW := ui.ShapeText(prefix, s.Of(s.Font(st.Font.Family), s.FontSize(fontSize)), 0).Width
 	left := bounds.X + gutter + 4 + prefixW
 	width := float32(220)
+	if r.nameSig == nil {
+		r.nameSig = ui.NewSignal(r.name)
+	} else if r.nameSig.Peek() != r.name {
+		r.nameSig.Set(r.name)
+	}
+	ui.Effect(func() {
+		r.name = r.nameSig.Get()
+	})
 	ui.Overlay(func() {
 		near, far := s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.16)
 		if c.Theme().Dark {
 			near, far = s.RGBA(0, 0, 0, 0.28), s.RGBA(0, 0, 0, 0.42)
 		}
-		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(pal.PopoverEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		col := ui.Column().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(width), s.Height(stripH), s.Padding(0, 8), s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(pal.PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: far})).Material(popoverGlass()).
 			Label(locales.RenameSymbol())
 		col.Children(func() {
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(stripH), s.Align(s.Center))
 			row.Children(func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep r.name in a *ui.Signal and pass it
-				in := ui.TextInput(&r.name).Placeholder(locales.RenameSymbol()).Label(locales.RenameSymbol()).Style(s.FontSize(12), s.Grow(1), s.Background(s.Transparent), s.BorderWidth(0)).AutoFocus()
+				in := ui.TextInput(r.nameSig).Placeholder(locales.RenameSymbol()).OnSubmit(func() {
+					a.submitSymbolRename(r)
+				})
 				if !r.selected {
 					r.selected = true
 					in.SetTextSelection(0, utf8.RuneCountInString(r.name))
 				}
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-				switch {
-				case in.Submitted():
-					a.submitSymbolRename(r)
-				case in.Shortcut(0, ui.KeyEscape):
+				in.Label(locales.RenameSymbol()).Style(s.FontSize(12), s.Grow(1), s.Background(s.Transparent), s.BorderWidth(0)).AutoFocus().OnShortcut(0, ui.KeyEscape, func() {
 					a.cancelRename()
-				}
+				})
 			})
 		})
 	})

@@ -79,9 +79,7 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 		contentHeight = max32(viewportHeight, layout.height)
 	}
 
-	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(2), s.BorderColor(colors().Separator), s.BorderWidth(1, 0, 0, 0)).Padding(3, 12, 4).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(2), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(3, 12, 4)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.RegexDiagramTitle()).Style(s.FontSize(11), s.FontWeight(600))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -281,7 +279,7 @@ func drawRegexRailDiagram(paint *ui.Painter, bounds ui.Rect, layout regexRailLay
 	mid := y + layout.height/2
 	startX, endX := x-24, x+layout.width+24
 
-	paint.Text(startX-14, mid-17, startLabel, 11, mutedColor)
+	drawRailText(paint, startX-14, mid-17, startLabel, 11, mutedColor)
 	drawRailStraight(paint, startX+4, mid, x, mid, 1.8, lineColor)
 	var start ui.Path
 	start.Circle(startX, mid, 3)
@@ -295,7 +293,7 @@ func drawRegexRailDiagram(paint *ui.Painter, bounds ui.Rect, layout regexRailLay
 	var endDot ui.Path
 	endDot.Circle(endX, mid, 2)
 	paint.FillPath(&endDot, lineColor)
-	paint.Text(endX-11, mid-17, endLabel, 11, mutedColor)
+	drawRailText(paint, endX-11, mid-17, endLabel, 11, mutedColor)
 }
 
 func drawRegexRailNode(paint *ui.Painter, layout regexRailLayout, x, y, scale float32, lineColor, textColor, mutedColor, surfaceColor s.Color) {
@@ -338,12 +336,12 @@ func drawRegexRailNode(paint *ui.Painter, layout regexRailLayout, x, y, scale fl
 		r := ui.Rect{X: x + 0.5*scale, Y: y + 0.5*scale, W: max32(0, width-scale), H: max32(0, height-scale)}
 		paint.Fill(r, color.fill, 6*scale)
 		paint.Border(r, color.stroke, 1.1*scale, 6*scale)
-		paint.Text(x+7*scale, y+3*scale, layout.groupTitle, 10*scale, color.stroke)
+		drawRailText(paint, x+7*scale, y+3*scale, layout.groupTitle, 10*scale, color.stroke)
 		valueColor := color.stroke
 		if layout.groupValue == locales.RegexNoCapture() || layout.groupValue == locales.RegexNoMatches() {
 			valueColor = mutedColor
 		}
-		paint.Text(x+7*scale, y+height-13*scale, layout.groupValue, 10*scale, valueColor)
+		drawRailText(paint, x+7*scale, y+height-13*scale, layout.groupValue, 10*scale, valueColor)
 		if len(layout.children) > 0 {
 			child, pos := layout.children[0], layout.positions[0]
 			childX, childY := x+pos.x*scale, y+pos.y*scale
@@ -368,7 +366,7 @@ func drawRegexRailNode(paint *ui.Painter, layout regexRailLayout, x, y, scale fl
 		labelRect := ui.Rect{X: x + (width-labelWidth)/2, Y: y + 1*scale, W: labelWidth, H: 17 * scale}
 		paint.Fill(labelRect, surfaceColor, 4*scale)
 		paint.Border(labelRect, lineColor.Alpha(0.35), 0.8*scale, 4*scale)
-		paint.Text(labelRect.X+5*scale, labelRect.Y+3*scale, layout.repeatLabel, 11*scale, mutedColor)
+		drawRailText(paint, labelRect.X+5*scale, labelRect.Y+3*scale, layout.repeatLabel, 11*scale, mutedColor)
 		if hasLoop {
 			left, right, top := childX-8*scale, childRight+8*scale, y+18*scale
 			var loop ui.Path
@@ -399,8 +397,15 @@ func drawRegexRailNode(paint *ui.Painter, layout regexRailLayout, x, y, scale fl
 		paint.Fill(box, surfaceColor, 5*scale)
 		paint.Border(box, lineColor, 1*scale, 5*scale)
 		textWidth := regexRailTextWidth(label, 11) * scale
-		paint.Text(box.X+(box.W-textWidth)/2, box.Y+5*scale, label, 11*scale, textColor)
+		drawRailText(paint, box.X+(box.W-textWidth)/2, box.Y+5*scale, label, 11*scale, textColor)
 	}
+}
+
+func drawRailText(paint *ui.Painter, x, y float32, text string, size float32, color s.Color) {
+	if text == "" {
+		return
+	}
+	paint.Text(ui.ShapeText(text, s.FontSize(size), 0), x, y, color)
 }
 func drawRegexRailSequenceConnections(paint *ui.Painter, layout regexRailLayout, x, y, mid, width, scale float32, color s.Color) {
 	if len(layout.children) == 0 {

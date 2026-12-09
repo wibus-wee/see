@@ -59,14 +59,6 @@ func (a *App) hexView(g *group, d *doc) {
 		d.hex = h
 	}
 	h := d.hex
-	if g.hexLists == nil {
-		// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-		g.hexLists = map[string]*ui.ListState{}
-	}
-	if g.hexLists[d.path] == nil {
-		g.hexLists[d.path] = &ui.ListState{}
-	}
-	state := g.hexLists[d.path]
 	if g.hexControls == nil {
 		g.hexControls = map[string]*hexControl{}
 	}
@@ -85,20 +77,6 @@ func (a *App) hexView(g *group, d *doc) {
 		control.selected = false
 		control.message = ""
 	}
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	for _, item := range []struct {
-		key   ui.Key
-		delta int64
-	}{{ui.KeyLeft, -1}, {ui.KeyRight, 1}, {ui.KeyUp, -16}, {ui.KeyDown, 16}} {
-		item := item
-		state.Handle.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false, state) })
-		state.Handle.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true, state) })
-	}
-	state.Handle.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, services) })
-	if a.focusGroupTarget == g {
-		state.Handle.Focus()
-	}
 	// Rows, jumps and selection bounds all follow the pinned version, not
 	// the document's metadata, so the view is consistent within itself
 	// even while the document is a reload behind.
@@ -111,84 +89,81 @@ func (a *App) hexView(g *group, d *doc) {
 		count = int64(math.MaxInt)
 	}
 	needed := map[int64]bool{}
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	charWidth, _ := c.MeasureText(0, ui.Span{Text: "0", Style: style.Of(style.Font("monospace"), style.FontSize(12))})
+	charWidth := ui.ShapeText("0", style.Of(style.Font("monospace"), style.FontSize(12)), 0).Width
 	digits := hexOffsetDigits(viewSize)
 	offsetWidth := float32(digits+3) * charWidth
 	hexWidth := float32(49) * charWidth
 	rowWidth := 32 + offsetWidth + hexWidth + 16*charWidth
+	if control.jumpSig == nil {
+		control.jumpSig = ui.NewSignal(control.jump)
+	} else if control.jumpSig.Peek() != control.jump {
+		control.jumpSig.Set(control.jump)
+	}
+	if control.querySig == nil {
+		control.querySig = ui.NewSignal(control.query)
+	} else if control.querySig.Peek() != control.query {
+		control.querySig.Set(control.query)
+	}
+	ui.Effect(func() {
+		control.jump = control.jumpSig.Get()
+	})
+	ui.Effect(func() {
+		control.query = control.querySig.Get()
+	})
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
-		// TODO(mygo 1.0): .Background(colors().Toolbar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 14), style.Gap(7), style.Align(style.Center), style.Background(colors().Toolbar), style.BorderColor(colors().Hairline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgHEXVIEW()).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(colors().Muted), style.NoShrink(true))
-			// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(1), style.Height(18), style.Background(colors().Separator), style.NoShrink(true))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep control.jump in a *ui.Signal and pass it
-			jump := ui.TextInput(&control.jump).Placeholder(locales.MsgOffset()).Label(locales.MsgHexOffset()).Style(style.Width(105), style.Height(26), style.FontSize(12))
-			jump.OnSubmit(func() {
-				a.jumpHex(control, state, viewSize)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 14), style.Gap(7), style.Align(style.Center), style.Background(toolbarColor), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text(locales.MsgHEXVIEW()).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(mutedColor), style.NoShrink(true))
+			ui.Box().Style(style.Width(1), style.Height(18), style.Background(separatorColor), style.NoShrink(true))
+			jump := ui.TextInput(control.jumpSig).Placeholder(locales.MsgOffset()).OnSubmit(func() {
+				a.jumpHex(control, viewSize)
 			})
+			jump.Label(locales.MsgHexOffset()).Style(style.Width(105), style.Height(26), style.FontSize(12))
 			ui.Button(locales.MsgGo()).Style(style.Height(26)).OnClick(func() {
-				a.jumpHex(control, state, viewSize)
+				a.jumpHex(control, viewSize)
 			})
-			// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(1), style.Height(18), style.Background(colors().Separator), style.NoShrink(true))
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep control.query in a *ui.Signal and pass it
-			search := ui.TextInput(&control.query).Placeholder(locales.MsgFindTextOrHex00FF()).Label(locales.MsgFindBytes()).Style(style.Grow(1), style.MinWidth(80), style.Height(26), style.FontSize(12))
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if search.Changed() && control.searching {
-				control.cancel()
-				control.cancel = nil
-				control.seq++
-				control.searching = false
-				control.message = ""
-			}
-			search.OnSubmit(func() {
-				a.findHex(d, control, state)
+			ui.Box().Style(style.Width(1), style.Height(18), style.Background(separatorColor), style.NoShrink(true))
+			search := ui.TextInput(control.querySig).Placeholder(locales.MsgFindTextOrHex00FF()).OnSubmit(func() {
+				a.findHex(d, control)
+			})
+			search.Label(locales.MsgFindBytes()).Style(style.Grow(1), style.MinWidth(80), style.Height(26), style.FontSize(12)).OnChange(func() {
+				if control.searching {
+					control.cancel()
+					control.cancel = nil
+					control.seq++
+					control.searching = false
+					control.message = ""
+				}
 			})
 			ui.Button(locales.MsgFindNext()).Style(style.Height(26)).Disabled(control.searching).OnClick(func() {
-				a.findHex(d, control, state)
+				a.findHex(d, control)
 			})
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if control.searching && ui.Button(locales.MsgCancelSearch()).Style(style.Height(26)).Clicked() && control.cancel != nil {
-				control.cancel()
+			if control.searching {
+				ui.Button(locales.MsgCancelSearch()).Style(style.Height(26)).OnClick(func() {
+					if control.cancel != nil {
+						control.cancel()
+					}
+				})
 			}
 			ui.Button(locales.MsgCopyHex()).Style(style.Height(26)).Disabled(!control.selected).OnClick(func() {
-				a.copyHex(d, control, services)
+				a.copyHex(d, control, c)
 			})
 		})
-		// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		head := ui.Row().Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Height(30), style.Align(style.Center), style.Background(colors().TabBar), style.BorderColor(colors().Hairline), style.BorderWidth(0, 0, 1, 0))
+		head := ui.Row().Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Height(30), style.Align(style.Center), style.Background(func() style.Color { return colors().TabBar }), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0))
 		head.Children(func() {
-			// TODO(mygo 1.0): .Width(rowWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Width(rowWidth), style.NoShrink(true), style.Padding(0, 16), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .Width(offsetWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("OFFSET").Style(style.Width(offsetWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(colors().Muted), style.NoShrink(true))
+				ui.Text("OFFSET").Style(style.Width(offsetWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(mutedColor), style.NoShrink(true))
 				for i := 0; i < hexview.RowBytes; i++ {
 					if i == 8 {
-						// TODO(mygo 1.0): .Width(charWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(charWidth), style.NoShrink(true))
 					}
-					// TODO(mygo 1.0): .Width(charWidth * 3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Textf("%02X", i).Style(style.Width(charWidth*3), style.Font("monospace"), style.FontSize(10), style.TextColor(colors().Muted), style.NoShrink(true))
+					ui.Textf("%02X", i).Style(style.Width(charWidth*3), style.Font("monospace"), style.FontSize(10), style.TextColor(mutedColor), style.NoShrink(true))
 				}
-				// TODO(mygo 1.0): .Width(16 * charWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("ASCII").Style(style.Width(16*charWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(colors().Muted), style.NoShrink(true))
+				ui.Text("ASCII").Style(style.Width(16*charWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(mutedColor), style.NoShrink(true))
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if h.err != nil {
 			ui.Row().Style(style.Gap(8), style.Padding(12, 16)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.MsgCouldNotReadFileBytes()+h.err.Error()).Style(style.FontSize(12), style.TextColor(colors().Err))
-				// TODO(mygo 1.0): this handler changes d.hex, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Text(locales.MsgCouldNotReadFileBytes()+h.err.Error()).Style(style.FontSize(12), style.TextColor(errColor))
 				ui.Button(locales.Retry()).OnClick(func() {
 					d.hex = nil
 				})
@@ -196,10 +171,12 @@ func (a *App) hexView(g *group, d *doc) {
 		} else if count == 0 {
 			ui.Text(locales.MsgEmptyFile()).Style(style.Padding(12, 16))
 		} else {
-			list := ui.List(state, int(count)).Key(d.path).Style(style.Grow(1), style.Width(style.Fill)).RowWidth(rowWidth).Label(locales.MsgFileBytes())
-			// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
-			list.Rows(func(row ui.ListRow) {
-				offset := int64(row.Index) * hexview.RowBytes
+			rows := make([]int, int(count))
+			for i := range rows {
+				rows[i] = i
+			}
+			list := ui.List(rows, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+				offset := int64(i) * hexview.RowBytes
 				pageOffset := offset / hexview.PageBytes * hexview.PageBytes
 				if page := h.pages[pageOffset]; page != nil {
 					h.clock++
@@ -207,14 +184,27 @@ func (a *App) hexView(g *group, d *doc) {
 					start := int(offset - pageOffset)
 					end := min(start+hexview.RowBytes, len(page.data))
 					if start < end {
-						a.hexRow(state, control, offset, page.data[start:end], digits, charWidth, offsetWidth)
+						a.hexRow(control, offset, page.data[start:end], digits, charWidth, offsetWidth)
 						return
 					}
 				}
 				needed[pageOffset] = true
 				ui.Textf("%0*X  …", digits, offset).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true), style.Padding(3, 16))
-			})
-			head.ScrollWith(list)
+			}).RowWidth(rowWidth).ScrollWith(head).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgFileBytes())
+			list.Key(d.path)
+			control.list = list
+			for _, item := range []struct {
+				key   ui.Key
+				delta int64
+			}{{ui.KeyLeft, -1}, {ui.KeyRight, 1}, {ui.KeyUp, -16}, {ui.KeyDown, 16}} {
+				item := item
+				list.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false) })
+				list.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true) })
+			}
+			list.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, c) })
+			if a.focusGroupTarget == g {
+				list.Focus()
+			}
 		}
 		// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -289,11 +279,9 @@ func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
 	}()
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (a *App) hexRow(list *ui.ListState, s *hexControl, offset int64, data []byte, digits int, charWidth, offsetWidth float32) {
+func (a *App) hexRow(s *hexControl, offset int64, data []byte, digits int, charWidth, offsetWidth float32) {
 	ui.Row().Style(style.Padding(3, 16), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("%0*X", digits, offset).Style(style.Width(offsetWidth), style.Font("monospace"), style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true))
+		ui.Textf("%0*X", digits, offset).Style(style.Width(offsetWidth), style.Font("monospace"), style.FontSize(12), style.TextColor(mutedColor), style.SingleLine(true))
 		for i := 0; i < hexview.RowBytes; i++ {
 			if i == 8 {
 				ui.Box().Style(style.Width(charWidth), style.NoShrink(true))
@@ -302,39 +290,37 @@ func (a *App) hexRow(list *ui.ListState, s *hexControl, offset int64, data []byt
 				ui.Box().Style(style.Width(charWidth*3), style.NoShrink(true))
 				continue
 			}
-			hexCell(list, s, offset+int64(i), fmt.Sprintf("%02X", data[i]), data[i], charWidth*3)
+			hexCell(s, offset+int64(i), fmt.Sprintf("%02X", data[i]), data[i], charWidth*3)
 		}
 		for i, b := range data {
 			ch := byte('.')
 			if b >= 32 && b <= 126 {
 				ch = b
 			}
-			hexCell(list, s, offset+int64(i), string(ch), b, charWidth)
+			hexCell(s, offset+int64(i), string(ch), b, charWidth)
 		}
 	})
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func hexCell(list *ui.ListState, s *hexControl, pos int64, text string, value byte, width float32) {
+func hexCell(s *hexControl, pos int64, text string, value byte, width float32) {
 	cell := ui.ButtonBase().Key(fmt.Sprintf("%d:%s", pos, text)).Label(fmt.Sprintf(locales.MsgByteXS(), pos, text)).Style(style.Width(width), style.NoShrink(true), style.Padding(0)).FocusRing(false)
 	if s.selected {
 		lo, hi := s.bounds()
 		if pos >= lo && pos < hi {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			cell.Background(style.Palette.Accent.Alpha(0.25))
+			cell.Style(style.Background(style.Palette.Accent.Alpha(0.25)))
 		}
 	}
 	cell.Children(func() {
 		t := ui.Text(text).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true))
 		if value == 0 {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			t.TextColor(style.Palette.TextMuted)
+			t.Style(style.TextColor(style.Palette.TextMuted))
 		}
 	})
 	cell.OnClick(func() {
-		// TODO(mygo 1.0): ClickModifiers is gone: in the element's .OnClick, ui.Current().Modifiers() returns the keys its click was made with
-		s.selectByte(pos, cell.ClickModifiers()&ui.Shift != 0)
-		list.Handle.Focus()
+		s.selectByte(pos, ui.Current().Modifiers()&ui.Shift != 0)
+		if s.list != nil {
+			s.list.Focus()
+		}
 	})
 }
 

@@ -27,12 +27,9 @@ const (
 // termViewBar is the panel's views, across its top, and its actions.
 func (a *App) termViewBar() {
 	tp := &a.term
-	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Background(colors().TabBar), s.Align(s.Center))
+	bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Background(func() s.Color { return colors().TabBar }), s.Align(s.Center))
 	if tp.view != panelTerminal {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		bar.BorderWidth(0, 0, 1, 0).BorderColor(colors().Hairline)
+		bar.Style(s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor))
 	}
 	bar.Children(func() {
 		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Key("panel-tabs").Scrollbars(false).Children(func() {
@@ -45,15 +42,14 @@ func (a *App) termViewBar() {
 			})
 		})
 		ui.Row().Style(s.Height(s.Fill), s.NoShrink(true), s.Padding(0, 4), s.Gap(1), s.Align(s.Center)).Children(func() {
-			icon := func(icon *ui.SVG, label string) bool {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				return termIconButton(icon, label, 26, 14).Clicked()
+			icon := func(icon *ui.SVG, label string, fn func()) {
+				termIconButton(icon, label, 26, 14).OnClick(fn)
 			}
 			maxIcon, maxLabel := icons.Maximize, locales.MsgMaximizeThePanel()
 			if tp.maximized {
 				maxIcon, maxLabel = icons.Restore, locales.MsgRestoreThePanel()
 			}
-			if icon(maxIcon, maxLabel) {
+			icon(maxIcon, maxLabel, func() {
 				tp.maximized = !tp.maximized
 				if tp.view == panelTerminal && tp.active != nil {
 					tp.focusReq = tp.active.active
@@ -61,10 +57,10 @@ func (a *App) termViewBar() {
 						tp.focusReq = tp.active.zoom
 					}
 				}
-			}
-			if icon(icons.Close, locales.MsgHideThePanel()) {
+			})
+			icon(icons.Close, locales.MsgHideThePanel(), func() {
 				tp.open, tp.maximized = false, false
-			}
+			})
 		})
 	})
 }
@@ -74,14 +70,10 @@ func (a *App) termViewTab(view panelView, key, label string, icon *ui.SVG) {
 	tp := &a.term
 	active := tp.view == view
 	tab := ui.Row().Key("panel-"+key).Style(s.Height(24), s.Padding(0, 9), s.Gap(6), s.Radius(5), s.NoShrink(true), s.Align(s.Center)).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case active:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		tab.Background(colors().TabActive)
-	case tab.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		tab.Background(colors().TabHover)
+	if active {
+		tab.Style(s.Background(func() s.Color { return colors().TabActive }))
+	} else {
+		tab.Style(hoverBackground(func() s.Color { return colors().TabHover }))
 	}
 	tab.OnClick(func() {
 		tp.view = view
@@ -152,7 +144,15 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 		p.term.SetScrollMultiplier(scroll)
 		p.scrollMultiplier = scroll
 	}
-	v := terminal.View(p.term).Fill().Label(locales.MsgTerminal()+p.title).FocusBind(&tp.focus, p)
+	if tp.focusSig == nil {
+		tp.focusSig = ui.NewSignal(tp.focus)
+	} else if tp.focusSig.Peek() != tp.focus {
+		tp.focusSig.Set(tp.focus)
+	}
+	ui.Effect(func() {
+		tp.focus = tp.focusSig.Get()
+	})
+	v := terminal.View(p.term).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(tp.focusSig, p)
 	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
 		tp.focus, tp.focusReq = p, nil
 		v.Focus()
@@ -185,11 +185,7 @@ func (a *App) termNodeView(tab *termTab, n *termNode) {
 	} else {
 		box = ui.Row()
 	}
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-	box.Grow(1).FillWidth().FillHeight().AlignItems(s.Stretch)
+	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	bounds := box.Bounds()
 	box.Children(func() {
 		share := min(max(n.ratio, 10), 90) / 100
@@ -211,30 +207,42 @@ const termDividerHit = 8
 func (a *App) termDivider(n *termNode, bounds ui.Rect) {
 	d := ui.Box().Style(s.NoShrink(true)).Role(ui.RoleSplitter).Label(locales.MsgResizePanes())
 	if n.vertical {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		d.Height(termDividerHit).FillWidth().Cursor(s.CursorResizeRow)
+		d.Style(s.Height(termDividerHit), s.Width(s.Fill), s.Cursor(s.CursorResizeRow))
 	} else {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		d.Width(termDividerHit).FillHeight().Cursor(s.CursorResizeColumn)
+		d.Style(s.Width(termDividerHit), s.Height(s.Fill), s.Cursor(s.CursorResizeColumn))
 	}
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-	if dx, dy, ok := d.Dragged(); ok {
-		total, move := bounds.W-termDividerHit, dx
-		if n.vertical {
-			total, move = bounds.H-termDividerHit, dy
+	var dragging bool
+	var last ui.Point
+	d.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				if ev.Clicks >= 2 {
+					n.ratio = 50
+					dragging = false
+					return
+				}
+				dragging = true
+				last = ev.Window
+			}
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			dx := ev.Window.X - last.X
+			dy := ev.Window.Y - last.Y
+			last = ev.Window
+			total, move := bounds.W-termDividerHit, dx
+			if n.vertical {
+				total, move = bounds.H-termDividerHit, dy
+			}
+			if total > 0 {
+				n.ratio = min(max(n.ratio+move/total*100, 10), 90)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
 		}
-		if total > 0 {
-			n.ratio = min(max(n.ratio+move/total*100, 10), 90)
-		}
-	}
-	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-	if d.DoubleClicked() {
-		n.ratio = 50
-	}
+	})
 }
 
 // termPaneCard draws a pane: its header over its terminal, as a card
@@ -243,30 +251,28 @@ func (a *App) termPaneCard(tab *termTab, p *termPane) {
 	tp := &a.term
 	pal := colors()
 	focused := tab.active == p && p != nil
-	// TODO(mygo 1.0): .Background(pal.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	card := ui.Column().Key(p.id).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(9), s.Overflow(s.Clip), s.Background(pal.Sidebar), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	if focused {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		card.Border(1, s.Palette.Accent.Alpha(0.55))
+		card.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.55)))
 	}
+	hovered := ui.NewSignal(false)
+	card.OnHover(func(in bool) { hovered.Set(in) })
 	card.Children(func() {
 		h := ui.Row().Style(s.Width(s.Fill), s.Height(termHeaderH), s.NoShrink(true), s.Padding(0, 5, 0, 8), s.Gap(7), s.Align(s.Center))
 		if focused {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			h.Background(s.Palette.Accent.Alpha(0.08))
+			h.Style(s.Background(s.Palette.Accent.Alpha(0.08)))
 		}
 		h.OnClick(func() {
 			tab.active = p
 			tp.focus, tp.focusReq = p, p
 		})
-		// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-		if h.DoubleClicked() {
-			a.toggleTermZoom()
-		}
+		h.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
+				a.toggleTermZoom()
+			}
+		})
 		h.Children(func() {
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			a.termPaneHeader(tab, p, focused, card.Hovered())
+			a.termPaneHeader(tab, p, focused, hovered)
 		})
 		body := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 		body.Children(func() { a.termTerminalView(tab, p) })
@@ -276,25 +282,20 @@ func (a *App) termPaneCard(tab *termTab, p *termPane) {
 
 // termPaneHeader draws a pane's program, title and directory, its
 // activity, and its buttons.
-func (a *App) termPaneHeader(tab *termTab, p *termPane, focused, hovered bool) {
+func (a *App) termPaneHeader(tab *termTab, p *termPane, focused bool, hovered *ui.Signal[bool]) {
 	pal := colors()
 	a.sampleTermPane(p)
 	prog := termProgramFor(p.title, a.shellTitle())
 	name, detail := a.termPaneLabel(p, prog)
 	symbolIcon(prog.Glyph.icon(), 14, pal.Muted)
 	ui.Text(name).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(s.Percent(70)))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if detail != "" {
-		// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(detail).Style(s.FontSize(11), s.TextColor(pal.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch a.termPaneStatus(p, prog) {
 	case termBusy:
-		// TODO(mygo 1.0): .Background(termBusyColor()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termBusyColor()))
 	case termAttention:
-		// TODO(mygo 1.0): .Background(termAttentionColor()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termAttentionColor()))
 	}
 	if tab.zoom == p {
@@ -303,40 +304,37 @@ func (a *App) termPaneHeader(tab *termTab, p *termPane, focused, hovered bool) {
 		}
 	}
 	ui.Box().Style(s.Grow(1))
-	if !focused && !hovered {
-		return
-	}
-	ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		button := func(icon *ui.SVG, label string) bool {
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			return termIconButton(icon, label, 24, 15).Clicked()
-		}
-		if button(icons.SplitH, locales.MsgSplitTerminal()) {
-			tab.active, a.term.focus = p, p
-			a.splitTerminal(false)
-		}
-		if button(icons.SplitV, commandLabel("terminal.splitDown")) {
-			tab.active, a.term.focus = p, p
-			a.splitTerminal(true)
-		}
-		zoomIcon, zoomLabel := icons.Expand, commandLabel("terminal.zoom")
-		zoomed := tab.zoom == p
-		if zoomed {
-			zoomIcon, zoomLabel = icons.Grid, commandLabel("terminal.unzoom")
-		}
-		zoomButton := termIconButton(zoomIcon, zoomLabel, 24, 15)
-		if zoomed {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			zoomButton.Background(s.Palette.Accent.Alpha(0.16))
-		}
-		// TODO(mygo 1.0): this handler changes tab.active, a.term.focus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		zoomButton.OnClick(func() {
-			tab.active, a.term.focus = p, p
-			a.toggleTermZoom()
+	showButtons := func() bool { return focused || hovered.Get() }
+	ui.Show(showButtons, func() {
+		ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			button := func(icon *ui.SVG, label string, fn func()) {
+				termIconButton(icon, label, 24, 15).OnClick(fn)
+			}
+			button(icons.SplitH, locales.MsgSplitTerminal(), func() {
+				tab.active, a.term.focus = p, p
+				a.splitTerminal(false)
+			})
+			button(icons.SplitV, commandLabel("terminal.splitDown"), func() {
+				tab.active, a.term.focus = p, p
+				a.splitTerminal(true)
+			})
+			zoomIcon, zoomLabel := icons.Expand, commandLabel("terminal.zoom")
+			zoomed := tab.zoom == p
+			if zoomed {
+				zoomIcon, zoomLabel = icons.Grid, commandLabel("terminal.unzoom")
+			}
+			zoomButton := termIconButton(zoomIcon, zoomLabel, 24, 15)
+			if zoomed {
+				zoomButton.Style(s.Background(s.Palette.Accent.Alpha(0.16)))
+			}
+			zoomButton.OnClick(func() {
+				tab.active, a.term.focus = p, p
+				a.toggleTermZoom()
+			})
+			button(icons.Close, commandLabel("terminal.closePane"), func() {
+				a.closePane(p)
+			})
 		})
-		if button(icons.Close, commandLabel("terminal.closePane")) {
-			a.closePane(p)
-		}
 	})
 }
 
@@ -346,13 +344,7 @@ func (a *App) termPaneHeader(tab *termTab, p *termPane, focused, hovered bool) {
 func (a *App) termHiddenPanesChip(tab *termTab, p *termPane, hidden int) {
 	accent := s.Palette.Accent
 	label := locales.CommandUnzoomTerminalPane() + " (" + locales.MsgTerminalPanesHidden(fmt.Sprint(hidden)) + ")"
-	// TODO(mygo 1.0): .Background(accent.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	chip := ui.Row().Style(s.Height(18), s.Padding(0, 7), s.Gap(4), s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Background(accent.Alpha(0.14))).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if chip.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		chip.Background(accent.Alpha(0.22))
-	}
+	chip := ui.Row().Style(s.Height(18), s.Padding(0, 7), s.Gap(4), s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Background(accent.Alpha(0.14)), s.Hover(s.Background(accent.Alpha(0.22)))).Label(label)
 	chip.OnClick(func() {
 		tab.zoom = nil
 		tab.active, a.term.focus, a.term.focusReq = p, p, p
@@ -365,13 +357,7 @@ func (a *App) termHiddenPanesChip(tab *termTab, p *termPane, hidden int) {
 
 // termIconButton is a borderless button of an icon with a face on hover.
 func termIconButton(icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	b := ui.ButtonBase().Label(label).Style(s.Width(size), s.Height(size), s.Radius(5), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if b.Hovered() || b.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
-	}
+	b := ui.ButtonBase().Label(label).Style(s.Width(size), s.Height(size), s.Radius(5), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), pressBackground(pillColor)).KeepFocus()
 	b.Children(func() { symbolIcon(icon, iconSize, colors().Muted) })
 	return b
 }
@@ -414,8 +400,7 @@ func (a *App) termPaneStatus(p *termPane, prog termProgram) termPaneStatus {
 		return termIdle
 	}
 	if since := c.Now().Sub(p.lastSeen); since < 1500*time.Millisecond {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(1500*time.Millisecond - since)
+		c.After(1500*time.Millisecond-since, func() {})
 		return termBusy
 	}
 	return termIdle
@@ -522,67 +507,56 @@ func (a *App) focusTermPane(dir termFocusDir) {
 // window does, and reports whether one matched. The app's own keys with
 // them are held back in shortcuts.
 func (a *App) terminalShortcuts() bool {
-	c := ui.Current()
 	tp := &a.term
-	if !tp.open || tp.view != panelTerminal {
-		return false
+	on := func(mods ui.Modifiers, key ui.Key, fn func()) {
+		ui.Shortcut(mods, key, func() {
+			if !tp.open || tp.view != panelTerminal {
+				return
+			}
+			fn()
+		})
 	}
-	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case c.Shortcut(ui.Cmd, ui.KeyT):
-		a.newTerminalTab()
-	case c.Shortcut(ui.Cmd, ui.KeyD):
-		a.splitTerminal(false)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
-		a.splitTerminal(true)
-	case c.Shortcut(ui.Cmd, ui.KeyW):
+	on(ui.Cmd, ui.KeyT, func() { a.newTerminalTab() })
+	on(ui.Cmd, ui.KeyD, func() { a.splitTerminal(false) })
+	on(ui.Cmd|ui.Shift, ui.KeyD, func() { a.splitTerminal(true) })
+	on(ui.Cmd, ui.KeyW, func() {
 		if tab := tp.active; tab != nil {
 			a.closePane(tab.active)
 		}
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter):
-		a.toggleTermZoom()
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyW):
+	})
+	on(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.toggleTermZoom() })
+	on(ui.Cmd|ui.Shift, ui.KeyW, func() {
 		if tab := tp.active; tab != nil {
 			a.closeTermTab(tab)
 		}
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyR):
+	})
+	on(ui.Cmd|ui.Shift, ui.KeyR, func() {
 		if tab := tp.active; tab != nil {
 			a.startTermRename(tab)
 		}
-	case c.Shortcut(ui.Cmd|ui.Ctrl, ui.KeyEqual):
-		a.equalizeTermPanes()
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft):
-		a.focusTermPane(termFocusLeft)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight):
-		a.focusTermPane(termFocusRight)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyUp):
-		a.focusTermPane(termFocusUp)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyDown):
-		a.focusTermPane(termFocusDown)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft):
-		a.cycleTermTab(-1)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight):
-		a.cycleTermTab(1)
-	case c.Shortcut(ui.Cmd, ui.KeyK):
+	})
+	on(ui.Cmd|ui.Ctrl, ui.KeyEqual, func() { a.equalizeTermPanes() })
+	on(ui.Cmd|ui.Alt, ui.KeyLeft, func() { a.focusTermPane(termFocusLeft) })
+	on(ui.Cmd|ui.Alt, ui.KeyRight, func() { a.focusTermPane(termFocusRight) })
+	on(ui.Cmd|ui.Alt, ui.KeyUp, func() { a.focusTermPane(termFocusUp) })
+	on(ui.Cmd|ui.Alt, ui.KeyDown, func() { a.focusTermPane(termFocusDown) })
+	on(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.cycleTermTab(-1) })
+	on(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.cycleTermTab(1) })
+	on(ui.Cmd, ui.KeyK, func() {
 		if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
 			tab.active.term.ClearScreen()
 		}
+	})
 	// Escape is never the app's while a terminal has the keyboard: it is a
 	// key of the program's own (vim's mode, a pager's quit), and asking for
 	// it here takes it from the program even when this does nothing.
-	default:
-		for i := 0; i < 9; i++ {
-			// TODO(mygo 1.0):  (left as it is: the if has an init, an else, or leaves the function)
-			// TODO(mygo 1.0): c.Shortcut(mods, key) is gone: use ui.Shortcut(mods, key, func() { … })
-			if c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
-				a.activateTermTabNumber(i + 1)
-				return true
-			}
-		}
-		return false
+	for i := 0; i < 9; i++ {
+		idx := i + 1
+		on(ui.Cmd, ui.Key1+ui.Key(i), func() {
+			a.activateTermTabNumber(idx)
+		})
 	}
-	return true
+	return false
 }
 
 func rectCenter(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }

@@ -424,15 +424,14 @@ func (a *App) signatureStrip(bounds ui.Rect, st *editor.State, g *group, d *doc,
 	if doc != "" {
 		height += docH
 	}
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	labelWidth, _ := c.MeasureText(0, spans...)
+	labelWidth := ui.ShapeRichText(spans, style.Attr{}, 0).Width
 	contentWidth := labelWidth
 	if len(help.Signatures) > 1 {
-		counterWidth, _ := c.MeasureText(0, ui.Span{Text: fmt.Sprintf("%d/%d", s.active+1, len(help.Signatures)), Style: style.FontSize(11)})
+		counterWidth := ui.ShapeText(fmt.Sprintf("%d/%d", s.active+1, len(help.Signatures)), style.FontSize(11), 0).Width
 		contentWidth += counterWidth + 8
 	}
 	if doc != "" {
-		docWidth, _ := c.MeasureText(0, ui.Span{Text: doc, Style: style.FontSize(11)})
+		docWidth := ui.ShapeText(doc, style.FontSize(11), 0).Width
 		contentWidth = max(contentWidth, docWidth)
 	}
 	caretX := max(bounds.X+gutter, min(bounds.X+bounds.W-4, g.caretAnchor.X))

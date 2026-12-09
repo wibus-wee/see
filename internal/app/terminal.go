@@ -42,16 +42,19 @@ type termPanel struct {
 	tabs      []*termTab
 	active    *termTab
 	pct       float32 // the editors' share of the height, as a percentage
+	pctSig    *ui.Signal[float32]
 	nextID    int
 	loading   bool  // the emulator's library is loading
 	loadErr   error // it could not
 	focus     *termPane
-	focusReq  *termPane // a terminal to focus once its view is built
-	focused   bool      // a terminal had the keyboard in the last frame
-	panelOf   ui.Handle // the panel's place in the tree, for its focus read live
-	wasMax    bool      // the layout the last frame drew
+	focusSig  *ui.Signal[*termPane]
+	focusReq  *termPane  // a terminal to focus once its view is built
+	focused   bool       // a terminal had the keyboard in the last frame
+	panelOf   ui.Element // the panel's place in the tree, for its focus read live
+	wasMax    bool       // the layout the last frame drew
 	renaming  *termTab
 	rename    string
+	renameSig *ui.Signal[string]
 	renameOff bool // whether the field had the keyboard
 }
 
@@ -914,12 +917,20 @@ func (a *App) editorsAndPanel(editors func()) {
 	case tp.maximized:
 		a.terminalPanel()
 	default:
-		// TODO(mygo 1.0): ui.SplitVerticalPercent takes a signal in 1.0, not a pointer: keep tp.pct in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if ui.SplitVerticalPercent(&tp.pct, editors, func() { a.terminalPanel() }).Style(style.Grow(1), style.Width(style.Fill)).Changed() {
-			a.cfg.PanelPct = float64(tp.pct)
-			a.saveConfigSoon()
+		if tp.pctSig == nil {
+			tp.pctSig = ui.NewSignal(tp.pct)
+		} else if tp.pctSig.Peek() != tp.pct {
+			tp.pctSig.Set(tp.pct)
 		}
+		ui.SplitVerticalPercent(tp.pctSig, editors, func() { a.terminalPanel() }).Style(style.Grow(1), style.Width(style.Fill))
+		ui.Effect(func() {
+			pct := tp.pctSig.Get()
+			if pct != tp.pct {
+				tp.pct = pct
+				a.cfg.PanelPct = float64(pct)
+				a.saveConfigSoon()
+			}
+		})
 	}
 }
 
