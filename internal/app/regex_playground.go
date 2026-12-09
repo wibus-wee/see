@@ -133,6 +133,10 @@ func (a *App) openRegexPlaygroundFor(g *group, d *doc, st *editor.State) {
 			Theme:        a.edTheme,
 		},
 	}
+	playground.patternSig = ui.NewSignal(playground.pattern)
+	playground.ignoreCaseSig = ui.NewSignal(playground.flags.IgnoreCase)
+	playground.multilineSig = ui.NewSignal(playground.flags.Multiline)
+	playground.dotAllSig = ui.NewSignal(playground.flags.DotAll)
 	a.observeFocusedGroup(g)
 	a.regexPlayground = playground
 	a.focusEditor = playground.sample

@@ -410,11 +410,6 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 }
 
 func (a *App) regexPatternInput(p *regexPlayground, full bool) {
-	if p.patternSig == nil {
-		p.patternSig = ui.NewSignal(p.pattern)
-	} else if p.patternSig.Peek() != p.pattern {
-		p.patternSig.Set(p.pattern)
-	}
 	onChange := func() {
 		p.pattern = p.patternSig.Peek()
 		p.patternVersion++
@@ -431,21 +426,6 @@ func (a *App) regexPatternInput(p *regexPlayground, full bool) {
 }
 
 func (a *App) regexPlaygroundFlags(p *regexPlayground) {
-	if p.ignoreCaseSig == nil {
-		p.ignoreCaseSig = ui.NewSignal(p.flags.IgnoreCase)
-	} else if p.ignoreCaseSig.Peek() != p.flags.IgnoreCase {
-		p.ignoreCaseSig.Set(p.flags.IgnoreCase)
-	}
-	if p.multilineSig == nil {
-		p.multilineSig = ui.NewSignal(p.flags.Multiline)
-	} else if p.multilineSig.Peek() != p.flags.Multiline {
-		p.multilineSig.Set(p.flags.Multiline)
-	}
-	if p.dotAllSig == nil {
-		p.dotAllSig = ui.NewSignal(p.flags.DotAll)
-	} else if p.dotAllSig.Peek() != p.flags.DotAll {
-		p.dotAllSig.Set(p.flags.DotAll)
-	}
 	ui.Effect(func() {
 		p.flags.IgnoreCase = p.ignoreCaseSig.Get()
 		p.flags.Multiline = p.multilineSig.Get()

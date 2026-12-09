@@ -378,6 +378,7 @@ func TestRegexToolWindowClampsToSmallEditor(t *testing.T) {
 func TestRegexToolCompactCaptureRowsAreReachableByScrolling(t *testing.T) {
 	h, _, p := openRegexToolHarness(t)
 	p.pattern = `(?P<one>a)(?P<two>b)(?P<three>c)(?P<four>d)(?P<five>e)(?P<six>f)(?P<seven>g)(?P<eight>h)`
+	p.patternSig.Set(p.pattern)
 	p.patternVersion++
 	p.sample.Buffer.Set(strings.Repeat("abcdefgh ", 8))
 	h.a.regexToolWindow.rect = ui.Rect{X: 36, Y: 36, W: 500, H: 320}
