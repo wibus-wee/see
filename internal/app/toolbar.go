@@ -14,7 +14,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
-	"see/internal/theme"
 )
 
 // toolbarHeight leaves room for the glass controls and window buttons.
@@ -95,7 +94,7 @@ func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 		sidebarShown := func() bool { return folder() && !a.sidebarOff.Get() }
 		ui.Row().Style(style.Width(header), style.NoShrink(true), style.Height(style.Fill), style.Align(style.Center), style.Dynamic(func() style.Attr {
 			pad := style.Padding(0, 0, 0, max(bar.Get().Left, 8)+12)
-			palette := theme.For(c.Theme().Dark)
+			palette := colors()
 			if sidebarShown() {
 				return style.Of(pad, style.Background(sidebarBackground(palette.Sidebar, vibrant.Get())), style.BorderWidth(0, 1, 0, 0), style.BorderColor(palette.Separator))
 			}
@@ -107,7 +106,7 @@ func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 				})
 			})
 		})
-		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Gap(toolbarGap), style.Align(style.Center), style.Background(toolbarColor), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0), style.Dynamic(func() style.Attr {
+		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Gap(toolbarGap), style.Align(style.Center), style.Background(colors().Toolbar), style.BorderColor(colors().Hairline), style.BorderWidth(0, 0, 1, 0), style.Dynamic(func() style.Attr {
 			return style.Padding(0, bar.Get().Right+toolbarRightPad, 0, toolbarLeftPad)
 		})).Children(func() {
 			ui.DynamicOn(layout, func(l toolbarLayout) { a.toolbarItems(l, quickLeft) })

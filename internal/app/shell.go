@@ -5,8 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The palette's colors as bindings: an attribute given one follows the
-// appearance as it changes.
 func textColor() s.Color      { return colors().Text }
 func mutedColor() s.Color     { return colors().Muted }
 func dimColor() s.Color       { return colors().Dim }

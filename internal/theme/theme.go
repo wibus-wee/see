@@ -95,9 +95,39 @@ var (
 	}
 )
 
-// Of returns the palette of the appearance the window of c shows. The
-// accent is the theme's: c.Theme().Accent.
-func Of() *Palette { c := ui.Current(); return For(c.Theme().Dark) }
+// Adaptive is the palette for retained views. Its colors resolve against
+// the window's theme at paint time, even when another window is handling input.
+var Adaptive = Palette{
+	Editor:       s.LightDark(Light.Editor, Dark.Editor),
+	Sidebar:      s.LightDark(Light.Sidebar, Dark.Sidebar),
+	Toolbar:      s.LightDark(Light.Toolbar, Dark.Toolbar),
+	TabBar:       s.LightDark(Light.TabBar, Dark.TabBar),
+	TabActive:    s.LightDark(Light.TabActive, Dark.TabActive),
+	TabHover:     s.LightDark(Light.TabHover, Dark.TabHover),
+	Separator:    s.LightDark(Light.Separator, Dark.Separator),
+	Hairline:     s.LightDark(Light.Hairline, Dark.Hairline),
+	Text:         s.LightDark(Light.Text, Dark.Text),
+	Muted:        s.LightDark(Light.Muted, Dark.Muted),
+	Dim:          s.LightDark(Light.Dim, Dark.Dim),
+	Err:          s.LightDark(Light.Err, Dark.Err),
+	WarnBg:       s.LightDark(Light.WarnBg, Dark.WarnBg),
+	InfoBg:       s.LightDark(Light.InfoBg, Dark.InfoBg),
+	Pill:         s.LightDark(Light.Pill, Dark.Pill),
+	Folder:       s.LightDark(Light.Folder, Dark.Folder),
+	Link:         s.LightDark(Light.Link, Dark.Link),
+	Match:        s.LightDark(Light.Match, Dark.Match),
+	Popover:      s.LightDark(Light.Popover, Dark.Popover),
+	PopoverEdge:  s.LightDark(Light.PopoverEdge, Dark.PopoverEdge),
+	DropZone:     s.LightDark(Light.DropZone, Dark.DropZone),
+	WelcomeLeft:  s.LightDark(Light.WelcomeLeft, Dark.WelcomeLeft),
+	WelcomeRight: s.LightDark(Light.WelcomeRight, Dark.WelcomeRight),
+	WelcomeTile:  s.LightDark(Light.WelcomeTile, Dark.WelcomeTile),
+	WelcomeHover: s.LightDark(Light.WelcomeHover, Dark.WelcomeHover),
+	Settings:     s.LightDark(Light.Settings, Dark.Settings),
+	SettingsCard: s.LightDark(Light.SettingsCard, Dark.SettingsCard),
+	Card:         s.LightDark(Light.Card, Dark.Card),
+	SelectedRow:  s.LightDark(Light.SelectedRow, Dark.SelectedRow),
+}
 
 // For returns the palette of an appearance.
 func For(dark bool) *Palette {

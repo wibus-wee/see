@@ -27,7 +27,6 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/languages"
-	"see/internal/theme"
 	"see/locales"
 )
 
@@ -640,7 +639,7 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 				}).Children(func() {
 					ui.Text(title).Style(style.TextColor(mutedColor))
 				})
-				symbolIcon(icons.Forward, 12, theme.Of().Muted)
+				symbolIcon(icons.Forward, 12, colors().Muted)
 				title = locales.MsgWhatIsSearched()
 			}
 			ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.Ellipsis("…"))
@@ -1404,7 +1403,7 @@ func settingHint(label, detail string) {
 		info := ui.ButtonBase().Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center)).Label(label + ": " + detail).Tooltip(detail)
 		open := ui.NewSignal(false)
 		info.OnClick(func() { open.Set(!open.Get()) }).Children(func() {
-			symbolIcon(icons.Info, 14, theme.Of().Muted)
+			symbolIcon(icons.Info, 14, colors().Muted)
 		})
 		ui.Popover(info, open, func(panel ui.Element) {
 			panel.Children(func() { ui.Text(detail).Style(style.MaxWidth(240), style.Padding(8, 10)) })
@@ -1630,10 +1629,10 @@ type toolRow struct {
 }
 
 func (a *App) toolRow(r toolRow) {
-	status, color := locales.Available(), theme.Of().Muted
+	status, color := locales.Available(), colors().Muted
 	switch {
 	case r.state == langserver.Failed:
-		status, color = locales.Unavailable(), theme.Of().Err
+		status, color = locales.Unavailable(), colors().Err
 	case r.state == langserver.Starting:
 		status = locales.Starting()
 	case r.state == langserver.Ready:
@@ -1642,7 +1641,7 @@ func (a *App) toolRow(r toolRow) {
 		// The software may well be installed; it is where it is that
 		// cannot run. Saying NotInstalled would send the user to
 		// install what they have.
-		status, color = locales.Denied(), theme.Of().Err
+		status, color = locales.Denied(), colors().Err
 	case r.findErr != nil:
 		status = locales.NotInstalled()
 	}
@@ -1661,11 +1660,11 @@ func (a *App) toolRow(r toolRow) {
 			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(3)).Children(func() {
 				ui.Text(r.language).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-					dot := theme.Of().Muted
+					dot := colors().Muted
 					if r.state == langserver.Ready {
 						dot = style.Palette.Accent
 					} else if r.state == langserver.Failed {
-						dot = theme.Of().Err
+						dot = colors().Err
 					}
 					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
 					ui.Text(status).Style(style.FontSize(12), style.TextColor(color), style.SingleLine(true), style.NoShrink(true))
@@ -1752,7 +1751,7 @@ func (a *App) searchPane() {
 	})).OnClick(func() { a.settingsGo("search/scope") }).Children(func() {
 		iconTile(icons.Search, style.RGB(0xdd, 0x32, 0xb5), 20)
 		ui.Text(locales.MsgWhatIsSearched()).Style(style.Grow(1))
-		symbolIcon(icons.Forward, 12, theme.Of().Muted)
+		symbolIcon(icons.Forward, 12, colors().Muted)
 	})
 }
 
@@ -1791,7 +1790,7 @@ func (a *App) searchScopePane() {
 	heading(locales.MsgIgnoredFolders())
 	var rows []func()
 	for _, name := range workspace.IgnoredNames() {
-		rows = append(rows, func() { symbolIcon(icons.Folder, 16, theme.Of().Folder); ui.Text(name) })
+		rows = append(rows, func() { symbolIcon(icons.Folder, 16, colors().Folder); ui.Text(name) })
 	}
 	card(rows...)
 }
@@ -2379,7 +2378,7 @@ func (a *App) externalTerminalPicker(selected, path *ui.Signal[string]) {
 		if icon := a.settings.terminalIcons[name]; icon != nil {
 			ui.Image(icon).Style(style.Width(18), style.Height(18), style.NoShrink(true))
 		} else {
-			symbolIcon(icons.Terminal, 18, theme.Of().Muted).Style(style.NoShrink(true))
+			symbolIcon(icons.Terminal, 18, colors().Muted).Style(style.NoShrink(true))
 		}
 		ui.Text(func() string {
 			if name == "Custom App" && path.Get() != "" {
@@ -2390,7 +2389,7 @@ func (a *App) externalTerminalPicker(selected, path *ui.Signal[string]) {
 	}
 	sel.Trigger.Label(locales.MsgExternalTerminalApp()).Style(style.Gap(8), style.Padding(6, 10), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Align(style.Center)).Children(func() {
 		ui.Dynamic(func() { label(selected.Get()) })
-		symbolIcon(icons.Chevron, 10, theme.Of().Muted)
+		symbolIcon(icons.Chevron, 10, colors().Muted)
 	})
 	sel.Trigger.OnChange(func() {
 		a.cfg.ExternalTerminal = selected.Get()

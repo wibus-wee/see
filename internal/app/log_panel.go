@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
-	"see/internal/theme"
 )
 
 // serverLog is a logger for a language server: it keeps the line in the
@@ -55,17 +54,16 @@ func (a *App) logView() {
 		entries := a.logs.Snapshot()
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(entries) == 0 {
-			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.MsgNoOutputYet()).Style(s.TextColor(theme.Of().Muted), s.Padding(12))
+			ui.Text(locales.MsgNoOutputYet()).Style(s.TextColor(colors().Muted), s.Padding(12))
 			return
 		}
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(2, 12, 12, 12), s.Gap(3)).Children(func() {
 				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, e := range entries {
-					color := theme.Of().Muted
+					color := colors().Muted
 					if e.Level >= slog.LevelError {
-						color = theme.Of().Err
+						color = colors().Err
 					}
 					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(e.At.Format("15:04:05")+"  "+strings.ToUpper(e.Level.String())+"  "+e.Source+"  "+e.Message).Key(i).Style(s.FontSize(12), s.TextColor(color))

@@ -211,7 +211,7 @@ func (a *App) groupView(g *group) {
 				pos := st.CursorPos()
 				line := st.Buffer.Line(pos.Line)
 				column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
-				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(separatorColor), style.Background(func() style.Color { return colors().Editor }), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 					a.blameStatus(a.docs[g.active], st)
 					if d := a.docs[g.active]; d != nil {
 						ui.Show(func() bool {

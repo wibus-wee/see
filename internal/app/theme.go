@@ -8,9 +8,7 @@ import (
 	"see/internal/theme"
 )
 
-// colors returns the palette of the appearance the window of c shows. The
-// accent is the theme's: c.Theme().Accent.
-func colors() *theme.Palette { return theme.Of() }
+func colors() *theme.Palette { return &theme.Adaptive }
 
 // popoverGlass is the material of the app's floating popovers: large
 // enough for the glass's Clarity, their content reads through them.
