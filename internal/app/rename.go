@@ -62,6 +62,7 @@ func (a *App) renameField(q *renamePrompt) {
 
 func (a *App) endRename() {
 	a.renameEntry = nil
+	a.filter.focusTree = true
 	a.filter.refreshView()
 }
 

@@ -332,6 +332,7 @@ func TestProjectTreeRowsStayInsideSidebarInset(t *testing.T) {
 	h.a.sidebarW.Set(260)
 	h.a.git.root = root
 	h.a.git.decor = map[string]byte{filepath.Join(root, changed): 'U'}
+	h.a.filter.refreshView()
 	h.tt.Frame()
 
 	visibleEnd := h.a.sidebarW.Get() - sidebarInset

@@ -458,6 +458,10 @@ func (a *App) fileTree(roots []string) {
 		Expanded(a.treeOpen).Prefix(outlinePrefix(treeRowStep)).Select(f.selected).
 		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.Files())
 	f.list = tree
+	if f.focusTree {
+		f.focusTree = false
+		tree.Focus()
+	}
 	tree.Element.OnShortcut(ui.Cmd, ui.KeyC, func() {
 		if p := f.selected.Peek(); p != "" && !isPlaceholder(p) {
 			a.copyFile(p)
@@ -612,7 +616,7 @@ func (a *App) treeItem(p string) {
 			}
 			if status != 0 || hidden != 0 {
 				ui.Box().Style(style.Grow(1))
-				ui.Row().Style(style.PaddingEnd(6), style.NoShrink(true)).Children(func() {
+				ui.Row().Style(style.NoShrink(true)).Children(func() {
 					switch {
 					case e.Dir:
 						ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(a.gitStatusColor(status)))

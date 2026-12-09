@@ -419,6 +419,7 @@ func (a *App) refreshSelectedGit() {
 				a.git.web, a.git.remotes = s.Web, s.Remotes
 			}
 			a.git.decor = git.Decorations(s.Root, s.Changes)
+			a.filter.refreshView()
 			for _, d := range a.docs {
 				if d.buf != nil {
 					a.loadGitBase(d)

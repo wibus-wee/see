@@ -283,6 +283,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.repository = git.RepositoryRefs{}
 	a.git.changes, a.git.stashes, a.git.remotes = nil, nil, nil
 	a.git.selected, a.git.decor = nil, nil
+	a.filter.refreshView()
 	a.git.selectionAnchor = ""
 	a.git.err, a.git.web, a.git.upstream = "", "", ""
 	a.git.conflictedClosed, a.git.stagedClosed, a.git.unstagedClosed = false, false, false

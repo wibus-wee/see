@@ -26,6 +26,7 @@ type treeFilter struct {
 	matches   int                 // the files that match, not counting their folders
 	field     ui.Element          // the field, which Filter Files focuses
 	focus     bool                // the field is to take the keys
+	focusTree bool
 	savedOpen []string            // the folders open before filtering began
 	saved     bool
 }
