@@ -334,6 +334,7 @@ type doc struct {
 	diskText          string
 	expectation       fileobs.Observation // the on-disk bytes this buffer saves against
 	conflict          bool
+	diskStatus        *ui.Signal[documentDiskStatus]
 	lspVersion        uint64
 	diagnostics       []editor.Diagnostic
 	diagnosticVersion uint64
@@ -1619,7 +1620,8 @@ func (a *App) loadDoc(d *doc) {
 				a.post.Post(func() {
 					if a.gen == gen && a.docs[d.path] == d && d.seq == seq {
 						a.finishDocLoading(d)
-						d.gone, d.err = false, nil
+						d.setDiskStatus(d.conflict, false)
+						d.err = nil
 					}
 				})
 				return
@@ -1686,8 +1688,7 @@ func (a *App) loadDoc(d *doc) {
 				a.loaded(d, f, buf, false, nil)
 				d.diskText, d.bom = recovery.Base, recovery.BOM
 				expectOnDisk(d)
-				d.conflict = err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM)
-				d.gone = errors.Is(err, fs.ErrNotExist)
+				d.setDiskStatus(err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM), errors.Is(err, fs.ErrNotExist))
 			} else {
 				a.loaded(d, f, buf, same, err)
 			}
@@ -1735,6 +1736,24 @@ func (a *App) finishDocLoading(d *doc) {
 	stopLoadingIndicator(d)
 }
 
+type documentDiskStatus struct {
+	conflict, gone bool
+}
+
+func (d *doc) diskStatusSignal() *ui.Signal[documentDiskStatus] {
+	if d.diskStatus == nil {
+		d.diskStatus = ui.NewSignal(documentDiskStatus{d.conflict, d.gone})
+	}
+	return d.diskStatus
+}
+
+func (d *doc) setDiskStatus(conflict, gone bool) {
+	d.conflict, d.gone = conflict, gone
+	if d.diskStatus != nil {
+		d.diskStatus.Set(documentDiskStatus{conflict, gone})
+	}
+}
+
 // loaded takes a document's file as read.
 func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, err error) {
 	if a.quick.filePath == d.path {
@@ -1745,7 +1764,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	a.finishDocLoading(d)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && d.buf != nil {
-			d.gone = true // keep showing what it was
+			d.setDiskStatus(d.conflict, true) // keep showing what it was
 			a.failPendingPreview(d)
 			return
 		}
@@ -1755,11 +1774,12 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	}
 	if d.buf != nil && d.buf.Modified() {
 		if f.Kind != workspace.Text || f.Text != d.diskText || f.BOM != d.bom {
-			d.conflict = true
+			d.setDiskStatus(true, d.gone)
 		}
 		return
 	}
-	d.err, d.gone, d.conflict = nil, false, false
+	d.err = nil
+	d.setDiskStatus(false, false)
 	d.bom, d.diskText = f.BOM, f.Text
 	expectOnDisk(d)
 	d.kind, d.size, d.plain = f.Kind, f.Size, f.Plain

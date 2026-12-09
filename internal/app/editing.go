@@ -526,7 +526,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 			return false
 		}
 		if err != nil || !bytes.Equal(current, expectationBytes(d.diskText, d.bom)) {
-			d.conflict = true
+			d.setDiskStatus(true, d.gone)
 			a.reportConflict(d)
 			return false
 		}
@@ -555,7 +555,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	}
 	if err != nil {
 		if errors.Is(err, fileobs.ErrConditionMismatch) {
-			d.conflict = true
+			d.setDiskStatus(true, d.gone)
 			a.reportConflict(d)
 			return false
 		}
@@ -576,7 +576,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	if fi, err := os.Stat(d.path); err == nil {
 		d.stamp = fileStamp{fi.Size(), fi.ModTime()}
 	}
-	d.gone, d.conflict = false, false
+	d.setDiskStatus(false, false)
 	d.blameKey = ""
 	a.syncBlame(d)
 	if a.root == "" {

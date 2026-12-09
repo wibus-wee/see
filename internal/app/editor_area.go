@@ -544,15 +544,17 @@ func (a *App) document(g *group, d *doc) {
 				a.pinPreview(g, d.path)
 			}
 		})
-		if d.conflict {
-			a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() { a.saveDoc(d, true) }}})
-		}
-		if d.gone {
-			a.banner(colors().WarnBg, locales.FileDeletedBanner(), []action{
-				{locales.Reload(), func() { a.reloadDoc(d) }},
-				{locales.Close(), func() { a.closeTab(g, g.active) }},
-			})
-		}
+		ui.DynamicOn(d.diskStatusSignal().Get, func(status documentDiskStatus) {
+			if status.conflict {
+				a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() { a.saveDoc(d, true) }}})
+			}
+			if status.gone {
+				a.banner(colors().WarnBg, locales.FileDeletedBanner(), []action{
+					{locales.Reload(), func() { a.reloadDoc(d) }},
+					{locales.Close(), func() { a.closeTab(g, g.active) }},
+				})
+			}
+		})
 		ui.Dynamic(func() {
 			a.scopeRevision.Get()
 			if status := a.scopeEditStatus(st); status != "" {

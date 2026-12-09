@@ -144,7 +144,7 @@ func (a *App) renamed(old, dst string) {
 		mediaChanged := isVideoPath(path) != isVideoPath(next)
 		a.closeDocumentVideos(path)
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
-		d.gone = false
+		d.setDiskStatus(d.conflict, false)
 		d.markdownOptions = nil
 		a.resetHexView(d)
 		if d.buf != nil {

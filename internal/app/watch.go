@@ -346,7 +346,7 @@ func (a *App) removed(p string) {
 	for _, d := range a.docs {
 		if workspace.Within(p, d.path) {
 			if d.buf != nil {
-				d.gone = true
+				d.setDiskStatus(d.conflict, true)
 			} else {
 				a.reloadDoc(d) // shows why it cannot be read
 			}
