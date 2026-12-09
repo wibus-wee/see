@@ -343,7 +343,7 @@ func (a *App) gitDiffPartButton(v *gitDiffTab) {
 	})
 }
 
-func (a *App) jumpBar(g *group) {
+func (a *App) jumpBar(g *group, paneWidth float32) {
 	c := ui.Current()
 	tab := g.active
 	p := tabPath(tab)
@@ -367,9 +367,10 @@ func (a *App) jumpBar(g *group) {
 		g.jumpBarTab = tab
 	}
 	segments := a.jumpBarSegments(g, p)
-	pane := g.focusHandle.Bounds()
 	windowWidth := c.Size().Get().Width
-	paneWidth := min(pane.W, windowWidth-pane.X)
+	if pane := g.focusHandle.Bounds(); pane.W > 0 {
+		paneWidth = min(paneWidth, windowWidth-pane.X)
+	}
 	if paneWidth <= 0 {
 		paneWidth = min(windowWidth, 640)
 	}

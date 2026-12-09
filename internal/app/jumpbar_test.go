@@ -596,6 +596,7 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	h.tt.Frame()
+	h.tt.Frame()
 
 	r, ok := h.tt.Find(current)
 	if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > 315 {
@@ -800,7 +801,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "settings") {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "settings") {
 		t.Fatalf("split-pane overflow items = %q", got)
 	}
 	if out := os.Getenv("SEE_JUMPBAR_SPLIT_LIGHT_MENU_SCREENSHOT"); out != "" {
@@ -963,10 +964,12 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 		h.tt.Frame()
 	}
 	resize(1400)
-	wide, ok := h.tt.AccessByRole(ui.RoleMenuButton, first)
-	if !ok {
-		t.Fatal("missing full Unicode directory label")
-	}
+	var wide ui.AccessInfo
+	h.settleFrames(func() bool {
+		var ok bool
+		wide, ok = h.tt.AccessByRole(ui.RoleMenuButton, first)
+		return ok && wide.Bounds.W > 0
+	})
 	resize(600)
 	if _, ok := h.tt.Find("Jump Bar overflow"); ok {
 		t.Fatal("directories folded before reaching minimum width")
@@ -1129,6 +1132,7 @@ func newSplitJumpBarHarnessWithSize(t *testing.T, windowWidth int, current strin
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
+	h.tt.Frame()
 	h.tt.Frame()
 	return h, current, parent, fileName
 }

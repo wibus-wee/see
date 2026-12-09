@@ -149,6 +149,7 @@ func (a *App) groupView(g *group) {
 	col := ui.Column().Key(g).Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return colors().Editor })).FocusRing(false).
 		Ref(&g.focusHandle).
 		Label(fmt.Sprintf("%s %d", locales.Catalog.Format(i18n.Locale(), "editorGroup", nil), g.id))
+	paneSize := col.Size()
 
 	if !a.groupHasFocusTarget(g) {
 		col.Focusable()
@@ -173,7 +174,7 @@ func (a *App) groupView(g *group) {
 				} else {
 					ui.Dynamic(func() {
 						a.outline.viewRevision().Get()
-						a.jumpBar(g)
+						a.jumpBar(g, paneSize.Get().Width)
 					})
 				}
 			}
