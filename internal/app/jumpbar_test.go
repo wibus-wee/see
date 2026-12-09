@@ -869,6 +869,7 @@ func TestJumpBarKeepsFileAndSymbolCrumbsAt510DIP(t *testing.T) {
 	showSiblingFiles := func() {
 		files := jumpShortcut(t, "Show Group Files")
 		h.tt.Key(files.shortcutMods, files.shortcutKey)
+		h.settleFrames(func() bool { return slices.Contains(drawnMenuItems(h.tt), "neighbor.go") })
 		got := drawnMenuItems(h.tt)
 		if len(got) != 2 || !slices.Contains(got, fileName) || !slices.Contains(got, "neighbor.go") {
 			t.Fatalf("Show Group Files should open direct siblings, got %q", got)
