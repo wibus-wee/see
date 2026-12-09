@@ -34,8 +34,8 @@ func treeChevron(open bool) {
 	if open {
 		turn = 90
 	}
-	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	symbolIcon(icons.Chevron, treeArrowSize, colors().Muted).Rotate(turn)
+
+	symbolIcon(icons.Chevron, treeArrowSize, colors().Muted).Style(s.Rotate(turn))
 }
 
 // treeArrowSpace keeps a leaf's arrow column empty, so that files and
@@ -75,12 +75,10 @@ func treeLabel(o treeLabelOptions) ui.Element {
 	}
 	t := ui.Text(o.Name).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 	if o.FontSize > 0 {
-		// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-		t.FontSize(o.FontSize)
+		t.Style(s.FontSize(o.FontSize))
 	}
 	if o.Dim {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		t.TextColor(colors().Dim)
+		t.Style(s.TextColor(dimColor))
 	}
 	return t
 }
@@ -170,20 +168,33 @@ func walkPathTree[T any](nodes []*pathTreeNode[T], closed func(path string) bool
 	walk(nodes, 0)
 }
 
-// TODO(mygo 1.0): ui.OutlineRow is ui.TreeRow in 1.0, the row function's second argument
 // outlinePrefix draws a tree row's indentation and disclosure arrow from
 // the app icon set, so file, find, outline and call trees share the
 // sidebar's fold chevron.
-func outlinePrefix(indent float32) func(ui.OutlineRow) {
-	c := ui.Current()
-	return func(r ui.OutlineRow) {
-		if r.Depth > 0 {
-			// TODO(mygo 1.0): .Width(float32(r.Depth) * indent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(float32(r.Depth)*indent), s.NoShrink(true))
-		}
-		arrow := r.Arrow().Size(c.Theme().Space(4), c.Theme().Space(4)).Shrink(0)
-		if r.Branch {
-			arrow.Children(func() { treeChevron(r.Open) })
+func outlinePrefix(indent float32) func(ui.TreeRow) {
+	return func(r ui.TreeRow) {
+		ui.Box().Style(s.Width(func() float32 { return float32(r.Depth()) * indent }), s.NoShrink(true))
+		r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+			ui.Show(r.HasChildren, func() {
+				ui.DynamicOn(r.Expanded, treeChevron)
+			})
+		})
+	}
+}
+
+func treeKey[T comparable](item T) T { return item }
+
+func selectedTreeRows[T comparable](roots []T, children func(T) []T, expanded *ui.Set[T]) []T {
+	var rows []T
+	var visit func([]T)
+	visit = func(items []T) {
+		for _, item := range items {
+			rows = append(rows, item)
+			if expanded.Has(item) {
+				visit(children(item))
+			}
 		}
 	}
+	visit(roots)
+	return rows
 }

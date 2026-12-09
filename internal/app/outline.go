@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ type outlineKey struct {
 
 type outlineState struct {
 	query       string
+	input       *ui.Signal[string]
+	revision    *ui.Signal[int]
 	groupByType bool
 	files       map[string]*outlineFileState
 	viewPath    string
@@ -43,17 +46,16 @@ type outlineState struct {
 	followed         int
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 type outlineFileState struct {
-	tree, filteredTree ui.OutlineState[string]
-	row, filteredRow   int
-	knownBranches      map[string]bool
-	filterActive       bool
-	filterVersion      uint64
-	filterQuery        string
-	filterGroupByType  bool
-	suppressFollow     bool
-	visited            bool
+	expanded, filteredExpanded *ui.Set[string]
+	selected, filteredSelected *ui.Signal[string]
+	knownBranches              map[string]bool
+	filterActive               bool
+	filterVersion              uint64
+	filterQuery                string
+	filterGroupByType          bool
+	suppressFollow             bool
+	visited                    bool
 }
 
 type outlineWidgetKey struct {
@@ -62,12 +64,11 @@ type outlineWidgetKey struct {
 }
 
 func newOutlineFileState() *outlineFileState {
-	state := &outlineFileState{row: -1, filteredRow: -1, knownBranches: make(map[string]bool)}
-	state.tree.List.Selected = &state.row
-	state.filteredTree.List.Selected = &state.filteredRow
-	state.tree.Indent = 14
-	state.filteredTree.Indent = 14
-	return state
+	return &outlineFileState{
+		knownBranches: make(map[string]bool),
+		expanded:      ui.NewSet[string](), filteredExpanded: ui.NewSet[string](),
+		selected: ui.NewSignal(""), filteredSelected: ui.NewSignal(""),
+	}
 }
 
 func (o *outlineState) file(path string) *outlineFileState {
@@ -84,11 +85,8 @@ func (o *outlineState) file(path string) *outlineFileState {
 }
 
 func (state *outlineFileState) resetFiltered() {
-	// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-	state.filteredTree = ui.OutlineState[string]{}
-	state.filteredTree.Indent = 14
-	state.filteredRow = -1
-	state.filteredTree.List.Selected = &state.filteredRow
+	state.filteredExpanded.Clear()
+	state.filteredSelected.Set("")
 	state.filterQuery = ""
 }
 
@@ -98,7 +96,7 @@ func (state *outlineFileState) openNewBranches(tree outlineTree) {
 			continue
 		}
 		if !state.knownBranches[key] {
-			state.tree.Open.Add(key)
+			state.expanded.Add(key)
 			state.knownBranches[key] = true
 		}
 	}
@@ -122,6 +120,7 @@ func (a *App) refreshOutline() {
 	if key == o.requested {
 		return
 	}
+	defer o.refreshView()
 	if o.cancel != nil {
 		o.cancel()
 		o.cancel = nil
@@ -177,6 +176,7 @@ func (a *App) refreshOutline() {
 			if a.gen != gen || o.seq != seq || o.requested != key || errors.Is(err, context.Canceled) {
 				return
 			}
+			defer o.refreshView()
 			o.cancel, o.loading = nil, false
 			o.shown, o.err = key, err
 			if err == nil {
@@ -225,6 +225,42 @@ func (a *App) openOutlineSymbol(i int) {
 func (a *App) outlineNavigator() {
 	a.refreshOutline()
 	o := &a.outline
+	if o.input == nil {
+		o.input = ui.NewSignal(o.query)
+		o.revision = ui.NewSignal(0)
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.SearchField(o.input).OnChange(func() { o.query = o.input.Peek() }).
+				Placeholder(outlineText("filterSymbols")).Label(outlineText("filterSymbols")).Style(style.Grow(1), style.MinWidth(0))
+			ui.Dynamic(func() {
+				o.revision.Get()
+				if len(o.symbols) > 0 {
+					text := fmt.Sprint(len(o.symbols))
+					if o.loading {
+						text = outlineText("outlineUpdating")
+					}
+					ui.Text(text).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
+				}
+			})
+			a.outlineOptions()
+		})
+	})
+	ui.Dynamic(func() {
+		o.input.Get()
+		o.revision.Get()
+		a.outlineResults()
+	})
+}
+
+func (o *outlineState) refreshView() {
+	if o.revision != nil {
+		o.revision.Set(o.revision.Peek() + 1)
+	}
+}
+
+func (a *App) outlineResults() {
+	o := &a.outline
 	path := a.activePath()
 	view := o.file(path)
 	if path != o.viewPath {
@@ -260,25 +296,8 @@ func (a *App) outlineNavigator() {
 			view.suppressFollow = true
 		}
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep o.query in a *ui.Signal and pass it
-			ui.SearchField(&o.query).Placeholder(outlineText("filterSymbols")).Label(outlineText("filterSymbols")).Style(style.Grow(1), style.MinWidth(0))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if o.loading && len(o.symbols) > 0 {
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(outlineText("outlineUpdating")).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
-			} else if len(o.symbols) > 0 {
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(fmt.Sprint(len(o.symbols))).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
-			}
-			a.outlineOptions()
-		})
-	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(o.symbols) == 0 {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(a.outlineEmptyText()).Style(style.TextColor(colors().Muted), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
+		ui.Text(a.outlineEmptyText()).Style(style.TextColor(mutedColor), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
 		return
 	}
 	if view == nil {
@@ -288,54 +307,40 @@ func (a *App) outlineNavigator() {
 	tree := buildOutlineTree(o.symbols, o.groupByType)
 	view.openNewBranches(tree)
 	display := tree
-	state := &view.tree
-	selected := &view.row
+	expanded, selected := view.expanded, view.selected
 	if filtering {
 		display = tree.filtered(o.query)
 		if expandFiltered {
 			for _, key := range display.open {
-				if !view.filteredTree.Open.Has(key) {
-					view.filteredTree.Open.Add(key)
+				if !view.filteredExpanded.Has(key) {
+					view.filteredExpanded.Add(key)
 				}
 			}
 		}
-		state = &view.filteredTree
-		selected = &view.filteredRow
+		expanded, selected = view.filteredExpanded, view.filteredSelected
 	}
-	state.Indent = 14
-	state.Prefix = outlinePrefix(14)
-	state.List.Selected = selected
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(display.roots) == 0 {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(a.outlineEmptyText()).Style(style.TextColor(colors().Muted), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
+		ui.Text(a.outlineEmptyText()).Style(style.TextColor(mutedColor), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
 		return
 	}
 
 	current := a.currentSymbol()
-	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-	outline := ui.Outline(state, display.roots, func(key string) []string {
-		return display.children[key]
-	}, func(key string) {
+
+	children := func(key string) []string { return display.children[key] }
+	outline := ui.Tree(display.roots, treeKey[string], children, func(key string, _ ui.TreeRow) {
 		a.outlineTreeRow(display, key, current)
-	}).Key(outlineWidgetKey{path: path, filtered: filtering}).
-		Style(style.Grow(1), style.Width(style.Fill)).Label(outlineText("outlineTitle"))
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	if outline.Submitted() && *selected >= 0 && *selected < state.Rows() {
-		node := display.nodes[state.Item(*selected)]
-		a.openOutlineSymbol(node.jumpIndex)
-	}
+	}).Expanded(expanded).Prefix(outlinePrefix(14)).Select(selected).OnActivate(func(key string) {
+		a.openOutlineSymbol(display.nodes[key].jumpIndex)
+	}).Style(style.Grow(1), style.Width(style.Fill)).Label(outlineText("outlineTitle"))
+	outline.Element.Key(outlineWidgetKey{path: path, filtered: filtering})
 	suppressFollow := view.suppressFollow
 	view.suppressFollow = false
 	if current != o.followed {
 		o.followed = current
 		if !filtering && !suppressFollow && current >= 0 && current < len(display.symbolKeys) {
 			currentKey := display.symbolKeys[current]
-			for row := 0; row < state.Rows(); row++ {
-				if state.Item(row) == currentKey {
-					state.List.ScrollIntoView(row)
-					break
-				}
+			if row := slices.Index(selectedTreeRows(display.roots, children, expanded), currentKey); row >= 0 {
+				outline.ScrollTo(row, style.Center)
 			}
 		}
 	}
@@ -344,21 +349,18 @@ func (a *App) outlineNavigator() {
 func (a *App) outlineOptions() {
 	o := &a.outline
 	button := ui.ButtonBase().Key("outline-options").Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(5)).Label(outlineText("outlineOptions"))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if button.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(colors().Pill)
-	}
+	button.Style(hoverBackground(pillColor))
 	button.Children(func() {
 		symbolIcon(icons.Ellipsis, 14, colors().Muted)
 	})
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		label := outlineText("outlineGroupByType")
-		// TODO(mygo 1.0): this handler changes o.groupByType, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+
 		m.Item(label).Checked(o.groupByType).OnClick(func() {
 			o.groupByType = !o.groupByType
+			o.refreshView()
 		})
-	}, ui.PopoverMenuButtonOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel})
 }
 
 func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
@@ -370,32 +372,24 @@ func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
 	line := fmt.Sprint(node.line)
 	label := node.name + " — " + outlineKindName(node.kind) + ", " + locales.Catalog.Format(i18n.Locale(), "outlineLine", map[string]any{"line": line})
 	row := ui.ButtonBase().Style(style.Grow(1), style.Width(style.Fill), style.Padding(4, 6, 4, 6), style.Radius(5)).Label(label).Tooltip(node.name + " " + node.detail)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if node.symbolIndex >= 0 && node.symbolIndex == current {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().SelectedRow)
-	} else if row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().Pill)
+		row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
+	} else {
+		row.Style(hoverBackground(pillColor))
 	}
 	index := node.jumpIndex
 	row.OnClick(func() { a.openOutlineSymbol(index) })
 	row.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(16), style.Height(16), style.Radius(4), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(kind).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 			})
 			ui.Text(node.name).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if node.detail != "" && !strings.Contains(node.detail, "\n") && !callableKind(node.kind) {
-				// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(node.detail).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
+				ui.Text(node.detail).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
 			}
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(line).Style(style.FontSize(10), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(line).Style(style.FontSize(10), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
 }

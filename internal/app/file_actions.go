@@ -69,9 +69,9 @@ func (a *App) requestTrash(path string) {
 }
 
 func (a *App) entryTarget() string {
-	if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-		p := a.tree.Item(a.treeRow)
-		if !isPlaceholder(p) {
+	if a.filter.selected != nil {
+		p := a.filter.selected.Peek()
+		if p != "" && !isPlaceholder(p) {
 			if a.isTreeDir(p) {
 				return p
 			}
@@ -82,9 +82,10 @@ func (a *App) entryTarget() string {
 }
 
 func (a *App) beginEntry(dir string, folder bool) {
-	a.filter.query = ""
+	a.filter.clearQuery()
 	a.syncFilter()
 	a.createEntry = &entryPrompt{dir: dir, folder: folder}
+	a.filter.refreshView()
 	if dir != a.root {
 		a.revealInTree(dir)
 		a.treeOpen.Add(dir)
@@ -117,21 +118,19 @@ func (a *App) entryPanel() {
 			} else {
 				fileIcon(q.name, 16)
 			}
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep q.name in a *ui.Signal and pass it
-			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			field := ui.TextInput(&q.name).Placeholder(locales.MsgPath()).Label(title+locales.MsgName()).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(colors().Text)).AutoFocus()
-			field.OnSubmit(func() {
+
+			name := ui.NewSignal(q.name)
+			field := ui.TextInput(name).OnChange(func() { q.name = name.Peek() }).OnSubmit(func() {
 				a.submitEntry(q)
-			})
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-			if field.Shortcut(0, ui.KeyEscape) {
+				a.filter.refreshView()
+			}).Placeholder(locales.MsgPath()).Label(title+locales.MsgName()).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(textColor)).AutoFocus()
+			field.OnShortcut(0, ui.KeyEscape, func() {
 				a.createEntry = nil
-			}
+				a.filter.refreshView()
+			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if q.err != "" {
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(q.err).Style(s.TextColor(colors().Err), s.FontSize(12))
+			ui.Text(q.err).Style(s.TextColor(errColor), s.FontSize(12))
 		}
 	})
 }
@@ -168,6 +167,7 @@ func (a *App) submitEntry(q *entryPrompt) {
 			if a.gen != gen {
 				return
 			}
+			defer a.filter.refreshView()
 			if err != nil {
 				q.err = fmt.Sprintf(locales.MsgCouldNotCreateV(), err)
 				if a.createEntry == nil {

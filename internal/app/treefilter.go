@@ -9,22 +9,46 @@ import (
 	"see/internal/treefilter"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // treeFilter is the file tree's filter, as Xcode's navigator filter: the
 // files whose paths hold every word of the query, and the folders they are
 // in, open. It filters the workspace's file list, so it finds files in
 // folders the tree has not opened yet.
 type treeFilter struct {
-	query     string              // what the field holds
+	query     string // what the field holds
+	input     *ui.Signal[string]
+	selected  *ui.Signal[string]
+	list      ui.Element
+	revision  *ui.Signal[int]
+	rows      []string
 	tree      map[string][]string // a folder's matching entries, by path
 	roots     []string            // the root's entries
 	forQuery  string              // the query tree is built for
 	matches   int                 // the files that match, not counting their folders
-	field     ui.Handle           // the field, which Filter Files focuses
+	field     ui.Element          // the field, which Filter Files focuses
 	focus     bool                // the field is to take the keys
-	toList    bool                // the tree is to take the keys, as Down in the field asks
 	savedOpen []string            // the folders open before filtering began
 	saved     bool
+}
+
+func (f *treeFilter) initView() {
+	if f.input == nil {
+		f.input = ui.NewSignal(f.query)
+		f.selected = ui.NewSignal("")
+		f.revision = ui.NewSignal(0)
+	}
+}
+
+func (f *treeFilter) refreshView() {
+	if f.revision != nil {
+		f.revision.Set(f.revision.Peek() + 1)
+	}
+}
+
+func (f *treeFilter) clearQuery() {
+	f.query = ""
+	if f.input != nil {
+		f.input.Set("")
+	}
 }
 
 // filtering reports whether the tree shows a filter's matches.
@@ -72,8 +96,5 @@ func (a *App) syncFilter() {
 	a.treeOpen.Clear()
 	for dir := range f.tree {
 		a.treeOpen.Add(dir)
-	}
-	if a.treeRow >= a.tree.Rows() {
-		a.treeRow = -1
 	}
 }

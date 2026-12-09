@@ -28,15 +28,15 @@ const (
 	callsOutgoing
 )
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 // calls is the call hierarchy panel's state: the tree of items, which
 // direction it grows, and the requests whose answers fill it.
 type calls struct {
 	types      bool
-	tree       ui.OutlineState[int]
-	row        int
-	sel        int // direction the segmented control shows
-	split      float32
+	expanded   *ui.Set[int]
+	selected   *ui.Signal[int]
+	sel        *ui.Signal[int]
+	split      *ui.Signal[float32]
+	revision   *ui.Signal[int]
 	dir        callDir
 	items      []lsp.CallItem // items prepared at the anchor
 	roots      []int
@@ -93,9 +93,11 @@ var callNodeID atomic.Int64
 
 func (a *App) callsInit() {
 	cs := &a.calls
-	cs.row = -1
-	cs.split = 40
-	cs.tree.List.Selected = &cs.row
+	cs.expanded = ui.NewSet[int]()
+	cs.selected = ui.NewSignal(-1)
+	cs.sel = ui.NewSignal(0)
+	cs.split = ui.NewSignal[float32](40)
+	cs.revision = ui.NewSignal(0)
 }
 
 // showCallHierarchy opens the panel's Calls view on the symbol under
@@ -131,6 +133,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 		return
 	}
 	cs := &a.calls
+	defer cs.refreshView()
 	a.cancelCalls()
 	cs.types = types
 	a.term.maximized = false
@@ -145,15 +148,16 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 	cs.server = m
 	cs.anchor = anchor
 	cs.gen = a.gen
-	// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.nodes = nil
 	cs.roots = nil
 	cs.items = nil
 	cs.preview = nil
 	cs.buffers = nil
 	cs.docVersion = 0
-	cs.dir = callDir(cs.sel)
+	cs.dir = callDir(cs.sel.Peek())
 	a.finding = true
 	a.findingLabel = a.hierarchyText("Preparing")
 	seq, gen := cs.seq, a.gen
@@ -197,6 +201,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 // first level, so a hierarchy opens showing calls, not a bare symbol.
 func (a *App) callsBuilt(items []lsp.CallItem) {
 	cs := &a.calls
+	defer cs.refreshView()
 	cs.items = items
 	var root callNode
 	if len(items) == 1 {
@@ -214,6 +219,7 @@ func (a *App) callsBuilt(items []lsp.CallItem) {
 // item at the anchor, a failed prepare, or no call hierarchy support.
 func (a *App) callsMessage(err error) {
 	cs := &a.calls
+	defer cs.refreshView()
 	n := callNode{parent: -1, status: -1, fetched: true, empty: true, err: err, unsupported: errors.Is(err, errCallsUnsupported)}
 	cs.nodes = nil
 	cs.roots = []int{a.addCallNode(n)}
@@ -244,7 +250,8 @@ func (a *App) expandCall(k int) {
 		return
 	}
 	n.pending = true
-	cs.tree.Open.Add(k)
+	cs.refreshView()
+	cs.expanded.Add(k)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	seq, gen := cs.seq, a.gen
 	dir := cs.dir
@@ -287,6 +294,7 @@ func (a *App) expandCall(k int) {
 				return
 			}
 			n := &cs.nodes[k]
+			defer cs.refreshView()
 			n.pending = false
 			switch {
 			case err != nil:
@@ -363,13 +371,15 @@ const statusRow = "\x00status"
 // answers it, so only the expansions start over.
 func (a *App) switchCallDir(dir callDir) {
 	cs := &a.calls
+	defer cs.refreshView()
 	if cs.dir == dir {
 		return
 	}
 	a.cancelCalls()
 	cs.dir = dir
-	// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.preview = nil
 	if len(cs.items) > 0 {
 		items := cs.items
@@ -395,83 +405,83 @@ func (a *App) cancelCalls() {
 
 // callsPanel is the panel's Calls view: the segmented direction switch
 // over a tree of calls beside a code preview of the selected row.
+func (cs *calls) refreshView() {
+	if cs.revision != nil {
+		cs.revision.Set(cs.revision.Peek() + 1)
+	}
+}
+
 func (a *App) callsPanel() {
-	c := ui.Current()
 	cs := &a.calls
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10, 4, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): ui.SegmentedBase takes a signal in 1.0, not a pointer: keep cs.sel in a *ui.Signal and pass it
-		seg := ui.SegmentedBase(&cs.sel)
-		seg.Group.Children(func() {
-			// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was 0)
-			a.callSegment(seg.Segment(), a.hierarchyText("Incoming"), cs.sel == 0)
-			// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was 1)
-			a.callSegment(seg.Segment(), a.hierarchyText("Outgoing"), cs.sel == 1)
+		seg := ui.SegmentedBase(cs.sel)
+		seg.Group.Label(a.hierarchyText("")).OnChange(func() { a.switchCallDir(callDir(cs.sel.Peek())) }).Children(func() {
+			a.callSegment(seg.Segment(), a.hierarchyText("Incoming"), func() bool { return cs.sel.Get() == 0 })
+
+			a.callSegment(seg.Segment(), a.hierarchyText("Outgoing"), func() bool { return cs.sel.Get() == 1 })
 		})
-		if cs.sel != int(cs.dir) {
-			a.switchCallDir(callDir(cs.sel))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.finding && a.findingLabel != "" {
+		ui.Show(func() bool {
+			cs.revision.Get()
+			return a.finding && a.findingLabel != ""
+		}, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Spinner()
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.findingLabel).Style(s.FontSize(11), s.TextColor(colors().Muted))
+				ui.Text(a.findingLabel).Style(s.FontSize(11), s.TextColor(mutedColor))
 			})
-		}
+		})
 		ui.Box().Style(s.Grow(1))
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(a.callAnchorLabel()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.Shrink(1))
+		ui.Text(func() string {
+			cs.revision.Get()
+			return a.callAnchorLabel()
+		}).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 	})
-	if len(cs.roots) == 0 {
-		return
-	}
-	cs.tree.Indent = 12
-	cs.tree.Prefix = outlinePrefix(12)
-	// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep cs.split in a *ui.Signal and pass it
-	ui.SplitPercent(&cs.split, func() {
-		ui.Column().Style(s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if cs.preview != nil {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				editor.View(c.Key("call-code"), cs.preview).Grow(1).FillWidth()
-			} else {
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.hierarchyText("SelectToPreview")).Style(s.FontSize(12), s.TextColor(colors().Muted))
-				})
-			}
-		})
-	}, func() {
-		// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Height(s.Fill), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 0, 1)).Children(func() {
-			// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-			outline := ui.Outline(&cs.tree, cs.roots, a.callsChildren, func(k int) { a.callRow(k) }).Style(s.Grow(1), s.Width(s.Fill)).Label(a.hierarchyText(""))
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			if outline.Submitted() && cs.row >= 0 && cs.row < cs.tree.Rows() {
-				a.openCallRow(cs.tree.Item(cs.row))
-			}
-			if cs.types {
-				for k := 0; k < len(cs.nodes); k++ {
-					if cs.tree.Open.Has(k) {
-						a.expandCall(k)
+	ui.Show(func() bool { cs.revision.Get(); return len(cs.roots) > 0 }, func() {
+		ui.SplitPercent(cs.split, func() {
+			ui.Column().Style(s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+				ui.DynamicOn(func() *editor.State { cs.revision.Get(); return cs.preview }, func(preview *editor.State) {
+					if preview != nil {
+						editor.View(preview).Key("call-code").Style(s.Grow(1), s.Width(s.Fill))
+					} else {
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Text(a.hierarchyText("SelectToPreview")).Style(s.FontSize(12), s.TextColor(mutedColor))
+						})
 					}
-				}
+				})
+			})
+		}, func() {
+			ui.Column().Style(s.Height(s.Fill), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+				ui.Tree(func() []int { cs.revision.Get(); return cs.roots }, treeKey[int], func(k int) []int {
+					cs.revision.Get()
+					return a.callsChildren(k)
+				}, func(k int, _ ui.TreeRow) {
+					ui.Dynamic(func() { cs.revision.Get(); a.callRow(k) })
+				}).Expanded(cs.expanded).Prefix(outlinePrefix(12)).Select(cs.selected).OnActivate(a.openCallRow).
+					Style(s.Grow(1), s.Width(s.Fill)).Label(a.hierarchyText(""))
+			})
+		}).Key("call-hierarchy-panes").
+			Style(s.Grow(1), s.Height(s.Fill))
+	})
+	ui.Effect(func() {
+		cs.revision.Get()
+		a.callSelection()
+	})
+	ui.Effect(func() {
+		if cs.types {
+			for _, k := range cs.expanded.Keys() {
+				a.expandCall(k)
 			}
-		})
-	}).Key("call-hierarchy-panes").
-		Style(s.Grow(1), s.Height(s.Fill))
-	a.callSelection()
+		}
+	})
 }
 
 // callSegment is one direction's label in the switch.
-func (a *App) callSegment(seg ui.Element, label string, on bool) {
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	seg.Padding(2, 10).Radius(4)
-	if on {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		seg.Background(colors().SelectedRow)
-	}
+func (a *App) callSegment(seg ui.Element, label string, on func() bool) {
+	seg.Style(s.Padding(2, 10), s.Radius(4), s.Dynamic(func() s.Attr {
+		if on() {
+			return s.Background(colors().SelectedRow)
+		}
+		return s.Of()
+	}))
 	seg.Children(func() {
 		ui.Text(label).Style(s.FontSize(12))
 	})
@@ -502,10 +512,7 @@ func (a *App) callAnchorLabel() string {
 // previews a reference: the file's buffer with the call line lit.
 func (a *App) callSelection() {
 	cs := &a.calls
-	if cs.row < 0 || cs.row >= cs.tree.Rows() {
-		return
-	}
-	k := cs.tree.Item(cs.row)
+	k := cs.selected.Get()
 	if k == cs.previewFor && cs.preview != nil {
 		return
 	}
@@ -520,12 +527,16 @@ func (a *App) callSelection() {
 	if err != nil {
 		return
 	}
-	cs.previewFor = k
 	buf := cs.buffers[p]
 	if buf == nil {
 		a.loadCallBuffer(p)
-		return
+		buf = cs.buffers[p]
+		if buf == nil {
+			return
+		}
 	}
+	defer cs.refreshView()
+	cs.previewFor = k
 	if cs.preview == nil || cs.preview.Buffer != buf {
 		cs.preview = &editor.State{Buffer: buf, ReadOnly: true, Label: a.hierarchyText("Preview"), Theme: a.edTheme}
 		a.applyEditorPrefs(cs.preview)
@@ -576,6 +587,7 @@ func (a *App) loadCallBuffer(path string) {
 			buf := editor.NewBuffer(f.Text)
 			buf.SetLanguage(languageFor(path, f.Text))
 			cs.buffers[path] = buf
+			cs.refreshView()
 		})
 	}()
 }
@@ -598,19 +610,11 @@ func (a *App) callRow(k int) {
 	})
 	if cs.types {
 		row.OnClick(func() {
-			for i := 0; i < cs.tree.Rows(); i++ {
-				if cs.tree.Item(i) == k {
-					cs.row = i
-					break
-				}
-			}
+			cs.selected.Set(k)
 			a.openCallRow(k)
 		})
 	}
-	// TODO(mygo 1.0): RowDoubleClicked is gone: the collection's .OnActivate(func(item T) { … }) runs on a double click and on Enter
-	if row.RowDoubleClicked() {
-		a.openCallRow(k)
-	}
+
 	row.ContextMenu(func(m *ui.Menu) {
 		m.Item(a.hierarchyText("MakeRoot")).OnClick(func() {
 			a.makeCallRoot(k)
@@ -628,23 +632,18 @@ func (a *App) callStatusRow(k int) {
 	parent := &cs.nodes[cs.nodes[k].parent]
 	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case parent.pending:
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.hierarchyText("Loading")).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(colors().Muted), s.SingleLine(true), s.Shrink(1))
+			ui.Text(a.hierarchyText("Loading")).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		case parent.err != nil:
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.callErrorText(parent)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(colors().Err), s.SingleLine(true), s.Shrink(1))
-			// TODO(mygo 1.0): this handler changes parent.err, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Text(a.callErrorText(parent)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(errColor), s.SingleLine(true), s.Shrink(1))
 			ui.Button(locales.Retry()).Style(s.Padding(0, 6)).OnClick(func() {
 				parent.err = nil
 				a.expandCall(cs.nodes[k].parent)
 			})
 		default:
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.callEmptyText(cs.dir)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(colors().Muted), s.SingleLine(true), s.Shrink(1))
+			ui.Text(a.callEmptyText(cs.dir)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		}
 	})
 }
@@ -676,9 +675,7 @@ func (a *App) callEmptyText(dir callDir) string {
 // root reads as one more row, as the spec asks.
 func (a *App) callItemRow(n *callNode) {
 	kind, color := symbolKind(n.item.Kind)
-	// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(kind).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 	})
 	name := n.item.Name
@@ -686,10 +683,8 @@ func (a *App) callItemRow(n *callNode) {
 		name = hierarchyTypeName(n.item)
 	}
 	ui.Text(name).Style(s.FontSize(workspaceTreeFontSize), s.SingleLine(true), s.NoShrink(true))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if label := a.callItemPlace(n); label != "" {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.Shrink(1))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 	}
 }
 
@@ -737,6 +732,7 @@ func (a *App) openCallRow(k int) {
 // no further, its calls build the first level again.
 func (a *App) makeCallRoot(k int) {
 	cs := &a.calls
+	defer cs.refreshView()
 	if k < 0 || k >= len(cs.nodes) {
 		return
 	}
@@ -755,8 +751,9 @@ func (a *App) makeCallRoot(k int) {
 			cs.docVersion = d.buf.Version()
 		}
 	}
-	// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.nodes = nil
 	cs.roots = nil
 	cs.preview = nil
@@ -786,6 +783,7 @@ func (a *App) copyCallLocation(k int) {
 func (a *App) callsStop() {
 	a.cancelCalls()
 	cs := &a.calls
+	defer cs.refreshView()
 	cs.items = nil
 	cs.nodes = nil
 	cs.roots = nil
