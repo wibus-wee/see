@@ -1871,6 +1871,9 @@ func (a *App) betaSettingChanged(feature string) {
 		a.vibrancySettingChanged()
 		return
 	}
+	if feature == config.BetaMultiRootWorkspaces {
+		a.filter.refreshView()
+	}
 	a.settingsChanged()
 }
 

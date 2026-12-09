@@ -146,7 +146,14 @@ func TestAddWorkspaceFolderRequiresBetaOptIn(t *testing.T) {
 		t.Fatalf("folder added without beta opt-in: %v", h.a.workspaceFolders)
 	}
 
-	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
+	h.a.settings.pane = "beta"
+	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings.Frame()
+	optIn, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaMultiRootWorkspaces())
+	if !ok {
+		t.Fatal("multi-root workspace switch is missing")
+	}
+	clickAccess(t, settings, optIn)
 	h.tt.Frame()
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, workspaceAddFolderLabel()); !ok {
 		t.Fatal("add workspace folder control is hidden after beta opt-in")
@@ -352,8 +359,9 @@ func TestWorkspaceSafetyRegressions(t *testing.T) {
 	target := filepath.Join(root, "main.go")
 	h.a.treeOpen.Delete(root)
 	h.a.revealInTree(target)
-	if !h.a.treeOpen.Has(root) || h.a.reveal != target {
-		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.treeOpen.PeekKeys(), h.a.reveal)
+	h.settleFrames(func() bool { return h.a.filter.selected.Peek() == target })
+	if !h.a.treeOpen.Has(root) || !h.treeHas(target) {
+		t.Fatalf("reveal did not reopen the workspace root and show the file: open=%v rows=%v", h.a.treeOpen.PeekKeys(), h.a.filter.rows)
 	}
 }
 
