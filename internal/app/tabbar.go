@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"see/locales"
-	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -64,7 +63,6 @@ func (a *App) tabBar(g *group) {
 			seen[path] = true
 		}
 	}
-	g.tabSel.Set(slices.Index(g.order, g.active))
 	tabs := ui.TabsBase(g.tabSel)
 	tabs.List.Style(s.Background(func() s.Color { return colors().TabBar }), s.Width(s.Fill), s.Height(30), s.Align(s.Stretch), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor)).Label(locales.MsgOpenFiles())
 	tabs.List.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, len(g.order)) })
@@ -131,10 +129,13 @@ func (a *App) tabBar(g *group) {
 			})
 			tab.Drag(&tabDrag{from: g, path: p})
 			dropBefore := ui.NewSignal(false)
-			tab.OnDragOver(func(v *tabDrag, over bool) { dropBefore.Set(over && v.path != p) })
+			tab.OnDragOver(func(v *tabDrag, over bool) {
+				dropBefore.Set(over && v.path != p)
+				tab.Repaint()
+			})
 			tab.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, i) })
 			tab.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				if dropBefore.Get() {
+				if dropBefore.Peek() {
 					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, s.Palette.Accent, 0)
 				}
 			})

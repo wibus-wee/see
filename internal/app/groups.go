@@ -288,6 +288,9 @@ func (g *group) revisionSignal() *ui.Signal[uint64] {
 }
 
 func (g *group) touch() {
+	if g.tabSel != nil {
+		g.tabSel.Set(slices.Index(g.order, g.active))
+	}
 	rev := g.revisionSignal()
 	rev.Set(rev.Peek() + 1)
 }
