@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
+	"see/internal/theme"
 	"see/internal/workspace"
 )
 
@@ -435,9 +436,13 @@ func (a *App) branchButton() {
 	b := ui.ButtonBase().Label(locales.MsgSwitchBranch()).Tooltip(locales.MsgSwitchBranch2()+a.git.branch).
 		Style(style.Padding(0, 4, 0, 2), style.Radius(5), style.Shrink(1)).KeepFocus().Ref(&a.branchHandle)
 	b.Style(pressBackground(pillColor))
-	if a.git.picker.open {
-		b.Style(style.Background(pillColor))
-	}
+	c := ui.Current()
+	b.Style(style.Dynamic(func() style.Attr {
+		if p := &a.git.picker; p.visible != nil && p.visible.Get() {
+			return style.Background(theme.For(c.Theme().Dark).Pill)
+		}
+		return style.Of()
+	}))
 	b.OnClick(func() {
 		if a.git.picker.open {
 			a.closeBranchPicker()

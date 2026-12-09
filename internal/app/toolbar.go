@@ -154,7 +154,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 		if l.folder {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 				a.projectTitle(false)
-				a.branchButton()
+				ui.DynamicOn(a.gitViewRevision().Get, func(uint64) { a.branchButton() })
 			})
 		} else {
 			ui.Dynamic(func() {

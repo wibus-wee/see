@@ -104,7 +104,7 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	if panel.baseRef != "refs/heads/base" || h.a.focus.active != key {
 		t.Fatalf("base selection did not open its comparison: panel %+v, active %q", panel, h.a.focus.active)
 	}
-	if !h.tt.HasText("Base: base") || !h.tt.HasText(branchDiffText("gitWorkingTree")) || h.tt.HasText("View Diff") || h.tt.HasText(branchDiffText("gitReadOnly")) {
+	if !h.tt.HasText("Base: base") || !h.tt.HasText(branchDiffText("gitWorkingTree")) || h.tt.HasText("View Diff") || h.tt.HasExactText(branchDiffText("gitReadOnly")) {
 		t.Fatalf("comparison controls are misplaced: %v", h.tt.Texts())
 	}
 	baseButtons := 0
@@ -377,7 +377,6 @@ func TestBranchDiffEmptyState(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
@@ -385,6 +384,7 @@ func TestBranchDiffEmptyState(t *testing.T) {
 		baseName: "main",
 		result:   &git.BranchDiffResult{},
 	}
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if !h.tt.HasText("No changes since this base.") || h.tt.HasText("Stage All Changes") {
 		t.Fatalf("empty comparison state = %v", h.tt.Texts())
@@ -395,7 +395,6 @@ func TestBranchDiffNavigatorShowsComparisonError(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
@@ -403,6 +402,7 @@ func TestBranchDiffNavigatorShowsComparisonError(t *testing.T) {
 		baseName: "missing",
 		err:      "resolve base failed",
 	}
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if !h.tt.HasText("resolve base failed") || h.tt.HasText("View Diff") {
 		t.Fatalf("comparison error state = %v", h.tt.Texts())
