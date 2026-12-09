@@ -945,7 +945,7 @@ func (a *App) closeWorkspace() {
 	a.watchErr, a.watching = nil, false
 	a.git = gitState{}
 	a.ignored = nil
-	a.feedback = feedbackState{}
+	a.feedback.events = nil
 	a.hover = hoverState{}
 	a.find.reset()
 	a.quick.open.Set(false)

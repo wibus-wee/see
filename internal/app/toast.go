@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
@@ -25,7 +26,12 @@ const toastMaxWidth = 440
 // the events recorded before the window had a view as toasts, and builds
 // them as the app's own, in place of the theme's toasts.
 func (a *App) feedbackView() {
-	a.drainFeedback(ui.Current())
+	c := ui.Current()
+	a.feedback.windows = append(a.feedback.windows, c)
+	ui.OnCleanup(func() {
+		a.feedback.windows = slices.DeleteFunc(a.feedback.windows, func(other *ui.Context) bool { return other == c })
+	})
+	a.drainFeedback(c)
 	a.toastViewport()
 }
 
@@ -37,7 +43,7 @@ func (a *App) toastViewport() {
 	size := ui.Current().Size()
 	maxWidth := func() float32 { return min(toastMaxWidth, size.Get().Width-32) }
 	ui.ToastViewportBase(func(viewport ui.Element) {
-		viewport.Style(s.Bottom(24), s.Align(s.Center), s.Gap(8))
+		viewport.Style(s.Position(s.Absolute), s.Bottom(24), s.Left(0), s.Right(0), s.Align(s.Center), s.Gap(8))
 	}, func(t ui.ToastParts) {
 		a.toast(t, maxWidth)
 	})
