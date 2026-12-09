@@ -121,6 +121,7 @@ func (a *App) moveNavigatorRight(navigator int) {
 		return
 	}
 	a.rightNavigator = navigator
+	bumpGitView(a.inspectorLayoutRev)
 	a.setInspectorOpen(true)
 	a.setInspectorTab(inspectorNavigatorTab)
 	if a.navigator.Get() == navigator {
@@ -167,7 +168,10 @@ func (a *App) navigatorBar() {
 						i, s := i, s
 
 						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12)).Label(s.label).Tooltip(s.label)
-						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) { a.navigatorDragging = dragging })
+						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) {
+							a.navigatorDragging = dragging
+							bumpGitView(a.inspectorLayoutRev)
+						})
 						seg.Children(func() {
 							ui.Dynamic(func() {
 								color := colors().Muted
@@ -186,6 +190,7 @@ func (a *App) navigatorBar() {
 				parts.Group.OnChange(func() {
 					if a.navigator.Get() == a.rightNavigator {
 						a.rightNavigator = navNone
+						bumpGitView(a.inspectorLayoutRev)
 						if a.inspector.layout.Tab == inspectorNavigatorTab {
 							a.setInspectorTab("quickhelp")
 						}

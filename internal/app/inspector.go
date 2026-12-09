@@ -64,6 +64,7 @@ func (a *App) setInspectorTab(tab string) {
 		return
 	}
 	a.inspector.layout.Tab = tab
+	bumpGitView(a.inspectorLayoutRev)
 	a.saveInspectorSoon()
 }
 
@@ -100,6 +101,10 @@ func (a *App) inspectorTabs() {
 	c := ui.Current()
 	const segGap = 2
 	tab := ui.NewSignal(a.inspectorTabIdx())
+	ui.Watch(func() int {
+		a.inspectorLayoutRev.Get()
+		return a.inspectorTabIdx()
+	}, func(value, _ int) { tab.Set(value) })
 	thumb := ui.AnimateTo(func() float32 { return float32(tab.Get()) }, thumbSpring)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
 		segments := []inspectorSegment{
@@ -112,7 +117,7 @@ func (a *App) inspectorTabs() {
 			segments = append(segments, inspectorSegment{icon: icon, label: label})
 		}
 		count := float32(len(segments))
-		segW := func() float32 { return (a.inspectorW() - 26 - (count-1)*segGap) / count }
+		segW := func() float32 { return (a.reactiveInspectorW() - 26 - (count-1)*segGap) / count }
 		parts := ui.SegmentedBase(tab)
 		parts.Group.Label(inspectorText("inspectorTabs")).OnChange(func() { a.setInspectorTabIdx(tab.Peek()) }).
 			Style(style.Width(style.Fill), style.Height(30), style.Padding(3), style.Gap(segGap), style.Radius(15), style.Background(style.Palette.Text.Alpha(0.06)),
@@ -176,7 +181,10 @@ func (a *App) inspectorFilePage() {
 		a.inspectorPlaceholder(icons.Page, inspectorText("inspectorNoFile"))
 		return
 	}
-	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&a.inspector.fileScroll).
+	if a.inspector.fileScroll == nil {
+		a.inspector.fileScroll = ui.NewScrollState()
+	}
+	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(a.inspector.fileScroll).
 		Label(inspectorText("inspectorFilePane")).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
 			inspectorSection(inspectorText("inspectorIdentity"), func() {

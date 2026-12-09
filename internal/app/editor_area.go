@@ -28,6 +28,9 @@ type tabDrag struct {
 }
 
 func (a *App) editorArea() {
+	if a.inspectorLayoutRev == nil {
+		a.inspectorLayoutRev = ui.NewSignal(uint64(0))
+	}
 	if target := a.focusGroupTarget; target != nil && (a.layout.find(target) == nil || target.focusHandle.FocusWithin()) {
 		a.focusGroupTarget = nil
 	}
@@ -69,16 +72,22 @@ func (a *App) editorArea() {
 				})
 			})
 		})
-		if a.inspectorOpen() {
-			ui.Column().Style(style.Width(a.inspectorW()), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
+		ui.Show(func() bool {
+			a.inspectorLayoutRev.Get()
+			return a.inspectorOpen()
+		}, func() {
+			ui.Column().Style(style.Width(a.reactiveInspectorW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
 				a.inspectorDivider()
 				a.inspectorView()
 			})
-		} else if a.navigatorDragging {
-			ui.Column().Style(style.Width(120), style.Height(style.Fill), style.NoShrink(true), style.Padding(6)).Children(func() {
-				a.navigatorDropPane()
+		}, func() {
+			ui.Show(func() bool {
+				a.inspectorLayoutRev.Get()
+				return a.navigatorDragging
+			}, func() {
+				ui.Column().Style(style.Width(120), style.Height(style.Fill), style.NoShrink(true), style.Padding(6)).Children(a.navigatorDropPane)
 			})
-		}
+		})
 	})
 }
 

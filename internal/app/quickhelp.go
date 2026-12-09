@@ -31,8 +31,9 @@ import (
 // quickHelpInspector is the pane's state, for the window rather than a
 // group: it follows the focused group's caret.
 type quickHelpInspector struct {
-	layout config.WorkspaceInspector
-	pinned bool
+	contentRev *ui.Signal[uint64]
+	layout     config.WorkspaceInspector
+	pinned     bool
 	// subject is the symbol shown or asked for; identity is doc +
 	// buffer version + offset, so an edit marks the shown text stale
 	// and a request for where the caret went is told from its answer.
@@ -55,11 +56,11 @@ type quickHelpInspector struct {
 	pending    inspectorSubject
 	hasPending bool
 	timer      *time.Timer
-	scroll     ui.ScrollState
+	scroll     *ui.ScrollState
 	// tab is the strip's selected page; fileScroll and history are the
 	// other pages' state.
 	tab        int
-	fileScroll ui.ScrollState
+	fileScroll *ui.ScrollState
 	history    inspectorFileHistory
 }
 
@@ -93,6 +94,7 @@ func (a *App) setInspectorOpen(open bool) {
 		return
 	}
 	in.layout.Open = open
+	bumpGitView(a.inspectorLayoutRev)
 	a.saveInspectorSoon()
 	if !open {
 		in.stopFollowing()
@@ -127,6 +129,11 @@ func (a *App) inspectorW() float32 {
 		return inspectorDefWidth
 	}
 	return min(max(w, inspectorMinWidth), inspectorMaxWidth)
+}
+
+func (a *App) reactiveInspectorW() float32 {
+	a.inspectorLayoutRev.Get()
+	return a.inspectorW()
 }
 
 // followInspector is called every frame the pane is up: it notices the
@@ -195,6 +202,7 @@ func (a *App) inspectorTarget() (*doc, *editor.State) {
 // is one for a buffer since edited.
 func (a *App) requestInspector(sub inspectorSubject) {
 	in := &a.inspector
+	defer bumpGitView(in.contentRev)
 	m := a.serverFor(sub.path)
 	if m == nil || !a.workspaceTrusted() {
 		in.subject = sub
@@ -252,6 +260,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 			if a.gen != gen || in.seq != seq || !in.hasSubject || in.subject != sub || a.docs[sub.path] != sub.doc || sub.doc.buf == nil || sub.doc.buf.Version() != sub.version {
 				return // the caret or the text moved on
 			}
+			defer bumpGitView(in.contentRev)
 			in.loading = false
 			in.cancel = nil
 			if err != nil {
@@ -263,7 +272,9 @@ func (a *App) requestInspector(sub inspectorSubject) {
 			in.declared = declared
 			in.enc = enc
 			in.hasResult = true
-			in.scroll.ScrollTo(0, 0, ui.Animation{})
+			if in.scroll != nil {
+				in.scroll.ScrollTo(0, 0)
+			}
 		})
 	}()
 }
@@ -273,6 +284,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 func (a *App) pinInspector() {
 	in := &a.inspector
 	in.pinned = !in.pinned
+	bumpGitView(in.contentRev)
 	if !in.pinned {
 		in.hasSubject = false
 	}
@@ -295,6 +307,16 @@ func (a *App) refreshInspector() {
 func (a *App) inspectorView() {
 	c := ui.Current()
 	in := &a.inspector
+	if in.contentRev == nil {
+		in.contentRev = ui.NewSignal(uint64(0))
+	}
+	if in.scroll == nil {
+		in.scroll = ui.NewScrollState()
+	}
+	ui.OnFrame(func(ui.Frame) bool {
+		a.followInspector()
+		return true
+	})
 	pane := ui.Column().Style(
 		style.Width(style.Fill),
 		style.Height(style.Fill),
@@ -306,21 +328,32 @@ func (a *App) inspectorView() {
 	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
 	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
-		a.inspectorTabs()
-		switch a.inspectorTab() {
-		case inspectorNavigatorTab:
-			a.navigatorContent(a.rightNavigator)
-		case "file":
-			a.inspectorFilePage()
-		case "history":
-			a.inspectorHistoryPage()
-		default:
-			a.inspectorHeader()
-			if in.loading {
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Accent), style.NoShrink(true))
+		ui.DynamicOn(func() int {
+			a.inspectorLayoutRev.Get()
+			return a.rightNavigator
+		}, func(int) { a.inspectorTabs() })
+		ui.DynamicOn(func() string {
+			a.inspectorLayoutRev.Get()
+			return a.inspectorTab()
+		}, func(tab string) {
+			switch tab {
+			case inspectorNavigatorTab:
+				a.navigatorContent(a.rightNavigator)
+			case "file":
+				a.inspectorFilePage()
+			case "history":
+				a.inspectorHistoryPage()
+			default:
+				ui.Dynamic(func() {
+					in.contentRev.Get()
+					a.inspectorHeader()
+					if in.loading {
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Accent), style.NoShrink(true))
+					}
+					a.inspectorBody()
+				})
 			}
-			a.inspectorBody()
-		}
+		})
 		ui.Show(over, func() {
 			ui.Box().Style(
 				style.Position(style.Absolute),
@@ -429,7 +462,7 @@ func (a *App) inspectorBody() {
 	case !in.hasResult:
 		a.inspectorEmpty(inspectorText("inspectorNoDoc"))
 	default:
-		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&in.scroll).Label(inspectorText("inspectorPane")).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(in.scroll).Label(inspectorText("inspectorPane")).Children(func() {
 			a.inspectorContent()
 		})
 	}
@@ -658,6 +691,7 @@ func (a *App) inspectorDivider() {
 				w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
 				if w != a.inspector.layout.Width {
 					a.inspector.layout.Width = w
+					bumpGitView(a.inspectorLayoutRev)
 					a.saveInspectorSoon()
 				}
 			}

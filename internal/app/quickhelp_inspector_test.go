@@ -10,7 +10,7 @@ import (
 
 func TestInspectorFollowsCaret(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	// Move the caret onto "helper" and let the debounce fire.
@@ -40,7 +40,7 @@ func TestInspectorFollowsCaret(t *testing.T) {
 
 func TestInspectorPinHoldsSymbol(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -66,7 +66,7 @@ func TestInspectorPinHoldsSymbol(t *testing.T) {
 
 func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -112,7 +112,7 @@ func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
 	h.a.splitActive(sideRight)
 	findReferencesOf(t, h, d)
 	h.a.pinReferences(h.a.choices)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 
 	for _, beta := range []bool{false, true} {
 		h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, beta)

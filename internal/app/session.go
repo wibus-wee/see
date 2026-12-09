@@ -225,6 +225,7 @@ func (a *App) restoreSession() {
 		a.inspector.layout.Open = true
 		a.inspector.layout.Tab = inspectorNavigatorTab
 	}
+	bumpGitView(a.inspectorLayoutRev)
 	if s.Layout == nil {
 		return
 	}

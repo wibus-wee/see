@@ -63,7 +63,7 @@ func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, locales.MsgProjectNavigator())
@@ -88,7 +88,7 @@ func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
@@ -119,7 +119,7 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	h.a.cfg.Trust(h.a.root)
 	h.open("file.txt")
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	h.tt.Frame()
 
 	source, ok := h.tt.AccessByRole(ui.RoleRadio, outlineText("outlineTitle"))
@@ -214,7 +214,7 @@ func TestMovedNavigatorInspectorTabPersists(t *testing.T) {
 		t.Fatalf("session did not save the moved navigator: %+v", saved.RightNavigator)
 	}
 	h.a.rightNavigator = navNone
-	h.a.inspector.layout.Open = false
+	h.a.setInspectorOpen(false)
 	h.a.restoreSession()
 	if h.a.rightNavigator != navOutline || !h.a.inspectorOpen() {
 		t.Fatalf("session did not restore the moved navigator: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())
@@ -224,7 +224,7 @@ func TestMovedNavigatorInspectorTabPersists(t *testing.T) {
 	}
 	h.a.toggleInspector()
 	h.a.captureSession()
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	h.a.restoreSession()
 	if h.a.rightNavigator != navOutline || h.a.inspectorOpen() {
 		t.Fatalf("session reopened a closed inspector with a moved navigator: view=%d inspector=%v", h.a.rightNavigator, h.a.inspectorOpen())

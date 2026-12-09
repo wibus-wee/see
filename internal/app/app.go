@@ -150,6 +150,7 @@ type App struct {
 	quickHelpRequest   *editor.State
 	quickHelpSeq       uint64
 	inspector          quickHelpInspector
+	inspectorLayoutRev *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
 
@@ -899,6 +900,7 @@ func (a *App) closeWorkspace() {
 	a.inspector.stopFollowing()
 	a.inspector = quickHelpInspector{}
 	a.rightNavigator = navNone
+	bumpGitView(a.inspectorLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
 	}
