@@ -148,7 +148,7 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 		t.Fatalf("grouping or ordering: %+v", groups.items)
 	}
 	oneKey := problemKey{path: one.path, item: -1}
-	if !h.a.problems.tree.Open.Has(oneKey) {
+	if !h.a.problems.expanded.Has(oneKey) {
 		t.Fatal("a file with problems did not start open")
 	}
 
@@ -160,7 +160,7 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 	if h.tt.HasText("First file error") || h.tt.HasText("Second file note") || !h.tt.HasText("Other file warning") {
 		t.Fatalf("folded file kept its rows in %q", h.tt.Texts())
 	}
-	if h.a.problems.tree.Open.Has(oneKey) {
+	if h.a.problems.expanded.Has(oneKey) {
 		t.Fatal("the file stayed open after its row was clicked")
 	}
 	// Filtering keeps the grouping: only the matching file's rows show.

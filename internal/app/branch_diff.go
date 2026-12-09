@@ -137,7 +137,7 @@ func (a *App) branchDiffNavigator() {
 				if v.selectedPath == f.Path {
 					row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 				} else {
-					row.Style(s.Hover(s.Background(pillColor)))
+					row.Style(hoverBackground(pillColor))
 				}
 				row.OnClick(func() { a.openBranchDiff(a.focus, v.baseRef, v.baseName, f.Path) })
 				row.Children(func() {
@@ -422,7 +422,7 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 					}
 					a.activityRegion(ui.Column().Key(f.Path), filepath.Join(v.root, f.Path), true).Style(s.Width(s.Fill)).Children(func() {
 						header := ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(f.Path)
-						header.Style(s.Hover(s.Background(pillColor)))
+						header.Style(hoverBackground(pillColor))
 						header.OnClick(func() { v.collapsed[f.Path] = !v.collapsed[f.Path]; bumpGitView(v.viewRevision) })
 						if v.jumpPath == f.Path {
 							header.ScrollIntoView(ui.ScrollIntoViewOptions{})

@@ -483,7 +483,9 @@ func (a *App) openMatch(k findKey) {
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
 
 type quickOpen struct {
-	open            bool
+	open            *ui.Signal[bool]
+	input           *ui.Signal[string]
+	revision        *ui.Signal[int]
 	query           string
 	ranked          string // the query results are of
 	files           []string
@@ -515,6 +517,16 @@ type quickOpen struct {
 	targetLoading   bool
 }
 
+func newQuickOpen() quickOpen {
+	return quickOpen{open: ui.NewSignal(false), input: ui.NewSignal(""), revision: ui.NewSignal(0)}
+}
+
+func (q *quickOpen) refreshView() {
+	if q.revision != nil {
+		q.revision.Set(q.revision.Peek() + 1)
+	}
+}
+
 type quickSymbol struct {
 	target target
 	enc    string
@@ -535,7 +547,7 @@ func (a *App) openQuickPanel(query string) {
 		q.symbolCancel()
 		q.symbolCancel = nil
 	}
-	q.open, q.query, q.ranked, q.sel = true, query, "\x00", 0
+	q.query, q.ranked, q.sel = query, "\x00", 0
 	q.line, q.col = 0, 0
 	q.fileLoaded = false
 	q.fileSymbols = nil
@@ -545,6 +557,9 @@ func (a *App) openQuickPanel(query string) {
 	if !strings.HasPrefix(query, ":") && !strings.HasPrefix(query, "@") {
 		a.ensureFiles()
 	}
+	q.input.Set(query)
+	q.open.Set(true)
+	q.refreshView()
 }
 
 // ensureFiles lists the workspace's files for Open Quickly and the tree's
@@ -635,6 +650,7 @@ func (a *App) finishQuickFileListing(gen int, rootsEpoch, seq uint64, scanGen in
 		return
 	}
 	defer a.filter.refreshView()
+	defer q.refreshView()
 	cancel()
 	q.filesCancel = nil
 	q.listing = false
@@ -681,6 +697,7 @@ func (a *App) invalidateQuickFiles() {
 	q.fileMatchLabels = nil
 	q.targetQuery, q.targetFiles, q.targetPath = "", nil, ""
 	q.ranked = "\x00"
+	q.refreshView()
 }
 
 func (a *App) searchWorkspaceFiles(files []string, query string, limit int) []search.Scored {
@@ -973,16 +990,17 @@ func (a *App) searchSymbols(query string) {
 			if len(result.symbols) > 0 {
 				partial := append([]quickSymbol(nil), symbols...)
 				a.post.Post(func() {
-					if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+					if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 						return
 					}
 					q.symbols = partial
 					q.results = make([]search.Scored, len(partial))
+					q.refreshView()
 				})
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+			if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 				return
 			}
 			q.symbolLoading, q.symbolCancel = false, nil
@@ -992,6 +1010,7 @@ func (a *App) searchSymbols(query string) {
 			}
 			q.results = make([]search.Scored, len(symbols))
 			q.sel = 0
+			q.refreshView()
 		})
 	}()
 }
@@ -1015,11 +1034,11 @@ func (a *App) chooseQuick(i int) {
 		st.Select(offset, offset)
 		a.recordActiveTab(a.focus)
 		a.focusEditor = st
-		q.open = false
+		q.open.Set(false)
 		return
 	}
 	p := q.results[i].Path
-	q.open = false
+	q.open.Set(false)
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {
 		s := q.symbols[i]

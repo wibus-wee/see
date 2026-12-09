@@ -136,7 +136,7 @@ func (a *App) tabBar(g *group) {
 			})
 			hovered := ui.NewSignal(false)
 			tab.OnHover(hovered.Set).Style(hoverBackground(func() s.Color { return colors().TabHover }),
-				s.Checked(s.Background(func() s.Color { return colors().TabActive })))
+				s.Dynamic(func() s.Attr { return s.Checked(s.Background(colors().TabActive)) }))
 			if diff != nil && (diff.branch != nil || diff.search != nil) {
 				tab.Tooltip(diff.name)
 			} else if d.untitled {
@@ -393,7 +393,7 @@ func (a *App) jumpBar(g *group) {
 					a.showTypeHierarchyAt(g)
 				})
 			}
-		}, ui.PopoverMenuButtonOptions{Open: g.relatedOpen, Panel: popoverMenuPanel})
+		}, ui.PopoverMenuButtonOptions{Open: g.relatedOpen, Panel: popoverMenuPanel()})
 		ui.Watch(g.relatedOpen.Get, func(open, _ bool) {
 			if !open {
 				g.counterpartMenu = nil

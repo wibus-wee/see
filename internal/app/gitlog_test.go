@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"see/internal/git"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The Git log opens as a tab of its own, once: the commits in rows over
@@ -92,9 +94,9 @@ func TestGitLogSplitDrags(t *testing.T) {
 		t.Fatalf("no list of commits: %q", h.tt.Texts())
 	}
 	x, y := list.X+list.W/2, list.Y+list.H+1
-	h.tt.Press(x, y)
-	h.tt.Move(x, y+120)
-	h.tt.Release(x, y+120)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: x, Y: y + 120})
+	h.tt.Release(ui.Point{X: x, Y: y + 120})
 	h.tt.Frame()
 	if h.a.git.logSplit <= 45 {
 		t.Fatalf("split %v after dragging the bar down", h.a.git.logSplit)

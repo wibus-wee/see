@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/locales"
 )
@@ -97,7 +98,7 @@ func TestProjectWindowHandlesExcludeEmptyDestroyedAndDuplicateWindows(t *testing
 	primary := &projectWindow{app: &App{}, win: &fakeProjectTabWindow{handle: 1}}
 	projectA := &projectWindow{app: &App{root: "/a"}, win: &fakeProjectTabWindow{handle: 2}}
 	projectB := &projectWindow{app: &App{root: "/b"}, win: &fakeProjectTabWindow{handle: 3}}
-	emptyWelcome := &projectWindow{app: &App{showWelcome: true}, win: &fakeProjectTabWindow{handle: 4}}
+	emptyWelcome := &projectWindow{app: &App{showWelcome: ui.NewSignal(true)}, win: &fakeProjectTabWindow{handle: 4}}
 	documentOnly := &projectWindow{app: &App{docs: map[string]*doc{"/file.txt": {path: "/file.txt"}}}, win: &fakeProjectTabWindow{handle: 5}}
 	tabOnly := &projectWindow{app: &App{layout: &layout{g: &group{order: []string{"diff"}}}}, win: &fakeProjectTabWindow{handle: 6}}
 	destroyed := &projectWindow{app: &App{root: "/closed"}, win: &fakeProjectTabWindow{handle: 7, destroyed: true}}

@@ -58,9 +58,9 @@ func TestCommitTabDropIntoAnotherGroup(t *testing.T) {
 	source, target := tab("Add A"), tab("Merge side")
 	x := target.Bounds.X + target.Bounds.W/2
 	y := float32(400)
-	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	h.tt.Move(x, y)
-	h.tt.Release(x, y)
+	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: x, Y: y})
+	h.tt.Release(ui.Point{X: x, Y: y})
 	h.settle(func() bool { return right.has(commitTab(moved.Hash)) })
 	h.tt.Frame()
 

@@ -50,7 +50,7 @@ func TestEveryWindowShowsTheAppsToasts(t *testing.T) {
 		{"font popover", func() { h.a.fontPopover(false) }, 300, 390},
 	} {
 		t.Run(w.name, func(t *testing.T) {
-			tt := ui.NewTester(w.view, w.width, w.height)
+			tt := ui.NewTester(w.view, float32(w.width), float32(w.height))
 			tt.Frame()
 			h.a.flash("an event")
 			tt.Frame()

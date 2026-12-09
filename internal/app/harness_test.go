@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -237,12 +238,21 @@ func (h *harness) clearFeedback() { h.feedback = nil }
 
 // treeHas reports whether the file tree shows a row of p.
 func (h *harness) treeHas(p string) bool {
-	for i := range h.a.tree.Rows() {
-		if h.a.tree.Item(i) == p {
-			return true
-		}
+	return slices.Contains(h.a.filter.rows, p)
+}
+
+func clickAtWith(tt *ui.Tester, mods ui.Modifiers, p ui.Point) {
+	tt.Press(p, mods)
+	tt.Release(p)
+}
+
+func clickWith(tt *ui.Tester, mods ui.Modifiers, text string) error {
+	b, ok := tt.Find(text)
+	if !ok {
+		return fmt.Errorf("could not find %q", text)
 	}
-	return false
+	clickAtWith(tt, mods, ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	return nil
 }
 
 // settle runs queued results until cond holds, then draws a frame.
@@ -658,7 +668,6 @@ func (f *fakeHost) SetAppearance(appearance string) {
 
 func (f *fakeHost) OpenFontPopover(anchor ui.Rect, terminal bool) {
 	if f.fontPopover != nil {
-		// TODO(mygo 1.0): fontPopover reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		f.fontPopover(terminal)
+		f.fontPopover(anchor, terminal)
 	}
 }

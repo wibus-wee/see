@@ -265,7 +265,7 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 	inset := gitFoldInset(o.level)
 	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Height(height), style.PaddingStart(inset), style.PaddingEnd(sidebarInset)).Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Height(height), style.Gap(2), style.Align(style.Center), style.Radius(5))
-		row.Style(style.Hover(style.Background(pillColor)))
+		row.Style(hoverBackground(pillColor))
 		row.Children(func() {
 			// The title starts inside the row's inset, and the button
 			// grows to the actions so the whole strip folds it.

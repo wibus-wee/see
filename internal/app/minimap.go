@@ -175,6 +175,9 @@ func (a *App) minimap(g *group, d *doc, st *editor.State) {
 		return true
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if a.edTheme == nil {
+			return
+		}
 		lines, version := d.buf.LineCount(), d.buf.Version()
 		var language *editor.Language
 		if !d.plain {

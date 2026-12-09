@@ -36,7 +36,7 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 		t.Fatalf("narrow sidebar did not initially clip the last segment: %+v", last.Bounds)
 	}
 
-	h.tt.Wheel(100, 60, 120, 0)
+	h.tt.Wheel(ui.Point{X: 100, Y: 60}, 120, 0, false, 0)
 	h.tt.Advance(150 * time.Millisecond)
 	last = segment(bookmarkText("bookmarksTitle"))
 	if last.Offscreen || last.Bounds.X+last.Bounds.W > 200.5 {
@@ -74,9 +74,9 @@ func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
 	if !ok {
 		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
 	}
-	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
-	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
+	h.tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	h.tt.Frame()
 
 	if h.a.rightNavigator != navFiles || h.a.navigator.Get() == navFiles {
@@ -99,9 +99,9 @@ func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
 	if !ok {
 		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
 	}
-	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
-	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
+	h.tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	h.tt.Frame()
 
 	if h.a.rightNavigator != navOutline {
@@ -130,9 +130,9 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	if !ok {
 		t.Fatalf("right sidebar drop target is missing: %q", h.tt.Texts())
 	}
-	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
-	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
+	h.tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	h.tt.Frame()
 
 	if got := h.a.inspectorTab(); got != inspectorNavigatorTab {
@@ -169,7 +169,7 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 	if !ok {
 		t.Fatal("Quick Help inspector segment is missing")
 	}
-	h.tt.ClickAt(quick.Bounds.X+quick.Bounds.W/2, quick.Bounds.Y+quick.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: quick.Bounds.X + quick.Bounds.W/2, Y: quick.Bounds.Y + quick.Bounds.H/2})
 	h.tt.Frame()
 	if got := h.a.inspectorTab(); got != "quickhelp" {
 		t.Fatalf("clicking Quick Help selected %q", got)
@@ -181,7 +181,7 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 		t.Fatalf("Quick Help page did not return: %q", h.tt.Texts())
 	}
 
-	h.tt.ClickAt(right.Bounds.X+right.Bounds.W/2, right.Bounds.Y+right.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: right.Bounds.X + right.Bounds.W/2, Y: right.Bounds.Y + right.Bounds.H/2})
 	h.tt.Frame()
 	if got := h.a.inspectorTab(); got != inspectorNavigatorTab {
 		t.Fatalf("clicking the moved navigator tab selected %q", got)
@@ -190,7 +190,7 @@ func TestMovedNavigatorIsAnInspectorTab(t *testing.T) {
 		t.Fatal("moved navigator tab still shows the Quick Help page")
 	}
 
-	h.tt.ClickAt(left.Bounds.X+left.Bounds.W/2, left.Bounds.Y+left.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: left.Bounds.X + left.Bounds.W/2, Y: left.Bounds.Y + left.Bounds.H/2})
 	h.tt.Frame()
 	if h.a.rightNavigator != navNone {
 		t.Fatal("choosing the moved navigator in the primary sidebar did not move it back")
@@ -245,9 +245,9 @@ func TestNavigatorViewCanMoveToClosedRightSidebar(t *testing.T) {
 	if !ok {
 		t.Fatalf("inspector toolbar button is missing: %v", h.tt.AccessAll())
 	}
-	h.tt.Press(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
-	h.tt.Move(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
-	h.tt.Release(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
+	h.tt.Release(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 	h.tt.Frame()
 
 	if h.a.rightNavigator != navOutline || !h.a.inspectorOpen() {
@@ -283,7 +283,7 @@ func TestNavigatorBarNamesSegmentsOnHover(t *testing.T) {
 	if !ok {
 		t.Fatalf("navigator segment %q is missing: %v", name, h.tt.AccessAll())
 	}
-	h.tt.Move(seg.Bounds.X+seg.Bounds.W/2, seg.Bounds.Y+seg.Bounds.H/2)
+	h.tt.MoveTo(ui.Point{X: seg.Bounds.X + seg.Bounds.W/2, Y: seg.Bounds.Y + seg.Bounds.H/2})
 	h.tt.Advance(700 * time.Millisecond)
 	if !h.tt.HasText(name) {
 		t.Fatalf("resting on the segment does not show %q: %v", name, h.tt.Texts())

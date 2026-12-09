@@ -49,7 +49,7 @@ func TestTypeHierarchyDirections(t *testing.T) {
 			if len(h.a.callsChildren(k)) == 0 {
 				t.Fatal("unfetched type has no expansion affordance")
 			}
-			h.a.calls.tree.Open.Add(k)
+			h.a.calls.expanded.Add(k)
 			h.tt.Frame()
 			h.settle(func() bool { return h.a.calls.nodes[k].fetched })
 		}

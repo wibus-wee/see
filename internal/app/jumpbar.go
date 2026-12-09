@@ -508,7 +508,7 @@ func (a *App) requestJumpSegment(segment jumpSegment) {
 }
 
 func jumpBarMenuPanel() style.Attr {
-	return style.Of(popoverMenuPanel, style.MaxHeight(style.Percent(70)))
+	return style.Of(popoverMenuPanel(), style.MaxHeight(style.Percent(70)))
 }
 
 func (a *App) jumpSymbolPickerPopover(g *group, anchor ui.Element) {

@@ -63,7 +63,7 @@ func TestGitRangeSelectionAndStageAll(t *testing.T) {
 	if err := h.tt.Click("Unstaged diff: a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.tt.ClickWith(ui.Shift, "Unstaged diff: c.txt"); err != nil {
+	if err := clickWith(h.tt, ui.Shift, "Unstaged diff: c.txt"); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -220,7 +220,7 @@ func TestGitFolderDiscardIsDisabledWhileBusy(t *testing.T) {
 	if !ok {
 		t.Fatalf("folder row is missing: %q", h.tt.Texts())
 	}
-	h.tt.Move(folder.X+folder.W-30, folder.Y+folder.H/2)
+	h.tt.MoveTo(ui.Point{X: folder.X + folder.W - 30, Y: folder.Y + folder.H/2})
 	h.tt.Frame()
 	h.tt.Frame()
 	label := locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": "dir"})
@@ -263,7 +263,7 @@ func TestGitFolderDiscardsEveryChangeUnderIt(t *testing.T) {
 	if !ok {
 		t.Fatalf("folder row is missing: %q", h.tt.Texts())
 	}
-	h.tt.Move(folder.X+folder.W/2, folder.Y+folder.H/2)
+	h.tt.MoveTo(ui.Point{X: folder.X + folder.W/2, Y: folder.Y + folder.H/2})
 	h.tt.Frame()
 	label := locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": "dir"})
 	if err := h.tt.Click(label); err != nil {
@@ -689,7 +689,7 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	h := newHarness(t, root)
 	h.readGit()
 	h.a.navigator.Set(navGit)
-	h.tt.SetSize(harnessWidth, 700)
+	h.tt.Resize(harnessWidth, 700)
 	h.tt.Frame()
 
 	commitField := func() (ui.AccessInfo, bool) {
@@ -747,7 +747,7 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	}
 	x, y := file.X+file.W/2, file.Y+file.H/2
 	for i := 0; i < 32 && !h.tt.HasText("Stash: saved work"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Stash: saved work") {
@@ -784,7 +784,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 	h.a.navigator.Set(navGit)
 	const draft = "merge draft"
 	h.a.git.message = draft
-	h.tt.SetSize(harnessWidth, 900)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 
@@ -822,7 +822,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 	}
 	x, y := file.X+file.W/2, file.Y+file.H/2
 	for i := 0; i < 32 && !h.tt.HasText("Stash: conflict scenario stash"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Stash: conflict scenario stash") {
@@ -899,8 +899,8 @@ func TestGitSidebarMinimumDuringDrag(t *testing.T) {
 	divider := gitSidebarDivider(t, h)
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
 	targetX := float32(70)
-	h.tt.Press(x, y)
-	h.tt.Move(targetX, y)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 
 	divider = gitSidebarDivider(t, h)
@@ -910,7 +910,7 @@ func TestGitSidebarMinimumDuringDrag(t *testing.T) {
 	if dividerCenter < minWidth-1 || h.a.sidebarW.Get() < minWidth || !fieldOK || field.Bounds.W < 100 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
 		t.Fatalf("Git sidebar became unusable during an active left drag: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW.Get(), field, fieldOK, button, buttonOK)
 	}
-	h.tt.Release(targetX, y)
+	h.tt.Release(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 }
 
@@ -959,7 +959,7 @@ func TestGitHistoryBottomRegionScrollsIndependently(t *testing.T) {
 	h := newHarness(t, root)
 	h.readGit()
 	h.a.navigator.Set(navGit)
-	h.tt.SetSize(harnessWidth, 900)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 
@@ -977,7 +977,7 @@ func TestGitHistoryBottomRegionScrollsIndependently(t *testing.T) {
 	}
 	x, y := latest.X+latest.W/2, latest.Y+latest.H/2
 	for i := 0; i < 12 && !h.tt.HasText("Commit 0"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Commit 0") || strings.Join(h.tt.Texts(), "\x00") == before {
@@ -1047,7 +1047,7 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 	h.readGit()
 	h.a.navigator.Set(navGit)
 	h.a.git.split = 48
-	h.tt.SetSize(harnessWidth, 900)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	if !h.tt.HasText("Conflicted Files") || h.a.git.conflictSplit < 62 || h.a.git.split != 48 {
@@ -1076,9 +1076,9 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 		t.Fatalf("History split divider not found near its header: %v, %q", history, h.tt.Texts())
 	}
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	h.tt.Press(x, y)
-	h.tt.Move(x, y+80)
-	h.tt.Release(x, y+80)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: x, Y: y + 80})
+	h.tt.Release(ui.Point{X: x, Y: y + 80})
 	h.tt.Frame()
 	if h.a.git.conflictSplit <= before || h.a.git.split != 48 {
 		t.Fatalf("dragging conflict split changed the saved ratio: normal %v, temporary %v (before %v)", h.a.git.split, h.a.git.conflictSplit, before)

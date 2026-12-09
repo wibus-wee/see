@@ -30,6 +30,7 @@ func (a *App) syncBlame(d *doc) {
 		d.blameCancel()
 	}
 	d.blameKey, d.blameVersion, d.blameReady, d.blame = key, version, false, nil
+	bumpGitView(d.blameRevision)
 	rel, ok := a.gitRelPath(d.path)
 	if key == "" || !ok || a.wsCtx == nil {
 		return
@@ -57,10 +58,18 @@ func (a *App) syncBlame(d *doc) {
 				if err == nil {
 					d.blame = lines
 				}
+				bumpGitView(d.blameRevision)
 			})
 		}()
 	}
 	d.blameTimer = time.AfterFunc(250*time.Millisecond, func() { a.post.Post(start) })
+}
+
+func (d *doc) watchBlame() {
+	if d.blameRevision == nil {
+		d.blameRevision = ui.NewSignal(uint64(0))
+	}
+	d.blameRevision.Get()
 }
 
 func (a *App) lineBlame(d *doc, st *editor.State) (git.BlameLine, bool) {
@@ -146,7 +155,7 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 			ui.Box().Style(s.Grow(1))
 			hashBtn := ui.ButtonBase().Label(commandLabel("git.revealLineCommit")+": "+b.Short).
 				Tooltip(logText("blameViewInGitLog")).Style(s.Padding(2, 5), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true))
-			hashBtn.Style(s.Hover(s.Background(pillColor)))
+			hashBtn.Style(hoverBackground(pillColor))
 			hashBtn.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
 				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
 					ui.Text(b.Short).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent), s.SingleLine(true))
@@ -161,11 +170,21 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 }
 
 func (a *App) blameStatus(d *doc, st *editor.State) {
+	if d == nil {
+		return
+	}
+	ui.Dynamic(func() {
+		d.watchBlame()
+		a.blameStatusContent(d, st)
+	})
+}
+
+func (a *App) blameStatusContent(d *doc, st *editor.State) {
+	st.CursorPos()
 	b, ok := a.lineBlame(d, st)
 	if !ok {
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Uncommitted {
 		ui.Text(logText("blameUncommitted")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		return
@@ -173,7 +192,7 @@ func (a *App) blameStatus(d *doc, st *editor.State) {
 	label := strings.Join([]string{b.Short, b.Author, blameDate(b.Date)}, " · ")
 	button := ui.ButtonBase().Label(label).Tooltip(b.Subject+"\n"+b.Date.Local().Format("2006-01-02 15:04:05 MST")+"\n"+commandLabel("git.revealLineCommit")).
 		Style(s.Padding(2, 5), s.Radius(4), s.MaxWidth(480), s.Shrink(1), s.Cursor(s.CursorPointer))
-	button.Style(s.Hover(s.Background(pillColor)))
+	button.Style(hoverBackground(pillColor))
 	button.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
 		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 	})

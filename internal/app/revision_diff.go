@@ -221,7 +221,7 @@ func (a *App) revisionDocument(g *group, v *gitDiffTab) {
 						a.selectRevision(v, i)
 					})
 				}
-			}, ui.PopoverMenuButtonOptions{Open: r.pickerOpen, Panel: popoverMenuPanel})
+			}, ui.PopoverMenuButtonOptions{Open: r.pickerOpen, Panel: popoverMenuPanel()})
 			target := localHistoryText("localHistoryWorkingTree")
 			if d := a.docs[r.path]; d != nil && d.buf != nil && d.buf.Modified() {
 				target = localHistoryText("localHistoryCurrentUnsaved")

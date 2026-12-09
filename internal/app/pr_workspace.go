@@ -275,7 +275,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 				v.showNavigation = false
 			})
 		}
-	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel()})
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
 	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
@@ -284,7 +284,7 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 	}
 	title := prText("prUnresolved")
 	b := ui.ButtonBase().Key("pr-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(4), s.Padding(0, 5)).Label(title).Tooltip(title)
-	b.Style(s.Hover(s.Background(pillColor)))
+	b.Style(hoverBackground(pillColor))
 	b.Children(func() {
 		symbolIcon(icons.ReviewDiscussion, 14, colors().Muted)
 		ui.Text(strconv.Itoa(len(unresolved))).Style(s.FontSize(12), s.TextColor(mutedColor))
@@ -305,7 +305,7 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 				v.expanded[t.ID] = true
 			})
 		}
-	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
 func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 	d := v.anchor

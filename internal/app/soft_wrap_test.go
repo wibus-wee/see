@@ -221,7 +221,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		if !found {
 			t.Fatalf("segment %q of %q's wrap row not found", segment, language)
 		}
-		settings.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		settings.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 		settings.Frame()
 		h.tt.Frame()
 	}
@@ -231,7 +231,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		if !ok {
 			t.Fatal("global Wrap Lines switch not found")
 		}
-		settings.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		settings.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		settings.Frame()
 		h.tt.Frame()
 	}

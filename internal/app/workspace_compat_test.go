@@ -353,7 +353,7 @@ func TestWorkspaceSafetyRegressions(t *testing.T) {
 	h.a.treeOpen.Delete(root)
 	h.a.revealInTree(target)
 	if !h.a.treeOpen.Has(root) || h.a.reveal != target {
-		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.tree.Open, h.a.reveal)
+		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.treeOpen.PeekKeys(), h.a.reveal)
 	}
 }
 
@@ -449,8 +449,8 @@ func TestSingleRootCodeWorkspaceKeepsItsProjectItemInTree(t *testing.T) {
 	if !h.tt.HasText("Project") || !h.tt.HasText("src") {
 		t.Fatalf("single-root workspace item and child folder not shown: %q", h.tt.Texts())
 	}
-	if h.a.tree.Rows() != 2 || h.a.tree.Item(0) != root || h.a.tree.Depth(0) != 0 || h.a.tree.Item(1) != src || h.a.tree.Depth(1) != 1 {
-		t.Fatalf("single-root workspace tree rows = %d, text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) != 2 || h.a.filter.rows[0] != root || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || h.a.filter.rows[1] != src || filepath.Dir(h.a.filter.rows[1]) != root {
+		t.Fatalf("single-root workspace tree rows = %d, text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 }
 
@@ -508,8 +508,8 @@ func TestRemovingCodeWorkspaceFolderOnlyRemovesItsReference(t *testing.T) {
 		t.Fatalf("folder reference was not removed: root=%q folders=%v", h.a.root, h.a.workspaceFolders)
 	}
 	h.tt.Frame()
-	if h.a.tree.Rows() == 0 || h.a.tree.Item(0) != server || h.a.tree.Depth(0) != 0 || !h.tt.HasText("Server") {
-		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) == 0 || h.a.filter.rows[0] != server || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || !h.tt.HasText("Server") {
+		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 	if h.a.lsp == nil || h.a.lsp == oldServer {
 		t.Fatal("removing the first root did not replace its root-scoped language server")

@@ -487,7 +487,7 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 					a.selectLocalHistorySnapshot(v, i)
 				})
 			}
-		}, ui.PopoverMenuButtonOptions{Open: lh.pickerOpen, Panel: popoverMenuPanel})
+		}, ui.PopoverMenuButtonOptions{Open: lh.pickerOpen, Panel: popoverMenuPanel()})
 		ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
 		target := localHistoryText("localHistoryWorkingTree")
 		if lh.doc != nil && lh.buffer != nil && lh.buffer.Modified() {

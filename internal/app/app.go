@@ -339,6 +339,7 @@ type doc struct {
 	blameKey          string
 	blameVersion      uint64
 	blameReady        bool
+	blameRevision     *ui.Signal[uint64]
 	blameSeq          uint64
 	blameTimer        *time.Timer
 	blameCancel       context.CancelFunc
@@ -439,6 +440,7 @@ func newApp(cfg *config.Config) *App {
 		confirm:               ui.NewSignal[*confirmation](nil),
 		deleteConfirm:         ui.NewSignal[*confirmation](nil),
 		treeOpen:              ui.NewSet[string](),
+		quick:                 newQuickOpen(),
 		taskList:              ui.NewSignal(-1),
 		rightNavigator:        navNone,
 		ownsStandaloneSession: true,
@@ -943,7 +945,8 @@ func (a *App) closeWorkspace() {
 	a.feedback = feedbackState{}
 	a.hover = hoverState{}
 	a.find.reset()
-	a.quick = quickOpen{}
+	a.quick.open.Set(false)
+	a.quick = quickOpen{open: a.quick.open, input: a.quick.input, revision: a.quick.revision}
 	a.problems = problemsState{}
 	a.bookmarksUI = bookmarksState{}
 	a.bookmarks = nav.Bookmarks{}
@@ -1008,6 +1011,7 @@ func (a *App) loadDir(dir string) {
 				return
 			}
 			d.loading = false
+			defer a.filter.refreshView()
 			if err != nil {
 				d.err = err
 				return
@@ -1281,6 +1285,7 @@ func (a *App) retryDir(dir string) {
 		d.loading = false
 	}
 	a.loadDir(dir)
+	a.filter.refreshView()
 }
 
 // refreshDir reads a loaded directory again, as after a change on disk.
@@ -1320,6 +1325,7 @@ func (a *App) revealInTree(p string) {
 		a.treeOpen.Add(dir)
 	}
 	a.reveal = p
+	a.filter.refreshView()
 }
 
 // ----- Documents -----
@@ -1712,6 +1718,9 @@ func (a *App) finishDocLoading(d *doc) {
 
 // loaded takes a document's file as read.
 func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, err error) {
+	if a.quick.filePath == d.path {
+		defer a.quick.refreshView()
+	}
 	requested := d.activityOnLoad
 	d.activityOnLoad = false
 	a.finishDocLoading(d)

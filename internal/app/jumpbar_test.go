@@ -70,7 +70,7 @@ func TestFolderlessJumpBarStartsAtFile(t *testing.T) {
 	if !ok {
 		t.Fatal("missing jump bar")
 	}
-	h.tt.ClickAt(related.X+related.W+10, related.Y+related.H/2)
+	h.tt.ClickAt(ui.Point{X: related.X + related.W + 10, Y: related.Y + related.H/2})
 	h.settle(func() bool {
 		dir := h.a.dirs[filepath.Dir(d.path)]
 		return dir != nil && dir.loaded
@@ -349,7 +349,7 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 		}
 	}
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
-	h.tt.SetSize(800, 600)
+	h.tt.Resize(800, 600)
 	h.a.cfg.Trust(h.a.root)
 	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
 	h.a.lsp = serverOf(h.a.root, client)
@@ -380,15 +380,15 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 		t.Fatalf("file-tree Search field has no visible bounds: %+v found=%v", filterBounds, found)
 	}
 	x, y := filterBounds.X+filterBounds.W/2, filterBounds.Y+filterBounds.H/2
-	h.tt.Move(x, y)
-	h.tt.Press(x, y)
+	h.tt.MoveTo(ui.Point{X: x, Y: y})
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
 	if g.jumpSymbols {
 		t.Fatal("outside pointer press did not dismiss the picker")
 	}
 	if !h.tt.Focused(filterLabel) {
 		t.Fatal("outside pointer press did not focus the file-tree Search field")
 	}
-	h.tt.Release(x, y)
+	h.tt.Release(ui.Point{X: x, Y: y})
 	if !h.tt.Focused(filterLabel) {
 		t.Fatal("releasing the outside pointer press lost file-tree Search focus")
 	}
@@ -458,7 +458,7 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 		}
 	}
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
-	h.tt.SetSize(800, 600)
+	h.tt.Resize(800, 600)
 	h.a.cfg.Trust(h.a.root)
 	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
 	h.a.lsp = serverOf(h.a.root, client)
@@ -591,7 +591,7 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.tt.SetSize(315, harnessHeight)
+	h.tt.Resize(315, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
@@ -692,7 +692,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 	st.Select(at, at)
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 
-	h.tt.SetSize(1800, harnessHeight)
+	h.tt.Resize(1800, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -703,7 +703,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing current symbol %q", current)
 	}
-	h.tt.SetSize(harnessWidth, harnessHeight)
+	h.tt.Resize(harnessWidth, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -720,7 +720,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 	h, current, _, fileName := newSplitJumpBarHarness(t)
 
-	h.tt.SetSize(2800, harnessHeight)
+	h.tt.Resize(2800, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -733,7 +733,7 @@ func TestJumpBarShowsWholeModerateCurrentSymbolInSplitPane(t *testing.T) {
 		t.Fatalf("missing long filename %q at wide split width", fileName)
 	}
 
-	h.tt.SetSize(1280, harnessHeight)
+	h.tt.Resize(1280, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -958,7 +958,7 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 	h.settle(func() bool { return h.a.activeEditor() != nil })
 	h.a.sidebarOff.Set(true)
 	resize := func(width int) {
-		h.tt.SetSize(width, harnessHeight)
+		h.tt.Resize(float32(width), harnessHeight)
 		h.tt.Advance(300 * time.Millisecond)
 		h.tt.Frame()
 		h.tt.Frame()
@@ -981,7 +981,7 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 			t.Fatalf("missing segment %q after compression", name)
 		}
 	}
-	h.tt.ClickAt(narrow.Bounds.X+narrow.Bounds.W/2, narrow.Bounds.Y+narrow.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: narrow.Bounds.X + narrow.Bounds.W/2, Y: narrow.Bounds.Y + narrow.Bounds.H/2})
 	h.settle(func() bool {
 		d := h.a.dirs[secondary]
 		return d != nil && d.loaded
@@ -1054,7 +1054,7 @@ func openJumpBarOverflow(t *testing.T, h *harness, matches func([]string) bool) 
 			continue
 		}
 		r := item.Bounds
-		h.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		h.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		if matches(h.tt.Menu()) {
 			return
 		}
@@ -1110,7 +1110,7 @@ func newSplitJumpBarHarnessWithSize(t *testing.T, windowWidth int, current strin
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
 	h.a.sidebarOff.Set(true)
-	h.tt.SetSize(windowWidth, harnessHeight)
+	h.tt.Resize(float32(windowWidth), harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })

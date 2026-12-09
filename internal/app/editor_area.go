@@ -145,7 +145,10 @@ func (a *App) groupView(g *group) {
 				if isDiffTab(g.active) {
 					a.diffJumpBar(g)
 				} else {
-					a.jumpBar(g)
+					ui.Dynamic(func() {
+						a.outline.viewRevision().Get()
+						a.jumpBar(g)
+					})
 				}
 			}
 			if len(g.order) == 0 || isDiffTab(g.active) {
@@ -225,7 +228,7 @@ func (a *App) documentLanguageMenu(d *doc) {
 			})
 		}
 	}, ui.PopoverMenuButtonOptions{
-		Panel: style.Of(popoverMenuPanel, style.MaxHeight(style.Percent(70))),
+		Panel: style.Of(popoverMenuPanel(), style.MaxHeight(style.Percent(70))),
 	})
 }
 
@@ -476,6 +479,7 @@ func (a *App) document(g *group, d *doc) {
 			st.Theme = a.edTheme
 		}
 		ui.Watch(st.Version, func(v, _ uint64) {
+			a.syncBlame(d)
 			if v == d.lspVersion {
 				return
 			}
@@ -541,7 +545,10 @@ func (a *App) document(g *group, d *doc) {
 			st.TextBackgrounds = append(append([]editor.TextBackground(nil), s.backgrounds...), textBackgrounds...)
 		}
 		a.linkBackgrounds(st, d)
-		st.SetInlays(a.editorInlays(d, st))
+		ui.Effect(func() {
+			d.watchBlame()
+			st.SetInlays(a.editorInlays(d, st))
+		})
 		if g.colorPreview != nil {
 			g.colorPreview.seen = false
 		}
@@ -694,17 +701,17 @@ func (a *App) document(g *group, d *doc) {
 			if a.changeBarInput(g, d, st, origin, ev) {
 				return true
 			}
-			in, ok := editorObservedInput(ev)
-			if !ok {
-				return false
-			}
 			if activity != nil {
-				activity.before(st, in)
+				activity.before(st, ev)
 				c.After(0, func() {
 					if activity.changed(st) {
 						a.recordWakaTime(d.path, false, false)
 					}
 				})
+			}
+			in, ok := editorObservedInput(ev)
+			if !ok {
+				return false
 			}
 			if cs := a.completionFor(g); completionInputEdits(in) {
 				hasSourceResults := cs.incomplete || (cs.visible && len(cs.originals) > 0)

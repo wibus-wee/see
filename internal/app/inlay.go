@@ -113,6 +113,7 @@ func (a *App) fetchInlayHints(ctx context.Context, d *doc, m *langserver.Server,
 		a.upgradeLanguage(d, m, c)
 		d.languageInlays, d.parameterInlays = toInlayLanes(hints, snap, enc)
 		d.inlayVersion = snap.Version()
+		bumpGitView(d.blameRevision)
 	})
 }
 

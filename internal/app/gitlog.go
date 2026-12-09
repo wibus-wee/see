@@ -172,7 +172,7 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 					fileIcon(filepath.Base(v.path), 13)
 					ui.Text(v.path).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.MaxWidth(200)).TruncateMiddle()
 					cl := ui.ButtonBase().Label(locales.MsgShowTheWholeHistory()).Tooltip(locales.MsgShowTheWholeHistory()).Style(s.Width(14), s.Height(14), s.Radius(3), s.Align(s.Center), s.Justify(s.Center))
-					cl.Style(s.Hover(s.Background(separatorColor)))
+					cl.Style(hoverBackground(separatorColor))
 					cl.OnClick(func() { a.openWholeLog() })
 					cl.Children(func() { symbolIcon(icons.Close, 9, colors().Muted) })
 				})
@@ -262,8 +262,8 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView) {
 							a.logRow(v, commits[index], columns, graphVisible)
 						}).RowHeight(logRowHeight).Style(s.Grow(1), s.Width(s.Fill))
 						v.list.Label(locales.MsgCommits())
-						a.resolveLogTarget(v)
 					}
+					a.resolveLogTarget(v)
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !h.done && !h.loading {
 						ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 12), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
@@ -404,7 +404,7 @@ func (a *App) logRow(v *gitLogView, cm git.Commit, columns logTableColumns, grap
 	if chosen {
 		row.Style(s.Background(s.Palette.Accent.Alpha(0.18)))
 	} else {
-		row.Style(s.Hover(s.Background(pillColor)))
+		row.Style(hoverBackground(pillColor))
 	}
 	row.OnClick(func() { a.chooseLogCommit(v, cm) })
 	row.ContextMenu(func(m *ui.Menu) {

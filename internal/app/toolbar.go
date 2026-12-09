@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
+	"see/internal/theme"
 )
 
 // toolbarHeight leaves room for the glass controls and window buttons.
@@ -94,10 +95,11 @@ func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 		sidebarShown := func() bool { return folder() && !a.sidebarOff.Get() }
 		ui.Row().Style(style.Width(header), style.NoShrink(true), style.Height(style.Fill), style.Align(style.Center), style.Dynamic(func() style.Attr {
 			pad := style.Padding(0, 0, 0, max(bar.Get().Left, 8)+12)
+			palette := theme.For(c.Theme().Dark)
 			if sidebarShown() {
-				return style.Of(pad, style.Background(sidebarColor(vibrant.Get())), style.BorderWidth(0, 1, 0, 0), style.BorderColor(colors().Separator))
+				return style.Of(pad, style.Background(sidebarBackground(palette.Sidebar, vibrant.Get())), style.BorderWidth(0, 1, 0, 0), style.BorderColor(palette.Separator))
 			}
-			return style.Of(pad, style.Background(colors().Toolbar), style.BorderWidth(0, 0, 1, 0), style.BorderColor(colors().Hairline))
+			return style.Of(pad, style.Background(palette.Toolbar), style.BorderWidth(0, 0, 1, 0), style.BorderColor(palette.Hairline))
 		})).Children(func() {
 			ui.Show(folder, func() {
 				glassToolbarButton(icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), func() bool { return !a.sidebarOff.Get() }).OnClick(func() {
@@ -291,7 +293,7 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 				a.toggleInspector()
 			})
 		}
-	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
 
 // projectTitle is the toolbar's project name, as Peek's: a click opens a
@@ -314,7 +316,7 @@ func (a *App) projectTitle(iconOnly bool) {
 			Material(glass.Glass{Interactive: true})
 	}
 	if runtime.GOOS == "linux" {
-		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: a.titleOpen, Panel: popoverMenuPanel})
+		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: a.titleOpen, Panel: popoverMenuPanel()})
 	} else {
 		b.OnClick(func() {
 			r := a.titleButton.Bounds()

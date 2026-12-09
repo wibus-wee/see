@@ -13,6 +13,16 @@ import (
 	"see/locales"
 )
 
+func findResultRows(a *App) int {
+	rows := len(a.find.results)
+	for _, file := range a.find.results {
+		if a.find.expanded.Has(findKey{path: file.Path, match: -1}) {
+			rows += len(file.Matches)
+		}
+	}
+	return rows
+}
+
 func findCollapseHarness(t *testing.T) *harness {
 	t.Helper()
 	root := writeTree(t, map[string]string{
@@ -25,7 +35,7 @@ func findCollapseHarness(t *testing.T) *harness {
 		h.a.find.results = append(h.a.find.results, search.File{Path: path, Matches: []search.Match{{
 			Line: 0, Col: 0, End: 4, Preview: "seed", PreStart: 0, PreEnd: 4,
 		}}})
-		h.a.find.tree.Open.Add(findKey{path: path, match: -1})
+		h.a.find.expanded.Add(findKey{path: path, match: -1})
 	}
 	h.a.find.stats = search.Stats{Files: 2, Matches: 2}
 	h.a.find.ran = search.Options{Query: "seed"}
@@ -49,7 +59,7 @@ func findFileRow(t *testing.T, h *harness, name string) ui.AccessInfo {
 func clickFindFileRow(t *testing.T, h *harness, name string) {
 	t.Helper()
 	row := findFileRow(t, h, name)
-	h.tt.ClickAt(row.Bounds.X+60, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: row.Bounds.X + 60, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
 }
 
@@ -89,25 +99,25 @@ func TestFindNavigatorFileRowClickFoldsAndExpands(t *testing.T) {
 	h := findCollapseHarness(t)
 	aPath := filepath.Join(h.a.root, "docs", "a.txt")
 	aKey := findKey{path: aPath, match: -1}
-	before := h.a.find.tree.Rows()
-	if before != 4 || !h.a.find.tree.Open.Has(aKey) {
-		t.Fatalf("initial rows=%d open=%v", before, h.a.find.tree.Open.Has(aKey))
+	before := findResultRows(h.a)
+	if before != 4 || !h.a.find.expanded.Has(aKey) {
+		t.Fatalf("initial rows=%d open=%v", before, h.a.find.expanded.Has(aKey))
 	}
 
 	clickFindFileRow(t, h, "a.txt")
-	if got := h.a.find.tree.Rows(); got != 3 {
+	if got := findResultRows(h.a); got != 3 {
 		t.Fatalf("clicking the file row did not fold it: rows=%d", got)
 	}
-	if h.a.find.tree.Open.Has(aKey) {
+	if h.a.find.expanded.Has(aKey) {
 		t.Fatal("the file stayed open after its row was clicked")
 	}
 
 	h.tt.Advance(time.Second)
 	clickFindFileRow(t, h, "a.txt")
-	if got := h.a.find.tree.Rows(); got != before {
+	if got := findResultRows(h.a); got != before {
 		t.Fatalf("clicking the file row again did not expand it: rows=%d", got)
 	}
-	if !h.a.find.tree.Open.Has(aKey) {
+	if !h.a.find.expanded.Has(aKey) {
 		t.Fatal("the file did not reopen after its row was clicked")
 	}
 }
@@ -118,24 +128,24 @@ func TestFindNavigatorEnterTogglesAFileRow(t *testing.T) {
 	aKey := findKey{path: aPath, match: -1}
 
 	clickFindFileRow(t, h, "a.txt")
-	if h.a.find.tree.Open.Has(aKey) {
+	if h.a.find.expanded.Has(aKey) {
 		t.Fatal("setup click did not fold the file")
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 4 {
+	if got := findResultRows(h.a); got != 4 {
 		t.Fatalf("Enter did not expand the chosen file row: rows=%d", got)
 	}
-	if !h.a.find.tree.Open.Has(aKey) {
+	if !h.a.find.expanded.Has(aKey) {
 		t.Fatal("the file stayed closed after Enter")
 	}
 
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 3 {
+	if got := findResultRows(h.a); got != 3 {
 		t.Fatalf("Enter did not fold the chosen file row again: rows=%d", got)
 	}
-	if h.a.find.tree.Open.Has(aKey) {
+	if h.a.find.expanded.Has(aKey) {
 		t.Fatal("the file stayed open after Enter")
 	}
 }
@@ -149,10 +159,10 @@ func TestFindNavigatorCollapsesAndExpandsAllFiles(t *testing.T) {
 		t.Fatalf("collapse all control: %v", err)
 	}
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 2 {
+	if got := findResultRows(h.a); got != 2 {
 		t.Fatalf("collapse all left %d rows, want only the 2 file rows", got)
 	}
-	if got := h.a.find.tree.Open.Len(); got != 0 {
+	if got := len(h.a.find.expanded.PeekKeys()); got != 0 {
 		t.Fatalf("collapse all left %d files open", got)
 	}
 
@@ -160,10 +170,10 @@ func TestFindNavigatorCollapsesAndExpandsAllFiles(t *testing.T) {
 		t.Fatalf("expand all control: %v", err)
 	}
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 4 {
+	if got := findResultRows(h.a); got != 4 {
 		t.Fatalf("expand all shows %d rows, want the files and their matches", got)
 	}
-	if got := h.a.find.tree.Open.Len(); got != 2 {
+	if got := len(h.a.find.expanded.PeekKeys()); got != 2 {
 		t.Fatalf("expand all left %d files open", got)
 	}
 }
@@ -184,7 +194,7 @@ func TestFindNavigatorFilesFoundAfterCollapseAllStayFolded(t *testing.T) {
 		Matches: []search.Match{{Line: 1, Col: 1, End: 5, Preview: "late seed"}},
 	}})
 	h.tt.Frame()
-	if h.a.find.tree.Open.Has(findKey{path: late, match: -1}) {
+	if h.a.find.expanded.Has(findKey{path: late, match: -1}) {
 		t.Fatal("a file found after collapse all arrived expanded")
 	}
 
@@ -198,7 +208,7 @@ func TestFindNavigatorFilesFoundAfterCollapseAllStayFolded(t *testing.T) {
 		Matches: []search.Match{{Line: 1, Col: 1, End: 5, Preview: "later seed"}},
 	}})
 	h.tt.Frame()
-	if !h.a.find.tree.Open.Has(findKey{path: later, match: -1}) {
+	if !h.a.find.expanded.Has(findKey{path: later, match: -1}) {
 		t.Fatal("a file found after expand all arrived folded")
 	}
 }
@@ -206,14 +216,14 @@ func TestFindNavigatorFilesFoundAfterCollapseAllStayFolded(t *testing.T) {
 func TestFindNavigatorChevronClickFoldsOnce(t *testing.T) {
 	h := findCollapseHarness(t)
 	row := findFileRow(t, h, "a.txt")
-	h.tt.ClickAt(row.Bounds.X+12, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: row.Bounds.X + 12, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 3 {
+	if got := findResultRows(h.a); got != 3 {
 		t.Fatalf("chevron click: rows=%d, want 3; 4 would mean the row click toggled it back", got)
 	}
-	h.tt.ClickAt(row.Bounds.X+12, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: row.Bounds.X + 12, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
-	if got := h.a.find.tree.Rows(); got != 4 {
+	if got := findResultRows(h.a); got != 4 {
 		t.Fatalf("chevron click again: rows=%d, want 4", got)
 	}
 }
@@ -225,11 +235,11 @@ func TestFindNavigatorOneButtonMorphsBetweenCollapseAndExpand(t *testing.T) {
 
 	// All files open: the control offers collapse, and there is no separate
 	// expand control beside it.
-	collapse, ok := h.tt.Access(collapseLabel)
+	collapse, ok := h.tt.AccessNamed(collapseLabel)
 	if !ok {
 		t.Fatalf("initial control should offer collapse all: %v", h.tt.AccessAll())
 	}
-	if _, found := h.tt.Access(expandLabel); found {
+	if _, found := h.tt.AccessNamed(expandLabel); found {
 		t.Fatal("a separate expand control is visible while every file is open")
 	}
 	if err := h.tt.Click(collapseLabel); err != nil {
@@ -239,11 +249,11 @@ func TestFindNavigatorOneButtonMorphsBetweenCollapseAndExpand(t *testing.T) {
 
 	// All files folded: a control in the same place now offers expand, not
 	// collapse.
-	expand, ok := h.tt.Access(expandLabel)
+	expand, ok := h.tt.AccessNamed(expandLabel)
 	if !ok {
 		t.Fatalf("folded control should offer expand all: %v", h.tt.AccessAll())
 	}
-	if _, found := h.tt.Access(collapseLabel); found {
+	if _, found := h.tt.AccessNamed(collapseLabel); found {
 		t.Fatal("the control still offers collapse while every file is folded")
 	}
 	if expand.Bounds != collapse.Bounds {
@@ -253,7 +263,7 @@ func TestFindNavigatorOneButtonMorphsBetweenCollapseAndExpand(t *testing.T) {
 		t.Fatalf("click expand all: %v", err)
 	}
 	h.tt.Frame()
-	if got := h.a.find.tree.Open.Len(); got != 2 {
+	if got := len(h.a.find.expanded.PeekKeys()); got != 2 {
 		t.Fatalf("expand all left %d files open", got)
 	}
 }

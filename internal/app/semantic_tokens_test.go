@@ -216,7 +216,9 @@ func TestSemanticTokensLanguageWrapped(t *testing.T) {
 		return &lsp.SemanticTokensData{}, nil
 	})
 	liveHighlighter(t, h, d, made)
-	if d.buf.Language() == nil || d.buf.Language().Highlighter == nil {
+	if lang := d.buf.Language(); lang == nil {
+		t.Fatal("buffer has no language")
+	} else if _, ok := lang.Tokenizer.(editor.HighlighterFunc); !ok {
 		t.Fatal("buffer language was not wrapped")
 	}
 }

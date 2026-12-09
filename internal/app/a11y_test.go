@@ -71,7 +71,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 	if _, ok := h.tt.AccessByRole(ui.RoleTextField, locales.MsgOpenQuickly()); !ok {
 		t.Errorf("quick open has no field named %q: %v", locales.MsgOpenQuickly(), h.tt.AccessAll())
 	}
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 }
 
 func hasHan(s string) bool {
@@ -166,10 +166,10 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 	}
 	h.a.openQuickPanel("")
 	audit("quick", h.tt)
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	h.a.openPalette()
 	audit("palette", h.tt)
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	if b, ok := h.tt.AccessByRole(ui.RoleToggleButton, locales.MsgNavigator()); !ok || !b.Checked {
 		t.Errorf("the toolbar's navigator button is not a toggle button pressed: %+v", b)
 	}

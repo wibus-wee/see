@@ -19,7 +19,7 @@ func TestReplaceInFileShortcutAppliesUndoableEdit(t *testing.T) {
 	if !ok {
 		t.Fatal("file replacement field did not open")
 	}
-	h.tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	h.tt.Type("sprout")
 	clickFindControl(t, h, "Replace All")
 	if got := d.buf.String(); got != "sprout sprout\n" || !d.buf.Modified() {

@@ -146,15 +146,15 @@ func TestCallHierarchyPanesResize(t *testing.T) {
 	if !ok {
 		t.Fatal("call hierarchy panes have no splitter")
 	}
-	if cs.split != 40 {
-		t.Fatalf("initial preview share = %v%%, want 40%%", cs.split)
+	if cs.split.Peek() != 40 {
+		t.Fatalf("initial preview share = %v%%, want 40%%", cs.split.Peek())
 	}
 	x, y := divider.Bounds.X+0.5, divider.Bounds.Y+divider.Bounds.H/2
-	tt.Press(x, y)
-	tt.Move(x+80, y)
-	tt.Release(x+80, y)
-	if cs.split <= 40 {
-		t.Fatalf("dragging the divider right did not widen the preview: %v%%", cs.split)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 80, Y: y})
+	tt.Release(ui.Point{X: x + 80, Y: y})
+	if cs.split.Peek() <= 40 {
+		t.Fatalf("dragging the divider right did not widen the preview: %v%%", cs.split.Peek())
 	}
 }
 
@@ -171,8 +171,8 @@ func TestCallHierarchyRowClickPreviewsAndDoubleClickOpens(t *testing.T) {
 	}
 	h.tt.Frame()
 	cs := &h.a.calls
-	if cs.row != 1 || cs.preview == nil || cs.previewFor != 1 {
-		t.Fatalf("clicking a call row did not select and preview it: row=%d preview=%v for=%d", cs.row, cs.preview != nil, cs.previewFor)
+	if cs.selected.Peek() != 1 || cs.preview == nil || cs.previewFor != 1 {
+		t.Fatalf("clicking a call row did not select and preview it: row=%d preview=%v for=%d", cs.selected.Peek(), cs.preview != nil, cs.previewFor)
 	}
 	if len(cs.preview.LineBackgrounds) != 1 || cs.preview.LineBackgrounds[0].First != 0 {
 		t.Fatalf("preview did not mark the call line: %+v", cs.preview.LineBackgrounds)

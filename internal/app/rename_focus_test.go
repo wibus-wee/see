@@ -27,9 +27,9 @@ func TestRenameCommitKeepsKeyboardInTree(t *testing.T) {
 
 	h.tt.Key(0, ui.KeyDown)
 	h.tt.Frame()
-	if a.treeRow < 0 || a.treeRow >= a.tree.Rows() || a.tree.Item(a.treeRow) != pb {
+	if a.treeRow < 0 || a.treeRow >= len(a.filter.rows) || a.filter.rows[a.treeRow] != pb {
 		got := -1
-		if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
+		if a.treeRow >= 0 && a.treeRow < len(a.filter.rows) {
 			got = a.treeRow
 		}
 		t.Fatalf("Down after rename chose row %d, want %q", got, pb)
@@ -46,11 +46,7 @@ func TestRenameInputKeepsReadableText(t *testing.T) {
 	a.sidebarW.Set(260)
 	p := filepath.Join(a.root, "rename-me.txt")
 	h.settleFrames(func() bool { return h.treeHas(p) })
-	for i := range a.tree.Rows() {
-		if a.tree.Item(i) == p {
-			a.treeRow = i
-		}
-	}
+	a.filter.selected.Set(p)
 	a.beginRename(p)
 	h.tt.Frame()
 	h.tt.Frame()

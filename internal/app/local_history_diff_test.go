@@ -421,7 +421,7 @@ func accountLabel(account Account) string {
 		t.Fatal(err)
 	}
 	h := newHarness(t, root)
-	h.tt.SetSize(1280, 800)
+	h.tt.Resize(1280, 800)
 	store := localhistory.New(filepath.Join(t.TempDir(), "history"))
 	installLocalHistoryStore(t, h, store)
 	d := h.open("account.go")
@@ -462,7 +462,7 @@ func accountLabel(account Account) string {
 	if !ok {
 		t.Fatalf("old diff pane is not visible: %q", h.tt.Texts())
 	}
-	h.tt.ClickAt(oldHeader.X+4, oldHeader.Y+101)
+	h.tt.ClickAt(ui.Point{X: oldHeader.X + 4, Y: oldHeader.Y + 101})
 	selected, ok := state.SelectedLines()
 	if !ok || selected != (editor.DiffLineRange{Side: editor.DiffOld, Start: line, End: line}) {
 		t.Fatalf("gutter click selected %+v, want old line %d", selected, line)
@@ -539,7 +539,7 @@ func TestLocalHistoryTesterSelectsLinesByGutterInSplitAndUnifiedDiff(t *testing.
 				t.Fatal(err)
 			}
 			h := newHarness(t, root)
-			h.tt.SetSize(1280, 800)
+			h.tt.Resize(1280, 800)
 			h.a.cfg.DiffUnified = unified
 			store := localhistory.New(filepath.Join(t.TempDir(), "history"))
 			installLocalHistoryStore(t, h, store)
@@ -557,10 +557,10 @@ func TestLocalHistoryTesterSelectsLinesByGutterInSplitAndUnifiedDiff(t *testing.
 			}
 			x1, y1 := oldHeader.X+4, oldHeader.Y+36
 			x2, y2 := oldHeader.X+4, oldHeader.Y+55
-			h.tt.Press(x1, y1)
-			h.tt.Move(x2, y2)
-			h.tt.Release(x2, y2)
-			h.tt.ClickAtWith(ui.Shift, x2, y2)
+			h.tt.Press(ui.Point{X: x1, Y: y1}, 0)
+			h.tt.MoveTo(ui.Point{X: x2, Y: y2})
+			h.tt.Release(ui.Point{X: x2, Y: y2})
+			clickAtWith(h.tt, ui.Shift, ui.Point{X: x2, Y: y2})
 			selected, ok := v.localHistory.state.SelectedLines()
 			if !ok || selected != (editor.DiffLineRange{Side: editor.DiffOld, Start: 1, End: 2}) {
 				t.Fatalf("gutter drag/shift-click selected %+v, want old lines 1..2", selected)

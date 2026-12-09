@@ -47,6 +47,7 @@ type outlineState struct {
 }
 
 type outlineFileState struct {
+	tree                       *ui.TreeElement[string, string]
 	expanded, filteredExpanded *ui.Set[string]
 	selected, filteredSelected *ui.Signal[string]
 	knownBranches              map[string]bool
@@ -227,14 +228,14 @@ func (a *App) outlineNavigator() {
 	o := &a.outline
 	if o.input == nil {
 		o.input = ui.NewSignal(o.query)
-		o.revision = ui.NewSignal(0)
 	}
+	revision := o.viewRevision()
 	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 			ui.SearchField(o.input).OnChange(func() { o.query = o.input.Peek() }).
 				Placeholder(outlineText("filterSymbols")).Label(outlineText("filterSymbols")).Style(style.Grow(1), style.MinWidth(0))
 			ui.Dynamic(func() {
-				o.revision.Get()
+				revision.Get()
 				if len(o.symbols) > 0 {
 					text := fmt.Sprint(len(o.symbols))
 					if o.loading {
@@ -248,9 +249,16 @@ func (a *App) outlineNavigator() {
 	})
 	ui.Dynamic(func() {
 		o.input.Get()
-		o.revision.Get()
+		revision.Get()
 		a.outlineResults()
 	})
+}
+
+func (o *outlineState) viewRevision() *ui.Signal[int] {
+	if o.revision == nil {
+		o.revision = ui.NewSignal(0)
+	}
+	return o.revision
 }
 
 func (o *outlineState) refreshView() {
@@ -333,6 +341,9 @@ func (a *App) outlineResults() {
 		a.openOutlineSymbol(display.nodes[key].jumpIndex)
 	}).Style(style.Grow(1), style.Width(style.Fill)).Label(outlineText("outlineTitle"))
 	outline.Element.Key(outlineWidgetKey{path: path, filtered: filtering})
+	if !filtering {
+		view.tree = outline
+	}
 	suppressFollow := view.suppressFollow
 	view.suppressFollow = false
 	if current != o.followed {
@@ -360,7 +371,7 @@ func (a *App) outlineOptions() {
 			o.groupByType = !o.groupByType
 			o.refreshView()
 		})
-	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel()})
 }
 
 func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {

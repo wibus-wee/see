@@ -125,6 +125,7 @@ type settingsState struct {
 	activePane          *ui.Signal[string]
 	sidebarHidden       *ui.Signal[bool]
 	fontRevision        *ui.Signal[uint64]
+	softWrapList        *ui.ListElement[string, string]
 	terminalPath        *ui.Signal[string]
 	query               string
 	back, forward       []string
@@ -1199,7 +1200,7 @@ func (a *App) editorPane() {
 	languages := softWrapLanguageNames()
 	list := ui.Column().Style(style.Width(style.Fill), style.MaxHeight(280), style.Radius(10), style.Background(settingsCardColor))
 	list.Children(func() {
-		ui.List(languages, func(language string) string { return language }, func(language string, _ ui.ListRow) {
+		s.softWrapList = ui.List(languages, func(language string) string { return language }, func(language string, _ ui.ListRow) {
 			a.languageWrapRow(language)
 		}).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil))
 	})

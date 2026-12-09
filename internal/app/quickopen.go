@@ -21,138 +21,130 @@ import (
 func (a *App) quickOpenPanel() {
 	c := ui.Current()
 	q := &a.quick
-	ui.Show(func() bool { return q.open }, func() {
+	ui.Show(func() bool { return q.open.Get() }, func() {
 		a.quickOpenOverlay(c)
 	})
 }
 
 func (a *App) quickOpenOverlay(c *ui.Context) {
 	q := &a.quick
-	query := ui.NewSignal(q.query)
 	selection := ui.NewSignal(q.sel)
-	open := ui.NewSignal(true)
-	close := func() { q.open = false; open.Set(false) }
-	choose := func(i int) {
-		a.chooseQuick(i)
-		if !q.open {
-			open.Set(false)
+	close := func() { q.open.Set(false) }
+	choose := a.chooseQuick
+	ui.Overlay(func() {
+		near, far := style.RGBA(0, 0, 0, 0.10), style.RGBA(0, 0, 0, 0.24)
+		if c.Theme().Dark {
+			near, far = style.RGBA(0, 0, 0, 0.32), style.RGBA(0, 0, 0, 0.52)
 		}
-	}
-	ui.Show(open, func() {
-		ui.Overlay(func() {
-			near, far := style.RGBA(0, 0, 0, 0.10), style.RGBA(0, 0, 0, 0.24)
-			if c.Theme().Dark {
-				near, far = style.RGBA(0, 0, 0, 0.32), style.RGBA(0, 0, 0, 0.52)
-			}
-			backdrop := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Background(style.Transparent))
-			backdrop.OnClick(close)
-			backdrop.Children(func() {
-				panel := ui.Column().Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
+		backdrop := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Background(style.Transparent))
+		backdrop.OnClick(close)
+		backdrop.Children(func() {
+			panel := ui.Column().Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
 
-				panel.OnClick(func() {}) // clicks on the panel stay on it
-				panel.OnShortcut(0, ui.KeyEscape, close)
-				var scrollTo func(int)
-				panel.Children(func() {
-					ui.Row().Style(style.Padding(5, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
-						symbolIcon(icons.SearchSolid, 16, colors().Muted)
-						in := ui.TextInput(query).Placeholder(locales.MsgOpenQuickly()).OnSubmit(func() { choose(q.sel) })
-						in.Label(locales.MsgOpenQuickly()).Style(style.FontSize(17), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0)).AutoFocus()
-						in.OnTextKey(func(key ui.TextKey) bool {
-							if key.Mods != 0 || key.Key != ui.KeyDown && key.Key != ui.KeyUp {
-								return false
-							}
-							if len(q.results) == 0 {
-								return true
-							}
-							if key.Key == ui.KeyDown {
-								q.sel = min(q.sel+1, len(q.results)-1)
-							} else {
-								q.sel = max(q.sel-1, 0)
-							}
-							selection.Set(q.sel)
-							if scrollTo != nil {
-								scrollTo(q.sel)
-							}
+			panel.OnClick(func() {}) // clicks on the panel stay on it
+			panel.OnShortcut(0, ui.KeyEscape, close)
+			var scrollTo func(int)
+			panel.Children(func() {
+				ui.Row().Style(style.Padding(5, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
+					symbolIcon(icons.SearchSolid, 16, colors().Muted)
+					in := ui.TextInput(q.input).Placeholder(locales.MsgOpenQuickly()).OnSubmit(func() { choose(q.sel) })
+					in.Label(locales.MsgOpenQuickly()).Style(style.FontSize(17), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0)).AutoFocus()
+					in.OnTextKey(func(key ui.TextKey) bool {
+						if key.Mods != 0 || key.Key != ui.KeyDown && key.Key != ui.KeyUp {
+							return false
+						}
+						if len(q.results) == 0 {
 							return true
-						})
-					})
-					ui.Dynamic(func() {
-						q.query = query.Get()
-						a.rankQuick()
+						}
+						if key.Key == ui.KeyDown {
+							q.sel = min(q.sel+1, len(q.results)-1)
+						} else {
+							q.sel = max(q.sel-1, 0)
+						}
 						selection.Set(q.sel)
-						scrollTo = nil
-						commandMode := strings.HasPrefix(q.query, ">")
-						_, _, targeted := splitQuickFileSymbol(q.query)
-						fileSymbolMode := strings.HasPrefix(q.query, "@") || targeted
-						symbolMode := strings.HasPrefix(q.query, "#") || fileSymbolMode
-						lineMode := strings.HasPrefix(q.query, ":")
-						if targeted && q.filePath != "" {
-							ui.Row().Style(style.Padding(5, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
-								fileIcon(filepath.Base(q.filePath), 16)
-								ui.Text(a.workspacePath(q.filePath)).Style(style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-							})
+						if scrollTo != nil {
+							scrollTo(q.sel)
 						}
-						// A workspace larger than the listing cap must not hide it: the
-						// files past the cap cannot be opened from here, so the panel
-						// says the list is partial — a bare "No Matches" would claim the
-						// file does not exist when it may sit past the cap.
-						partial := !commandMode && !symbolMode && !lineMode && q.truncated
-						switch {
-						case fileSymbolMode && !targeted && a.activeEditor() == nil:
-							ui.Text(locales.Catalog.Format(i18n.Locale(), "fileSymbolsOpenText", nil)).Style(style.TextColor(colors().Muted), style.Padding(8))
-						case lineMode && len(q.results) == 0:
-							ui.Text(locales.Catalog.Format(i18n.Locale(), "goToLineHint", nil)).Style(style.TextColor(colors().Muted), style.Padding(8))
-						case !commandMode && !lineMode && a.root == "":
-							ui.Text(locales.MsgOpenAFolderToSearchFilesOrType()).Style(style.TextColor(colors().Muted), style.Padding(8))
-						case symbolMode && !a.workspaceTrusted():
-							ui.Button(a.trustSearchButton()).OnClick(func() {
-								query := q.query
-								close()
-								a.trustAsk = true
-								a.afterTrust = func() { a.openQuickPanel(query) }
-							})
-						case symbolMode && !fileSymbolMode && strings.TrimSpace(q.query[1:]) == "":
-							ui.Text(locales.MsgTypeASymbolNameToSearchTheWorkspace()).Style(style.TextColor(colors().Muted), style.Padding(8))
-						case symbolMode && q.symbolLoading && len(q.results) == 0:
-							ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
-								ui.Spinner()
-								ui.Text(locales.MsgSearchingSymbols()).Style(style.TextColor(colors().Muted))
-							})
-						case symbolMode && q.symbolErr != nil:
-							ui.Text(q.symbolErr.Error()).Style(style.TextColor(colors().Err), style.Padding(8))
-						case !commandMode && !symbolMode && !lineMode && q.listing:
-							ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
-								ui.Spinner()
-								ui.Text(locales.MsgListingFiles()).Style(style.TextColor(colors().Muted))
-							})
-						case !commandMode && !symbolMode && !lineMode && q.err != nil:
-							ui.Text(q.err.Error()).Style(style.TextColor(colors().Err), style.Padding(8))
-						case len(q.results) == 0:
-							ui.Text(locales.MsgNoMatches()).Style(style.TextColor(colors().Muted), style.Padding(8))
-						default:
-							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(colors().Separator))
-							label := locales.Files()
-							if commandMode {
-								label = "Commands"
-							} else if symbolMode {
-								label = "Symbols"
-							}
-							indices := make([]int, len(q.results))
-							for i := range indices {
-								indices[i] = i
-							}
-							list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
-								ui.Dynamic(func() { a.quickRow(i, selection.Get() == i, choose) })
-							}).Style(style.Grow(1), style.Width(style.Fill), style.MaxHeight(380)).Label(label)
-							if symbolMode {
-								list.Style(style.Height(float32(min(len(q.results), 10)) * 36))
-							}
-							scrollTo = func(i int) { list.ScrollTo(i, style.Center) }
-						}
-						if partial {
-							ui.Text(locales.MsgOnlyTheFirstCountFilesAreListed(strconv.Itoa(maxQuickFiles))).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(2, 8), style.SingleLine(true))
-						}
+						return true
 					})
+				})
+				ui.Dynamic(func() {
+					q.revision.Get()
+					q.query = q.input.Get()
+					a.rankQuick()
+					selection.Set(q.sel)
+					scrollTo = nil
+					commandMode := strings.HasPrefix(q.query, ">")
+					_, _, targeted := splitQuickFileSymbol(q.query)
+					fileSymbolMode := strings.HasPrefix(q.query, "@") || targeted
+					symbolMode := strings.HasPrefix(q.query, "#") || fileSymbolMode
+					lineMode := strings.HasPrefix(q.query, ":")
+					if targeted && q.filePath != "" {
+						ui.Row().Style(style.Padding(5, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
+							fileIcon(filepath.Base(q.filePath), 16)
+							ui.Text(a.workspacePath(q.filePath)).Style(style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+						})
+					}
+					// A workspace larger than the listing cap must not hide it: the
+					// files past the cap cannot be opened from here, so the panel
+					// says the list is partial — a bare "No Matches" would claim the
+					// file does not exist when it may sit past the cap.
+					partial := !commandMode && !symbolMode && !lineMode && q.truncated
+					switch {
+					case fileSymbolMode && !targeted && a.activeEditor() == nil:
+						ui.Text(locales.Catalog.Format(i18n.Locale(), "fileSymbolsOpenText", nil)).Style(style.TextColor(colors().Muted), style.Padding(8))
+					case lineMode && len(q.results) == 0:
+						ui.Text(locales.Catalog.Format(i18n.Locale(), "goToLineHint", nil)).Style(style.TextColor(colors().Muted), style.Padding(8))
+					case !commandMode && !lineMode && a.root == "":
+						ui.Text(locales.MsgOpenAFolderToSearchFilesOrType()).Style(style.TextColor(colors().Muted), style.Padding(8))
+					case symbolMode && !a.workspaceTrusted():
+						ui.Button(a.trustSearchButton()).OnClick(func() {
+							query := q.query
+							close()
+							a.trustAsk = true
+							a.afterTrust = func() { a.openQuickPanel(query) }
+						})
+					case symbolMode && !fileSymbolMode && strings.TrimSpace(q.query[1:]) == "":
+						ui.Text(locales.MsgTypeASymbolNameToSearchTheWorkspace()).Style(style.TextColor(colors().Muted), style.Padding(8))
+					case symbolMode && q.symbolLoading && len(q.results) == 0:
+						ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
+							ui.Spinner()
+							ui.Text(locales.MsgSearchingSymbols()).Style(style.TextColor(colors().Muted))
+						})
+					case symbolMode && q.symbolErr != nil:
+						ui.Text(q.symbolErr.Error()).Style(style.TextColor(colors().Err), style.Padding(8))
+					case !commandMode && !symbolMode && !lineMode && q.listing:
+						ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
+							ui.Spinner()
+							ui.Text(locales.MsgListingFiles()).Style(style.TextColor(colors().Muted))
+						})
+					case !commandMode && !symbolMode && !lineMode && q.err != nil:
+						ui.Text(q.err.Error()).Style(style.TextColor(colors().Err), style.Padding(8))
+					case len(q.results) == 0:
+						ui.Text(locales.MsgNoMatches()).Style(style.TextColor(colors().Muted), style.Padding(8))
+					default:
+						ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(colors().Separator))
+						label := locales.Files()
+						if commandMode {
+							label = "Commands"
+						} else if symbolMode {
+							label = "Symbols"
+						}
+						indices := make([]int, len(q.results))
+						for i := range indices {
+							indices[i] = i
+						}
+						list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+							ui.Dynamic(func() { a.quickRow(i, selection.Get() == i, choose) })
+						}).Style(style.Grow(1), style.Width(style.Fill), style.MaxHeight(380)).Label(label)
+						if symbolMode {
+							list.Style(style.Height(float32(min(len(q.results), 10)) * 36))
+						}
+						scrollTo = func(i int) { list.ScrollTo(i, style.Center) }
+					}
+					if partial {
+						ui.Text(locales.MsgOnlyTheFirstCountFilesAreListed(strconv.Itoa(maxQuickFiles))).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(2, 8), style.SingleLine(true))
+					}
 				})
 			})
 		})

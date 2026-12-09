@@ -109,7 +109,7 @@ func TestQuickFileSymbolUnopenedGoFile(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle(func() bool { return h.a.activePath() == path && h.a.activeEditor() != nil })
-	if h.a.quick.open || h.a.activeEditor().CursorPos().Line != 2 {
+	if h.a.quick.open.Peek() || h.a.activeEditor().CursorPos().Line != 2 {
 		t.Fatal("did not navigate to Help")
 	}
 	h.a.openQuickPanel("node_modules/@types")

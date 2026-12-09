@@ -19,6 +19,7 @@ func (a *App) revealLogCommit(hash string) {
 		a.git.history.stale = true
 	}
 	v.query, v.pending, v.reading = "", hash, false
+	bumpGitView(v.viewRevision)
 }
 
 func (a *App) resolveLogTarget(v *gitLogView) {
@@ -33,7 +34,9 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 	for i, cm := range h.commits {
 		if cm.Hash == v.pending {
 			a.chooseLogCommit(v, cm)
-			v.list.ScrollTo(i, s.Center)
+			if v.list != nil {
+				v.list.ScrollTo(i, s.Center)
+			}
 			return
 		}
 	}

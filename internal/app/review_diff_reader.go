@@ -288,7 +288,7 @@ func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
 		return
 	}
 	btn := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Height(24), style.Gap(4), style.Align(style.Center), style.Padding(0, 6), style.Radius(4)).Label(act)
-	btn.Style(style.Hover(style.Background(pillColor)))
+	btn.Style(hoverBackground(pillColor))
 	btn.Children(func() {
 		if !t.IsResolved {
 			symbolIcon(icons.Check, 11, colors().Muted)

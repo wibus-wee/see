@@ -50,7 +50,7 @@ func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, ch git.
 		if a.focus.active == tabKey {
 			row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 		} else {
-			row.Style(s.Hover(s.Background(pillColor)))
+			row.Style(hoverBackground(pillColor))
 		}
 		row.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {

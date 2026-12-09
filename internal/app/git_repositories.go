@@ -192,7 +192,7 @@ func (a *App) gitRepositoryChoice(root string) {
 		if selected {
 			row.Style(s.Background(s.Palette.Accent.Alpha(0.12)))
 		} else {
-			row.Style(s.Hover(s.Background(pillColor)))
+			row.Style(hoverBackground(pillColor))
 		}
 		row.Children(func() {
 			symbolIcon(icons.Git, 13, colors().Muted)

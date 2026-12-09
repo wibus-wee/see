@@ -265,8 +265,7 @@ func TestStaleRequiresLaterObservationOfSameSubject(t *testing.T) {
 	p := filepath.Join(root, "a.txt")
 	writeFile(t, p, "one")
 	first := Observed(SourceRead, p, stat(t, p), time.Now())
-	time.Sleep(2 * time.Millisecond)
-	writeFile(t, p, "two")
+	writeFile(t, p, "second")
 	second := Observed(SourceRead, p, stat(t, p), time.Now())
 	if !first.Stale(second) {
 		t.Fatal("an older observation was not stale once content moved on")

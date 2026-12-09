@@ -8,9 +8,8 @@ import (
 
 func (a *App) activityEnabled() bool { return a.wakaTime != nil && a.wakaTime.tracker != nil }
 
-// ObserveInput sees keyboard and pointer presses, but MyGo routes wheel input
-// separately through HandleInput. Never consume it: the enclosing scroll view
-// still needs the event.
+// ObserveInput sees keyboard and pointer presses, while OnScroll handles
+// wheel input without consuming it.
 func (a *App) activityRegion(el ui.Element, path string, review bool) ui.Element {
 	if !a.activityEnabled() || path == "" {
 		return el
@@ -75,15 +74,19 @@ type editorActivity struct {
 	y                 float64
 }
 
-func (p *editorActivity) before(st *editor.State, ev ui.InputEvent) {
+func (p *editorActivity) before(st *editor.State, ev editor.InputEvent) {
 	switch ev.Kind {
-	case ui.InputKeyDown, ui.InputText, ui.InputCommand, ui.InputCompose:
-	case ui.InputPointerDown:
+	case editor.InputKeyDown, editor.InputText, editor.InputCommand:
+	case editor.InputPointerDown:
 		// A press arms the measurement until its release, so a drag
 		// extending the selection counts.
 		p.dragging = ev.Button == 0
-	case ui.InputPointerUp:
+	case editor.InputPointerUp:
 		p.dragging = false
+	case editor.InputPointerMove:
+		if !p.dragging {
+			return
+		}
 	default:
 		return
 	}

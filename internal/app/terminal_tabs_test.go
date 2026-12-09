@@ -60,9 +60,9 @@ func TestTerminalTabDragBackwardReordersAfterTheBuild(t *testing.T) {
 	if !ok {
 		t.Fatalf("target terminal tab missing: %v", h.tt.Texts())
 	}
-	h.tt.Press(source.X+source.W/2, source.Y+source.H/2)
-	h.tt.Move(target.X+target.W/2, target.Y+target.H/2)
-	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
+	h.tt.Press(ui.Point{X: source.X + source.W/2, Y: source.Y + source.H/2}, 0)
+	h.tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
+	h.tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	h.tt.Frame()
 
 	want := []*termTab{t3, t1, t2}
@@ -329,7 +329,7 @@ func TestTabAttentionDotSurvivesHover(t *testing.T) {
 	if !ok {
 		t.Fatalf("tab label missing: %v", h.tt.Texts())
 	}
-	h.tt.Move(title.X+title.W/2, title.Y+title.H/2)
+	h.tt.MoveTo(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 	h.tt.Frame()
 
 	closeRect, ok := h.tt.Find(locales.MsgCloseTab())

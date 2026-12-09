@@ -119,9 +119,8 @@ func TestHexViewReanchorsToTheChangedVersion(t *testing.T) {
 	// pinned version. The read sees the file changed and fails, and the
 	// view drops the session rather than mix versions.
 	control := g.hexControls[path]
-	state := g.hexLists[path]
 	control.jump = fmt.Sprintf("%x", hexview.PageBytes)
-	h.a.jumpHex(control, state, d.size)
+	h.a.jumpHex(control, d.size)
 	h.tt.Frame()
 	h.settle(func() bool { return d.hex == nil })
 
@@ -201,9 +200,8 @@ func TestHexPageSurvivesRefreshOfUnchangedFile(t *testing.T) {
 	// Jump to the second page: the frame asks for its window, and the
 	// read is in flight.
 	control := g.hexControls[path]
-	state := g.hexLists[path]
 	control.jump = fmt.Sprintf("%x", hexview.PageBytes)
-	h.a.jumpHex(control, state, d.size)
+	h.a.jumpHex(control, d.size)
 	h.tt.Frame()
 	if d.hex == nil || !d.hex.pending[hexview.PageBytes] {
 		t.Fatal("the second window was never requested")
@@ -296,9 +294,8 @@ func TestHexViewJumpKeepsWindowedReads(t *testing.T) {
 	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
 
 	control := g.hexControls[path]
-	state := g.hexLists[path]
 	control.jump = fmt.Sprintf("%x", 2*hexview.PageBytes)
-	h.a.jumpHex(control, state, workspace.MaxSize+hexview.PageBytes)
+	h.a.jumpHex(control, workspace.MaxSize+hexview.PageBytes)
 	if control.message != "" {
 		t.Fatalf("jump rejected: %q", control.message)
 	}

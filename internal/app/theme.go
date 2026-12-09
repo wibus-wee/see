@@ -20,7 +20,7 @@ func popoverGlass() glass.Glass { return glass.Glass{Clarity: 0.5} }
 // submenus — with the edge of the app's popovers
 // (PopoverMenuButtonOptions.Panel). A style takes no material: the panel
 // keeps the theme's surface.
-var popoverMenuPanel = style.Dynamic(func() style.Attr { return style.BorderColor(colors().PopoverEdge) })
+func popoverMenuPanel() style.Attr { return style.BorderColor(colors().PopoverEdge) }
 
 // colors returns the palette of the appearance the app last drew in, for
 // what is not drawn in a frame of its own.

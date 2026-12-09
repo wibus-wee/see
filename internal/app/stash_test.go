@@ -175,7 +175,7 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 			t.Fatalf("stash accessible description %q misses %q", row.Description, detail)
 		}
 	}
-	h.tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.MoveTo(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
 	hovered, ok := stashAccess()
 	if !ok || hovered.Bounds != row.Bounds {
@@ -196,7 +196,7 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 	if !ok {
 		t.Fatal("no row for edit c")
 	}
-	h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
 	if err := h.tt.Click("Drop stash edit c"); err != nil {
 		t.Fatal(err)

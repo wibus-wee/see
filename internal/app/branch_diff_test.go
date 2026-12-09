@@ -81,7 +81,7 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	h.readGit()
 	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
-	h.tt.SetSize(harnessWidth, 1000)
+	h.tt.Resize(harnessWidth, 1000)
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -134,7 +134,7 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	}
 	h.tt.Frame()
 	v = h.a.focus.diffs[key].branch
-	if h.a.focus.active != key || v == nil || v.jumpPath != "" || v.selectedPath != "zz-target.txt" || panel.selectedPath != "zz-target.txt" || v.scroll.Y <= 0 || v.shown <= branchDiffFilesAtOnce || v.collapsed["zz-target.txt"] {
+	if h.a.focus.active != key || v == nil || v.jumpPath != "" || v.selectedPath != "zz-target.txt" || panel.selectedPath != "zz-target.txt" || v.scroll.Y() <= 0 || v.shown <= branchDiffFilesAtOnce || v.collapsed["zz-target.txt"] {
 		t.Fatalf("file click did not navigate the shared diff: active %q, view %+v", h.a.focus.active, v)
 	}
 	v.collapsed["zz-target.txt"] = true
@@ -287,7 +287,7 @@ func TestBranchDiffPickerCancellationCanBeRecoveredFromNavigator(t *testing.T) {
 	if h.a.git.picker.open || h.a.git.branchPanel != nil {
 		t.Fatal("cancelling the initial base picker unexpectedly selected a base")
 	}
-	access, ok := h.tt.Access(branchDiffText("gitChooseBaseBranch"))
+	access, ok := h.tt.AccessNamed(branchDiffText("gitChooseBaseBranch"))
 	if !ok || access.Role != ui.RoleButton {
 		t.Fatalf("navigator has no recoverable base picker button: %v", h.tt.AccessAll())
 	}
@@ -336,7 +336,7 @@ func TestCompareBasePickerClampsToWindowEdges(t *testing.T) {
 	h.settle(func() bool { return !h.a.git.picker.loading })
 	h.tt.Frame()
 
-	field, ok := h.tt.Access(branchDiffText("gitChooseBaseBranch"))
+	field, ok := h.tt.AccessNamed(branchDiffText("gitChooseBaseBranch"))
 	if !ok {
 		t.Fatalf("comparison picker field is not visible: %v", h.tt.Texts())
 	}
@@ -363,7 +363,7 @@ func TestCompareBasePickerAnchorsShortFilteredListToFooter(t *testing.T) {
 	if items := h.a.branchItems(); len(items) != 2 || items[1].branch == nil || items[1].branch.Name != "main" {
 		t.Fatalf("filtered comparison branches = %+v, want one main branch", h.a.branchItems())
 	}
-	list, ok := h.tt.Access("Branches")
+	list, ok := h.tt.AccessNamed("Branches")
 	if !ok {
 		t.Fatalf("filtered branch list is not visible: %v", h.tt.Texts())
 	}
@@ -513,7 +513,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.a.sidebarW.Set(420)
-	h.tt.SetSize(harnessWidth, 800)
+	h.tt.Resize(harnessWidth, 800)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -570,7 +570,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	if !ok {
 		t.Fatalf("comparison row %q is not visible: %q", nestedPath, h.tt.Texts())
 	}
-	h.tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	h.tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	h.tt.Advance(time.Second)
 	if !h.tt.HasText(branchDiffRowTooltip(nestedPath, "")) {
 		t.Fatalf("comparison row tooltip does not include its full path and Read-only text: %q", h.tt.Texts())

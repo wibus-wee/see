@@ -954,6 +954,8 @@ func (a *App) splitActive(s side) {
 			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, log: &gitLogView{query: v.log.query}}}
 		} else if v != nil && v.branch != nil {
 			branch := &branchDiffView{
+				scroll:       *ui.NewScrollState(),
+				viewed:       cloneBoolMap(v.branch.viewed),
 				baseRef:      v.branch.baseRef,
 				baseName:     v.branch.baseName,
 				shown:        max(v.branch.shown, branchDiffFilesAtOnce),

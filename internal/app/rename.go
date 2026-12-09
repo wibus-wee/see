@@ -27,6 +27,7 @@ func (a *App) beginRename(path string) {
 	}
 	name := filepath.Base(path)
 	a.renameEntry = &renamePrompt{path: path, name: name, nameSig: ui.NewSignal(name)}
+	a.filter.refreshView()
 }
 
 func (a *App) renameField(q *renamePrompt) {
@@ -61,6 +62,7 @@ func (a *App) renameField(q *renamePrompt) {
 
 func (a *App) endRename() {
 	a.renameEntry = nil
+	a.filter.refreshView()
 }
 
 func (a *App) submitRename(q *renamePrompt) {
@@ -70,6 +72,7 @@ func (a *App) submitRename(q *renamePrompt) {
 	name := q.name
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 		q.err = "Enter a file name without path separators."
+		a.filter.refreshView()
 		return
 	}
 	dst := filepath.Join(filepath.Dir(q.path), name)
@@ -98,6 +101,7 @@ func (a *App) submitRename(q *renamePrompt) {
 			if err != nil {
 				q.err = "Could not rename: " + err.Error()
 				a.renameEntry = q
+				a.filter.refreshView()
 				return
 			}
 			a.renamed(q.path, dst)
@@ -111,6 +115,7 @@ func (a *App) renamed(old, dst string) {
 			delete(a.problems.disk, path)
 		}
 	}
+	a.problems.refreshView()
 	for _, entries := range [][]nav.Entry{a.hist.Back, a.hist.Forward} {
 		for i := range entries {
 			if workspace.Within(old, entries[i].Path) {

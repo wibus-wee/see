@@ -101,7 +101,7 @@ func TestDiscardChangePreviewAndCommand(t *testing.T) {
 	if !ok {
 		t.Fatal("change bar missing")
 	}
-	h.tt.ClickAt(bar.X+bar.W/2, bar.Y+bar.H/2)
+	h.tt.ClickAt(ui.Point{X: bar.X + bar.W/2, Y: bar.Y + bar.H/2})
 	h.tt.Frame()
 	if h.a.git.peek == nil {
 		t.Fatal("change bar did not open preview")

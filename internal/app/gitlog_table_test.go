@@ -166,9 +166,7 @@ func TestGitLogDateColumnFitsTheWidestStamp(t *testing.T) {
 	// only fits the fonts of the machines that ran the test first.
 	var measured float32
 	measure := ui.NewTester(func() {
-		c := ui.Current()
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		measured, _ = c.MeasureText(0, ui.Span{Text: want, Style: s.FontSize(11)})
+		measured = ui.ShapeText(want, s.FontSize(11), 0).Width
 	}, harnessWidth, harnessHeight)
 	measure.Frame()
 	if stamp.W+0.5 < measured {
@@ -213,7 +211,7 @@ func TestGitLogDenseGraphScrollsWithoutCollapsingColumns(t *testing.T) {
 	if !ok {
 		t.Fatal("missing scrollable commit table")
 	}
-	h.tt.Scroll(table.X+100, table.Y+15, 1200, 0)
+	h.tt.Scroll(ui.Point{X: table.X + 100, Y: table.Y + 15}, 1200, 0)
 	h.tt.Frame()
 	date, ok := h.tt.Find("Date")
 	if !ok || date.W < 80 || date.X < 0 || date.X+date.W > 600 {

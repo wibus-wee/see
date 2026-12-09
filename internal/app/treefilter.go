@@ -17,7 +17,7 @@ type treeFilter struct {
 	query     string // what the field holds
 	input     *ui.Signal[string]
 	selected  *ui.Signal[string]
-	list      ui.Element
+	list      *ui.TreeElement[string, string]
 	revision  *ui.Signal[int]
 	rows      []string
 	tree      map[string][]string // a folder's matching entries, by path

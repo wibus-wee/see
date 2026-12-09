@@ -14,7 +14,7 @@ import (
 func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
 	dir := writeTree(t, map[string]string{"first-file.txt": "first", "second-file.txt": "second"})
 	h := newHarness(t, "")
-	h.tt.SetSize(1000, 600)
+	h.tt.Resize(1000, 600)
 	first := h.open(filepath.Join(dir, "first-file.txt"))
 	checkTitle := func(name string) {
 		t.Helper()
@@ -48,7 +48,7 @@ func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
 		t.Fatal("inactive document is still shown in the toolbar")
 	}
 	h.tt.SetTitleBar(ui.TitleBar{Height: toolbarHeight, Right: 150, Bottom: toolbarHeight})
-	h.tt.SetSize(480, 600)
+	h.tt.Resize(480, 600)
 	if err := h.tt.Click(toolbarMoreLabel()); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	h.a.git.branch = "b1c4a82"
 	h.tt.SetDark(false)
 	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 207, Bottom: 48})
-	h.tt.SetSize(800, 600)
+	h.tt.Resize(800, 600)
 
 	if divider := alignedWindowToolbarDivider(t, h); divider != 260 {
 		t.Fatalf("expected Files divider at x=260 DIP; got %v", divider)
@@ -76,7 +76,7 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 		t.Errorf("project, branch, and compact Open Quickly should have separate room: project=%+v branch=%+v quick=%+v", project, branch, quick)
 	}
 
-	h.tt.SetSize(1000, 600)
+	h.tt.Resize(1000, 600)
 	wideProject, _ := h.tt.Find(locales.MsgSwitchProject())
 	wideBranch, _ := h.tt.Find(locales.MsgSwitchBranch())
 	wideQuick, _ := h.tt.Find(locales.MsgOpenQuickly())
@@ -91,7 +91,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 	h := newHarnessWithConfig(t, root, cfg)
 	h.open("main.go")
 	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 150, Bottom: 48})
-	h.tt.SetSize(480, 600)
+	h.tt.Resize(480, 600)
 
 	if divider := alignedWindowToolbarDivider(t, h); divider >= 460 {
 		t.Fatalf("oversized sidebar left no room for the toolbar: divider x=%v", divider)
@@ -100,11 +100,11 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 	if !ok || more.W != 32 || more.X+more.W > 480-150 {
 		t.Fatalf("overflow menu must fit before the window controls: %+v (found=%v)", more, ok)
 	}
-	if err := h.tt.Click(locales.MsgOpenQuickly()); err != nil || !h.a.quick.open {
+	if err := h.tt.Click(locales.MsgOpenQuickly()); err != nil || !h.a.quick.open.Peek() {
 		t.Fatalf("compact Open Quickly did not open: %v", err)
 	}
 	h.tt.Key(0, ui.KeyEscape)
-	h.tt.ClickAt(more.X+more.W/2, more.Y+more.H/2)
+	h.tt.ClickAt(ui.Point{X: more.X + more.W/2, Y: more.Y + more.H/2})
 	if err := h.tt.ChooseMenuItem(commandLabel("editorGroup.splitRight")); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 		t.Fatal("Split Right in the overflow menu did not open a second pane")
 	}
 
-	h.tt.SetSize(1250, 700)
+	h.tt.Resize(1250, 700)
 	if divider := alignedWindowToolbarDivider(t, h); divider != 460 || cfg.SidebarWidth != 460 {
 		t.Fatalf("widening did not restore the saved sidebar: divider x=%v, saved=%v", divider, cfg.SidebarWidth)
 	}

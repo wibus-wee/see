@@ -581,7 +581,7 @@ func TestDiscoveredRepositoryCommitComposersShowForUnstagedChanges(t *testing.T)
 	}
 	for i, draft := range []string{"backend draft", "frontend draft"} {
 		field := fields[i]
-		h.tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+		h.tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 		h.tt.Type(draft)
 	}
 	h.tt.Frame()

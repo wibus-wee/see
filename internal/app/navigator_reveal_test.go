@@ -93,10 +93,10 @@ func TestRevealInProjectNavigatorWithNoProjectFile(t *testing.T) {
 func assertNavigatorSelection(t *testing.T, h *harness, path string) {
 	t.Helper()
 	a := h.a
-	if a.treeRow < 0 || a.treeRow >= a.tree.Rows() || a.tree.Item(a.treeRow) != path {
+	if a.treeRow < 0 || a.treeRow >= len(a.filter.rows) || a.filter.rows[a.treeRow] != path {
 		t.Fatalf("row %d does not select %q", a.treeRow, path)
 	}
-	first, last := a.tree.List.Visible()
+	first, last := a.filter.list.Visible()
 	if a.treeRow < first || a.treeRow > last {
 		t.Fatalf("selected row %d is outside the visible range %d–%d", a.treeRow, first, last)
 	}

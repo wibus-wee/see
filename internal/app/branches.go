@@ -729,7 +729,12 @@ func (a *App) branchRow(it branchItem, i int) {
 		}
 		return mutedColor()
 	}
-	row.Style(style.When(selected, style.Background(style.Palette.Accent)), style.When(func() bool { return !selected() }, hoverBackground(pillColor)))
+	row.Style(style.Dynamic(func() style.Attr {
+		if selected() {
+			return style.Background(style.Palette.Accent)
+		}
+		return style.Hover(style.Background(pillColor()))
+	}))
 	row.OnClick(func() { a.chooseBranch(it) })
 	if it.branch != nil {
 		b := it.branch

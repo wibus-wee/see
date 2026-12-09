@@ -12,7 +12,7 @@ import (
 
 func clickAccess(t *testing.T, tt *ui.Tester, access ui.AccessInfo) {
 	t.Helper()
-	tt.ClickAt(access.Bounds.X+access.Bounds.W/2, access.Bounds.Y+access.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: access.Bounds.X + access.Bounds.W/2, Y: access.Bounds.Y + access.Bounds.H/2})
 	tt.Frame()
 }
 

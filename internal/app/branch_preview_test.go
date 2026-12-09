@@ -29,7 +29,7 @@ func hoverBranch(t *testing.T, h *harness, name string) {
 	if !ok {
 		t.Fatalf("branch %q is not shown: %v", name, h.tt.Texts())
 	}
-	h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 }
 
 func TestBranchPickerHoverPreviewShowsOpenFileChangesWithoutSwitching(t *testing.T) {
@@ -78,7 +78,7 @@ func TestBranchPickerHoverPreviewShowsOpenFileChangesWithoutSwitching(t *testing
 
 	openSwitchBranchPicker(t, h)
 	hoverBranch(t, h, "feature")
-	h.tt.Move(0, 0)
+	h.tt.MoveTo(ui.Point{X: 0, Y: 0})
 	p := &h.a.git.picker
 	for i := 0; i < 3; i++ {
 		h.settle(func() bool {
@@ -178,7 +178,7 @@ func TestBranchPickerHoverKeepsRowBoundsStableWhilePreviewLoads(t *testing.T) {
 	} {
 		t.Run(size.name, func(t *testing.T) {
 			h := newHarness(t, root)
-			h.tt = ui.NewTester(h.a.view, size.width, size.height)
+			h.tt = ui.NewTester(h.a.view, float32(size.width), float32(size.height))
 			h.readGit()
 			openSwitchBranchPicker(t, h)
 
@@ -206,7 +206,7 @@ func TestBranchPickerHoverKeepsRowBoundsStableWhilePreviewLoads(t *testing.T) {
 				t.Fatal("feature branch is not shown")
 			}
 			x, y := before.X+before.W/2, before.Y+before.H/2
-			h.tt.Move(x, y)
+			h.tt.MoveTo(ui.Point{X: x, Y: y})
 			loading, ok := h.tt.Find("feature")
 			if !ok || loading != before {
 				t.Fatalf("branch row moved when preview began loading: before %+v, loading %+v, found %v", before, loading, ok)
@@ -486,7 +486,7 @@ func TestBranchPickerKeyboardSelectionWinsOverStationaryHover(t *testing.T) {
 	if p.sel != mainIndex || p.previewBranch.Name != "main" {
 		t.Fatalf("second keyboard Up was overridden by stationary hover: selected %d, preview %q", p.sel, p.previewBranch.Name)
 	}
-	h.tt.Move(featureBounds.X+featureBounds.W/2+1, featureBounds.Y+featureBounds.H/2)
+	h.tt.MoveTo(ui.Point{X: featureBounds.X + featureBounds.W/2 + 1, Y: featureBounds.Y + featureBounds.H/2})
 	if p.sel != featureIndex || p.previewBranch.Name != "feature" {
 		t.Fatalf("actual pointer movement did not restore the hovered branch: selected %d, preview %q", p.sel, p.previewBranch.Name)
 	}
@@ -546,7 +546,7 @@ func TestBranchPickerPreviewEmptyCompareAndCreateRegressions(t *testing.T) {
 	h.readGit()
 	openSwitchBranchPicker(t, h)
 	hoverBranch(t, h, "feature")
-	h.tt.Move(0, 0)
+	h.tt.MoveTo(ui.Point{X: 0, Y: 0})
 	h.settle(func() bool {
 		p := &h.a.git.picker
 		return !p.previewLoading && ((p.preview != nil && p.preview.TargetRef == "refs/heads/feature") || p.previewErr != "")
@@ -619,7 +619,7 @@ func TestBranchPickerBoundsFitInNarrowWindows(t *testing.T) {
 		{320, 200},
 	} {
 		at := ui.Rect{X: size.width - 32, Y: size.height - 40, W: 24, H: 28}
-		bounds, _ := branchPickerBounds(at, size.width, size.height)
+		bounds, _ := branchPickerBounds(at, float32(size.width), float32(size.height))
 		if bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > size.width || bounds.Y+bounds.H > size.height || bounds.W > 340 {
 			t.Errorf("picker bounds for %gx%g = %+v", size.width, size.height, bounds)
 		}

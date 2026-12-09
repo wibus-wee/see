@@ -83,10 +83,14 @@ func (a *App) navigatorContent(navigator int) {
 }
 
 func sidebarColor(vibrant bool) style.Color {
+	return sidebarBackground(colors().Sidebar, vibrant)
+}
+
+func sidebarBackground(color style.Color, vibrant bool) style.Color {
 	if vibrant {
-		return colors().Sidebar.Alpha(0.78)
+		return color.Alpha(0.78)
 	}
-	return colors().Sidebar
+	return color
 }
 
 // navigatorCountBadge is the count at a segment's lower corner, as the
@@ -369,6 +373,7 @@ func (a *App) retryFiles() {
 	a.quick.files, a.quick.err, a.quick.listing = nil, nil, false
 	a.filter.forQuery = ""
 	a.ensureFiles()
+	a.filter.refreshView()
 }
 
 // sidebarInset is how far a source list's rows, and their selection,
@@ -426,7 +431,8 @@ func (a *App) fileTree(roots []string) {
 	tree := ui.Tree(items, treeKey[string], children, func(p string, _ ui.TreeRow) { a.treeItem(p) }).
 		Expanded(a.treeOpen).Prefix(outlinePrefix(treeRowStep)).Select(f.selected).
 		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.Files())
-	tree.Element.Ref(&f.list).OnShortcut(ui.Cmd, ui.KeyC, func() {
+	f.list = tree
+	tree.Element.OnShortcut(ui.Cmd, ui.KeyC, func() {
 		if p := f.selected.Peek(); p != "" && !isPlaceholder(p) {
 			a.copyFile(p)
 		}
@@ -434,7 +440,6 @@ func (a *App) fileTree(roots []string) {
 		p := f.selected.Peek()
 		if ev.Key == ui.KeyEnter && ev.Mods == 0 && runtime.GOOS == "darwin" && p != "" && !isPlaceholder(p) && !a.isWorkspaceFolder(p) {
 			a.beginRename(p)
-			f.refreshView()
 			return true
 		}
 		return false
@@ -880,7 +885,7 @@ func (a *App) savedFindMenu() {
 			}
 			item.OnClick(func() { a.rerunSavedFindQuery(query) })
 		}
-	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel()})
 }
 
 func (a *App) findSummary() {

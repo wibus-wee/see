@@ -48,9 +48,9 @@ func regexToolGroupBounds(t *testing.T, h *harness, g *group) ui.Rect {
 func dragTester(t *testing.T, h *harness, bounds ui.Rect, dx, dy float32) {
 	t.Helper()
 	x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-	h.tt.Press(x, y)
-	h.tt.Move(x+dx, y+dy)
-	h.tt.Release(x+dx, y+dy)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: x + dx, Y: y + dy})
+	h.tt.Release(ui.Point{X: x + dx, Y: y + dy})
 	h.tt.Frame()
 }
 
@@ -105,11 +105,11 @@ func TestRegexToolWindowTitleAndAllResizeHandles(t *testing.T) {
 			x, y := target.X+target.W/2, target.Y+target.H/2
 			window := h.a.regexToolWindow.rect
 			neutralX, neutralY := window.X+window.W/2, window.Y+20
-			h.tt.Move(neutralX, neutralY)
+			h.tt.MoveTo(ui.Point{X: neutralX, Y: neutralY})
 			h.tt.Frame()
 			baselineImage := h.tt.Image()
 			baseline := append([]uint8(nil), baselineImage.Pix...)
-			h.tt.Move(x, y)
+			h.tt.MoveTo(ui.Point{X: x, Y: y})
 			h.tt.Frame()
 			if got := h.tt.Cursor(); got != test.cursor {
 				t.Fatalf("cursor at %s = %v, want %v", test.label, got, test.cursor)
@@ -126,16 +126,16 @@ func TestRegexToolWindowTitleAndAllResizeHandles(t *testing.T) {
 				if !regexToolPixelsDiffer(baseline, h.tt.Image().Pix, baselineImage.Stride, baselineImage.Bounds().Dx(), baselineImage.Bounds().Dy(), corner) {
 					t.Fatalf("hovering %s did not draw its curved corner grip", test.label)
 				}
-				h.tt.Move(neutralX, neutralY)
+				h.tt.MoveTo(ui.Point{X: neutralX, Y: neutralY})
 				h.tt.Frame()
 				if regexToolPixelsDiffer(baseline, h.tt.Image().Pix, baselineImage.Stride, baselineImage.Bounds().Dx(), baselineImage.Bounds().Dy(), target) {
 					t.Fatalf("curved corner grip remained visible after leaving %s", test.label)
 				}
 			}
 			before := h.a.regexToolWindow.rect
-			h.tt.Press(x, y)
-			h.tt.Move(x+test.dx, y+test.dy)
-			h.tt.Release(x+test.dx, y+test.dy)
+			h.tt.Press(ui.Point{X: x, Y: y}, 0)
+			h.tt.MoveTo(ui.Point{X: x + test.dx, Y: y + test.dy})
+			h.tt.Release(ui.Point{X: x + test.dx, Y: y + test.dy})
 			h.tt.Frame()
 			after := h.a.regexToolWindow.rect
 			if test.width && before.W == after.W || test.height && before.H == after.H {
@@ -170,7 +170,7 @@ func TestRegexToolCloseAndNorthEastResizeRemainReachable(t *testing.T) {
 			t.Fatal("close button is missing")
 		}
 		x, y := closeBounds.X+closeBounds.W/2, closeBounds.Y+closeBounds.H/2
-		h.tt.Move(x, y)
+		h.tt.MoveTo(ui.Point{X: x, Y: y})
 		h.tt.Frame()
 		if got := h.tt.Cursor(); got == s.CursorResizeNESW || got == s.CursorResizeNWSE {
 			t.Fatalf("close center shows resize cursor %v", got)
@@ -195,15 +195,15 @@ func TestRegexToolCloseAndNorthEastResizeRemainReachable(t *testing.T) {
 			t.Fatalf("northeast resize region is not adjacent to but clear of Close: resize=%+v close=%+v", target, closeBounds)
 		}
 		x, y := target.X+target.W/2, target.Y+target.H/2
-		h.tt.Move(x, y)
+		h.tt.MoveTo(ui.Point{X: x, Y: y})
 		h.tt.Frame()
 		if got := h.tt.Cursor(); got != s.CursorResizeNESW {
 			t.Fatalf("cursor next to Close = %v, want northeast diagonal resize", got)
 		}
 		before := h.a.regexToolWindow.rect
-		h.tt.Press(x, y)
-		h.tt.Move(x+8, y-8)
-		h.tt.Release(x+8, y-8)
+		h.tt.Press(ui.Point{X: x, Y: y}, 0)
+		h.tt.MoveTo(ui.Point{X: x + 8, Y: y - 8})
+		h.tt.Release(ui.Point{X: x + 8, Y: y - 8})
 		h.tt.Frame()
 		after := h.a.regexToolWindow.rect
 		if after.W <= before.W || after.H <= before.H || after.Y >= before.Y {
@@ -362,7 +362,7 @@ func TestRegexToolReopeningFitsRememberedGeometryToNewNarrowSource(t *testing.T)
 
 func TestRegexToolWindowClampsToSmallEditor(t *testing.T) {
 	h, _, p := openRegexToolHarness(t)
-	h.tt.SetSize(500, 320)
+	h.tt.Resize(500, 320)
 	h.tt.Frame()
 	h.tt.Frame()
 	window, ok := h.tt.Find(locales.RegexToolWindow())
@@ -405,7 +405,7 @@ func TestRegexToolCompactCaptureRowsAreReachableByScrolling(t *testing.T) {
 	x, y := tool.X+tool.W/2, tool.Y+tool.H-16
 	scrolled := false
 	for range 12 {
-		h.tt.Scroll(x, y, 0, 160)
+		h.tt.Scroll(ui.Point{X: x, Y: y}, 0, 160)
 		h.tt.Frame()
 		matchesNow, _ := h.tt.Find(locales.RegexMatches())
 		if matchesNow.Y != matchesBefore.Y || matchesNow.H > matchesBefore.H {
@@ -423,7 +423,7 @@ func TestRegexToolCompactCaptureRowsAreReachableByScrolling(t *testing.T) {
 	captures, _ := h.tt.Find(locales.RegexCaptures())
 	if captures.H >= 8 && captures.Y+captures.H+8 < tool.Y+tool.H {
 		for range 12 {
-			h.tt.Scroll(x, y, 0, 40)
+			h.tt.Scroll(ui.Point{X: x, Y: y}, 0, 40)
 			h.tt.Frame()
 			if bounds, visible := visibleCapture(`"a"`); visible {
 				firstBounds, firstVisible = bounds, true
@@ -448,14 +448,14 @@ func TestRegexToolWindowClampsWhenSidebarExpands(t *testing.T) {
 	groupBeforeResize := regexToolGroupBounds(t, h, p.group)
 	splitterX := h.a.sidebarW.Get() + 0.5
 	splitterY := groupBeforeResize.Y + groupBeforeResize.H/2
-	h.tt.Move(splitterX, splitterY)
+	h.tt.MoveTo(ui.Point{X: splitterX, Y: splitterY})
 	h.tt.Frame()
 	if cursor := h.tt.Cursor(); cursor != s.CursorResizeEW {
 		t.Fatalf("sidebar divider did not expose its horizontal resize cursor: %v", cursor)
 	}
-	h.tt.Press(splitterX, splitterY)
-	h.tt.Move(splitterX+200, splitterY)
-	h.tt.Release(splitterX+200, splitterY)
+	h.tt.Press(ui.Point{X: splitterX, Y: splitterY}, 0)
+	h.tt.MoveTo(ui.Point{X: splitterX + 200, Y: splitterY})
+	h.tt.Release(ui.Point{X: splitterX + 200, Y: splitterY})
 	h.tt.Frame()
 	if h.a.sidebarW.Get() < 450 {
 		t.Fatalf("sidebar divider did not expand the sidebar: width=%v", h.a.sidebarW.Get())
@@ -519,7 +519,7 @@ func TestRegexToolWindowClampsRestoredGeometryToSmallViewport(t *testing.T) {
 	}
 
 	const viewportWidth, viewportHeight = 590, 450
-	h.tt.SetSize(viewportWidth, viewportHeight)
+	h.tt.Resize(viewportWidth, viewportHeight)
 	_, windowFound := h.tt.Find(locales.RegexToolWindow())
 	if !windowFound {
 		t.Fatal("restored regex tool disappeared after shrinking the window")
@@ -532,7 +532,7 @@ func TestRegexToolWindowClampsRestoredGeometryToSmallViewport(t *testing.T) {
 		close.X+close.W > viewportWidth || close.Y+close.H > viewportHeight {
 		t.Fatalf("restored tool or close control escaped the current %dx%d-DIP viewport: geometry=%+v close=%+v found=%v", viewportWidth, viewportHeight, geometry, close, closeFound)
 	}
-	h.tt.ClickAt(closeX, closeY)
+	h.tt.ClickAt(ui.Point{X: closeX, Y: closeY})
 	h.tt.Frame()
 	if h.a.regexPlayground != nil {
 		t.Fatal("close control was not reachable after the small-window resize")
@@ -660,7 +660,7 @@ func TestRegexToolEscapeAndSourceClosureAreScoped(t *testing.T) {
 		clickX >= tool.X && clickX < tool.X+tool.W && clickY >= tool.Y && clickY < tool.Y+tool.H {
 		t.Fatalf("could not find an uncovered editor point: point=(%g,%g) pane=%+v tool=%+v", clickX, clickY, otherBounds, tool)
 	}
-	h.tt.ClickAt(clickX, clickY)
+	h.tt.ClickAt(ui.Point{X: clickX, Y: clickY})
 	h.tt.Type("X")
 	h.tt.Frame()
 	if !strings.Contains(otherDoc.buf.String(), "X") {
@@ -671,20 +671,20 @@ func TestRegexToolEscapeAndSourceClosureAreScoped(t *testing.T) {
 	if h.a.regexPlayground != p {
 		t.Fatal("Escape outside the tool closed it")
 	}
-	h.a.quick.open = true
+	h.a.quick.open.Set(true)
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if h.a.regexPlayground != p {
 		t.Fatal("Escape in the command palette closed the tool")
 	}
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	h.tt.Frame()
 	sample, ok := h.tt.Find(locales.RegexSample())
 	if !ok {
 		t.Fatal("sample editor label is missing")
 	}
-	h.tt.ClickAt(sample.X+10, sample.Y+22)
+	h.tt.ClickAt(ui.Point{X: sample.X + 10, Y: sample.Y + 22})
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if h.a.regexPlayground != nil {

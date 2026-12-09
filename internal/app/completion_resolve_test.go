@@ -80,8 +80,7 @@ func TestCompletionPropertyDetailsFitMeasuredBounds(t *testing.T) {
 		c := ui.Current()
 		font := c.Theme().Font
 		for i, detail := range details {
-			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-			measured[i], _ = c.MeasureText(0, ui.Span{Text: detail, Style: s.Of(s.Font(font), s.FontSize(fontSize))})
+			measured[i] = ui.ShapeText(detail, s.Of(s.Font(font), s.FontSize(fontSize)), 0).Width
 		}
 	}, 1100, 300)
 	measure.Frame()

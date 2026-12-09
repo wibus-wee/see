@@ -36,7 +36,7 @@ func TestColorPreviewColorKeepsAlpha(t *testing.T) {
 
 func TestColorPreviewWithoutLiteral(t *testing.T) {
 	h, _, _ := colorPreviewHarness(t, map[string]string{"colors.css": "body { color: rebeccapurple; }\n"})
-	if _, ok := h.tt.Access(colorPreviewButton("rebeccapurple")); ok {
+	if _, ok := h.tt.AccessNamed(colorPreviewButton("rebeccapurple")); ok {
 		t.Fatal("a named color was incorrectly treated as a literal")
 	}
 }
@@ -48,14 +48,14 @@ func TestColorPreviewPopoverAndTabSwitch(t *testing.T) {
 	})
 	g := h.a.focus
 	label := colorPreviewButton("#0000")
-	if _, ok := h.tt.Access(label); !ok {
+	if _, ok := h.tt.AccessNamed(label); !ok {
 		t.Fatalf("color swatch %q is not accessible", label)
 	}
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{fmt.Sprintf(locales.ColorPreviewButton(), "#0000"), locales.ColorPreviewLight(), locales.ColorPreviewDark()} {
-		if _, ok := h.tt.Access(name); !ok {
+		if _, ok := h.tt.AccessNamed(name); !ok {
 			t.Errorf("preview does not expose accessible name %q", name)
 		}
 	}
@@ -70,7 +70,7 @@ func TestColorPreviewPopoverAndTabSwitch(t *testing.T) {
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	h.tt.ClickAt(1000, 650)
+	h.tt.ClickAt(ui.Point{X: 1000, Y: 650})
 	h.tt.Frame()
 	if g.colorPreview != nil {
 		t.Fatal("an outside click left the color preview open")
@@ -113,7 +113,7 @@ func TestColorPreviewPreservesLiteralEditingAndCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("replacement did not render the literal's # glyph")
 	}
-	h.tt.ClickAt(glyph.X+glyph.W/2, glyph.Y+glyph.H/2)
+	h.tt.ClickAt(ui.Point{X: glyph.X + glyph.W/2, Y: glyph.Y + glyph.H/2})
 	h.tt.Frame()
 	caret := d.buf.Offset(st.CursorPos())
 	if caret < start || caret > start+1 {

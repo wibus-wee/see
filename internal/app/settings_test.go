@@ -80,7 +80,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 			if !h.tt.HasText("config.json") {
 				t.Fatal("the single-file jump bar did not show the config filename")
 			}
-			if _, shown := h.tt.Access(locales.MsgSwitchProject()); shown != (root != "") {
+			if _, shown := h.tt.AccessNamed(locales.MsgSwitchProject()); shown != (root != "") {
 				t.Fatalf("project control shown = %v, want %v", shown, root != "")
 			}
 		})
@@ -119,7 +119,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if !foundXcode || !foundPierre {
 		t.Fatal("the icon theme choices are not visible")
 	}
-	tt.ClickAt(xcode.X+xcode.W/2, pierre.Y+pierre.H/2)
+	tt.ClickAt(ui.Point{X: xcode.X + xcode.W/2, Y: pierre.Y + pierre.H/2})
 	if !icons.SystemSymbols || !xcodeFileIcons {
 		t.Fatal("switching the file theme did not apply")
 	}
@@ -187,7 +187,7 @@ func TestSourceControlAutoFetchSwitchPersistsBothChoices(t *testing.T) {
 			t.Fatal("the Git auto-fetch switch is not visible")
 		}
 		b := toggle.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		if got := config.Load(path).GitAutoFetchEnabled(); got != want {
 			t.Fatalf("reloaded Git auto-fetch = %v, want %v", got, want)
 		}
