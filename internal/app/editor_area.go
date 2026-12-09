@@ -47,9 +47,25 @@ func (a *App) editorArea() {
 							a.layoutView(a.layout)
 						}
 					})
-					if p := a.regexPlayground; a.regexToolSourceVisible(p) {
-						a.regexToolWindowView(p, workspace.Bounds(), p.group.focusHandle.Bounds())
+					if a.regexToolRevision == nil {
+						a.regexToolRevision = ui.NewSignal(uint64(0))
 					}
+					ui.DynamicOn(func() *regexPlayground {
+						a.regexToolRevision.Get()
+						p := a.regexPlayground
+						if p != nil {
+							a.layout.revisionSignal().Get()
+							p.group.revisionSignal().Get()
+						}
+						if a.regexToolSourceVisible(p) {
+							return p
+						}
+						return nil
+					}, func(p *regexPlayground) {
+						if p != nil {
+							a.regexToolWindowView(p, workspace)
+						}
+					})
 				})
 			})
 		})
@@ -182,10 +198,13 @@ func (a *App) groupView(g *group) {
 				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 					a.blameStatus(a.docs[g.active], st)
 					if d := a.docs[g.active]; d != nil {
-						if _, found := g.regexAtCaret(d, st); found {
+						ui.Show(func() bool {
+							_, found := g.regexAtCaret(d, st)
+							return found
+						}, func() {
 							button := ui.Button(locales.CommandTestRegex()).Key("regex-context-action").Style(style.FontSize(10), style.Height(20), style.Padding(1, 5), style.NoShrink(true)).Label(locales.CommandTestRegex())
 							button.OnClick(func() { a.openRegexPlaygroundFor(g, d, st) })
-						}
+						})
 					}
 					ui.Box().Style(style.Grow(1))
 					if pending := g.pendingPreview; pending != nil && pending.doc.loadingVisible {
@@ -612,7 +631,7 @@ func (a *App) document(g *group, d *doc) {
 			if !minimap {
 				st.RenderFindBar = nil
 			}
-			ed = editor.View(st).Key(d.path).Style(style.Grow(1), style.Height(style.Fill))
+			ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Height(style.Fill))
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)
 			}

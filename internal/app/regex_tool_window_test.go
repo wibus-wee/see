@@ -733,8 +733,9 @@ func TestRegexToolCloseDoesNotRestoreClosedSourceGroup(t *testing.T) {
 	if h.a.regexPlayground != nil {
 		t.Fatal("closing the source editor left its playground alive")
 	}
-	if h.a.focus != otherGroup || h.a.focusEditor != other {
-		t.Fatalf("closing tool restored a stale source group: focus=%p editor=%p", h.a.focus, h.a.focusEditor)
+	h.tt.Frame()
+	if h.a.focus != otherGroup || !other.Focused() {
+		t.Fatalf("closing tool restored a stale source group: focus=%p editor focused=%v", h.a.focus, other.Focused())
 	}
 }
 
@@ -747,8 +748,9 @@ func TestRegexToolClosesWhenItsSourceTabCloses(t *testing.T) {
 	if h.a.layout.find(group) == nil {
 		t.Fatal("closing the source tab unexpectedly removed its group")
 	}
-	if h.a.regexPlayground != nil || h.a.focusEditor != other {
-		t.Fatalf("closing the source tab left stale playground focus: playground=%p editor=%p", h.a.regexPlayground, h.a.focusEditor)
+	h.tt.Frame()
+	if h.a.regexPlayground != nil || !other.Focused() {
+		t.Fatalf("closing the source tab left stale playground focus: playground=%p editor focused=%v", h.a.regexPlayground, other.Focused())
 	}
 }
 

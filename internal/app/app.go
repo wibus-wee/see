@@ -175,6 +175,7 @@ type App struct {
 	counterpartMiss     counterpartFeedback
 	peek                *peekState // a definition peeked at from an editor
 	regexPlayground     *regexPlayground
+	regexToolRevision   *ui.Signal[uint64]
 	regexToolWindow     regexToolWindowState
 	references          referenceList
 	referencesEmpty     bool         // the last pin found no references
@@ -893,6 +894,7 @@ func (a *App) closeWorkspace() {
 	// a standalone window may own entries in the shared empty-root session.
 	a.saveConfig()
 	a.regexPlayground = nil
+	bumpGitView(a.regexToolRevision)
 	a.regexToolWindow.resetWorkspace()
 	a.inspector.stopFollowing()
 	a.inspector = quickHelpInspector{}

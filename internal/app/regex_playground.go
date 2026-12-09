@@ -139,6 +139,7 @@ func (a *App) openRegexPlaygroundFor(g *group, d *doc, st *editor.State) {
 	a.regexToolWindow.fitToSourceOnOpen = true
 	a.regexToolWindow.minimumSet = false
 	a.regexToolWindow.minWidth, a.regexToolWindow.minHeight = 0, 0
+	bumpGitView(a.regexToolRevision)
 }
 
 func (a *App) closeRegexPlayground(p *regexPlayground) {
@@ -146,12 +147,17 @@ func (a *App) closeRegexPlayground(p *regexPlayground) {
 		return
 	}
 	a.regexPlayground = nil
+	bumpGitView(a.regexToolRevision)
 	if a.regexPlaygroundSourceLive(p) {
 		a.observeFocusedGroup(p.group)
 		if p.group.active != p.doc.path {
 			a.activateIn(p.group, p.doc.path)
 		}
-		a.focusEditor = p.sourceEditor
+		if p.group.textFocusHandle.Valid() {
+			p.group.textFocusHandle.Focus()
+		} else {
+			a.focusEditor = p.sourceEditor
+		}
 		return
 	}
 	a.focusEditor = a.currentValidEditor()
@@ -209,6 +215,7 @@ func (p *regexPlayground) refresh() {
 	}
 	p.refreshDiagram()
 	p.refreshSampleHighlights()
+	p.sample.Refresh()
 }
 
 func (p *regexPlayground) refreshSampleHighlights() {

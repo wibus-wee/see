@@ -41,6 +41,7 @@ type group struct {
 	diffs           map[string]*gitDiffTab
 	tabSel          *ui.Signal[int]
 	focusHandle     ui.Element
+	textFocusHandle ui.Element
 	relatedHandle   ui.Element
 	relatedBounds   ui.Rect
 	relatedOpen     *ui.Signal[bool]

@@ -19,7 +19,6 @@ type regexToolWindowState struct {
 	rect              ui.Rect
 	initialized       bool
 	handle            ui.Element
-	workspaceHandle   ui.Element
 	minWidth          float32
 	minHeight         float32
 	minimumSet        bool
@@ -80,20 +79,34 @@ func (a *App) regexToolSourceVisible(p *regexPlayground) bool {
 	return a.maximized == nil || a.maximized == p.group || a.layout.find(a.maximized) == nil || len(a.groups()) <= 1
 }
 
-func (a *App) regexToolWindowView(p *regexPlayground, bounds, sourceBounds ui.Rect) {
+func (a *App) regexToolWindowView(p *regexPlayground, workspace ui.Element) {
 	c := ui.Current()
-	sz := c.Size().Peek()
-	windowWidth, windowHeight := sz.Width, sz.Height
-	bounds = regexToolBoundsWithinViewport(bounds, windowWidth, windowHeight)
-	sourceBounds = regexToolBoundsWithinViewport(sourceBounds, windowWidth, windowHeight)
-	rect := a.ensureRegexToolRect(bounds, sourceBounds)
+	bounds := func() ui.Rect {
+		sz := c.Size().Peek()
+		return regexToolBoundsWithinViewport(workspace.Bounds(), sz.Width, sz.Height)
+	}
+	rect := ui.NewSignal(ui.Rect{})
+	update := func() {
+		b := bounds()
+		if b.W <= 0 || b.H <= 0 {
+			return
+		}
+		sz := c.Size().Peek()
+		source := regexToolBoundsWithinViewport(p.group.focusHandle.Bounds(), sz.Width, sz.Height)
+		rect.Set(a.ensureRegexToolRect(b, source))
+	}
+	update()
+	ui.OnFrame(func(ui.Frame) bool {
+		update()
+		return true
+	})
 	ui.Overlay(func() {
 		window := ui.Column().Key("regex-tool-window").Ref(&a.regexToolWindow.handle).Style(
 			mygostyle.Position(mygostyle.Absolute),
-			mygostyle.Left(rect.X),
-			mygostyle.Top(rect.Y),
-			mygostyle.Width(rect.W),
-			mygostyle.Height(rect.H),
+			mygostyle.Left(func() float32 { return rect.Get().X }),
+			mygostyle.Top(func() float32 { return rect.Get().Y }),
+			mygostyle.Width(func() float32 { return rect.Get().W }),
+			mygostyle.Height(func() float32 { return rect.Get().H }),
 			mygostyle.Background(mygostyle.Palette.Surface),
 			mygostyle.BorderWidth(regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth),
 			mygostyle.BorderColor(separatorColor),
@@ -102,14 +115,21 @@ func (a *App) regexToolWindowView(p *regexPlayground, bounds, sourceBounds ui.Re
 		)
 		window.Label(locales.RegexToolWindow()).Children(func() {
 			a.regexToolTitlebar(p, bounds)
-			a.regexPlaygroundBody(p, rect.W, max(float32(0), rect.H-40))
+			ui.DynamicOn(func() [2]float32 {
+				r := rect.Get()
+				return [2]float32{r.W, r.H}
+			}, func(size [2]float32) {
+				if size[0] > 0 && size[1] > 0 {
+					a.regexPlaygroundBody(p, size[0], max(float32(0), size[1]-40))
+				}
+			})
 			a.regexToolResizeHandles(bounds)
 		})
 		a.regexToolWindow.handle.OnShortcut(0, ui.KeyEscape, func() { a.closeRegexPlayground(p) })
 	})
 }
 
-func (a *App) regexToolTitlebar(p *regexPlayground, bounds ui.Rect) {
+func (a *App) regexToolTitlebar(p *regexPlayground, bounds func() ui.Rect) {
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(38), mygostyle.NoShrink(true), mygostyle.Padding(4, 10), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
 		drag := ui.Row().Key("regex-tool-title-drag").Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill), mygostyle.Cursor(mygostyle.CursorMove), mygostyle.Justify(mygostyle.Start), mygostyle.Align(mygostyle.Center)).Label(locales.RegexToolTitlebar()).Children(func() {
 			ui.Text(locales.RegexPlaygroundTitle()).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.SingleLine(true))
@@ -133,7 +153,7 @@ func (a *App) regexToolTitlebar(p *regexPlayground, bounds ui.Rect) {
 				if dx != 0 || dy != 0 {
 					a.regexToolWindow.rect.X += dx
 					a.regexToolWindow.rect.Y += dy
-					a.regexToolWindow.rect = clampRegexToolRectWithMinimum(a.regexToolWindow.rect, bounds, a.regexToolWindow.minWidth, a.regexToolWindow.minHeight)
+					a.regexToolWindow.rect = clampRegexToolRectWithMinimum(a.regexToolWindow.rect, bounds(), a.regexToolWindow.minWidth, a.regexToolWindow.minHeight)
 					a.saveConfigSoon()
 				}
 			case ui.PointerRelease, ui.PointerCancel:
@@ -150,7 +170,7 @@ func (a *App) regexToolTitlebar(p *regexPlayground, bounds ui.Rect) {
 	})
 }
 
-func (a *App) regexToolResizeHandles(bounds ui.Rect) {
+func (a *App) regexToolResizeHandles(bounds func() ui.Rect) {
 	const (
 		edgeGrip          = float32(10)
 		northEastTopGrip  = float32(5)
@@ -195,7 +215,7 @@ func (a *App) regexToolResizeHandles(bounds ui.Rect) {
 				dy := ev.Window.Y - last.Y
 				last = ev.Window
 				if dx != 0 || dy != 0 {
-					a.regexToolWindow.rect = resizeRegexToolRectWithMinimum(a.regexToolWindow.rect, edge, dx, dy, bounds, a.regexToolWindow.minWidth, a.regexToolWindow.minHeight)
+					a.regexToolWindow.rect = resizeRegexToolRectWithMinimum(a.regexToolWindow.rect, edge, dx, dy, bounds(), a.regexToolWindow.minWidth, a.regexToolWindow.minHeight)
 					a.saveConfigSoon()
 				}
 			case ui.PointerRelease, ui.PointerCancel:
@@ -293,6 +313,38 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 	if height < 0 {
 		height = 0
 	}
+	type resultKey struct {
+		pattern, sample uint64
+		flags           uint8
+		selected        int
+		dark            bool
+	}
+	c := ui.Current()
+	key := func() resultKey {
+		var flags uint8
+		if p.flags.IgnoreCase {
+			flags |= 1
+		}
+		if p.flags.Multiline {
+			flags |= 2
+		}
+		if p.flags.DotAll {
+			flags |= 4
+		}
+		return resultKey{p.patternVersion, p.sample.Buffer.Version(), flags, p.selected, c.Theme().Dark}
+	}
+	p.refresh()
+	results := ui.NewSignal(key())
+	ui.OnFrame(func(ui.Frame) bool {
+		if key() != results.Peek() {
+			p.refresh()
+			results.Set(key())
+		}
+		return true
+	})
+	showResults := func() {
+		ui.DynamicOn(results.Get, func(resultKey) { a.regexPlaygroundResults(p) })
+	}
 	ui.ScrollView().Key("regex-tool-body-scroll").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(height)).Children(func() {
 			if width < 540 {
@@ -313,14 +365,21 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 				})
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Padding(1, 10, 5)).Children(func() { a.regexPlaygroundFlags(p) })
 			}
-			p.refresh()
-			if p.pattern != "" {
-				a.regexPlaygroundDiagram(p, width-20, regexPlaygroundDiagramMaxHeight(height))
-			}
+			ui.DynamicOn(func() resultKey {
+				k := results.Get()
+				return resultKey{pattern: k.pattern, flags: k.flags, dark: k.dark}
+			}, func(resultKey) {
+				if p.pattern != "" {
+					a.regexPlaygroundDiagram(p, width-20, regexPlaygroundDiagramMaxHeight(height))
+				}
+			})
 			if width < 580 {
-				resultsMinHeight := float32(72)
-				if p.selected >= 0 && p.selected < len(p.result.Matches) && len(p.result.Matches[p.selected].Captures) > 1 {
-					resultsMinHeight = 240
+				resultsMinHeight := func() float32 {
+					results.Get()
+					if p.selected >= 0 && p.selected < len(p.result.Matches) && len(p.result.Matches[p.selected].Captures) > 1 {
+						return 240
+					}
+					return 72
 				}
 				ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.Gap(0), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
 					ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(72), mygostyle.Padding(7, 10, 6)).Children(func() {
@@ -331,7 +390,7 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 							a.focusEditor = nil
 						}
 					})
-					ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(resultsMinHeight), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(1, 0, 0, 0), mygostyle.Padding(7, 10, 6)).Children(func() { a.regexPlaygroundResults(p) })
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(resultsMinHeight), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(1, 0, 0, 0), mygostyle.Padding(7, 10, 6)).Children(showResults)
 				})
 				return
 			}
@@ -344,7 +403,7 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 						a.focusEditor = nil
 					}
 				})
-				ui.Column().Style(mygostyle.Grow(9), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(0, 0, 0, 1), mygostyle.Padding(8, 10, 8)).Children(func() { a.regexPlaygroundResults(p) })
+				ui.Column().Style(mygostyle.Grow(9), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.BorderColor(separatorColor), mygostyle.BorderWidth(0, 0, 0, 1), mygostyle.Padding(8, 10, 8)).Children(showResults)
 			})
 		})
 	})

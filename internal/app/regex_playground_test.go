@@ -195,8 +195,8 @@ func TestRegexPlaygroundPaletteEditAndEscape(t *testing.T) {
 	st := group.eds[d.path]
 	st.GoTo(st.Buffer.Pos(strings.Index(source, `\p{L}`) + 2))
 	h.a.openPalette()
-	h.a.quick.query = ">" + commandLabel("regex.playground")
-	h.a.rankQuick()
+	h.tt.Frame()
+	h.tt.Type(commandLabel("regex.playground"))
 	h.tt.Frame()
 	if err := h.tt.Click(commandLabel("regex.playground")); err != nil {
 		t.Fatalf("click Test Regex: %v; visible=%v", err, h.tt.Texts())
@@ -430,6 +430,7 @@ func TestRegexPlaygroundContextualAction(t *testing.T) {
 	d := h.open("a.go")
 	st := h.a.focus.eds[d.path]
 	st.GoTo(st.Buffer.Pos(strings.Index(source, "word") + 1))
+	st.Refresh()
 	h.tt.Frame()
 	label := commandLabel("regex.playground")
 	if !h.tt.HasText(label) {
