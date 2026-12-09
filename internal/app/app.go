@@ -953,7 +953,10 @@ func (a *App) closeWorkspace() {
 	a.trustDismissed = false
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.watchErr, a.watching = nil, false
+	a.closeBranchPicker()
+	pickerVisible := a.git.picker.visible
 	a.git = gitState{}
+	a.git.picker.visible = pickerVisible
 	a.ignored = nil
 	a.feedback.events = nil
 	a.hover = hoverState{}
@@ -1128,6 +1131,9 @@ func (a *App) computeNested(d *dirState, dir string) {
 	}
 	if a.nestExpands(expand) {
 		a.openNests(d)
+	}
+	if filepath.Dir(a.reveal) == dir {
+		a.expandRevealNest(a.reveal)
 	}
 }
 
@@ -1339,7 +1345,22 @@ func (a *App) revealInTree(p string) {
 		a.treeOpen.Add(dir)
 	}
 	a.reveal = p
+	a.expandRevealNest(p)
 	a.filter.refreshView()
+}
+
+func (a *App) expandRevealNest(path string) {
+	if a.filtering() {
+		return
+	}
+	if d := a.dirs[filepath.Dir(path)]; d != nil {
+		for parent, children := range d.nested {
+			if slices.Contains(children, path) {
+				a.treeOpen.Add(parent)
+				return
+			}
+		}
+	}
 }
 
 // ----- Documents -----

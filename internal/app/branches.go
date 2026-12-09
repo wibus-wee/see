@@ -465,13 +465,11 @@ func (a *App) branchButton() {
 
 // branchPickerPanel is the picker's popover, under its button.
 func (a *App) branchPickerPanel() {
-	ui.Show(func() bool {
-		p := &a.git.picker
-		if p.visible == nil {
-			p.visible = ui.NewSignal(p.open)
-		}
-		return p.visible.Get()
-	}, a.branchPickerOverlay)
+	p := &a.git.picker
+	if p.visible == nil {
+		p.visible = ui.NewSignal(p.open)
+	}
+	ui.Show(p.visible.Get, a.branchPickerOverlay)
 }
 
 func (a *App) branchPickerOverlay() {
@@ -486,7 +484,7 @@ func (a *App) branchPickerOverlay() {
 	ui.Overlay(func() {
 		backdrop := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 		backdrop.OnClick(a.closeBranchPicker)
-		size := c.Size().Get()
+		size := c.Size().Peek()
 		w, h := size.Width, size.Height
 		var bounds ui.Rect
 		opensAbove := false
@@ -504,7 +502,7 @@ func (a *App) branchPickerOverlay() {
 			bottom = h - panelBottom
 		}
 		near, far := style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.18)
-		if c.Theme().Dark {
+		if ui.Untrack(c.Theme).Dark {
 			near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.44)
 		}
 		panel := ui.Column().Style(style.Position(style.Absolute), style.Left(left), style.Width(width), style.MaxHeight(height))

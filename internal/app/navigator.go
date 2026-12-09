@@ -150,9 +150,12 @@ func (a *App) navigatorBar() {
 		}
 
 		pill := ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Radius(15), style.Overflow(style.Clip), style.Background(style.Palette.Text.Alpha(0.06)))
-		if c.Preferences().HighContrast {
-			pill.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
-		}
+		pill.Style(style.Dynamic(func() style.Attr {
+			if c.Preferences().HighContrast {
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+			}
+			return style.Of()
+		}))
 		pill.Children(func() {
 			scroll := ui.NewScrollState()
 			view := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).TrackScroll(scroll)
@@ -435,16 +438,6 @@ func (a *App) revealInProjectNavigator(path string) {
 }
 
 func (a *App) fileTree(roots []string) {
-	if a.reveal != "" && !a.filtering() {
-		if d := a.dirs[filepath.Dir(a.reveal)]; d != nil {
-			for parent, children := range d.nested {
-				if slices.Contains(children, a.reveal) {
-					a.treeOpen.Add(parent)
-					break
-				}
-			}
-		}
-	}
 	f := &a.filter
 	items := func() []string {
 		f.revision.Get()
@@ -484,16 +477,18 @@ func (a *App) fileTree(roots []string) {
 			a.openFromTree(p, false)
 		}
 	})
-	ui.Effect(func() {
-		f.rows = selectedTreeRows(items(), children, a.treeOpen)
-		selected := f.selected.Get()
-		a.treeRow = slices.Index(f.rows, selected)
+	ui.WatchFunc(func() []string {
+		return selectedTreeRows(items(), children, a.treeOpen)
+	}, func(rows, _ []string) {
+		f.rows = rows
 		if i := slices.Index(f.rows, a.reveal); i >= 0 && a.reveal != "" {
 			f.selected.Set(a.reveal)
 			tree.ScrollTo(i, style.Center)
 			a.reveal = ""
 		}
-	})
+		a.treeRow = slices.Index(f.rows, f.selected.Peek())
+	}, nil)
+	ui.Effect(func() { a.treeRow = slices.Index(f.rows, f.selected.Get()) })
 }
 
 // The chosen row is already visible, so opening it need not reposition the tree.
@@ -589,13 +584,19 @@ func (a *App) treeItem(p string) {
 	row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(3, 0))
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
-			treeIcon(name, e.Dir, a.treeOpen.Has(p), 16)
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
 			a.renameField(a.renameEntry)
 			return
 		}
-		t := treeLabel(treeLabelOptions{
-			Name: name, Dir: e.Dir, Open: a.treeOpen.Has(p), IconSize: 16, FontSize: workspaceTreeFontSize, Dim: dim, Project: isWorkspaceRoot,
-		})
+		if isWorkspaceRoot {
+			symbolIcon(icons.Related, 16, colors().Muted)
+		} else {
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
+		}
+		t := ui.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.FontSize(workspaceTreeFontSize)).TruncateMiddle()
+		if dim {
+			t.Style(style.TextColor(dimColor))
+		}
 		if isWorkspaceRoot {
 			t.Style(style.FontWeight(500))
 		}
@@ -827,14 +828,15 @@ func (a *App) findNavigator() {
 // width, and the row wraps nothing out of view.
 func (a *App) findQueryField() {
 	f := &a.find
-	t := ui.Current().Theme()
+	c := ui.Current()
 	focused := ui.NewSignal(false)
-	row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(4.5, 10), style.Radius(t.Radius),
+	row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(4.5, 10), style.Radius(func() float32 { return c.Theme().Radius }),
 		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Cursor(style.CursorText),
 		style.Dynamic(func() style.Attr {
 			if focused.Get() {
 				return style.BorderColor(style.Palette.Accent)
 			}
+			t := c.Theme()
 			return style.Hover(style.BorderColor(t.Border.Mix(t.Text, 0.25)))
 		})).Label(locales.MsgFindInWorkspace())
 	row.Children(func() {

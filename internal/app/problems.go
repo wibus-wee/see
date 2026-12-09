@@ -453,6 +453,15 @@ func (a *App) problemsNavigator() {
 		next := a.problemLocations()
 		if !slices.Equal(visible, next) {
 			visible = next
+			if a.problems.seen == nil {
+				a.problems.seen = map[string]bool{}
+			}
+			for _, row := range next {
+				if !a.problems.seen[row.path] {
+					a.problems.seen[row.path] = true
+					a.problems.expanded.Add(problemKey{path: row.path, item: -1})
+				}
+			}
 			a.problems.refreshView()
 		}
 		return true
@@ -479,17 +488,6 @@ func (a *App) problemResults() {
 		ui.Text(problemText(text)).Style(s.TextColor(mutedColor), s.Padding(6, 10), s.Width(s.Fill))
 		return
 	}
-	// Files open as they first report problems; the arrows and clicks fold
-	// them, and the choice stays over restarts of the diagnostics.
-	if a.problems.seen == nil {
-		a.problems.seen = map[string]bool{}
-	}
-	for _, file := range a.problemGroups.files {
-		if !a.problems.seen[file] {
-			a.problems.seen[file] = true
-			a.problems.expanded.Add(problemKey{path: file, item: -1})
-		}
-	}
 	roots := make([]problemKey, len(a.problemGroups.files))
 	for i, file := range a.problemGroups.files {
 		roots[i] = problemKey{path: file, item: -1}
@@ -503,7 +501,13 @@ func (a *App) problemResults() {
 	}).
 		Expanded(a.problems.expanded).Prefix(outlinePrefix(treeRowStep)).Select(a.problems.choice).OnActivate(a.activateProblemRow).
 		Style(s.Grow(1), s.Width(s.Fill), s.Padding(0, sidebarInset)).Label(problemText("problemsList"))
-	ui.Effect(a.reconcileProblemSelection)
+	ui.WatchFunc(func() problemKey {
+		k := a.problems.choice.Get()
+		if k.item >= 0 {
+			a.problems.expanded.Has(problemKey{path: k.path, item: -1})
+		}
+		return k
+	}, func(k, _ problemKey) { a.reconcileProblemSelection(k) }, nil)
 }
 
 // reconcileProblemSelection keeps the selection's identity honest after
@@ -514,9 +518,8 @@ func (a *App) problemResults() {
 // the row of the diagnostic still naming it takes the choice back, or
 // it is gone and the choice clears. A row of another key is one the
 // keys or a click chose, which becomes the choice.
-func (a *App) reconcileProblemSelection() {
+func (a *App) reconcileProblemSelection(k problemKey) {
 	p := &a.problems
-	k := p.choice.Get()
 	if k.path == "" || (k.item >= 0 && !p.expanded.Has(problemKey{path: k.path, item: -1})) {
 		// The choice may already be gone with its rows, as a filter
 		// hiding its key; Choose(-1) here would be the app clearing a
