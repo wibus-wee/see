@@ -49,7 +49,7 @@ func (g *fakeProjectWindowTabGroup) selectWindow(window uintptr) {
 
 func TestProjectWindowMenuMergesAndKeepsNativeActions(t *testing.T) {
 	merged := false
-	menu := projectWindowMenu(true, true, func() { merged = true })
+	menu := projectWindowMenu("darwin", true, func() { merged = true })
 	if menu.Role != mygo.RoleWindowMenu {
 		t.Fatalf("Window menu role = %q", menu.Role)
 	}
@@ -76,7 +76,7 @@ func TestProjectWindowMenuMergesAndKeepsNativeActions(t *testing.T) {
 
 func TestProjectWindowMenuDisablesMergeWhenUnavailable(t *testing.T) {
 	called := false
-	menu := projectWindowMenu(true, false, func() { called = true })
+	menu := projectWindowMenu("darwin", false, func() { called = true })
 	merge := menu.Submenu[3]
 	if !merge.Disabled {
 		t.Fatal("Merge All Windows was enabled when merging was unavailable")
@@ -87,10 +87,26 @@ func TestProjectWindowMenuDisablesMergeWhenUnavailable(t *testing.T) {
 	}
 }
 
-func TestProjectWindowMenuUsesDefaultOutsideMacOS(t *testing.T) {
-	menu := projectWindowMenu(false, true, func() { t.Fatal("non-macOS menu invoked Merge All Windows") })
+func TestProjectWindowMenuUsesDefaultOnLinux(t *testing.T) {
+	menu := projectWindowMenu("linux", true, func() { t.Fatal("non-macOS menu invoked Merge All Windows") })
 	if menu.Role != mygo.RoleWindowMenu || menu.Submenu != nil {
 		t.Fatalf("non-macOS Window menu = %+v", menu)
+	}
+}
+
+func TestProjectWindowMenuOnWindowsLeavesCtrlWToTabs(t *testing.T) {
+	menu := projectWindowMenu("windows", true, func() { t.Fatal("Windows menu invoked Merge All Windows") })
+	mygo.NewMenu([]*mygo.MenuItem{menu})
+	if menu.Role != mygo.RoleWindowMenu {
+		t.Fatalf("Windows Window menu role = %q", menu.Role)
+	}
+	if len(menu.Submenu) != 1 || menu.Submenu[0].Role != mygo.RoleMinimize {
+		t.Fatalf("Windows Window menu items = %+v, want only Minimize", menu.Submenu)
+	}
+	for _, item := range menu.Submenu {
+		if item.Role == mygo.RoleClose || item.Accelerator == "CmdOrCtrl+W" || item.Accelerator == "Ctrl+W" {
+			t.Fatalf("Windows Window menu still owns Ctrl+W: %+v", item)
+		}
 	}
 }
 
