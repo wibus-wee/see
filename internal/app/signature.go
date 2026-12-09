@@ -447,7 +447,7 @@ func (a *App) signatureStrip(bounds ui.Rect, st *editor.State, g *group, d *doc,
 	s.visible = true
 	ui.Overlay(func() {
 		near, far := style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.16)
-		if c.Theme().Dark {
+		if ui.Untrack(c.Theme).Dark {
 			near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 		}
 		// TODO(mygo 1.0): .Left(strip.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

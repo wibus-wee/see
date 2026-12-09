@@ -129,7 +129,13 @@ func (a *App) bookmarksRows() {
 		row.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					symbolIcon(icons.Bookmark, 12, ui.Current().Theme().Accent)
+					ui.Box().Style(s.Width(12), s.Height(12), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+						if img := productSymbol(icons.Bookmark, icons.SystemSymbols); img != nil {
+							paintSymbolImage(p, r, img, p.Theme().Accent)
+						} else {
+							p.Icon(icons.Bookmark, r, p.Theme().Accent)
+						}
+					})
 					ui.Text(filepath.Base(bm.Path)).Style(s.FontSize(12), s.Padding(4, 0, 0, 0), s.Width(s.Fill))
 					ui.Text(fmt.Sprintf(":%d", bm.Line+1)).Style(s.FontSize(11), s.TextColor(mutedColor))
 				})

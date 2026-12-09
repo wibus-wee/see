@@ -257,7 +257,7 @@ func (a *App) renameStrip(bounds ui.Rect, st *editor.State, d *doc, gutter float
 	})
 	ui.Overlay(func() {
 		near, far := s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.16)
-		if c.Theme().Dark {
+		if ui.Untrack(c.Theme).Dark {
 			near, far = s.RGBA(0, 0, 0, 0.28), s.RGBA(0, 0, 0, 0.42)
 		}
 		col := ui.Column().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(width), s.Height(stripH), s.Padding(0, 8), s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(pal.PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: far})).Material(popoverGlass()).

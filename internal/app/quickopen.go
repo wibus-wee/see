@@ -58,7 +58,7 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 	choose := a.chooseQuick
 	ui.Overlay(func() {
 		near, far := style.RGBA(0, 0, 0, 0.10), style.RGBA(0, 0, 0, 0.24)
-		if c.Theme().Dark {
+		if ui.Untrack(c.Theme).Dark {
 			near, far = style.RGBA(0, 0, 0, 0.32), style.RGBA(0, 0, 0, 0.52)
 		}
 		backdrop := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Background(style.Transparent))

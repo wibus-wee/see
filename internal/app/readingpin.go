@@ -257,7 +257,7 @@ func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Posi
 	if !st.NoScrollbars {
 		right = st.Scrollbar.TrackWidth
 		if right == 0 {
-			right = c.Theme().ScrollbarStyle.TrackWidth
+			right = ui.Untrack(c.Theme).ScrollbarStyle.TrackWidth
 		}
 		if right == 0 {
 			right = 10
@@ -266,7 +266,7 @@ func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Posi
 	palette := colors()
 	edTheme := st.Theme
 	if edTheme == nil {
-		edTheme = editor.DefaultTheme(c.Theme())
+		edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
 	}
 	background := edTheme.Background.Mix(palette.TabBar, 0.45)
 	lang := st.Buffer.Language()
