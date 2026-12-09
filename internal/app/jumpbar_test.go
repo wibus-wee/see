@@ -66,11 +66,13 @@ func TestFolderlessJumpBarStartsAtFile(t *testing.T) {
 	if !slices.Equal(names, []string{"a.go", "Server", "Name"}) {
 		t.Fatalf("folderless jump bar = %q, want file and symbols only", names)
 	}
-	related, ok := h.tt.Find(locales.MsgRelatedItems())
-	if !ok {
-		t.Fatal("missing jump bar")
-	}
-	h.tt.ClickAt(ui.Point{X: related.X + related.W + 10, Y: related.Y + related.H/2})
+	var file ui.AccessInfo
+	h.settleFrames(func() bool {
+		var ok bool
+		file, ok = h.tt.AccessByRole(ui.RoleMenuButton, "a.go")
+		return ok && file.Bounds.W > 0
+	})
+	clickAccess(t, h.tt, file)
 	h.settle(func() bool {
 		dir := h.a.dirs[filepath.Dir(d.path)]
 		return dir != nil && dir.loaded
