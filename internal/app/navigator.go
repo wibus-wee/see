@@ -154,7 +154,28 @@ func (a *App) navigatorBar() {
 			pill.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 		}
 		pill.Children(func() {
-			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).Children(func() {
+			scroll := ui.NewScrollState()
+			view := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).TrackScroll(scroll)
+			size := view.Size()
+			type selectionLayout struct {
+				index int
+				width float32
+			}
+			ui.Watch(func() selectionLayout {
+				return selectionLayout{a.navigator.Get(), size.Get().Width}
+			}, func(current, _ selectionLayout) {
+				if current.width <= 0 {
+					return
+				}
+				start := 3 + float32(current.index)*(segW+segGap)
+				x := scroll.X()
+				if start < x {
+					scroll.ScrollTo(start, 0)
+				} else if end := start + segW; end > x+current.width {
+					scroll.ScrollTo(end-current.width, 0)
+				}
+			})
+			view.Children(func() {
 				parts := ui.SegmentedBase(a.navigator)
 
 				parts.Group.Key("navigator").Style(style.Height(30), style.Padding(3), style.Gap(segGap)).Label(locales.MsgNavigator())

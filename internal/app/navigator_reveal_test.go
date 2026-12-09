@@ -57,8 +57,10 @@ func TestRevealInProjectNavigatorFromPaletteClearsFilter(t *testing.T) {
 	h.settleFrames(func() bool { return h.treeHas(d.path) })
 	src := filepath.Join(a.root, "src")
 	a.quick.files = []string{"src/current.txt", "docs/other.txt"}
-	a.filter.query = "other"
-	h.tt.Frame()
+	if err := h.tt.Click(commandLabel("files.filter")); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("other")
 	if h.treeHas(d.path) || a.treeOpen.Has(src) {
 		t.Fatal("test filter did not hide the active file")
 	}
