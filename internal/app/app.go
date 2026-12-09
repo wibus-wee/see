@@ -1537,6 +1537,7 @@ func (a *App) showLoaded(g *group, d *doc) {
 	}
 	st := g.eds[d.path]
 	if st == nil {
+		defer g.touch()
 		st = a.newEditor(g, d)
 		g.eds[d.path] = st
 		if d.focusOnLoad {
