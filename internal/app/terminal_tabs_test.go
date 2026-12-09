@@ -11,7 +11,15 @@ import (
 )
 
 func enableTerminalPanelBeta(h *harness) {
-	h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, true)
+	if h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, true) {
+		h.a.betaSettingChanged(config.BetaTerminalPanel)
+	}
+}
+
+func (h *harness) setTerminalPanel(panel termPanel) {
+	panel.layoutRev = h.a.term.layoutRev
+	h.a.term = panel
+	h.a.term.refreshContent()
 }
 
 func termTabsHarness(t *testing.T) (*harness, *termTab, *termTab) {
@@ -51,6 +59,7 @@ func TestTerminalTabDragBackwardReordersAfterTheBuild(t *testing.T) {
 	t3 := &termTab{id: 3, name: "gamma", root: &termNode{id: 3, pane: p3}, active: p3}
 	t1.name, t2.name = "alpha", "beta"
 	h.a.term.tabs = append(h.a.term.tabs, t3)
+	h.a.term.refreshContent()
 	h.tt.Frame()
 
 	source, ok := h.tt.Find("gamma")
@@ -111,7 +120,7 @@ func TestTerminalPanelBetaGateSwitchesLegacyAndRebuiltUI(t *testing.T) {
 	h.open("a.txt")
 	p := &termPane{id: 1, title: "zsh"}
 	tab := &termTab{id: 1, name: "main", root: &termNode{id: 1, pane: p}, active: p}
-	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
 	h.tt.Frame()
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgKillTerminal()); !ok {
 		t.Fatalf("legacy panel missing its right-strip actions: %v", h.tt.AccessAll())
@@ -137,7 +146,7 @@ func TestSingleTerminalPaneHasNoRepeatedHeader(t *testing.T) {
 	h.open("a.txt")
 	p := &termPane{id: 1, title: "zsh"}
 	tab := &termTab{id: 1, name: "main", root: &termNode{id: 1, pane: p}, active: p}
-	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
 	enableTerminalPanelBeta(h)
 	h.tt.Frame()
 	if !h.tt.HasText("main") {
@@ -169,7 +178,7 @@ func TestZoomedPaneShowsHiddenPanesChip(t *testing.T) {
 	b := &termPane{id: 2, title: "zsh"}
 	root := &termNode{id: 1, first: &termNode{id: 1, pane: a}, second: &termNode{id: 2, pane: b}, ratio: 50}
 	tab := &termTab{id: 1, root: root, active: b, zoom: b}
-	h.a.term = termPanel{open: true, view: panelTerminal, maximized: true, tabs: []*termTab{tab}, active: tab, focus: b}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, maximized: true, tabs: []*termTab{tab}, active: tab, focus: b})
 	enableTerminalPanelBeta(h)
 	h.tt.Frame()
 	if !h.tt.HasText(locales.MsgTerminalPanesHidden("1")) {
@@ -220,7 +229,7 @@ func TestLegacyTerminalRowShowsAttention(t *testing.T) {
 	h.open("a.txt")
 	p := &termPane{id: 1, title: "agent", attention: true}
 	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
-	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab})
 	h.tt.Frame()
 
 	if !findAttentionDot(t, h, "agent") {
@@ -237,7 +246,7 @@ func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
 	h.open("a.txt")
 	p := &termPane{id: 1, title: "agent", attention: true}
 	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
-	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab})
 	h.tt.Frame()
 
 	if !findAttentionDot(t, h, "agent") {

@@ -348,6 +348,7 @@ func (a *App) termHiddenPanesChip(tab *termTab, p *termPane, hidden int) {
 	chip.OnClick(func() {
 		tab.zoom = nil
 		tab.active, a.term.focus, a.term.focusReq = p, p, p
+		a.term.refreshContent()
 	})
 	chip.Children(func() {
 		symbolIcon(icons.Grid, 11, accent)

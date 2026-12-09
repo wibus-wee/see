@@ -263,6 +263,7 @@ func (a *App) termTabMenu(m *ui.Menu, tab *termTab) {
 	if tab.name != "" {
 		m.Item(locales.MsgResetName()).OnClick(func() {
 			tab.name = ""
+			a.term.refreshContent()
 			a.saveConfigSoon()
 		})
 	}

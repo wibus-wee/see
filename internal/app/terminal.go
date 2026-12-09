@@ -36,31 +36,37 @@ const (
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // termPanel is the bottom panel's state.
 type termPanel struct {
-	open      bool
-	view      panelView
-	maximized bool
-	layoutRev *ui.Signal[uint64]
-	tabs      []*termTab
-	active    *termTab
-	pct       float32 // the editors' share of the height, as a percentage
-	pctSig    *ui.Signal[float32]
-	nextID    int
-	loading   bool  // the emulator's library is loading
-	loadErr   error // it could not
-	focus     *termPane
-	focusSig  *ui.Signal[*termPane]
-	focusReq  *termPane  // a terminal to focus once its view is built
-	focused   bool       // a terminal had the keyboard in the last frame
-	panelOf   ui.Element // the panel's place in the tree, for its focus read live
-	wasMax    bool       // the layout the last frame drew
-	renaming  *termTab
-	rename    string
-	renameSig *ui.Signal[string]
-	renameOff bool // whether the field had the keyboard
+	open       bool
+	view       panelView
+	maximized  bool
+	layoutRev  *ui.Signal[uint64]
+	contentRev uint64
+	tabs       []*termTab
+	active     *termTab
+	pct        float32 // the editors' share of the height, as a percentage
+	pctSig     *ui.Signal[float32]
+	nextID     int
+	loading    bool  // the emulator's library is loading
+	loadErr    error // it could not
+	focus      *termPane
+	focusSig   *ui.Signal[*termPane]
+	focusReq   *termPane  // a terminal to focus once its view is built
+	focused    bool       // a terminal had the keyboard in the last frame
+	panelOf    ui.Element // the panel's place in the tree, for its focus read live
+	wasMax     bool       // the layout the last frame drew
+	renaming   *termTab
+	rename     string
+	renameSig  *ui.Signal[string]
+	renameOff  bool // whether the field had the keyboard
 }
 
 func (tp *termPanel) setLayout(open, maximized bool, view panelView) {
 	tp.open, tp.maximized, tp.view = open, maximized, view
+	bumpGitView(tp.layoutRev)
+}
+
+func (tp *termPanel) refreshContent() {
+	tp.contentRev++
 	bumpGitView(tp.layoutRev)
 }
 
@@ -181,6 +187,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 			a.post.Post(func() {
 				if a.gen == gen && !p.closed {
 					p.title = title
+					a.term.refreshContent()
 				}
 			})
 		},
@@ -299,6 +306,7 @@ func (a *App) terminalEvent(p *termPane, title, body string) {
 		return
 	}
 	p.attention = true
+	a.term.refreshContent()
 	a.notifyPaneTerminal(p, title, body)
 }
 
@@ -315,11 +323,13 @@ func (a *App) withTerminal(fn func()) {
 		return
 	}
 	tp.loading = true
+	tp.refreshContent()
 	gen := a.gen
 	go func() {
 		err := terminal.Load()
 		a.post.Post(func() {
 			tp.loading = false
+			tp.refreshContent()
 			if err != nil {
 				tp.loadErr = err
 				return
@@ -379,6 +389,7 @@ func (a *App) newTerminalTabAt(dir string) {
 		tab := &termTab{id: tp.nextID, root: &termNode{id: p.id, pane: p}, active: p}
 		tp.tabs = append(tp.tabs, tab)
 		tp.active, tp.focus, tp.focusReq = tab, p, p
+		tp.refreshContent()
 	})
 }
 
@@ -425,6 +436,7 @@ func (a *App) splitTerminal(vertical bool) {
 			return
 		}
 		tab.active, tp.focus, tp.focusReq = p, p, p
+		tp.refreshContent()
 		tp.setLayout(true, tp.maximized, panelTerminal)
 	})
 }
@@ -478,6 +490,7 @@ func (a *App) closePane(p *termPane) {
 			tp.setLayout(false, false, tp.view)
 			tp.renaming = nil
 		}
+		tp.refreshContent()
 		return
 	}
 }
@@ -501,6 +514,7 @@ func (a *App) selectTermTab(tab *termTab) {
 		tp.focus = tab.active
 	}
 	tp.focusReq = tp.focus
+	tp.refreshContent()
 }
 
 // cycleTermTab moves through the panel's tabs, dir steps around.
@@ -532,6 +546,7 @@ func (a *App) moveTermTab(tab *termTab, to int) {
 	}
 	tp.tabs = slices.Delete(tp.tabs, from, from+1)
 	tp.tabs = slices.Insert(tp.tabs, min(to, len(tp.tabs)), tab)
+	tp.refreshContent()
 }
 
 // closeTermTab closes a tab and every terminal in it.
@@ -547,6 +562,7 @@ func (a *App) closeTermTab(tab *termTab) {
 		return
 	}
 	tp.tabs = slices.Delete(tp.tabs, i, i+1)
+	tp.refreshContent()
 	if tp.renaming == tab {
 		tp.renaming = nil
 	}
@@ -594,6 +610,7 @@ func (a *App) toggleTermZoom() {
 	} else {
 		a.term.focusReq = tab.active
 	}
+	a.term.refreshContent()
 }
 
 // startTermRename edits a tab's name in place.
@@ -601,6 +618,7 @@ func (a *App) startTermRename(tab *termTab) {
 	tp := &a.term
 	tp.renaming, tp.rename = tab, tab.name
 	tp.renameOff = false
+	tp.refreshContent()
 }
 
 // finishTermRename keeps or drops the name being edited.
@@ -614,6 +632,7 @@ func (a *App) finishTermRename(keep bool) {
 		}
 	}
 	tp.renaming = nil
+	tp.refreshContent()
 }
 
 // termSession is what of the panel a session keeps: each tab's shells,
@@ -748,6 +767,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 		if len(tp.tabs) == 0 {
 			tp.setLayout(false, tp.maximized, tp.view)
 		}
+		tp.refreshContent()
 	})
 }
 
@@ -902,6 +922,9 @@ func (a *App) openTermLink(p *termPane, link string) bool {
 // divider between them resizes, as Xcode's debug area.
 func (a *App) editorsAndPanel(editors func()) {
 	tp := &a.term
+	if a.editorSettingsRevision == nil {
+		a.editorSettingsRevision = ui.NewSignal(uint64(0))
+	}
 	if tp.layoutRev == nil {
 		tp.layoutRev = ui.NewSignal(uint64(0))
 	}
@@ -953,11 +976,21 @@ func (a *App) editorPanelLayout(editors func()) {
 }
 
 func (a *App) terminalPanel() {
-	ui.DynamicOn(func() panelView {
+	type panelState struct {
+		view    panelView
+		beta    bool
+		content uint64
+	}
+	ui.DynamicOn(func() panelState {
 		a.term.layoutRev.Get()
-		return a.term.view
-	}, func(panelView) {
-		if a.cfg.BetaEnabled(config.BetaTerminalPanel) {
+		a.editorSettingsRevision.Get()
+		state := panelState{view: a.term.view, beta: a.cfg.BetaEnabled(config.BetaTerminalPanel)}
+		if state.view == panelTerminal {
+			state.content = a.term.contentRev
+		}
+		return state
+	}, func(state panelState) {
+		if state.beta {
 			a.terminalPanelBeta()
 			return
 		}
