@@ -27,7 +27,6 @@ type colorPreviewState struct {
 	literal colorliteral.Literal
 	open    bool
 	openSig *ui.Signal[bool]
-	seen    bool
 }
 
 func (g *group) dismissColorPreview() {
@@ -78,6 +77,7 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 			Interactive: true,
 			Content: func(e ui.Element, r editor.Replacement) {
 				var dot ui.Element
+				open := ui.NewSignal(false)
 				e.Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
 						label := fmt.Sprintf(locales.ColorPreviewButton(), literal.Raw)
@@ -94,14 +94,16 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 						).KeepFocus().Label(label).Tooltip(label)
 						dot.OnClick(func() {
 							a.observeFocusedGroup(g)
+							g.dismissColorPreview()
 							g.colorPreview = &colorPreviewState{
 								path:    d.path,
 								start:   r.Start,
 								version: d.buf.Version(),
 								literal: literal,
 								open:    true,
-								openSig: ui.NewSignal(true),
+								openSig: open,
 							}
+							open.Set(true)
 						})
 						ui.Text(glyph).Style(s.Font(st.Font.Family), s.FontSize(fontSize), s.TextColor(s.Palette.Text)).
 							OnPointer(func(ev ui.PointerEvent) {
@@ -116,21 +118,18 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 							})
 					})
 				})
-				preview := g.colorPreview
-				if preview == nil || !preview.open || preview.path != d.path || preview.start != r.Start || preview.version != d.buf.Version() {
-					return
-				}
-				preview.seen = true
-				if preview.openSig == nil {
-					preview.openSig = ui.NewSignal(preview.open)
-				} else if preview.openSig.Peek() != preview.open {
-					preview.openSig.Set(preview.open)
-				}
-				ui.Popover(dot, preview.openSig, func(_ ui.Element) {
-					colorPreviewPanel(preview)
+				ui.Popover(dot, open, func(_ ui.Element) {
+					if preview := g.colorPreview; preview != nil && preview.openSig == open {
+						colorPreviewPanel(preview)
+					}
 				})
 				ui.Effect(func() {
-					if !preview.openSig.Get() && g.colorPreview == preview {
+					if preview := g.colorPreview; !open.Get() && preview != nil && preview.openSig == open {
+						g.dismissColorPreview()
+					}
+				})
+				ui.OnCleanup(func() {
+					if preview := g.colorPreview; preview != nil && preview.openSig == open {
 						g.dismissColorPreview()
 					}
 				})

@@ -250,6 +250,7 @@ func (a *App) setEditorFontSize(size float64) {
 // changed tells the main window that a setting changed what it shows.
 func (a *App) settingsChanged() {
 	a.saveConfig()
+	bumpGitView(a.editorSettingsRevision)
 	if a.settings.sidebarHidden != nil {
 		a.settings.sidebarHidden.Set(a.cfg.HideDevPane)
 		a.settings.publishPane()

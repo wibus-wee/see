@@ -395,4 +395,5 @@ func (a *App) clearDocumentLinks(d *doc) {
 		d.linkCancel = nil
 	}
 	d.docLinks, d.linkVersion, d.linkBufVer, d.linkLocal = nil, 0, 0, false
+	bumpGitView(d.linkRevision)
 }

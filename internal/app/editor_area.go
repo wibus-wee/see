@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -537,7 +538,14 @@ func (a *App) document(g *group, d *doc) {
 			st.DiffBase = st.Buffer
 		}
 		a.syncBlame(d)
-		a.syncDocumentLinks(d, st)
+		if d.linkRevision == nil {
+			d.linkRevision = ui.NewSignal(uint64(0))
+		}
+		ui.Effect(func() {
+			st.Version()
+			d.linkRevision.Get()
+			a.syncDocumentLinks(d, st)
+		})
 		a.syncFoldingRanges(d, st)
 		textBackgrounds := st.TextBackgrounds
 		if s := &a.symbolHighlights; s.target.editor == st && len(s.backgrounds) > 0 {
@@ -548,10 +556,29 @@ func (a *App) document(g *group, d *doc) {
 			d.watchBlame()
 			st.SetInlays(a.editorInlays(d, st))
 		})
-		if g.colorPreview != nil {
-			g.colorPreview.seen = false
+		if a.editorSettingsRevision == nil {
+			a.editorSettingsRevision = ui.NewSignal(uint64(0))
 		}
-		st.SetReplacements(mergeReaderReplacements(a.colorReplacements(g, d, st), a.readerReplacements(d, st)))
+		var previousReplacements []editor.Replacement
+		var previousVersion uint64
+		var previousFont editor.Font
+		ui.Effect(func() {
+			version := st.Version()
+			a.editorSettingsRevision.Get()
+			if preview := g.colorPreview; preview != nil && preview.path == d.path && preview.version != version {
+				g.dismissColorPreview()
+			}
+			replacements := mergeReaderReplacements(a.colorReplacements(g, d, st), a.readerReplacements(d, st))
+			if previousVersion == version && previousFont == st.Font && slices.EqualFunc(previousReplacements, replacements, func(a, b editor.Replacement) bool {
+				return a.Start == b.Start && a.End == b.End && a.Width == b.Width && a.Label == b.Label &&
+					(a.Content == nil) == (b.Content == nil)
+			}) {
+				return
+			}
+			previousVersion, previousFont = version, st.Font
+			previousReplacements = replacements
+			st.SetReplacements(replacements)
+		})
 		backgrounds := st.LineBackgrounds
 		st.LineBackgrounds = a.diagnosticLineBackgrounds(d, st)
 		st.LineBackgrounds = append(st.LineBackgrounds, bookmarkLineBackgrounds(a.bookmarkedLines(d.path), st.Theme)...)
@@ -594,9 +621,6 @@ func (a *App) document(g *group, d *doc) {
 				a.minimap(g, d, st)
 			}
 		})
-		if p := g.colorPreview; p != nil && p.path == d.path && p.open && !p.seen {
-			g.dismissColorPreview()
-		}
 		st.LineBackgrounds = backgrounds
 		st.TextBackgrounds = textBackgrounds
 		st.GutterMarks = gutterMarks

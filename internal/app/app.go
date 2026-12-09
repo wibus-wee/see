@@ -151,6 +151,8 @@ type App struct {
 	quickHelpSeq       uint64
 	inspector          quickHelpInspector
 
+	editorSettingsRevision *ui.Signal[uint64]
+
 	// Navigation.
 	hist                nav.History
 	bookmarks           nav.Bookmarks // the workspace's waypoints, by path and line
@@ -354,6 +356,7 @@ type doc struct {
 	docLinks          []docLink
 	linkBufVer        uint64 // the buffer's version docLinks were built of
 	linkLocal         bool   // docLinks came of the Markdown parser, not a server
+	linkRevision      *ui.Signal[uint64]
 	linkVersion       uint64 // the buffer's version links were last asked for
 	linkSeq           int
 	linkTimer         *time.Timer
