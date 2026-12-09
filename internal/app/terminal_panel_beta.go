@@ -10,10 +10,7 @@ import (
 // the top, terminal tabs under them, and terminals as split panes.
 func (a *App) terminalPanelBeta() {
 	tp := &a.term
-	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(colors().Editor), s.BorderColor(colors().Hairline), s.BorderWidth(1, 0, 0, 0)).Bind(&tp.panelOf)
+	panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
 	panel.Children(func() {
 		a.termViewBar()
 		if tp.view == panelTerminal {

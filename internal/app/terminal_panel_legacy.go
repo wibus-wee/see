@@ -13,10 +13,7 @@ import (
 // and terminals in a narrow strip on the right.
 func (a *App) terminalPanelLegacy() {
 	tp := &a.term
-	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	panel := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(colors().Editor), s.BorderColor(colors().Hairline), s.BorderWidth(1, 0, 0, 0)).Bind(&tp.panelOf)
+	panel := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
 	panel.Children(func() {
 		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -67,11 +64,7 @@ func (a *App) legacyTermNodeView(tab *termTab, n *termNode) {
 	} else {
 		box = ui.Row()
 	}
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-	box.Grow(1).FillWidth().FillHeight().AlignItems(s.Stretch)
+	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	bounds := box.Bounds()
 	box.Children(func() {
 		share := min(max(n.ratio, 10), 90) / 100
@@ -104,37 +97,31 @@ func (a *App) legacyTermList() {
 	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Background(colors().TabBar), s.BorderColor(colors().Hairline), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 4), s.Gap(0), s.Align(s.Center)).Children(func() {
-			small := func(icon *ui.SVG, label, tip string) bool {
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				return iconButton(icon, label, tip, false).Style(s.Padding(3)).Clicked()
+			small := func(icon *ui.SVG, label, tip string, fn func()) {
+				iconButton(icon, label, tip, false).Style(s.Padding(3)).OnClick(fn)
 			}
-			if small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")") {
+			small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")", func() {
 				a.newTerminalTab()
-			}
-			if small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")") {
+			})
+			small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")", func() {
 				a.splitTerminal(false)
-			}
-			if tab := tp.active; tab != nil && small(icons.Trash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal()) {
-				a.closePane(tab.active)
+			})
+			if tab := tp.active; tab != nil {
+				small(icons.Trash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal(), func() {
+					a.closePane(tab.active)
+				})
 			}
 			ui.Box().Style(s.Grow(1))
 			maxIcon, maxTip := icons.Maximize, locales.MsgMaximizeThePanel()
 			if tp.maximized {
 				maxIcon, maxTip = icons.Restore, locales.MsgRestoreThePanel()
 			}
-			compact := func(icon *ui.SVG, label, tip string) bool {
-				b := ui.ButtonBase().Label(label).Tooltip(tip).Style(s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-				if b.Hovered() || b.Pressed() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					b.Background(colors().Pill)
-				}
+			compact := func(icon *ui.SVG, label, tip string, fn func()) {
+				b := ui.ButtonBase().Label(label).Tooltip(tip).Style(s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), pressBackground(pillColor)).KeepFocus()
 				b.Children(func() { symbolIcon(icon, 12, colors().Muted) })
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				return b.Clicked()
+				b.OnClick(fn)
 			}
-			if compact(maxIcon, maxTip, maxTip) {
+			compact(maxIcon, maxTip, maxTip, func() {
 				tp.maximized = !tp.maximized
 				if tp.view == panelTerminal && tp.active != nil {
 					tp.focusReq = tp.active.active
@@ -142,10 +129,10 @@ func (a *App) legacyTermList() {
 						tp.focusReq = tp.active.zoom
 					}
 				}
-			}
-			if compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")") {
+			})
+			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() {
 				tp.open, tp.maximized = false, false
-			}
+			})
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 4, 4), s.Gap(1)).Children(func() {
@@ -165,8 +152,7 @@ func (a *App) legacyPanelRow(key string, view panelView, label string, icon *ui.
 	tp := &a.term
 	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 6), s.Gap(6), s.Radius(5), s.Align(s.Center)).Label(label)
 	if tp.view == view {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().SelectedRow)
+		row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 	}
 	row.OnClick(func() {
 		if view == panelTasks {
@@ -195,15 +181,12 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 	panes := tab.panes()
 	active := tp.active == tab && tab.active == p && tp.view == panelTerminal
 	row := ui.Row().Key(p).Label(fmt.Sprintf(locales.MsgTerminalDD(), i+1, j+1)).Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 4, 0, 6), s.Gap(6), s.Radius(5), s.Align(s.Center))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := row.Hovered()
-	switch {
-	case active:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().SelectedRow)
-	case hovered:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(colors().Pill)
+	hovered := ui.NewSignal(false)
+	row.OnHover(func(in bool) { hovered.Set(in) })
+	if active {
+		row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+	} else {
+		row.Style(hoverBackground(pillColor))
 	}
 	row.OnClick(func() {
 		tp.active = tab
@@ -220,11 +203,9 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 			} else if j == len(panes)-1 {
 				branch = "└"
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(branch).Style(s.FontSize(16), s.TextColor(colors().Muted))
+			ui.Text(branch).Style(s.FontSize(16), s.TextColor(mutedColor))
 		}
 		symbolIcon(icons.Prompt, 16, colors().Muted)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.attention {
 			ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termAttentionColor()))
 		}
@@ -234,11 +215,9 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 		}
 		t := ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1), s.Shrink(1))
 		if !active {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			t.TextColor(colors().Muted)
+			t.Style(s.TextColor(mutedColor))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if hovered {
+		ui.Show(hovered, func() {
 			split := ui.ButtonBase().Label(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Style(s.Width(20), s.Height(20), s.Radius(3), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
 			split.Children(func() { symbolIcon(icons.SplitH, 16, colors().Muted) })
 			split.OnClick(func() {
@@ -249,6 +228,6 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 			cl := ui.ButtonBase().Label(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Style(s.Width(20), s.Height(20), s.Radius(3), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
 			cl.Children(func() { symbolIcon(icons.Trash, 16, colors().Muted) })
 			cl.OnClick(func() { a.closePane(p) })
-		}
+		})
 	})
 }

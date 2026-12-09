@@ -20,11 +20,15 @@ type regexPlayground struct {
 	sourceEditor              *editor.State
 	line                      int
 	pattern                   string
+	patternSig                *ui.Signal[string]
 	patternVersion            uint64
 	unsupportedFlags          []string
 	javascript                bool
 	activeUnsupportedFeatures []string
 	flags                     regexplayground.Flags
+	ignoreCaseSig             *ui.Signal[bool]
+	multilineSig              *ui.Signal[bool]
+	dotAllSig                 *ui.Signal[bool]
 	sample                    *editor.State
 	selected                  int
 	cachePatternVersion       uint64
@@ -313,9 +317,7 @@ func (a *App) regexPlaygroundResults(p *regexPlayground) {
 			}
 			a.regexMatchDetails(p)
 		}
-		// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		ui.Column().Style(s.NoShrink(true), s.Gap(1), s.BorderColor(colors().Separator), s.BorderWidth(1, 0, 0, 0)).Padding(4, 0, 0).Children(func() {
+		ui.Column().Style(s.NoShrink(true), s.Gap(1), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(4, 0, 0)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.RegexRangeNote()).Style(s.FontSize(8), s.TextColor(colors().Muted))
 			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -341,14 +343,10 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 					Match      int
 				}{p, i}).
 					Style(s.Width(s.Fill), s.MinHeight(31), s.NoShrink(true), s.Padding(3, 5), s.Radius(6)).Label(label).AccessSelected(i == p.selected)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if index == p.selected {
-					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					button.Background(colors().SelectedRow).Border(1, s.Palette.Accent.Alpha(0.28))
-				} else if button.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					button.Background(colors().Pill)
+					button.Style(s.Background(func() s.Color { return colors().SelectedRow }), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.28)))
+				} else {
+					button.Style(hoverBackground(pillColor))
 				}
 				button.Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
@@ -374,27 +372,19 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 		return
 	}
 	match := p.result.Matches[p.selected]
-	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.BorderColor(colors().Separator), s.Gap(3), s.BorderWidth(1, 0, 0, 0)).Padding(5, 0, 0).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.BorderColor(separatorColor), s.Gap(3), s.BorderWidth(1, 0, 0, 0), s.Padding(5, 0, 0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(regexMatchPreview(match)).Style(s.FontSize(13), s.FontWeight(600), s.Font("monospace"), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("%s %d", locales.RegexMatch(), p.selected+1).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
+			ui.Textf("%s %d", locales.RegexMatch(), p.selected+1).Style(s.FontSize(9), s.TextColor(mutedColor), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
 			wholeMatch := regexWholeMatch(match)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if utf8.RuneCountInString(wholeMatch) > maxCapturePreviewRunes {
-				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				services := c.Services()
-				copy := ui.Button(
-
-					locales.Copy()).Key(struct {
+				copy := ui.Button(locales.Copy()).Key(struct {
 					Playground *regexPlayground
 					Match      int
 					Whole      bool
 				}{p, p.selected, true}).Style(s.FontSize(9), s.Padding(1, 5), s.NoShrink(true))
-				copy.OnClick(func() { services.WriteClipboard(wholeMatch) })
+				copy.OnClick(func() { c.WriteClipboard(wholeMatch) })
 			}
 			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(regexCharacterRange(p.cacheSample, match.Start, match.End)).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
@@ -438,14 +428,11 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 							ui.Text(name).Style(s.FontSize(10), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
 						})
 						if capture.Matched && utf8.RuneCountInString(capture.Value) > maxCapturePreviewRunes {
-							services := c.Services()
-							copy := ui.Button(
-
-								locales.Copy()).Key(struct {
+							copy := ui.Button(locales.Copy()).Key(struct {
 								Playground *regexPlayground
 								Capture    int
 							}{p, capture.Number}).Style(s.FontSize(9), s.Padding(1, 5), s.NoShrink(true)).Label(fmt.Sprintf(locales.RegexCopyCapture(), capture.Number))
-							copy.OnClick(func() { services.WriteClipboard(capture.Value) })
+							copy.OnClick(func() { c.WriteClipboard(capture.Value) })
 						}
 					})
 				}

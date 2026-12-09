@@ -45,33 +45,31 @@ func (a *App) termTabItem(tab *termTab) {
 	active := tp.active == tab
 	name, detail := a.termTabLabel(tab)
 	e := ui.Row().Key(tab).Style(style.Height(termTabH), style.Padding(0, 9, 0, 6), style.Gap(7), style.Radius(6), style.NoShrink(true), style.MinWidth(104), style.MaxWidth(250), style.Align(style.Center)).Label(name + " " + detail)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case active:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		e.Background(pal.TabActive)
-	case e.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		e.Background(pal.TabHover)
+	if active {
+		e.Style(style.Background(func() style.Color { return colors().TabActive }))
+	} else {
+		e.Style(hoverBackground(func() style.Color { return colors().TabHover }))
 	}
 	e.Drag(&termTabDrag{tab: tab})
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if v, over := ui.DragOver[*termTabDrag](e); over && v.tab != tab {
-		e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+	dragOver := ui.NewSignal(false)
+	e.OnDragOver(func(v *termTabDrag, over bool) {
+		dragOver.Set(over && v != nil && v.tab != tab)
+		e.Repaint()
+	})
+	e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		if dragOver.Peek() {
 			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, style.Palette.Accent, 1)
-		})
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if v, ok := ui.Drop[*termTabDrag](e); ok && v.tab != tab {
-		a.queueDropAction(func() {
-			if a.termTabIndex(v.tab) >= 0 && a.termTabIndex(tab) >= 0 {
-				a.moveTermTab(v.tab, a.termTabIndex(tab))
-			}
-		})
-	}
-	// TODO(mygo 1.0): this handler changes tp.focusReq, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		}
+	})
+	e.OnDrop(func(v *termTabDrag, _ ui.Point) {
+		if v != nil && v.tab != tab {
+			a.queueDropAction(func() {
+				if a.termTabIndex(v.tab) >= 0 && a.termTabIndex(tab) >= 0 {
+					a.moveTermTab(v.tab, a.termTabIndex(tab))
+				}
+			})
+		}
+	})
 	e.OnClick(func() {
 		if active {
 			tp.focusReq = tab.active
@@ -82,14 +80,15 @@ func (a *App) termTabItem(tab *termTab) {
 			a.selectTermTab(tab)
 		}
 	})
-	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-	if e.DoubleClicked() {
-		a.selectTermTab(tab)
-		a.startTermRename(tab)
-	}
+	e.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
+			a.selectTermTab(tab)
+			a.startTermRename(tab)
+		}
+	})
 	e.ContextMenu(func(m *ui.Menu) { a.termTabMenu(m, tab) })
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := e.Hovered()
+	hovered := ui.NewSignal(false)
+	e.OnHover(func(in bool) { hovered.Set(in) })
 	e.Children(func() {
 		a.termTabTiles(tab)
 		if tp.renaming == tab {
@@ -102,11 +101,8 @@ func (a *App) termTabItem(tab *termTab) {
 		}
 		label := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center))
 		label.Children(func() {
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(name).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if detail != "" {
-				// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(detail).Style(style.FontSize(11), style.TextColor(pal.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			}
 		})
@@ -115,20 +111,22 @@ func (a *App) termTabItem(tab *termTab) {
 			b.Children(func() { symbolIcon(icons.Close, 10, pal.Muted) })
 			b.OnClick(func() { a.closeTermTab(tab) })
 		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case termTabAttention(tab):
-			// The dot survives the hover: a program waiting for the user
-			// must not look quiet just because the pointer is over its tab.
-			ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(4), style.Background(termAttentionColor()))
-			if hovered {
+		ui.Dynamic(func() {
+			over := hovered.Get()
+			switch {
+			case termTabAttention(tab):
+				// The dot survives the hover: a program waiting for the user
+				// must not look quiet just because the pointer is over its tab.
+				ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(4), style.Background(termAttentionColor()))
+				if over {
+					closeButton()
+				}
+			case over:
 				closeButton()
+			case a.termTabBusy(tab):
+				ui.Box().Style(style.Width(6), style.Height(6), style.NoShrink(true), style.Radius(3), style.Background(termBusyColor()))
 			}
-		case hovered:
-			closeButton()
-		case a.termTabBusy(tab):
-			ui.Box().Style(style.Width(6), style.Height(6), style.NoShrink(true), style.Radius(3), style.Background(termBusyColor()))
-		}
+		})
 	})
 }
 
@@ -232,20 +230,28 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 // again.
 func (a *App) termRenameField(tab *termTab) {
 	tp := &a.term
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep tp.rename in a *ui.Signal and pass it
-	in := ui.TextInput(&tp.rename).Placeholder(tab.name).Key("terminal-rename").Style(style.Grow(1), style.MinWidth(0), style.Height(20), style.FontSize(12)).AutoFocus()
-	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-	switch {
-	case in.Shortcut(0, ui.KeyEscape):
-		a.finishTermRename(false)
-	case in.Submitted():
-		a.finishTermRename(true)
-	case in.Focused():
-		tp.renameOff = true
-	case tp.renameOff:
-		a.finishTermRename(true)
+	if tp.renameSig == nil {
+		tp.renameSig = ui.NewSignal(tp.rename)
+	} else if tp.renameSig.Peek() != tp.rename {
+		tp.renameSig.Set(tp.rename)
 	}
+	ui.Effect(func() {
+		tp.rename = tp.renameSig.Get()
+	})
+	in := ui.TextInput(tp.renameSig).Placeholder(tab.name).OnSubmit(func() {
+		a.finishTermRename(true)
+	})
+	el := in.Key("terminal-rename").Style(style.Grow(1), style.MinWidth(0), style.Height(20), style.FontSize(12)).AutoFocus()
+	el.OnShortcut(0, ui.KeyEscape, func() {
+		a.finishTermRename(false)
+	})
+	el.OnFocus(func(focused bool) {
+		if focused {
+			tp.renameOff = true
+		} else if tp.renameOff {
+			a.finishTermRename(true)
+		}
+	})
 }
 
 // termTabMenu is a tab's context menu.
@@ -254,10 +260,11 @@ func (a *App) termTabMenu(m *ui.Menu, tab *termTab) {
 		a.selectTermTab(tab)
 		a.startTermRename(tab)
 	})
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if tab.name != "" && m.Item(locales.MsgResetName()).Chosen() {
-		tab.name = ""
-		a.saveConfigSoon()
+	if tab.name != "" {
+		m.Item(locales.MsgResetName()).OnClick(func() {
+			tab.name = ""
+			a.saveConfigSoon()
+		})
 	}
 	m.Separator()
 	i := a.termTabIndex(tab)

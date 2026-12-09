@@ -133,15 +133,11 @@ func peekContentHeight(st *editor.State, p *peekState) float32 {
 // peekView is the body of a definition peek: the definition's code at
 // its line, with navigation actions living in the peek header.
 func (a *App) peekView(p *peekState) {
-	c := ui.Current()
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.preview == nil {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(locales.PeekDefinitionUnavailable()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(12))
+			ui.Text(locales.PeekDefinitionUnavailable()).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
 		} else {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			editor.View(c.Key("definition-peek"), p.preview).Grow(1).FillWidth()
+			editor.View(p.preview).Key("definition-peek").Style(s.Grow(1), s.Width(s.Fill))
 		}
 	})
 }

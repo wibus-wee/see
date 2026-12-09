@@ -295,20 +295,18 @@ func (a *App) refreshInspector() {
 func (a *App) inspectorView() {
 	c := ui.Current()
 	in := &a.inspector
-	// TODO(mygo 1.0): .Background(sidebarColor(c.Vibrancy())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sidebarColor(c.Vibrancy())), style.BorderColor(colors().Separator), style.BorderWidth(0, 0, 0, 1))
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	_, over := ui.DragOver[*navigatorDrag](pane)
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.queueNavigatorDrop(drag.navigator)
-	}
+	pane := ui.Column().Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(func() style.Color { return sidebarColor(c.Vibrancy().Get()) }),
+		style.BorderColor(separatorColor),
+		style.BorderWidth(0, 0, 0, 1),
+	)
+	over := ui.NewSignal(false)
+	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
 		a.inspectorTabs()
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch a.inspectorTab() {
 		case inspectorNavigatorTab:
 			a.navigatorContent(a.rightNavigator)
@@ -323,12 +321,19 @@ func (a *App) inspectorView() {
 			}
 			a.inspectorBody()
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if over {
-			// TODO(mygo 1.0): .Background(colors().DropZone) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Position(style.Absolute), style.Left(3), style.Right(3), style.Top(3), style.Bottom(3), style.Background(colors().DropZone), style.BorderWidth(2), style.BorderColor(style.Palette.
-				Accent), style.Radius(6)).PassThrough(true)
-		}
+		ui.Show(over, func() {
+			ui.Box().Style(
+				style.Position(style.Absolute),
+				style.Left(3),
+				style.Right(3),
+				style.Top(3),
+				style.Bottom(3),
+				style.Background(func() style.Color { return colors().DropZone }),
+				style.BorderWidth(2),
+				style.BorderColor(style.Palette.Accent),
+				style.Radius(6),
+			).PassThrough(true)
+		})
 	})
 }
 
@@ -501,12 +506,7 @@ func (a *App) inspectorDocButton() {
 		return
 	}
 	inspectorSection(inspectorText("inspectorDocs"), func() {
-		row := ui.ButtonBase().Label(inspectorText("inspectorOpenDocs")).Tooltip(u).Style(style.Width(style.Fill), style.Padding(7, 10))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
-		}
+		row := ui.ButtonBase().Label(inspectorText("inspectorOpenDocs")).Tooltip(u).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 		row.Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
 				symbolIcon(icons.External, 13, colors().Muted)
@@ -548,12 +548,7 @@ func (a *App) inspectorSourceRow() {
 	path := a.workspacePath(t.path)
 	line := fmt.Sprintf("%s:%d", filepath.ToSlash(path), t.pos.Line+1)
 	inspectorSection(quickHelpText("quickHelpDeclaredIn"), func() {
-		row := ui.ButtonBase().Label(line).Tooltip(t.path).Style(style.Width(style.Fill), style.Padding(7, 10))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if row.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(colors().Pill)
-		}
+		row := ui.ButtonBase().Label(line).Tooltip(t.path).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 		row.Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				fileIcon(filepath.Base(t.path), 15)
@@ -598,12 +593,7 @@ func (a *App) inspectorActions() {
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				})
 			}
-			row := ui.ButtonBase().Label(act.label).Style(style.Width(style.Fill), style.Padding(7, 10))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if row.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(colors().Pill)
-			}
+			row := ui.ButtonBase().Label(act.label).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 			row.Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
 					symbolIcon(act.icon, 13, colors().Muted)
@@ -648,15 +638,33 @@ func (a *App) inspectorAction(kind string) {
 // inspectorDivider is the pane's left edge, which the pointer drags to
 // resize it between its bounds, as the sidebar's does.
 func (a *App) inspectorDivider() {
+	var dragging bool
+	var lastX float32
 	edge := ui.Box().Style(style.Position(style.Absolute), style.Left(-3), style.Top(0), style.Bottom(0), style.Width(7), style.Cursor(style.CursorResizeEW))
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-	if dx, _, ok := edge.Dragged(); ok && dx != 0 {
-		w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
-		if w != a.inspector.layout.Width {
-			a.inspector.layout.Width = w
-			a.saveInspectorSoon()
+	edge.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				lastX = ev.Window.X
+			}
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			dx := ev.Window.X - lastX
+			lastX = ev.Window.X
+			if dx != 0 {
+				w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
+				if w != a.inspector.layout.Width {
+					a.inspector.layout.Width = w
+					a.saveInspectorSoon()
+				}
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
 		}
-	}
+	})
 }
 
 func inspectorText(key string) string {

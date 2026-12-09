@@ -47,7 +47,7 @@ type codeActions struct {
 	version uint64
 	anchor  ui.Point
 	list    []lsp.CodeAction
-	open    bool // the menu of these is open
+	open    *ui.Signal[bool] // the menu of these is open
 }
 
 // codeActionsEnabled reports whether the file's server answers code
@@ -160,7 +160,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 				a.note(locales.CodeActionEmpty())
 				return
 			}
-			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: true}
+			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: ui.NewSignal(true)}
 		})
 	}()
 }
@@ -236,7 +236,6 @@ func (a *App) wireApplyEdit(m *langserver.Server) {
 // diagnostic, the file's server must answer code actions, and the menu
 // the click opens is the one a.codeActions built.
 func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.Rect, gutter, fontSize, lineHeight float32) {
-	c := ui.Current()
 	if a.codeActions != nil || !a.codeActionsEnabled(d.path) {
 		return
 	}
@@ -257,27 +256,23 @@ func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.
 	size := fontSize * lineHeight
 	// At the caret's line end, right of the text the caret is on.
 	line := d.buf.Line(pos.Line)
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	width, _ := c.MeasureText(0, ui.Span{Text: strings.ReplaceAll(line, "\t", "    "), Style: style.Of(style.Font(st.Font.Family), style.FontSize(fontSize))})
+	width := ui.ShapeText(strings.ReplaceAll(line, "\t", "    "), style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 	x := min(bounds.X+bounds.W-size-4, bounds.X+gutter+width+8)
 	y := bounds.Y + float32(st.LineTop(pos.Line)-st.ScrollY()) + (size-size*0.8)/2
 	if y < bounds.Y || y+size > bounds.Y+bounds.H {
 		return
 	}
 	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		b := ui.ButtonBase().Key(struct{ line int }{pos.Line}).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(size*0.8), style.Height(size*0.8), style.Radius(4)).
-			Label(commandLabel("codeAction.show")).Tooltip(commandLabel("codeAction.show"))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if b.Hovered() || b.Pressed() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(colors().Pill)
-		}
+		b := ui.ButtonBase().Key(struct{ line int }{pos.Line}).Style(
+			style.Position(style.Absolute),
+			style.Left(x),
+			style.Top(y),
+			style.Width(size*0.8),
+			style.Height(size*0.8),
+			style.Radius(4),
+			pressBackground(pillColor),
+		).Label(commandLabel("codeAction.show")).Tooltip(commandLabel("codeAction.show"))
 		b.OnClick(func() { a.codeActionAtPoint(g, d, st, true) })
-		// TODO(mygo 1.0): .Left(x + size*0.05) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y + size*0.05) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		symbolIcon(icons.Lightbulb, size*0.7, style.Palette.Accent).Style(style.Position(style.Absolute), style.Left(x+size*0.05), style.Top(y+size*0.05)).PassThrough(true)
 	})
 }
@@ -291,20 +286,14 @@ func (a *App) codeActionMenu() {
 	if cs == nil {
 		return
 	}
-	// TODO(mygo 1.0): ui.MenuBase takes a signal in 1.0, not a pointer: keep cs.open in a *ui.Signal and pass it
-	m := ui.MenuBase(&cs.open)
-	// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-	m.Trigger.Absolute().Left(cs.anchor.X).Top(cs.anchor.Y).Size(0, 0)
+	if cs.open == nil {
+		cs.open = ui.NewSignal(true)
+	}
+	m := ui.MenuBase(cs.open)
+	m.Trigger.Style(style.Position(style.Absolute), style.Left(cs.anchor.X), style.Top(cs.anchor.Y), style.Width(0), style.Height(0))
 	m.Popup(func(panel ui.Element) {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		panel.Padding(4).Radius(8).Material(popoverGlass()).Border(1, colors().PopoverEdge)
+		panel.Style(style.Padding(4), style.Radius(8), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge)).Material(popoverGlass())
 		groups := codeActionGroups(cs.list)
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for gi, group := range groups {
 			if gi > 0 {
 				ui.Divider()
@@ -315,15 +304,15 @@ func (a *App) codeActionMenu() {
 				if disabled {
 					title += " — " + action.Disabled
 				}
-				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				item := m.Item().Padding(6, 10).Radius(5).Disabled(disabled)
-				if item.Highlighted() {
-					item.Background(colors().Pill)
-				}
+				item := m.Item().Style(
+					style.Padding(6, 10),
+					style.Radius(5),
+					style.Dynamic(func() style.Attr { return style.Focused(style.Background(colors().Pill)) }),
+				).Disabled(disabled)
 				item.Children(func() { ui.Text(title).Style(style.FontSize(12), style.SingleLine(true)) })
-				if !disabled && item.Clicked() {
-					a.runCodeAction(cs, action)
+				if !disabled {
+					act := action
+					item.OnClick(func() { a.runCodeAction(cs, act) })
 				}
 			}
 		}

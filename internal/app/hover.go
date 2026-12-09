@@ -230,22 +230,23 @@ func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCar
 	if a.quickHelp == st {
 		a.quickHelpRendered = true
 		a.quickHelpBounds = panel.LayoutBounds()
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Label(quickHelpText("quickHelp")).
-			Width(480).MaxWidth(480).MaxWidthPercent(100)
+		panel.Label(quickHelpText("quickHelp")).Style(
+			style.Width(480),
+			style.MaxWidth(style.Percent(100)),
+		)
 	} else {
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		panel.MaxWidth(520).MaxWidthPercent(100)
+		panel.Style(style.MaxWidth(520))
 	}
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	panel.Padding(10, 12).Radius(10).Material(popoverGlass()).Border(1, colors().PopoverEdge).
-		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far)
+	panel.Material(popoverGlass()).Style(
+		style.Padding(10, 12),
+		style.Radius(10),
+		style.BorderWidth(1),
+		style.BorderColor(colors().PopoverEdge),
+		style.Shadow(
+			style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near},
+			style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: far},
+		),
+	)
 }
 
 type quickHelpSections struct {
@@ -541,12 +542,13 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
 				line := declaredLocationLabel(root, *declared)
-				row := ui.ButtonBase().Label(line).Tooltip(declared.path).Style(style.Width(style.Fill), style.Padding(3, 4), style.Radius(5), style.Cursor(style.CursorPointer))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if row.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(colors().Pill)
-				}
+				row := ui.ButtonBase().Label(line).Tooltip(declared.path).Style(
+					style.Width(style.Fill),
+					style.Padding(3, 4),
+					style.Radius(5),
+					style.Cursor(style.CursorPointer),
+					hoverBackground(pillColor),
+				)
 				if open != nil {
 					row.OnClick(open)
 				}
@@ -568,7 +570,7 @@ func (a *App) observeQuickHelp(ev ui.InputEvent) {
 	st := a.quickHelp
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		if st != nil && a.quickHelpBounds.Contains(ev.X, ev.Y) {
+		if st != nil && a.quickHelpBounds.Contains(ui.Point{X: ev.X, Y: ev.Y}) {
 			return
 		}
 	case ui.InputKeyDown, ui.InputText, ui.InputCommand:

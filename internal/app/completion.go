@@ -363,15 +363,18 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 	cs := a.completionFor(g)
 	items := menu.Items()
 	selected := menu.Selected()
-	canResolve := a.completionResolveCurrent(g, cs, st) && selected >= 0 && selected < len(items)
-	var selectedItem editor.Completion
-	if canResolve {
-		selectedItem = items[selected]
-		a.setCompletionResolveSelection(cs, selectedItem, true)
-		a.startCompletionResolve(g, cs, selectedItem)
-	} else {
-		a.setCompletionResolveSelection(cs, editor.Completion{}, false)
-	}
+	selIdx := selected.Peek()
+	canResolve := a.completionResolveCurrent(g, cs, st)
+	ui.Effect(func() {
+		idx := selected.Get()
+		if canResolve && idx >= 0 && idx < len(items) {
+			item := items[idx]
+			a.setCompletionResolveSelection(cs, item, true)
+			a.startCompletionResolve(g, cs, item)
+		} else {
+			a.setCompletionResolveSelection(cs, editor.Completion{}, false)
+		}
+	})
 
 	t := c.Theme()
 	ct := menu.Theme()
@@ -391,7 +394,7 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 	for i := 0; i < rows; i++ {
 		item := items[i]
 		details[i] = item.Detail
-		if i == selected && canResolve {
+		if i == selIdx && canResolve {
 			if original, exists := cs.originals[item]; exists && original.Detail == "" {
 				if resolved, ok := cs.resolved[item]; ok {
 					if resolved.detail != "" {
@@ -402,20 +405,18 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 				}
 			}
 		}
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		labelWidths[i], _ = c.MeasureText(0, ui.Span{Text: item.Label, Style: s.Of(s.Font(font.Family), s.FontSize(font.Size))})
+		labelWidths[i] = ui.ShapeText(item.Label, s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 		gaps := rowGap
 		if details[i] != "" {
-			detailWidths[i], _ = c.MeasureText(0, ui.Span{Text: details[i], Style: s.Of(s.Font(t.Font), s.FontSize(max(font.Size-1, 1)))})
+			detailWidths[i] = ui.ShapeText(details[i], s.Of(s.Font(t.Font), s.FontSize(max(font.Size-1, 1))), 0).Width
 			detailWidths[i] += t.Space(0.5)
 			gaps += rowGap
 		}
 		contentWidth = max(contentWidth, rowPadding+badgeSize+gaps+labelWidths[i]+detailWidths[i])
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	windowWidth, _ := c.Size()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	_, safeRight, _, safeLeft := c.SafeArea()
+	windowWidth := c.Size().Peek().Width
+	safe := c.SafeArea().Peek()
+	safeRight, safeLeft := safe.Right, safe.Left
 	maxPopupWidth := min(float32(600), max(float32(1), windowWidth-safeLeft-safeRight-t.Space(4)))
 	minPopupWidth := min(t.Space(60), maxPopupWidth)
 	popupWidth := min(max(minPopupWidth, contentWidth+panelPadding), maxPopupWidth)
@@ -427,66 +428,63 @@ func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g
 	if t.Dark {
 		near, far = s.RGBA(0, 0, 0, 0.28), s.RGBA(0, 0, 0, 0.42)
 	}
-	// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	panel.Material(popoverGlass()).Border(1, colors().PopoverEdge).Radius(10).
-		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far).Padding(t.Space(1.5)).
-		Width(popupWidth).MinWidth(minPopupWidth).MaxWidth(maxPopupWidth).MaxHeight(lh*13 + t.Space(4))
+	panel.Material(popoverGlass()).Style(
+		s.BorderWidth(1),
+		s.BorderColor(colors().PopoverEdge),
+		s.Radius(10),
+		s.Shadow(
+			s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near},
+			s.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: far},
+		),
+		s.Padding(t.Space(1.5)),
+		s.Width(popupWidth),
+		s.MinWidth(minPopupWidth),
+		s.MaxWidth(maxPopupWidth),
+		s.MaxHeight(lh*13+t.Space(4)),
+	)
 	panel.Children(func() {
-		// TODO(mygo 1.0): .MaxHeight(lh * 9) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.ScrollView().Key("rows").Style(s.MaxHeight(lh * 9)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, item := range items {
 				if i >= rows {
 					break
 				}
-				row := menu.Item(i).Row().FillWidth().Justify(s.Start).Gap(t.Space(2)).
-					AlignItems(s.Center).Padding(t.Space(0.5), t.Space(1.5)).
-					Radius(6).Height(lh + 2)
-				if i == selected {
-					row.Background(s.Palette.Accent.Alpha(0.18))
-				}
+				row := menu.Item(i).Style(
+					s.Direction(s.Horizontal),
+					s.Width(s.Fill),
+					s.Justify(s.Start),
+					s.Gap(t.Space(2)),
+					s.Align(s.Center),
+					s.Padding(t.Space(0.5), t.Space(1.5)),
+					s.Radius(6),
+					s.Height(lh+2),
+					s.Checked(s.Background(s.Palette.Accent.Alpha(0.18))),
+				)
 				row.Children(func() {
 					completionBadgeView(badgeSize, item.Kind)
-					// TODO(mygo 1.0): .Font(font.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontSize(font.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(ct.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(item.Label).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(ct.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0), s.Grow(1))
 					detail := details[i]
 					if detail != "" {
-						// TODO(mygo 1.0): .FontSize(max(font.Size-1, 1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Width(detailWidths[i]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(detail).Style(s.Font(t.Font), s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.
-							TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Width(detailWidths[i]), s.NoShrink(true), s.TextAlign(s.End))
+						ui.Text(detail).Style(s.Font(t.Font), s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Width(detailWidths[i]), s.NoShrink(true), s.TextAlign(s.End))
 					}
 				})
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if selected >= 0 && selected < len(items) {
-			documentation := items[selected].Documentation
-			if canResolve {
-				if resolved, ok := cs.resolved[selectedItem]; ok && documentation == "" {
-					documentation = resolved.documentation
+		ui.Dynamic(func() {
+			idx := selected.Get()
+			if idx >= 0 && idx < len(items) {
+				selectedItem := items[idx]
+				documentation := selectedItem.Documentation
+				if canResolve {
+					if resolved, ok := cs.resolved[selectedItem]; ok && documentation == "" {
+						documentation = resolved.documentation
+					}
+				}
+				if documentation != "" {
+					ui.Box().Style(s.Height(1), s.Background(s.Palette.Border), s.Margin(t.Space(1), 0))
+					ui.Text(documentation).Style(s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.TextMuted), s.MaxWidth(t.Space(130)), s.MaxHeight(lh*3), s.Padding(t.Space(0.5), t.Space(1.5)))
 				}
 			}
-			if documentation != "" {
-				// TODO(mygo 1.0): .Margin(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Height(1), s.Background(s.Palette.Border), s.Margin(t.Space(1), 0))
-				// TODO(mygo 1.0): .FontSize(max(font.Size-1, 1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .MaxWidth(t.Space(130)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .MaxHeight(lh * 3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Padding(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(documentation).Style(s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.
-					TextMuted), s.MaxWidth(t.Space(130)), s.MaxHeight(lh*3), s.Padding(t.Space(0.5), t.Space(1.5)))
-			}
-		}
+		})
 	})
 }
 
