@@ -160,10 +160,12 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 					row.OnClick(func() {
 						if v.anchor != k && v.note != "" {
 							v.msg = prText("prDiffFinishDraft")
+							v.refreshView()
 							return
 						}
 						v.selected = f.path
 						v.anchor = k
+						v.refreshView()
 					}).Children(func() {
 						ui.Textf("%5d", k.Line).Style(style.Font(font), style.Width(44), style.NoShrink(true), style.FontSize(12), style.TextColor(mutedColor))
 						ui.Text(string(s[0])).Style(style.Width(18), style.NoShrink(true), style.Font(font), style.FontSize(13), style.TextColor(mutedColor))

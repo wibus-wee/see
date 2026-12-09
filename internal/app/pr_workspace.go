@@ -24,6 +24,7 @@ type prReviewPresentation struct {
 	navTree                                          []*pathTreeNode[reviewFile]
 	navFilter                                        string
 	navScope                                         int
+	navRevision                                      *ui.Signal[uint64]
 	folderClosed                                     map[string]bool
 	selected, confirmThread, jumpThread              string
 	expanded                                         map[string]bool
@@ -37,6 +38,13 @@ func prCaption(text string) {
 	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(mutedColor), s.SingleLine(true))
 }
 func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(v.viewRevision.Get, func(uint64) { a.pullRequestReviewPage(g, v) })
+}
+
+func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 	p := colors()
 	r := v.review
 	if v.readerScroll == nil {
@@ -59,7 +67,7 @@ func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
 				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
 				ui.Button(prText("prOpen")).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
 				if r != nil {
-					ui.Button(locales.Cancel()).OnClick(func() { v.choosing = false; v.numberText = strconv.Itoa(r.Number) })
+					ui.Button(locales.Cancel()).OnClick(func() { v.choosing = false; v.numberText = strconv.Itoa(r.Number); v.refreshView() })
 				}
 			})
 			if r == nil {
@@ -143,17 +151,8 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 	p := colors()
 	files := v.scopes[v.scope]
-	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
-	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
-		filtered := make([]reviewFile, 0, len(files))
-		for _, f := range files {
-			if strings.Contains(strings.ToLower(f.path), query) {
-				filtered = append(filtered, f)
-			}
-		}
-		v.navTree = buildPathTree(filtered, func(f reviewFile) string { return f.path })
-		v.navScope = v.scope
-		v.navFilter = query
+	if v.navRevision == nil {
+		v.navRevision = ui.NewSignal(uint64(0))
 	}
 	if v.folderClosed == nil {
 		v.folderClosed = map[string]bool{}
@@ -172,81 +171,103 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 		})
 		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				var draw func([]*pathTreeNode[reviewFile], int)
-				draw = func(nodes []*pathTreeNode[reviewFile], depth int) {
-					for _, node := range nodes {
-						name := node.name
-						for !node.leaf && len(node.children) == 1 && !node.children[0].leaf {
-							node = node.children[0]
-							name += "/" + node.name
-						}
-						item := node
-						isDir := !item.leaf
-						open := query != "" || !v.folderClosed[item.path]
-						selected := v.selected
-						if selected == "" && len(files) > 0 {
-							selected = files[0].path
-						}
-						row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
-						if !isDir && selected == item.path {
-							row.Style(s.Background(p.SelectedRow))
-						} else {
-							row.Style(s.Hover(s.Background(p.Pill)))
-						}
-						row.Children(func() {
-							if isDir {
-								treeChevron(open)
-							} else {
-								treeArrowSpace()
-							}
-							treeLabel(treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
-							if !isDir {
-								ui.Box().Style(s.Grow(1))
-								f := item.item
-								if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
-									symbolIcon(icons.Check, 11, p.Muted)
-								}
-								status := byte('M')
-								switch {
-								case f.OldName == "":
-									status = 'A'
-								case f.NewName == "":
-									status = 'D'
-								case f.NewName != f.OldName:
-									status = 'R'
-								}
-								ui.Text(string(status)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor(status)))
-							}
-						})
-						row.OnClick(func() {
-							if isDir {
-								if query == "" {
-									v.folderClosed[item.path] = open
-								}
-								return
-							}
-							v.selected = item.path
-							v.jump = item.path
-							a.recordWakaTime(a.reviewActivityPath(v, item.path), true, false)
-							if compact {
-								v.showNavigation = false
-							}
-						})
-						if isDir && open {
-							draw(item.children, depth+1)
-						}
-					}
-				}
-				draw(v.navTree, 0)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if len(v.navTree) == 0 && query != "" {
-					ui.Text(locales.MsgNoMatches()).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(8))
-				}
+				ui.DynamicOn(v.navRevision.Get, func(uint64) { a.prNavigationRows(v, compact, files) })
 			})
 		})
 		filter := ui.NewSignal(v.fileFilter)
-		ui.SearchField(filter).OnChange(func() { v.fileFilter = filter.Get() }).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
+		ui.SearchField(filter).OnChange(func() {
+			v.fileFilter = filter.Peek()
+			bumpGitView(v.navRevision)
+		}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
 	})
+}
+
+func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []reviewFile) {
+	p := colors()
+	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
+	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
+		filtered := make([]reviewFile, 0, len(files))
+		for _, f := range files {
+			if strings.Contains(strings.ToLower(f.path), query) {
+				filtered = append(filtered, f)
+			}
+		}
+		v.navTree = buildPathTree(filtered, func(f reviewFile) string { return f.path })
+		v.navScope = v.scope
+		v.navFilter = query
+	}
+	var draw func([]*pathTreeNode[reviewFile], int)
+	draw = func(nodes []*pathTreeNode[reviewFile], depth int) {
+		for _, node := range nodes {
+			name := node.name
+			for !node.leaf && len(node.children) == 1 && !node.children[0].leaf {
+				node = node.children[0]
+				name += "/" + node.name
+			}
+			item := node
+			isDir := !item.leaf
+			open := query != "" || !v.folderClosed[item.path]
+			selected := v.selected
+			if selected == "" && len(files) > 0 {
+				selected = files[0].path
+			}
+			row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
+			if !isDir && selected == item.path {
+				row.Style(s.Background(p.SelectedRow))
+			} else {
+				row.Style(s.Hover(s.Background(p.Pill)))
+			}
+			row.Children(func() {
+				if isDir {
+					treeChevron(open)
+				} else {
+					treeArrowSpace()
+				}
+				treeLabel(treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
+				if !isDir {
+					ui.Box().Style(s.Grow(1))
+					f := item.item
+					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+						symbolIcon(icons.Check, 11, p.Muted)
+					}
+					status := byte('M')
+					switch {
+					case f.OldName == "":
+						status = 'A'
+					case f.NewName == "":
+						status = 'D'
+					case f.NewName != f.OldName:
+						status = 'R'
+					}
+					ui.Text(string(status)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor(status)))
+				}
+			})
+			row.OnClick(func() {
+				if isDir {
+					if query == "" {
+						v.folderClosed[item.path] = open
+						bumpGitView(v.navRevision)
+					}
+					return
+				}
+				v.selected = item.path
+				v.jump = item.path
+				a.recordWakaTime(a.reviewActivityPath(v, item.path), true, false)
+				if compact {
+					v.showNavigation = false
+				}
+				v.refreshView()
+			})
+			if isDir && open {
+				draw(item.children, depth+1)
+			}
+		}
+	}
+	draw(v.navTree, 0)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if len(v.navTree) == 0 && query != "" {
+		ui.Text(locales.MsgNoMatches()).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(8))
+	}
 }
 func (a *App) prScopePicker(v *pullRequestReview) {
 	r := v.review
@@ -273,6 +294,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 				v.note = ""
 				v.selected = ""
 				v.showNavigation = false
+				v.refreshView()
 			})
 		}
 	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel()})
@@ -318,7 +340,7 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			if d.Side == "RIGHT" {
 				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
-			ui.Button(locales.Cancel()).OnClick(func() { v.anchor = prreview.Draft{}; v.note = "" })
+			ui.Button(locales.Cancel()).OnClick(func() { v.anchor = prreview.Draft{}; v.note = ""; v.refreshView() })
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !allowed {
@@ -327,12 +349,13 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 		}
 		ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
 			note := ui.NewSignal(v.note)
-			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Style(s.Grow(1))
+			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Label(prText("prDraftHint")).Style(s.Grow(1))
 			ui.Button(prText("prSaveDraft")).Disabled(func() bool { return strings.TrimSpace(note.Get()) == "" }).OnClick(func() {
 				v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, Line: d.Line, Side: d.Side, Body: v.note})
 				v.save()
 				v.anchor = prreview.Draft{}
 				v.note = ""
+				v.refreshView()
 			})
 		})
 	})

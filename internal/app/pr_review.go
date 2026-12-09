@@ -32,6 +32,11 @@ type pullRequestReview struct {
 	jump, msg, event, body, note string
 	anchor                       prreview.Draft
 	busy, mutating               bool
+	viewRevision                 *ui.Signal[uint64]
+}
+
+func (v *pullRequestReview) refreshView() {
+	bumpGitView(v.viewRevision)
 }
 
 func reviewFiles(scope, raw string) ([]reviewFile, error) {
@@ -91,6 +96,7 @@ func (a *App) openPullRequestReview() {
 	a.loadPullRequestReview(v)
 }
 func (a *App) loadPullRequestReview(v *pullRequestReview) {
+	defer v.refreshView()
 	if v.mutating {
 		return
 	}
@@ -132,6 +138,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			if ctx.Err() != nil {
 				return
 			}
+			defer v.refreshView()
 			v.busy = false
 			if e != nil {
 				v.msg = e.Error()
