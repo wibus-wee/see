@@ -544,6 +544,9 @@ func (a *App) openJumpSymbolPicker(g *group) {
 	}
 	g.jumpSymbolFilter = ""
 	g.jumpSymbolSelection = a.currentSymbol()
+	if g.jumpSymbolSelection < 0 {
+		g.jumpSymbolSelection = 0
+	}
 	g.jumpSymbols = true
 	if g.jumpSymbolsMenu != nil {
 		g.jumpSymbolsMenu.Set(true)
@@ -631,8 +634,9 @@ func (a *App) jumpSymbolPicker(g *group, width, maxHeight float32) {
 		ui.TextInput(query).OnChange(func() {
 			g.jumpSymbolFilter = query.Peek()
 			indices := matches()
-			g.jumpSymbolSelection = -1
-			if len(indices) > 0 {
+			if len(indices) == 0 {
+				g.jumpSymbolSelection = -1
+			} else if !slices.Contains(indices, g.jumpSymbolSelection) {
 				g.jumpSymbolSelection = indices[0]
 			}
 			selected.Set(g.jumpSymbolSelection)

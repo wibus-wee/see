@@ -492,7 +492,7 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 		symbol := h.a.outline.symbols[target]
 		label := fmt.Sprintf("%s, line %d", symbol.Name, symbol.Position.Line+1)
 		rect := assertRowBounds(label)
-		if target < first || target > last {
+		if target < first || target >= last {
 			t.Fatalf("selected row %d is outside visible range %d..%d: rect=%+v", target, first, last, rect)
 		}
 	}
@@ -502,8 +502,8 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	h.tt.Frame()
 	first, last := g.jumpSymbolList.Visible()
 	lateRect := assertRowBounds(lateLabel)
-	if first != 0 || last != 0 {
-		t.Fatalf("retryDir singleton after late-row filtering: visible=%d..%d rect=%+v", first, last, lateRect)
+	if first != 0 || last != 1 {
+		t.Fatalf("retryDir singleton after late-row filtering: visible=[%d,%d) rect=%+v", first, last, lateRect)
 	}
 	if err := h.tt.Click(lateLabel); err != nil {
 		t.Fatalf("filtered singleton row is not clickable: %v", err)
@@ -518,8 +518,8 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	h.tt.Type("releaseStandalonePath")
 	h.tt.Frame()
 	first, last = g.jumpSymbolList.Visible()
-	if first != 0 || last != 3 {
-		t.Fatalf("releaseStandalonePath visible rows=%d..%d, want 0..3", first, last)
+	if first != 0 || last != 4 {
+		t.Fatalf("releaseStandalonePath visible rows=[%d,%d), want [0,4)", first, last)
 	}
 	for _, row := range []string{
 		"releaseStandalonePath",
