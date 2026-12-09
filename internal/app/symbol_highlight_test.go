@@ -28,6 +28,9 @@ func TestCaretSymbolHighlights(t *testing.T) {
 		t.Fatal("expected a debounced request")
 	}
 	h.settle(func() bool { return len(s.backgrounds) == len(outer) })
+	if len(st.TextBackgrounds) != len(outer) {
+		t.Fatalf("editor has %d text backgrounds, want %d", len(st.TextBackgrounds), len(outer))
+	}
 	for i, bg := range s.backgrounds {
 		if bg.Start != outer[i] || bg.End != outer[i]+len("名字") {
 			t.Fatalf("background %d = %+v", i, bg)
@@ -38,7 +41,7 @@ func TestCaretSymbolHighlights(t *testing.T) {
 	}
 	st.Select(offsets[1], offsets[1]+len("名字"))
 	h.tt.Frame()
-	if s.target.editor != nil || len(s.backgrounds) != 0 {
+	if s.target.editor != nil || len(s.backgrounds) != 0 || len(st.TextBackgrounds) != 0 {
 		t.Fatal("semantic highlighting remained over a lexical selection")
 	}
 	st.GoTo(d.buf.Pos(offsets[1]))

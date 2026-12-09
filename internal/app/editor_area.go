@@ -576,10 +576,24 @@ func (a *App) document(g *group, d *doc) {
 		})
 		a.syncFoldingRanges(d, st)
 		textBackgrounds := st.TextBackgrounds
-		if s := &a.symbolHighlights; s.target.editor == st && len(s.backgrounds) > 0 {
-			st.TextBackgrounds = append(append([]editor.TextBackground(nil), s.backgrounds...), textBackgrounds...)
+		symbols := &a.symbolHighlights
+		if symbols.revision == nil {
+			symbols.revision = ui.NewSignal(uint64(0))
 		}
-		a.linkBackgrounds(st, d)
+		type textBackgroundKey struct {
+			text, links, highlights uint64
+		}
+		ui.Watch(func() textBackgroundKey {
+			return textBackgroundKey{st.Version(), d.linkRevision.Get(), symbols.revision.Get()}
+		}, func(_, _ textBackgroundKey) {
+			st.TextBackgrounds = textBackgrounds
+			if symbols.target.editor == st && len(symbols.backgrounds) > 0 {
+				st.TextBackgrounds = append(slices.Clone(symbols.backgrounds), textBackgrounds...)
+			}
+			a.linkBackgrounds(st, d)
+			st.Refresh()
+		})
+		ui.OnCleanup(func() { st.TextBackgrounds = textBackgrounds })
 		ui.Effect(func() {
 			d.watchBlame()
 			st.SetInlays(a.editorInlays(d, st))
@@ -650,7 +664,6 @@ func (a *App) document(g *group, d *doc) {
 			})
 		})
 		st.LineBackgrounds = backgrounds
-		st.TextBackgrounds = textBackgrounds
 		st.GutterMarks = gutterMarks
 		st.OnGutterClick = nil
 		st.DiffBase = base

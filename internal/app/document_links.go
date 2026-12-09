@@ -149,6 +149,7 @@ func (a *App) fetchDocumentLinks(ctx context.Context, d *doc, m *langserver.Serv
 		if d.linkVersion != snap.Version() {
 			d.linkVersion = 0 // stale for the new text: ask again next frame
 		}
+		bumpGitView(d.linkRevision)
 	})
 }
 

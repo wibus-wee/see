@@ -142,6 +142,10 @@ func (a *App) view() {
 func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	c := ui.Current()
 	a.shortcuts()
+	ui.OnFrame(func(ui.Frame) bool {
+		a.syncSymbolHighlights()
+		return true
+	})
 	size, bar := c.Size(), c.TitleBar()
 	open := ui.AnimateTo(func() float32 {
 		if a.sidebarOff.Get() || a.workspace.Get() == "" {
