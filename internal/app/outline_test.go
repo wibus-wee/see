@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -127,8 +128,8 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if !slices.Contains(h.tt.Menu(), "Group by type") {
-		t.Fatalf("Outline options menu: %q", h.tt.Menu())
+	if items := drawnMenuItems(h.tt); !slices.Contains(items, "Group by type") {
+		t.Fatalf("Outline options menu: %q", items)
 	}
 	if err := h.tt.Click("Group by type"); err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		t.Fatalf("parent label did not navigate: %+v", p)
 	}
 	h.a.goBack()
+	h.tt.Frame()
 	h.tt.Frame()
 
 	server, ok := h.tt.Find("Server — struct, line 3")
@@ -233,7 +235,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if _, ok := h.tt.Find("Helper — function, line 9"); ok {
 		t.Fatalf("filter did not retain its ancestor: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 4"); ok {
 		t.Fatalf("clearing filter expanded the collapsed branch: %q", h.tt.Texts())
@@ -241,12 +243,12 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if _, ok := h.tt.Find("Server — struct, line 3"); !ok {
 		t.Fatalf("clearing filter did not restore collapsed disclosure: %q", h.tt.Texts())
 	}
-	h.a.outline.query = "zzz"
+	h.a.outline.setQuery("zzz")
 	h.tt.Frame()
 	if !h.tt.HasText("No matching symbols") {
 		t.Fatalf("no matches: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.open("notes.txt")
 	h.tt.Frame()
 	if len(h.a.outline.symbols) != 0 || !h.tt.HasText("No language server is configured for this file.") {
@@ -305,7 +307,7 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	if _, ok := h.tt.Find("Match — method, line 5"); !ok {
 		t.Fatalf("grouping hid the filtered match: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
 	if view.expanded.Has(serverKey) || view.filteredExpanded.Has(receiverKey) {
 		t.Fatalf("clearing the filter did not restore unfiltered disclosure state: %q", h.tt.Texts())
@@ -352,7 +354,7 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 
 	view := h.a.outline.files[d.path]
 	serverKey := buildOutlineTree(symbols, false).symbolKeys[50]
-	view.tree.Reveal(50, 0, 0)
+	view.tree.ScrollTo(50, style.Center)
 	h.tt.Frame()
 	server, ok := h.tt.Find("Server — struct, line 52")
 	if !ok {
@@ -392,7 +394,7 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("unchanged filter reopened collapsed Server: %q", h.tt.Texts())
 	}
-	h.a.outline.query = "Na"
+	h.a.outline.setQuery("Na")
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("query change did not expand matching path: %q", h.tt.Texts())
@@ -416,7 +418,7 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
 	after, _ := view.tree.Visible()
 	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.expanded.Has(serverKey) || ok {

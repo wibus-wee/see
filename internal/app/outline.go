@@ -20,10 +20,11 @@ import (
 const outlineDebounce = 350 * time.Millisecond
 
 type outlineKey struct {
-	path    string
-	doc     *doc
-	version uint64
-	server  *langserver.Server
+	path     string
+	doc      *doc
+	version  uint64
+	server   *langserver.Server
+	editable bool
 }
 
 type outlineState struct {
@@ -57,6 +58,7 @@ type outlineFileState struct {
 	filterGroupByType          bool
 	suppressFollow             bool
 	visited                    bool
+	scrollRow                  int
 }
 
 type outlineWidgetKey struct {
@@ -111,11 +113,11 @@ func (a *App) refreshOutline() {
 	o := &a.outline
 	path := a.activePath()
 	d := a.docs[path]
-	key := outlineKey{path: path, doc: d}
+	key := outlineKey{path: path, doc: d, editable: a.activeEditor() != nil}
 	if d != nil && d.buf != nil {
 		key.version = d.buf.Version()
 	}
-	if d != nil && d.buf != nil && a.activeEditor() != nil {
+	if d != nil && d.buf != nil && key.editable {
 		key.server = a.serverFor(path)
 	}
 	if key == o.requested {
@@ -132,7 +134,7 @@ func (a *App) refreshOutline() {
 	}
 	// Asking for symbols would start the server: only a trusted
 	// workspace runs one, as hoverAt's check does.
-	if d == nil || d.buf == nil || a.activeEditor() == nil || key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
+	if d == nil || d.buf == nil || !key.editable || key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
 		o.loading = false
 		return
 	}
@@ -232,7 +234,7 @@ func (a *App) outlineNavigator() {
 	revision := o.viewRevision()
 	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.SearchField(o.input).OnChange(func() { o.query = o.input.Peek() }).
+			ui.SearchField(o.input).OnChange(func() { o.setQuery(o.input.Peek()) }).
 				Placeholder(outlineText("filterSymbols")).Label(outlineText("filterSymbols")).Style(style.Grow(1), style.MinWidth(0))
 			ui.Dynamic(func() {
 				revision.Get()
@@ -252,6 +254,17 @@ func (a *App) outlineNavigator() {
 		revision.Get()
 		a.outlineResults()
 	})
+	ui.OnFrame(func(ui.Frame) bool {
+		a.refreshOutline()
+		return true
+	})
+}
+
+func (o *outlineState) setQuery(query string) {
+	o.query = query
+	if o.input != nil {
+		o.input.Set(query)
+	}
 }
 
 func (o *outlineState) viewRevision() *ui.Signal[int] {
@@ -341,19 +354,35 @@ func (a *App) outlineResults() {
 		a.openOutlineSymbol(display.nodes[key].jumpIndex)
 	}).Style(style.Grow(1), style.Width(style.Fill)).Label(outlineText("outlineTitle"))
 	outline.Element.Key(outlineWidgetKey{path: path, filtered: filtering})
-	if !filtering {
-		view.tree = outline
-	}
 	suppressFollow := view.suppressFollow
 	view.suppressFollow = false
+	follow := -1
 	if current != o.followed {
 		o.followed = current
 		if !filtering && !suppressFollow && current >= 0 && current < len(display.symbolKeys) {
-			currentKey := display.symbolKeys[current]
-			if row := slices.Index(selectedTreeRows(display.roots, children, expanded), currentKey); row >= 0 {
-				outline.ScrollTo(row, style.Center)
-			}
+			follow = slices.Index(selectedTreeRows(display.roots, children, expanded), display.symbolKeys[current])
 		}
+	}
+	if !filtering {
+		view.tree = outline
+		if view.scrollRow > 0 {
+			outline.ScrollTo(view.scrollRow, style.Start)
+		}
+		ui.OnFrame(func(ui.Frame) bool {
+			if first, last := outline.Visible(); first < last {
+				view.scrollRow = first
+				if follow >= 0 && (follow < first || follow >= last) {
+					outline.ScrollTo(follow, style.Center)
+				}
+				follow = -1
+			}
+			return true
+		})
+		ui.OnCleanup(func() {
+			if first, last := outline.Visible(); first < last {
+				view.scrollRow = first
+			}
+		})
 	}
 }
 
