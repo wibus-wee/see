@@ -265,7 +265,7 @@ func (a *App) restoreSession() {
 				a.restoreDiffTab(g, *tab.Diff)
 				continue
 			}
-			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !a.hasRenderedPreview(tab.Path)) {
+			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !isMarkdown(tab.Path)) {
 				continue
 			}
 			// A stored path is input like any other: the file may have been
@@ -319,7 +319,7 @@ func (a *App) restoreSession() {
 			} else {
 				a.openIn(g, path, goTo{pos: &pos, folds: tab.Folds})
 			}
-			if tab.MarkdownPreview && a.hasRenderedPreview(path) {
+			if tab.MarkdownPreview && isMarkdown(path) {
 				if g.markdownPreview == nil {
 					g.markdownPreview = map[string]bool{}
 				}

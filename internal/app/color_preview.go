@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -71,22 +72,26 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 			End:         literal.Start + 1,
 			Width:       dotSize + gap + glyphWidth,
 			Interactive: true,
-			Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
+			Content: func(e ui.Element, r editor.Replacement) {
 				var dot ui.Element
 				e.Children(func() {
-					ui.Row(c).Fill().Gap(gap).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
 						label := fmt.Sprintf(locales.ColorPreviewButton(), literal.Raw)
 						key := struct {
 							group  int
 							path   string
 							offset int
 						}{g.id, d.path, r.Start}
-						dot = ui.ButtonBase(c.Key(key)).Size(dotSize, dotSize).Radius(dotSize / 2).
-							Shrink(0).KeepFocus().Cursor(ui.CursorPointer).
-							Background(colorliteralColor(literal.Color)).BorderWidth(1).BorderColor(c.Theme().TextMuted).
+						// TODO(mygo 1.0): .Background(colorliteralColor(literal.Color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						dot = ui.ButtonBase().Key(key).Style(s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.NoShrink(true), s.Cursor(s.CursorPointer), s.Background(colorliteralColor(literal.Color)), s.BorderWidth(1), s.BorderColor(s.Palette.
+							TextMuted)).KeepFocus().
 							Label(label).Tooltip(label)
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+						// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 						if dot.Hovered() || dot.Pressed() {
-							dot.BorderWidth(2).BorderColor(c.Theme().Accent)
+							// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+							// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+							dot.BorderWidth(2).BorderColor(s.Palette.Accent)
 						}
 						dot.OnClick(func() {
 							a.observeFocusedGroup(g)
@@ -98,7 +103,10 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 								open:    true,
 							}
 						})
-						ui.Text(c, glyph).Font(st.Font.Family).FontSize(fontSize).TextColor(c.Theme().Text).
+						// TODO(mygo 1.0): .Font(st.Font.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
+						ui.Text(glyph).Style(s.Font(st.Font.Family), s.FontSize(fontSize), s.TextColor(s.Palette.Text)).
 							HandleInput(func(ev ui.InputEvent) bool {
 								if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
 									return false
@@ -117,8 +125,9 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 					return
 				}
 				preview.seen = true
-				popover := ui.Popover(c, dot, &preview.open, func() {
-					colorPreviewPanel(c, preview)
+				// TODO(mygo 1.0): ui.Popover takes a signal in 1.0, not a pointer: keep preview.open in a *ui.Signal and pass it
+				popover := ui.Popover(dot, &preview.open, func() {
+					colorPreviewPanel(preview)
 				})
 				if popover.Dismissed() {
 					g.dismissColorPreview()
@@ -129,21 +138,19 @@ func (a *App) colorReplacements(g *group, d *doc, st *editor.State) []editor.Rep
 	return replacements
 }
 
-func colorPreviewPanel(c *ui.Context, preview *colorPreviewState) {
+func colorPreviewPanel(preview *colorPreviewState) {
 	label := fmt.Sprintf(locales.ColorPreviewButton(), preview.literal.Raw)
-	ui.Box(c.Key("color-preview-canvas")).Size(120, 40).Radius(4).Clip().
+	ui.Box().Key("color-preview-canvas").Style(s.Width(120), s.Height(40), s.Radius(4), s.Overflow(s.Clip)).
 		Role(ui.RoleGroup).Label(label).Children(func() {
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c.Key("color-preview-light")).Grow(1).FillHeight().
-				Background(ui.RGB(255, 255, 255)).Role(ui.RoleGroup).Label(locales.ColorPreviewLight())
-			ui.Box(c.Key("color-preview-dark")).Grow(1).FillHeight().
-				Background(ui.RGB(24, 24, 27)).Role(ui.RoleGroup).Label(locales.ColorPreviewDark())
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Key("color-preview-light").Style(s.Grow(1), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Role(ui.RoleGroup).Label(locales.ColorPreviewLight())
+			ui.Box().Key("color-preview-dark").Style(s.Grow(1), s.Height(s.Fill), s.Background(s.RGB(24, 24, 27))).Role(ui.RoleGroup).Label(locales.ColorPreviewDark())
 		})
-		ui.Box(c.Key("color-preview-band")).Absolute().Left(6).Right(6).Top(10).Height(20).
-			Radius(3).Background(colorliteralColor(preview.literal.Color))
+		// TODO(mygo 1.0): .Background(colorliteralColor(preview.literal.Color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("color-preview-band").Style(s.Position(s.Absolute), s.Left(6), s.Right(6), s.Top(10), s.Height(20), s.Radius(3), s.Background(colorliteralColor(preview.literal.Color)))
 	})
 }
 
-func colorliteralColor(color colorliteral.Color) ui.Color {
-	return ui.RGBA(color.R, color.G, color.B, float32(color.A)/255)
+func colorliteralColor(color colorliteral.Color) s.Color {
+	return s.RGBA(color.R, color.G, color.B, float32(color.A)/255)
 }

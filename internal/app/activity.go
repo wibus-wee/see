@@ -16,6 +16,7 @@ func (a *App) activityRegion(el ui.Element, path string, review bool) ui.Element
 		return el
 	}
 	observe := func(ev ui.InputEvent) { a.fileActivityInput(path, review, ev) }
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	return el.ObserveInput(observe).HandleInput(func(ev ui.InputEvent) bool {
 		a.activityScroll(path, review, ev)
 		return false
@@ -23,12 +24,14 @@ func (a *App) activityRegion(el ui.Element, path string, review bool) ui.Element
 }
 
 func (a *App) activityScroll(path string, review bool, ev ui.InputEvent) {
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	if a.activityEnabled() && path != "" && ev.Kind == ui.InputScroll {
 		a.fileActivityInput(path, review, ev)
 	}
 }
 
 func (a *App) fileActivityInput(path string, review bool, ev ui.InputEvent) {
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputPointerDown, ui.InputKeyDown, ui.InputText, ui.InputCommand:
 	case ui.InputScroll:
@@ -80,10 +83,12 @@ func (a *App) diffActivity(view ui.Element, state *editor.DiffState, path string
 		width                  float32
 		comparing              bool
 	}
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	previous := ui.Local(view, "diff-activity", func() position { return position{} })
 	next := position{state, y, state.ViewportHeight(), state.Old.Version(), state.New.Version(), state.Old, state.New, view.Bounds().W, state.Comparing()}
 	moved := previous.y != y
 	previous.y = y
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if moved && *previous == next && !next.comparing && view.Hovered() {
 		a.recordWakaTime(path, true, false)
 	}
@@ -100,6 +105,7 @@ type editorActivity struct {
 }
 
 func (p *editorActivity) before(st *editor.State, ev ui.InputEvent) {
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	switch ev.Kind {
 	case ui.InputKeyDown, ui.InputText, ui.InputCommand, ui.InputCompose, ui.InputScroll:
 	case ui.InputPointerDown:

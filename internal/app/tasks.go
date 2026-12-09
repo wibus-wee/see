@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/shellpath"
@@ -144,44 +145,58 @@ func (a *App) openTaskLocation(path string, pos editor.Pos) {
 	a.openFile(path, &pos)
 }
 
-func (a *App) taskView(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1)
-			ui.Button(c, taskMessage("tasksBuild")).Label(commandLabel("go.build")).OnClick(func() { a.runGoTask(tasks.Build) })
-			ui.Button(c, taskMessage("tasksTest")).Label(commandLabel("go.test")).OnClick(func() { a.runGoTask(tasks.Test) })
+func (a *App) taskView() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Grow(1))
+			ui.Button(taskMessage("tasksBuild")).Label(commandLabel("go.build")).OnClick(func() { a.runGoTask(tasks.Build) })
+			ui.Button(taskMessage("tasksTest")).Label(commandLabel("go.test")).OnClick(func() { a.runGoTask(tasks.Test) })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.task != nil && a.task.status == "taskRunning" {
-				ui.Button(c, taskMessage("tasksStop")).Label(commandLabel("tasks.stop")).OnClick(a.stopGoTask)
+				ui.Button(taskMessage("tasksStop")).Label(commandLabel("tasks.stop")).OnClick(a.stopGoTask)
 			}
 		})
 		run := a.task
-		ui.Text(c, taskMessage("tasksDiskHint")).FontSize(11).TextColor(colors(c).Muted).Padding(0, 12)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(taskMessage("tasksDiskHint")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(0, 12))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if run == nil {
-			ui.Text(c, taskMessage("tasksEmpty")).TextColor(colors(c).Muted).Padding(12)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(taskMessage("tasksEmpty")).Style(s.TextColor(colors().Muted), s.Padding(12))
 			return
 		}
-		ui.Text(c, "go "+strings.Join(run.kind.Args(), " ")+" — "+taskMessage(run.status)).FontSize(12).Padding(4, 12)
+		ui.Text("go "+strings.Join(run.kind.Args(), " ")+" — "+taskMessage(run.status)).Style(s.FontSize(12), s.Padding(4, 12))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if run.err != nil && run.status == "taskFailed" {
-			ui.Text(c, run.err.Error()).TextColor(colors(c).Err).Padding(4, 12)
+			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(run.err.Error()).Style(s.TextColor(colors().Err), s.Padding(4, 12))
 		}
 		text, truncated := run.output.Snapshot()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if truncated {
-			ui.Text(c, taskMessage("tasksTruncated")).TextColor(colors(c).Muted).Padding(4, 12)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(taskMessage("tasksTruncated")).Style(s.TextColor(colors().Muted), s.Padding(4, 12))
 		}
 		lines := strings.Split(text, "\n")
-		ui.List(c, &a.taskList, len(lines), func(i int) {
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		ui.List(&a.taskList, len(lines), func(i int) {
 			line := lines[i]
 			path, pos, linked := taskLocation(a.root, line)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if linked {
-				row := ui.ButtonBase(c.Key(i)).Justify(ui.Start).FillWidth().Height(24).Padding(2, 12).Radius(4).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
+				row := ui.ButtonBase().Key(i).Style(s.Justify(s.Start), s.Width(s.Fill), s.Height(24), s.Padding(2, 12), s.Radius(4)).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if row.Hovered() {
-					row.Background(colors(c).Pill)
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					row.Background(colors().Pill)
 				}
 				row.OnClick(func() { a.openTaskLocation(path, pos) })
-				row.Children(func() { ui.Text(c, line).FontSize(12).SingleLine().Ellipsis("…").TextColor(c.Theme().Accent) })
+				row.Children(func() {
+					ui.Text(line).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Accent))
+				})
 			} else {
-				ui.Text(c.Key(i), line).FontSize(12).Padding(2, 12).Selectable()
+				ui.Text(line).Key(i).Style(s.FontSize(12), s.Padding(2, 12)).Selectable()
 			}
-		}).Grow(1).FillWidth().Label(taskMessage("tasksTitle"))
+		}).Style(s.Grow(1), s.Width(s.Fill)).Label(taskMessage("tasksTitle"))
 	})
 }

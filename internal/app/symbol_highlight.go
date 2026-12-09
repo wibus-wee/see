@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/langserver"
@@ -129,7 +129,7 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 					alpha = 0.36
 				}
 				s.backgrounds = append(s.backgrounds, editor.TextBackground{
-					Start: start, End: end, Color: ui.RGBA(0x58, 0x87, 0xbb, alpha),
+					Start: start, End: end, Color: style.RGBA(0x58, 0x87, 0xbb, alpha),
 				})
 			}
 		})

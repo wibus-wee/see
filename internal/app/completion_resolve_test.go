@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -17,10 +18,10 @@ import (
 
 func TestCompletionBadgeIsSquareAndUsesCompactGlyphs(t *testing.T) {
 	var bounds ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Width(30).Children(func() {
-			bounds = completionBadgeView(c, 16, editor.CompletionModule).Bounds()
-			ui.Text(c, "long label").Shrink(1)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(30)).Children(func() {
+			bounds = completionBadgeView(16, editor.CompletionModule).Bounds()
+			ui.Text("long label").Style(s.Shrink(1))
 		})
 	}, 80, 40)
 	tt.Frame()
@@ -75,10 +76,12 @@ func TestCompletionPropertyDetailsFitMeasuredBounds(t *testing.T) {
 
 	fontSize := max(st.Font.Size-1, 1)
 	var measured [2]float32
-	measure := ui.NewTester(func(c *ui.Context) {
+	measure := ui.NewTester(func() {
+		c := ui.Current()
 		font := c.Theme().Font
 		for i, detail := range details {
-			measured[i], _ = c.MeasureText(0, ui.Span{Text: detail, Font: font, Size: fontSize})
+			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+			measured[i], _ = c.MeasureText(0, ui.Span{Text: detail, Style: s.Of(s.Font(font), s.FontSize(fontSize))})
 		}
 	}, 1100, 300)
 	measure.Frame()

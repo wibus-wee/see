@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,6 +33,7 @@ const (
 	panelCalls
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // termPanel is the bottom panel's state.
 type termPanel struct {
 	open      bool
@@ -889,7 +891,7 @@ func (a *App) openTermLink(p *termPane, link string) bool {
 
 // editorsAndPanel lays out the editors over the bottom panel, which the
 // divider between them resizes, as Xcode's debug area.
-func (a *App) editorsAndPanel(c *ui.Context, editors func()) {
+func (a *App) editorsAndPanel(editors func()) {
 	tp := &a.term
 	if tp.pct <= 0 {
 		tp.pct = float32(a.cfg.EditorPanelPct())
@@ -905,25 +907,28 @@ func (a *App) editorsAndPanel(c *ui.Context, editors func()) {
 			}
 		}
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !tp.open:
 		editors()
 	case tp.maximized:
-		a.terminalPanel(c)
+		a.terminalPanel()
 	default:
-		if ui.SplitVerticalPercent(c, &tp.pct, editors, func() { a.terminalPanel(c) }).Grow(1).FillWidth().Changed() {
+		// TODO(mygo 1.0): ui.SplitVerticalPercent takes a signal in 1.0, not a pointer: keep tp.pct in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		if ui.SplitVerticalPercent(&tp.pct, editors, func() { a.terminalPanel() }).Style(style.Grow(1), style.Width(style.Fill)).Changed() {
 			a.cfg.PanelPct = float64(tp.pct)
 			a.saveConfigSoon()
 		}
 	}
 }
 
-func (a *App) terminalPanel(c *ui.Context) {
+func (a *App) terminalPanel() {
 	if a.cfg.BetaEnabled(config.BetaTerminalPanel) {
-		a.terminalPanelBeta(c)
+		a.terminalPanelBeta()
 		return
 	}
-	a.terminalPanelLegacy(c)
+	a.terminalPanelLegacy()
 }
 
 func (a *App) terminalFont() terminal.Font {

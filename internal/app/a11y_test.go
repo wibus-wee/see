@@ -25,7 +25,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 	})
 	h := newHarness(t, root)
 	h.tt.Frame()
-	check := func(view string, tt *ui.Tester, role ui.Role, name string) {
+	check := func(view string, tt *ui.Tester, role ui.AccessRole, name string) {
 		t.Helper()
 		if name == "" || !hasHan(name) {
 			t.Fatalf("%s: %q is not translated", view, name)
@@ -35,7 +35,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleToggleButton, locales.MsgNavigator()},
@@ -153,7 +153,7 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 		audit("settings/"+pane, ui.NewTester(h.a.settingsView, 900, 680))
 	}
 	audit("welcome", ui.NewTester(h.a.welcomeView, 800, 600))
-	views := map[string]func(*ui.Context){
+	views := map[string]func(){
 		"inspector":  h.a.inspectorView,
 		"references": h.a.referencesView,
 		"tasks":      h.a.taskView,

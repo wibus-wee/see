@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/locales"
@@ -110,7 +111,8 @@ type counterpartFeedback struct {
 	pending bool
 }
 
-func (a *App) showCounterpartFeedback(c *ui.Context) {
+func (a *App) showCounterpartFeedback() {
+	c := ui.Current()
 	f := &a.counterpartMiss
 	if f.path == "" {
 		return
@@ -158,14 +160,16 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 		m.MaxWidth(320)
 		for _, p := range paths {
 			name := filepath.Base(p)
-			if m.Item(name).ID(p).Content(func(x ui.MenuItemContent) {
-				ui.Row(x.Context).Gap(6).AlignItems(ui.Center).Children(func() {
-					fileIcon(x.Context, name, 13)
-					ui.Text(x.Context, name).FontSize(13).TextColor(x.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			m.Item(name).ID(p).Content(func(x ui.MenuItemContent) {
+				ui.Row(x.Context).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): fileIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					fileIcon(name, 13)
+					// TODO(mygo 1.0): .TextColor(x.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(x.Context, name).Style(s.FontSize(13), s.TextColor(x.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				})
-			}).Chosen() {
+			}).OnClick(func() {
 				a.jumpToCounterpart(g, p)
-			}
+			})
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -14,6 +15,7 @@ const (
 	regexToolCornerGripSize     = float32(30)
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type regexToolWindowState struct {
 	rect              ui.Rect
 	initialized       bool
@@ -79,27 +81,41 @@ func (a *App) regexToolSourceVisible(p *regexPlayground) bool {
 	return a.maximized == nil || a.maximized == p.group || a.layout.find(a.maximized) == nil || len(a.groups()) <= 1
 }
 
-func (a *App) regexToolWindowView(c *ui.Context, p *regexPlayground, bounds, sourceBounds ui.Rect) {
+func (a *App) regexToolWindowView(p *regexPlayground, bounds, sourceBounds ui.Rect) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, windowHeight := c.Size()
 	bounds = regexToolBoundsWithinViewport(bounds, windowWidth, windowHeight)
 	sourceBounds = regexToolBoundsWithinViewport(sourceBounds, windowWidth, windowHeight)
 	rect := a.ensureRegexToolRect(bounds, sourceBounds)
-	ui.Overlay(c, func() {
-		window := ui.Column(c.Key("regex-tool-window")).Bind(&a.regexToolWindow.handle).Absolute().Left(rect.X).Top(rect.Y).Width(rect.W).Height(rect.H)
-		window.Label(locales.RegexToolWindow()).Background(c.Theme().Surface).BorderWidth(regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth).BorderColor(colors(c).Separator).Radius(regexToolWindowCornerRadius).Clip().Children(func() {
-			a.regexToolTitlebar(c, p, bounds)
-			a.regexPlaygroundBody(c, p, rect.W, max(float32(0), rect.H-40))
-			a.regexToolResizeHandles(c, bounds)
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(rect.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(rect.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(rect.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(rect.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		window := ui.Column().Key("regex-tool-window").Bind(&a.regexToolWindow.handle).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(rect.X), mygostyle.Top(rect.Y), mygostyle.Width(rect.W), mygostyle.Height(rect.H))
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		window.Label(locales.RegexToolWindow()).Background(mygostyle.Palette.Surface).BorderWidth(regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth, regexToolWindowBorderWidth).BorderColor(colors().Separator).Radius(regexToolWindowCornerRadius).Clip().Children(func() {
+			a.regexToolTitlebar(p, bounds)
+			a.regexPlaygroundBody(p, rect.W, max(float32(0), rect.H-40))
+			a.regexToolResizeHandles(bounds)
 		})
-		a.regexToolWindow.handle.OnShortcut(c, 0, ui.KeyEscape, func() { a.closeRegexPlayground(p) })
+		a.regexToolWindow.handle.OnShortcut(0, ui.KeyEscape, func() { a.closeRegexPlayground(p) })
 	})
 }
 
-func (a *App) regexToolTitlebar(c *ui.Context, p *regexPlayground, bounds ui.Rect) {
-	ui.Row(c).FillWidth().Height(38).Shrink(0).Padding(4, 10).Gap(6).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-		drag := ui.Row(c.Key("regex-tool-title-drag")).Grow(1).FillHeight().Cursor(ui.CursorMove).Label(locales.RegexToolTitlebar()).Justify(ui.Start).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.RegexPlaygroundTitle()).FontSize(12).FontWeight(600).SingleLine()
+func (a *App) regexToolTitlebar(p *regexPlayground, bounds ui.Rect) {
+	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(38), mygostyle.NoShrink(true), mygostyle.Padding(4, 10), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(colors().Separator), mygostyle.BorderWidth(0, 0, 1, 0)).Children(func() {
+		drag := ui.Row().Key("regex-tool-title-drag").Style(mygostyle.Grow(1), mygostyle.Height(mygostyle.Fill), mygostyle.Cursor(mygostyle.CursorMove), mygostyle.Justify(mygostyle.Start), mygostyle.Align(mygostyle.Center)).Label(locales.RegexToolTitlebar()).Children(func() {
+			ui.Text(locales.RegexPlaygroundTitle()).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.SingleLine(true))
 		})
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		if dx, dy, dragged := drag.Dragged(); dragged {
 			if dx != 0 || dy != 0 {
 				a.regexToolWindow.rect.X += dx
@@ -108,38 +124,40 @@ func (a *App) regexToolTitlebar(c *ui.Context, p *regexPlayground, bounds ui.Rec
 				a.saveConfigSoon()
 			}
 		}
-		close := ui.ButtonBase(c.Key("regex-tool-close")).Label(locales.Close()).Tooltip(locales.Close()).Size(28, 26).Shrink(0).KeepFocus().Center().Cursor(ui.CursorPointer)
+		close := ui.ButtonBase().Key("regex-tool-close").Label(locales.Close()).Tooltip(locales.Close()).Style(mygostyle.Width(28), mygostyle.Height(26), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer)).KeepFocus()
 		close.Children(func() {
-			symbolIcon(c, icons.Close, 14, colors(c).Text)
+			symbolIcon(icons.Close, 14, colors().Text)
 		})
-		if close.Clicked() {
+		close.OnClick(func() {
 			a.closeRegexPlayground(p)
-		}
+		})
 	})
 }
 
-func (a *App) regexToolResizeHandles(c *ui.Context, bounds ui.Rect) {
+func (a *App) regexToolResizeHandles(bounds ui.Rect) {
 	const (
 		edgeGrip          = float32(10)
 		northEastTopGrip  = float32(5)
 		northEastSideGrip = float32(8)
 	)
-	addTarget := func(key, label string, edge regexToolResizeEdge, cursor ui.Cursor, style func(ui.Element) ui.Element) {
-		target := ui.Box(c.Key(key)).Absolute().Cursor(cursor)
+	addTarget := func(key, label string, edge regexToolResizeEdge, cursor mygostyle.CursorShape, style func(ui.Element) ui.Element) {
+		target := ui.Box().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Cursor(cursor))
 		if label != "" {
 			target.Label(label)
 		}
 		target = style(target)
 		corner := edge&(regexToolResizeLeft|regexToolResizeRight) != 0 &&
 			edge&(regexToolResizeTop|regexToolResizeBottom) != 0
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if corner && target.Hovered() {
-			gripColor := colors(c).Muted.Alpha(0.65)
+			gripColor := colors().Muted.Alpha(0.65)
 			resizeEdge := edge
 			target.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				gripBounds := regexToolCornerGripBounds(r, resizeEdge, regexToolCornerGripSize)
 				drawRegexToolCornerGrip(p, gripBounds, resizeEdge, gripColor)
 			})
 		}
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		if dx, dy, dragged := target.Dragged(); dragged && (dx != 0 || dy != 0) {
 			a.regexToolWindow.rect = resizeRegexToolRectWithMinimum(a.regexToolWindow.rect, edge, dx, dy, bounds, a.regexToolWindow.minWidth, a.regexToolWindow.minHeight)
 			a.saveConfigSoon()
@@ -149,36 +167,69 @@ func (a *App) regexToolResizeHandles(c *ui.Context, bounds ui.Rect) {
 		key    string
 		label  string
 		edge   regexToolResizeEdge
-		cursor ui.Cursor
+		cursor mygostyle.CursorShape
 		style  func(ui.Element) ui.Element
 	}{
-		{"north", locales.RegexToolResizeNorth(), regexToolResizeTop, ui.CursorResizeN, func(e ui.Element) ui.Element {
+		{"north", locales.RegexToolResizeNorth(), regexToolResizeTop, mygostyle.CursorResizeN, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			return e.Left(regexToolCornerGripSize).Right(regexToolCornerGripSize).Top(0).Height(edgeGrip)
 		}},
-		{"south", locales.RegexToolResizeSouth(), regexToolResizeBottom, ui.CursorResizeS, func(e ui.Element) ui.Element {
+		{"south", locales.RegexToolResizeSouth(), regexToolResizeBottom, mygostyle.CursorResizeS, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			return e.Left(regexToolCornerGripSize).Right(regexToolCornerGripSize).Bottom(0).Height(edgeGrip)
 		}},
-		{"west", locales.RegexToolResizeWest(), regexToolResizeLeft, ui.CursorResizeW, func(e ui.Element) ui.Element {
+		{"west", locales.RegexToolResizeWest(), regexToolResizeLeft, mygostyle.CursorResizeW, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			return e.Left(0).Top(regexToolCornerGripSize).Bottom(regexToolCornerGripSize).Width(edgeGrip)
 		}},
-		{"east", locales.RegexToolResizeEast(), regexToolResizeRight, ui.CursorResizeE, func(e ui.Element) ui.Element {
+		{"east", locales.RegexToolResizeEast(), regexToolResizeRight, mygostyle.CursorResizeE, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 			return e.Right(0).Top(regexToolCornerGripSize).Bottom(regexToolCornerGripSize).Width(edgeGrip)
 		}},
-		{"north-west", locales.RegexToolResizeNorthWest(), regexToolResizeTop | regexToolResizeLeft, ui.CursorResizeNWSE, func(e ui.Element) ui.Element {
+		{"north-west", locales.RegexToolResizeNorthWest(), regexToolResizeTop | regexToolResizeLeft, mygostyle.CursorResizeNWSE, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			return e.Left(0).Top(0).Size(regexToolCornerGripSize, regexToolCornerGripSize)
 		}},
-		{"north-east", locales.RegexToolResizeNorthEast(), regexToolResizeTop | regexToolResizeRight, ui.CursorResizeNESW, func(e ui.Element) ui.Element {
+		{"north-east", locales.RegexToolResizeNorthEast(), regexToolResizeTop | regexToolResizeRight, mygostyle.CursorResizeNESW, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 			return e.Right(0).Top(0).Width(northEastSideGrip).Height(regexToolCornerGripSize)
 		}},
-		{"south-west", locales.RegexToolResizeSouthWest(), regexToolResizeBottom | regexToolResizeLeft, ui.CursorResizeNESW, func(e ui.Element) ui.Element {
+		{"south-west", locales.RegexToolResizeSouthWest(), regexToolResizeBottom | regexToolResizeLeft, mygostyle.CursorResizeNESW, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			return e.Left(0).Bottom(0).Size(regexToolCornerGripSize, regexToolCornerGripSize)
 		}},
-		{"south-east", locales.RegexToolResizeSouthEast(), regexToolResizeBottom | regexToolResizeRight, ui.CursorResizeNWSE, func(e ui.Element) ui.Element {
+		{"south-east", locales.RegexToolResizeSouthEast(), regexToolResizeBottom | regexToolResizeRight, mygostyle.CursorResizeNWSE, func(e ui.Element) ui.Element {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 			return e.Right(0).Bottom(0).Size(regexToolCornerGripSize, regexToolCornerGripSize)
 		}},
 	} {
 		if handle.key == "north-east" {
 			addTarget("north-east-top", "", handle.edge, handle.cursor, func(e ui.Element) ui.Element {
+				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 				return e.Right(0).Top(0).Width(regexToolCornerGripSize).Height(northEastTopGrip)
 			})
 		}
@@ -198,7 +249,7 @@ func regexToolCornerGripBounds(r ui.Rect, edge regexToolResizeEdge, size float32
 	return bounds
 }
 
-func drawRegexToolCornerGrip(p *ui.Painter, r ui.Rect, edge regexToolResizeEdge, color ui.Color) {
+func drawRegexToolCornerGrip(p *ui.Painter, r ui.Rect, edge regexToolResizeEdge, color mygostyle.Color) {
 	cornerRadius := regexToolWindowCornerRadius - regexToolWindowBorderWidth
 	radius := cornerRadius - 2
 	path := regexToolCornerGripPath(r, edge, cornerRadius, radius)
@@ -231,88 +282,114 @@ func regexToolCornerSigns(edge regexToolResizeEdge) (float32, float32) {
 	return sx, sy
 }
 
-func (a *App) regexPlaygroundBody(c *ui.Context, p *regexPlayground, width, height float32) {
+func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
+	c := ui.Current()
 	if height < 0 {
 		height = 0
 	}
-	ui.Scroll(c.Key("regex-tool-body-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().MinHeight(height).Children(func() {
+	ui.ScrollView().Key("regex-tool-body-scroll").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(height)).Children(func() {
 			if width < 540 {
-				ui.Column(c).FillWidth().Shrink(0).Padding(8, 10, 3).Gap(5).Children(func() {
-					ui.Text(c, locales.RegexPattern()+":").FontSize(10).TextColor(colors(c).Muted)
-					a.regexPatternInput(c, p, true)
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(5)).Padding(8, 10, 3).Children(func() {
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.RegexPattern()+":").Style(mygostyle.FontSize(10), mygostyle.TextColor(colors().Muted))
+					a.regexPatternInput(p, true)
 					if width < 440 {
-						ui.Column(c).FillWidth().Gap(2).Children(func() { a.regexPlaygroundFlags(c, p) })
+						ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(2)).Children(func() { a.regexPlaygroundFlags(p) })
 					} else {
-						ui.Row(c).FillWidth().Gap(8).Children(func() { a.regexPlaygroundFlags(c, p) })
+						ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() { a.regexPlaygroundFlags(p) })
 					}
 				})
 			} else {
-				ui.Row(c).FillWidth().Shrink(0).Padding(8, 10, 3).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, locales.RegexPattern()+":").FontSize(11).TextColor(colors(c).Muted).Width(72).Shrink(0)
-					a.regexPatternInput(c, p, false)
-					ui.Text(c, locales.RegexEngineBadge()).FontSize(11).TextColor(c.Theme().Accent).SingleLine()
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Padding(8, 10, 3).Children(func() {
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.RegexPattern()+":").Style(mygostyle.FontSize(11), mygostyle.TextColor(colors().Muted), mygostyle.Width(72), mygostyle.NoShrink(true))
+					a.regexPatternInput(p, false)
+					ui.Text(locales.RegexEngineBadge()).Style(mygostyle.FontSize(11), mygostyle.TextColor(mygostyle.Palette.Accent), mygostyle.SingleLine(true))
 				})
-				ui.Row(c).FillWidth().Shrink(0).Padding(1, 10, 5).Gap(10).AlignItems(ui.Center).Children(func() { a.regexPlaygroundFlags(c, p) })
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Padding(1, 10, 5).Children(func() { a.regexPlaygroundFlags(p) })
 			}
-			p.refresh(c)
+			p.refresh()
 			if p.pattern != "" {
-				a.regexPlaygroundDiagram(c, p, width-20, regexPlaygroundDiagramMaxHeight(height))
+				a.regexPlaygroundDiagram(p, width-20, regexPlaygroundDiagramMaxHeight(height))
 			}
 			if width < 580 {
 				resultsMinHeight := float32(72)
 				if p.selected >= 0 && p.selected < len(p.result.Matches) && len(p.result.Matches[p.selected].Captures) > 1 {
 					resultsMinHeight = 240
 				}
-				ui.Column(c).Grow(1).FillWidth().MinHeight(0).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Children(func() {
-					ui.Column(c).Grow(1).FillWidth().MinHeight(72).Padding(7, 10, 6).Children(func() {
-						ui.Text(c, locales.RegexSample()+":").FontSize(10).TextColor(colors(c).Muted).Padding(0, 0, 4)
+				// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.Gap(0), mygostyle.BorderColor(colors().Separator), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(72)).Padding(7, 10, 6).Children(func() {
+						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+						ui.Text(locales.RegexSample()+":").Style(mygostyle.FontSize(10), mygostyle.TextColor(colors().Muted)).Padding(0, 0, 4)
+						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						view := editor.View(c.Key("regex-playground-sample"), p.sample).Grow(1).FillWidth().MinHeight(0)
 						if a.focusEditor == p.sample {
 							view.Focus()
 							a.focusEditor = nil
 						}
 					})
-					ui.Column(c).Grow(1).FillWidth().MinHeight(resultsMinHeight).Padding(7, 10, 6).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Children(func() { a.regexPlaygroundResults(c, p) })
+					// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(resultsMinHeight), mygostyle.BorderColor(colors().Separator), mygostyle.BorderWidth(1, 0, 0, 0)).Padding(7, 10, 6).Children(func() { a.regexPlaygroundResults(p) })
 				})
 				return
 			}
-			ui.Row(c).Grow(1).FillWidth().MinHeight(0).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Children(func() {
-				ui.Column(c).Grow(11).Fill().MinWidth(0).Padding(8, 10, 8).Children(func() {
-					ui.Text(c, locales.RegexSample()+":").FontSize(10).TextColor(colors(c).Muted).Padding(0, 0, 4)
+			// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0), mygostyle.Gap(0), mygostyle.BorderColor(colors().Separator), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				ui.Column().Style(mygostyle.Grow(11), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinWidth(0)).Padding(8, 10, 8).Children(func() {
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+					ui.Text(locales.RegexSample()+":").Style(mygostyle.FontSize(10), mygostyle.TextColor(colors().Muted)).Padding(0, 0, 4)
 					view := editor.View(c.Key("regex-playground-sample"), p.sample).Grow(1).FillWidth().MinHeight(0)
 					if a.focusEditor == p.sample {
 						view.Focus()
 						a.focusEditor = nil
 					}
 				})
-				ui.Column(c).Grow(9).Fill().MinWidth(0).Padding(8, 10, 8).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator).Children(func() { a.regexPlaygroundResults(c, p) })
+				// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				ui.Column().Style(mygostyle.Grow(9), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.BorderColor(colors().Separator), mygostyle.BorderWidth(0, 0, 0, 1)).Padding(8, 10, 8).Children(func() { a.regexPlaygroundResults(p) })
 			})
 		})
 	})
 }
 
-func (a *App) regexPatternInput(c *ui.Context, p *regexPlayground, full bool) {
+func (a *App) regexPatternInput(p *regexPlayground, full bool) {
 	if full {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			input := ui.TextInput(c, &p.pattern).Label(locales.RegexPattern()).Font("monospace").FontSize(13).Grow(1).MinWidth(80)
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.pattern in a *ui.Signal and pass it
+			input := ui.TextInput(&p.pattern).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if input.Changed() {
 				p.patternVersion++
 				p.unsupportedFlags = nil
 			}
-			ui.Text(c, locales.RegexEngineBadge()).FontSize(10).TextColor(c.Theme().Accent).SingleLine()
+			ui.Text(locales.RegexEngineBadge()).Style(mygostyle.FontSize(10), mygostyle.TextColor(mygostyle.Palette.Accent), mygostyle.SingleLine(true))
 		})
 		return
 	}
-	input := ui.TextInput(c, &p.pattern).Label(locales.RegexPattern()).Font("monospace").FontSize(13).Grow(1).MinWidth(80)
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep p.pattern in a *ui.Signal and pass it
+	input := ui.TextInput(&p.pattern).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	if input.Changed() {
 		p.patternVersion++
 		p.unsupportedFlags = nil
 	}
 }
 
-func (a *App) regexPlaygroundFlags(c *ui.Context, p *regexPlayground) {
-	ui.Checkbox(c, &p.flags.IgnoreCase, locales.RegexIgnoreCase())
-	ui.Checkbox(c, &p.flags.Multiline, locales.RegexMultiline())
-	ui.Checkbox(c, &p.flags.DotAll, locales.RegexDotAll())
+func (a *App) regexPlaygroundFlags(p *regexPlayground) {
+	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep p.flags.IgnoreCase in a *ui.Signal and pass it
+	ui.Checkbox(&p.flags.IgnoreCase, locales.RegexIgnoreCase())
+	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep p.flags.Multiline in a *ui.Signal and pass it
+	ui.Checkbox(&p.flags.Multiline, locales.RegexMultiline())
+	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep p.flags.DotAll in a *ui.Signal and pass it
+	ui.Checkbox(&p.flags.DotAll, locales.RegexDotAll())
 }

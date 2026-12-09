@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -164,8 +165,10 @@ func TestGitLogDateColumnFitsTheWidestStamp(t *testing.T) {
 	// Compare against the font's own measurement: a fixed pixel width
 	// only fits the fonts of the machines that ran the test first.
 	var measured float32
-	measure := ui.NewTester(func(c *ui.Context) {
-		measured, _ = c.MeasureText(0, ui.Span{Text: want, Size: 11})
+	measure := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		measured, _ = c.MeasureText(0, ui.Span{Text: want, Style: s.FontSize(11)})
 	}, harnessWidth, harnessHeight)
 	measure.Frame()
 	if stamp.W+0.5 < measured {

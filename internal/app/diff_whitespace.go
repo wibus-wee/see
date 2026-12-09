@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -204,9 +205,10 @@ func (a *App) diffChangesHidden(d *editor.DiffState) bool {
 	return a.cfg.HideWhitespaceChanges && len(d.Hunks()) == 0
 }
 
-func (a *App) hiddenWhitespaceDiff(c *ui.Context) {
-	ui.Row(c).Grow(1).FillWidth().Center().Padding(8).Children(func() {
-		ui.Text(c, diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).FontSize(12).TextColor(colors(c).Muted)
+func (a *App) hiddenWhitespaceDiff() {
+	ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(8)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).Style(style.FontSize(12), style.TextColor(colors().Muted))
 	})
 }
 

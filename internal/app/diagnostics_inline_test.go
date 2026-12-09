@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -39,7 +39,7 @@ func TestInlineDiagnostics(t *testing.T) {
 			t.Fatalf("diagnostic %d: %+v", i, got)
 		}
 	}
-	base := editor.LineBackground{First: 3, Last: 3, Color: ui.RGB(1, 2, 3)}
+	base := editor.LineBackground{First: 3, Last: 3, Color: s.RGB(1, 2, 3)}
 	st.LineBackgrounds = []editor.LineBackground{base}
 	backgrounds := h.a.diagnosticLineBackgrounds(d, st)
 	if len(backgrounds) != 4 || backgrounds[0] != base || backgrounds[1].Color != st.Theme.Error.Alpha(0.10) || backgrounds[2].Color != st.Theme.Warning.Alpha(0.10) || backgrounds[3].Color != st.Theme.Info.Alpha(0.10) {

@@ -107,7 +107,8 @@ func (a *App) record(e feedbackEvent) {
 // toasts. AddToast dedups on the event's ID, so repeating an action
 // refreshes one toast instead of stacking copies of it, while two
 // terminals saying the same thing keep their own toasts.
-func (a *App) drainFeedback(c *ui.Context) {
+func (a *App) drainFeedback() {
+	c := ui.Current()
 	f := &a.feedback
 	for _, e := range f.events {
 		t := ui.Toast{ID: e.id, Title: e.msg}

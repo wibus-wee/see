@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -14,6 +15,7 @@ import (
 	"see/locales"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // bookmarksState is the navigator's bookmark list: its filter and rows.
 type bookmarksState struct {
 	query string
@@ -89,20 +91,26 @@ func (a *App) openBookmark(bm nav.Bookmark) {
 }
 
 // bookmarksNavigator is the navigator's pane: a filter and the marks.
-func (a *App) bookmarksNavigator(c *ui.Context) {
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.SearchField(c, &a.bookmarksUI.query).Label(bookmarkText("filterBookmarks")).Placeholder(bookmarkText("filterBookmarks")).FillWidth()
+func (a *App) bookmarksNavigator() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(navigatorContentTop, 10), s.Gap(6)).Children(func() {
+		// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.bookmarksUI.query in a *ui.Signal and pass it
+		ui.SearchField(&a.bookmarksUI.query).Placeholder(bookmarkText("filterBookmarks")).Label(bookmarkText("filterBookmarks")).Style(s.Width(s.Fill))
 	})
 	rows := a.filteredBookmarks()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
 		text := bookmarkText("bookmarksEmpty")
 		if strings.TrimSpace(a.bookmarksUI.query) != "" {
 			text = bookmarkText("noMatchingBookmarks")
 		}
-		ui.Text(c, text).TextColor(colors(c).Muted).Padding(10, 12).FillWidth()
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(s.TextColor(colors().Muted), s.Padding(10, 12), s.Width(s.Fill))
 		return
 	}
-	ui.List(c, &a.bookmarksUI.list, len(rows)).ItemKey(func(i int) any { return rows[i] }).Grow(1).FillWidth().Label(bookmarkText("bookmarksTitle")).Rows(func(item ui.ListRow) {
+	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+	// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
+	ui.List(&a.bookmarksUI.list, len(rows)).ItemKey(func(i int) any { return rows[i] }).Style(s.Grow(1), s.Width(s.Fill)).Label(bookmarkText("bookmarksTitle")).Rows(func(item ui.ListRow) {
 		c := item.Context
 		bm := rows[item.Index]
 		var preview string
@@ -113,29 +121,34 @@ func (a *App) bookmarksNavigator(c *ui.Context) {
 			}
 		}
 		location := fmt.Sprintf("%s:%d", a.workspacePath(bm.Path), bm.Line+1)
-		row := ui.ButtonBase(c).FillWidth().Padding(7, 10).Label(location + " — " + preview).Tooltip(location).AlignItems(ui.Start)
+		row := ui.ButtonBase(c).Style(s.Width(s.Fill), s.Padding(7, 10), s.Align(s.Start)).Label(location + " — " + preview).Tooltip(location)
 		row.OnClick(func() { a.openBookmark(bm) })
 		row.Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icons.Bookmark, 12, c.Theme().Accent)
-					ui.Text(c, filepath.Base(bm.Path)).FontSize(12).Padding(4, 0, 0, 0).FillWidth()
-					ui.Text(c, fmt.Sprintf(":%d", bm.Line+1)).FontSize(11).TextColor(colors(c).Muted)
+			ui.Column(c).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Row(c).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): symbolIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					symbolIcon(icons.Bookmark, 12, c.Theme().Accent)
+					ui.Text(c, filepath.Base(bm.Path)).Style(s.FontSize(12), s.Padding(4, 0, 0, 0), s.Width(s.Fill))
+					// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(c, fmt.Sprintf(":%d", bm.Line+1)).Style(s.FontSize(11), s.TextColor(colors().Muted))
 				})
 				if preview != "" {
-					ui.Text(c, preview).FontSize(11).TextColor(colors(c).Muted).FillWidth().NoWrap()
+					// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(c, preview).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Width(s.Fill), s.NoWrap(true))
 				}
 			})
 		})
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(commandLabel("bookmark.remove")).Chosen() {
+			m.Item(commandLabel("bookmark.remove")).OnClick(func() {
 				a.bookmarks.Remove(bm.Path, bm.Line)
 				a.saveConfigSoon()
-			}
-			if m.Item(commandLabel("bookmarks.clear")).Chosen() {
+			})
+			m.Item(commandLabel("bookmarks.clear")).OnClick(func() {
 				a.bookmarks.Clear()
 				a.saveConfigSoon()
-			}
+			})
 		})
 	})
 }

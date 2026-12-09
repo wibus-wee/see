@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -26,6 +27,7 @@ const searchEditTab = diffTabPrefix + "search"
 // searchEditContext is how many lines show around a match.
 const searchEditContext = 2
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type searchEditView struct {
 	opts    search.Options
 	files   []*searchEditFile
@@ -45,6 +47,7 @@ type searchEditFile struct {
 	err      error
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // searchExcerpt is lines first.. of a file as read, and the editor that
 // edits them.
 type searchExcerpt struct {
@@ -267,7 +270,7 @@ func (a *App) newSearchExcerpt(f *searchEditFile, first int, lines []string) *se
 }
 
 // excerptBackgrounds highlights the query in an excerpt as it reads now.
-func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color ui.Color) {
+func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color style.Color) {
 	ver := x.st.Buffer.Version()
 	if x.bgsValid && x.bgsVer == ver {
 		return
@@ -412,38 +415,45 @@ func (v *searchEditView) excerptAfter(x *searchExcerpt, dir int) *searchExcerpt 
 	return all[i]
 }
 
-func (a *App) searchEditContent(c *ui.Context, g *group, v *searchEditView) {
+func (a *App) searchEditContent(g *group, v *searchEditView) {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading:
-		ui.Row(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, searchEditText("searchEditReading")).FontSize(13).TextColor(colors(c).Muted)
+		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+			ui.Spinner()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(searchEditText("searchEditReading")).Style(style.FontSize(13), style.TextColor(colors().Muted))
 		})
 		return
 	case len(v.files) == 0:
-		ui.Column(c).Grow(1).Fill().Center().Children(func() {
-			ui.Text(c, searchEditText("searchEditEmpty")).FontSize(14).TextColor(colors(c).Muted)
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(searchEditText("searchEditEmpty")).Style(style.FontSize(14), style.TextColor(colors().Muted))
 		})
 		return
 	}
-	match := colors(c).Match
-	ui.Scroll(c.Key(v)).Grow(1).FillWidth().TrackScroll(&v.scroll).Label(searchEditText("searchEditTab")).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	match := colors().Match
+	ui.ScrollView().Key(v).Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&v.scroll).Label(searchEditText("searchEditTab")).Children(func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, f := range v.files {
-				ui.Column(c.Key(f)).FillWidth().Children(func() {
-					a.searchEditHeader(c, g, v, f)
+				ui.Column().Key(f).Style(style.Width(style.Fill)).Children(func() {
+					a.searchEditHeader(g, v, f)
 					if f.err != nil {
-						ui.Text(c, describeErr(f.err)).FontSize(12).TextColor(colors(c).Err).Padding(4, 10)
+						// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(describeErr(f.err)).Style(style.FontSize(12), style.TextColor(colors().Err), style.Padding(4, 10))
 						return
 					}
 					for i, x := range f.excerpts {
 						if i > 0 {
-							ui.Row(c).FillWidth().Height(14).Padding(0, 10).AlignItems(ui.Center).Background(colors(c).TabBar).Children(func() {
-								ui.Text(c, "⋯").FontSize(10).TextColor(colors(c).Dim).SingleLine()
+							// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Row().Style(style.Width(style.Fill), style.Height(14), style.Padding(0, 10), style.Align(style.Center), style.Background(colors().TabBar)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text("⋯").Style(style.FontSize(10), style.TextColor(colors().Dim), style.SingleLine(true))
 							})
 						}
 						v.excerptBackgrounds(x, match)
-						a.searchExcerptView(c, g, v, f, x)
+						a.searchExcerptView(g, v, f, x)
 					}
 				})
 			}
@@ -451,10 +461,10 @@ func (a *App) searchEditContent(c *ui.Context, g *group, v *searchEditView) {
 	})
 }
 
-func (a *App) searchEditHeader(c *ui.Context, g *group, v *searchEditView, f *searchEditFile) {
-	header := ui.Row(c).FillWidth().Height(26).Padding(0, 10).Gap(6).AlignItems(ui.Center).
-		Background(colors(c).TabBar).BorderWidth(1, 0, 1, 0).BorderColor(colors(c).Hairline).
-		Cursor(ui.CursorPointer).Label(f.path).Tooltip(searchEditText("searchEditOpenFile"))
+func (a *App) searchEditHeader(g *group, v *searchEditView, f *searchEditFile) {
+	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	header := ui.Row().Style(style.Width(style.Fill), style.Height(26), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.Background(colors().TabBar), style.BorderColor(colors().Hairline), style.Cursor(style.CursorPointer), style.BorderWidth(1, 0, 1, 0)).Label(f.path).Tooltip(searchEditText("searchEditOpenFile"))
 	header.OnClick(func() {
 		a.observeFocusedGroup(g)
 		var pos *editor.Pos
@@ -464,24 +474,30 @@ func (a *App) searchEditHeader(c *ui.Context, g *group, v *searchEditView, f *se
 		a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: pos}))
 	})
 	header.Children(func() {
-		fileIcon(c, filepath.Base(f.path), 14)
-		ui.Text(c, filepath.Base(f.path)).FontSize(12).Bold().SingleLine().Shrink(0)
+		fileIcon(filepath.Base(f.path), 14)
+		ui.Text(filepath.Base(f.path)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.NoShrink(true))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dir := filepath.Dir(a.workspacePath(f.path)); dir != "." {
-			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(filepath.ToSlash(dir)).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if f.dirty() {
-			ui.Text(c, "●").FontSize(10).TextColor(c.Theme().Accent).Tooltip(searchEditText("searchEditEdited"))
+			ui.Text("●").Style(style.FontSize(10), style.TextColor(style.Palette.Accent)).Tooltip(searchEditText("searchEditEdited"))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if n := v.fileMatches(f); n > 0 {
-			ui.Text(c, fmt.Sprint(n)).FontSize(11).TextColor(colors(c).Muted).Padding(0, 6).Radius(8).Background(colors(c).Pill)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(fmt.Sprint(n)).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(0, 6), style.Radius(8), style.Background(colors().Pill))
 		}
 	})
 }
 
 // searchExcerptView is an excerpt's editor, numbered with the file's
 // lines in a gutter of its own.
-func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *searchEditFile, x *searchExcerpt) {
+func (a *App) searchExcerptView(g *group, v *searchEditView, f *searchEditFile, x *searchExcerpt) {
 	st := x.st
 	lines := st.Buffer.LineCount()
 	rowH := float32(st.LineTop(1) - st.LineTop(0))
@@ -511,57 +527,65 @@ func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *s
 		if next == nil {
 			return false
 		}
-		next.focus.Focus(c)
+		next.focus.Focus()
 		return true
 	}
-	ui.Row(c.Key(x)).FillWidth().AlignItems(ui.Start).Children(func() {
-		gutter := ui.Column(c).Width(float32(digits)*7.5+16).Shrink(0).Padding(0, 8, 0, 4)
+	ui.Row().Key(x).Style(style.Width(style.Fill), style.Align(style.Start)).Children(func() {
+		// TODO(mygo 1.0): .Width(float32(digits)*7.5 + 16) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		gutter := ui.Column().Style(style.Width(float32(digits)*7.5+16), style.NoShrink(true), style.Padding(0, 8, 0, 4))
 		gutter.Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := range lines {
 				line := x.first + i
-				n := ui.Row(c).Height(rowH).FillWidth().Justify(ui.End).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+				// TODO(mygo 1.0): .Height(rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				n := ui.Row().Style(style.Height(rowH), style.Width(style.Fill), style.Justify(style.End), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 					Tooltip(searchEditText("searchEditOpenLine"))
 				n.OnClick(func() {
 					a.observeFocusedGroup(g)
 					a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: &editor.Pos{Line: line}}))
 				})
 				n.Children(func() {
-					ui.Text(c, fmt.Sprint(line+1)).FontSize(11).TextColor(colors(c).Dim).SingleLine()
+					// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(fmt.Sprint(line+1)).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true))
 				})
 			}
 		})
-		view := editor.View(c, st).Grow(1).Bind(&x.focus)
+		view := editor.View(st).Grow(1).Bind(&x.focus)
 		if view.FocusWithin() {
 			a.observeFocusedGroup(g)
 		}
 	})
 }
 
-func (a *App) searchEditStatusBar(c *ui.Context, g *group, v *searchEditView) {
-	ui.Row(c).FillWidth().Height(26).Padding(0, 8).Gap(7).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Background(colors(c).Editor).Children(func() {
+func (a *App) searchEditStatusBar(g *group, v *searchEditView) {
+	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Height(26), style.Padding(0, 8), style.Gap(7), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		edited := 0
 		for _, f := range v.files {
 			if f.dirty() {
 				edited++
 			}
 		}
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case v.note != "" && edited == 0:
-			color := colors(c).Muted
+			color := colors().Muted
 			if v.noteErr {
-				color = colors(c).Err
+				color = colors().Err
 			}
-			ui.Text(c, v.note).FontSize(11).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Role(ui.RoleStatus)
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(v.note).Style(style.FontSize(11), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Role(ui.RoleStatus)
 		case edited > 0:
-			ui.Text(c, searchEditCount("searchEditEditedFiles", edited)).FontSize(11).TextColor(c.Theme().Accent).SingleLine()
+			ui.Text(searchEditCount("searchEditEditedFiles", edited)).Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.SingleLine(true))
 		default:
-			ui.Text(c, searchEditText("searchEditHint")).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(searchEditText("searchEditHint")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
-		ui.Box(c).Grow(1)
-		ui.Button(c, searchEditText("searchEditRevert")).FontSize(11).Height(20).Padding(1, 7).Disabled(edited == 0).KeepFocus().
+		ui.Box().Style(style.Grow(1))
+		ui.Button(searchEditText("searchEditRevert")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7)).Disabled(edited == 0).KeepFocus().
 			OnClick(func() { v.revert() })
-		ui.PrimaryButton(c, searchEditText("searchEditSave")).FontSize(11).Height(20).Padding(1, 7).Disabled(edited == 0).KeepFocus().
+		ui.PrimaryButton(searchEditText("searchEditSave")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7)).Disabled(edited == 0).KeepFocus().
 			Tooltip(keyLabel("Cmd+", "S")).OnClick(func() { a.saveSearchEdit(v) })
 	})
 }

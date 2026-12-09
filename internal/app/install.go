@@ -12,6 +12,7 @@ import (
 	"see/internal/languages"
 )
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // installManagedTypeScript installs tsrs into See's own data folder, as
 // any other tool: one job at a time, its error on the row that asked.
 func (a *App) installManagedTypeScript(services ui.Services) {
@@ -24,6 +25,7 @@ func (a *App) installManagedTypeScript(services ui.Services) {
 	})
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // removeManagedTypeScript deletes See's installation, stopping the server
 // that runs from it first.
 func (a *App) removeManagedTypeScript(services ui.Services) {

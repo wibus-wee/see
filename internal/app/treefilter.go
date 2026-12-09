@@ -9,6 +9,7 @@ import (
 	"see/internal/treefilter"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // treeFilter is the file tree's filter, as Xcode's navigator filter: the
 // files whose paths hold every word of the query, and the folders they are
 // in, open. It filters the workspace's file list, so it finds files in

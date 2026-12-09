@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -75,26 +76,27 @@ func fileIconSVG(icon string, dark bool) *ui.SVG {
 }
 
 // fileIcon draws a file's icon by its name.
-func fileIcon(c *ui.Context, name string, size float32) {
-	fileGlyph(c, fileIconTheme.fileIconOf(name), size, colors(c).Muted, xcodeFileIcons)
+func fileIcon(name string, size float32) {
+	fileGlyph(fileIconTheme.fileIconOf(name), size, colors().Muted, xcodeFileIcons)
 }
 
-func folderGlyph(c *ui.Context, open bool, size float32) {
+func folderGlyph(open bool, size float32) {
 	icon := fileIconTheme.folder
 	if open {
 		icon = fileIconTheme.folderOpen
 	}
-	fileGlyph(c, icon, size, colors(c).Folder, xcodeFileIcons)
+	fileGlyph(icon, size, colors().Folder, xcodeFileIcons)
 }
 
-func fileGlyph(c *ui.Context, icon string, size float32, tint ui.Color, native bool) {
+func fileGlyph(icon string, size float32, tint s.Color, native bool) {
+	c := ui.Current()
 	if native {
 		if img := systemSymbol(fileSymbolName(icon)); img != nil {
-			symbolImageIcon(c, img, size, tint)
+			symbolImageIcon(img, size, tint)
 			return
 		}
 	}
-	ui.Image(c, fileIconSVG(icon, c.Theme().Dark)).Size(size, size).Shrink(0)
+	ui.Image(fileIconSVG(icon, c.Theme().Dark)).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 }
 
 func fileSymbolName(icon string) string {

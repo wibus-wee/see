@@ -105,12 +105,14 @@ func (w *windows) reopen() {
 }
 
 // welcomeView is the welcome window's content.
-func (a *App) welcomeView(c *ui.Context) {
-	a.applyAppearance(c)
+func (a *App) welcomeView() {
+	c := ui.Current()
+	a.applyAppearance()
 	c.SetTheme(a.theme)
 	// The welcome window drains events too: what flashes while it is the
 	// window up front must not wait for the main one to build.
-	a.feedbackView(c)
+	a.feedbackView()
+	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 	switch {
 	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN):
 		a.host.OpenProjectWindow("")
@@ -123,5 +125,5 @@ func (a *App) welcomeView(c *ui.Context) {
 	case a.root != "" && c.Shortcut(0, ui.KeyEscape):
 		a.showWelcome = false
 	}
-	a.welcomeWindow(c)
+	a.welcomeWindow()
 }

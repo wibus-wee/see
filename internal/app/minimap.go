@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -62,7 +63,7 @@ type minimap struct {
 
 type minimapMark struct {
 	line int
-	c    ui.Color
+	c    s.Color
 }
 
 // minimapLayout places the file in a minimap h DIPs high: the minimap
@@ -122,11 +123,11 @@ func (g *group) minimapOf(path string) *minimap {
 // minimap builds the minimap beside an editor: what it shows comes from
 // the bitmap and marks the last frames made ready, and a goroutine renders
 // the lines the view moves to.
-func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
+func (a *App) minimap(g *group, d *doc, st *editor.State) {
 	m := g.minimapOf(d.path)
-	st.RenderFindBar = func(c *ui.Context, bar ui.Element, f *editor.FindBar) {
+	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
 		m.find = minimapFind{*f.Query(), *f.CaseSensitive(), *f.WholeWord(), *f.Regexp()}
-		editor.DefaultFindBar(c, bar, f)
+		editor.DefaultFindBar(bar, f)
 	}
 	lines := d.buf.LineCount()
 	version := d.buf.Version()
@@ -150,11 +151,14 @@ func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
 	a.minimapDiagnostics(m, d)
 
 	t := a.edTheme
-	box := ui.Box(c.Key(struct {
+	// TODO(mygo 1.0): .Background(t.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Box().Key(struct {
 		minimap string
-	}{d.path})).Width(minimapWidth).Shrink(0).FillHeight().Background(t.Background).
+	}{d.path}).Style(s.Width(minimapWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(t.Background)).
 		Label(locales.MinimapLabel()).Role(ui.RoleSlider)
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	_, _, m.hover = box.PointerPosition()
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	box.HandleInput(func(ev ui.InputEvent) bool {
 		scrollTo := func(y float64) {
 			before := st.ScrollY()
@@ -164,6 +168,7 @@ func (a *App) minimap(c *ui.Context, g *group, d *doc, st *editor.State) {
 			}
 		}
 		l := m.lastLayout
+		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		switch ev.Kind {
 		case ui.InputPointerDown:
 			if ev.Button != 0 {
@@ -359,7 +364,7 @@ func drawMinimap(text editor.Snapshot, lang *editor.Language, t *editor.Theme, f
 	return img
 }
 
-func fillMinimap(img *image.RGBA, x, y int, c ui.Color) {
+func fillMinimap(img *image.RGBA, x, y int, c s.Color) {
 	const a = 0.6
 	px := color.RGBA{uint8(float32(c.R) * a), uint8(float32(c.G) * a), uint8(float32(c.B) * a), uint8(255 * a)}
 	for dy := range minimapInk * minimapDensity {

@@ -9,6 +9,7 @@ import (
 	"see/internal/workspace"
 
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,6 +18,7 @@ import (
 // the Quick Help of the caret's symbol — and the divider and its width
 // are shared by all of them.
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // inspectorFileHistory is the History page's commits of the file the
 // focused editor shows, read once per path.
 type inspectorFileHistory struct {
@@ -94,20 +96,28 @@ type inspectorSegment struct {
 
 // inspectorTabs switches the pane's pages with the same icon-only glass
 // segmented track the primary navigator bar uses.
-func (a *App) inspectorTabs(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(8, 10, 10, 10).Children(func() {
+func (a *App) inspectorTabs() {
+	c := ui.Current()
+	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
 		const segGap = 2
 		ids := a.inspectorTabIDs()
 		count := len(ids)
 		segW := (a.inspectorW() - 26 - float32((count-1)*segGap)) / float32(count)
 		in := &a.inspector
 		in.tab = a.inspectorTabIdx()
-		parts := ui.SegmentedBase(c, &in.tab, count)
-		parts.Track.FillWidth().Height(30).Padding(3).Gap(segGap).Radius(15).
-			Background(t.Text.Alpha(0.06)).Label(inspectorText("inspectorTabs"))
+		// TODO(mygo 1.0): ui.SegmentedBase takes a signal in 1.0, not a pointer: keep in.tab in a *ui.Signal and pass it
+		parts := ui.SegmentedBase(&in.tab)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+		parts.Group.FillWidth().Height(30).Padding(3).Gap(segGap).Radius(15).
+			Background(style.Palette.Text.Alpha(0.06)).Label(inspectorText("inspectorTabs"))
 		if c.Preferences().HighContrast {
-			parts.Track.Border(1, t.Border)
+			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+			parts.Group.Border(1, style.Palette.Border)
 		}
 		segments := []inspectorSegment{
 			{icons.Page, inspectorText("inspectorFileTip")},
@@ -118,23 +128,33 @@ func (a *App) inspectorTabs(c *ui.Context) {
 			icon, label := navigatorViewSpec(a.rightNavigator)
 			segments = append(segments, inspectorSegment{icon: icon, label: label})
 		}
-		at := parts.Track.AnimateTo("thumb", float32(in.tab), thumbSpring)
-		parts.Track.Children(func() {
-			ui.Box(c).Width(segW).Height(24).Radius(12).Shrink(0).MarginEnd(-(segW + segGap)).Start(at * (segW + segGap)).
-				Material(glass.Glass{Interactive: true}).PassThrough()
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
+		at := parts.Group.AnimateTo("thumb", float32(in.tab), thumbSpring)
+		parts.Group.Children(func() {
+			// TODO(mygo 1.0): .Width(segW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .MarginEnd(-(segW + segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MarginEnd(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Start(at * (segW + segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.InsetStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(segW), style.Height(24), style.Radius(12), style.NoShrink(true), style.MarginEnd(-(segW + segGap)), style.InsetStart(at*(segW+segGap))).
+				Material(glass.Glass{Interactive: true}).PassThrough(true)
 			for i, s := range segments {
 				i, s := i, s
-				seg := parts.Segment(i).Grow(1).Height(24).Radius(12).Center().Label(s.label).Tooltip(s.label)
+				// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was i)
+				// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
+				seg := parts.Segment().Grow(1).Height(24).Radius(12).Center().Label(s.label).Tooltip(s.label)
 				seg.Children(func() {
-					color := colors(c).Muted
+					color := colors().Muted
 					if i == in.tab {
-						color = colors(c).Text
+						color = colors().Text
 					}
-					symbolIcon(c, s.icon, 14, color)
+					symbolIcon(s.icon, 14, color)
 				})
 			}
 		})
-		if parts.Track.Changed() {
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		if parts.Group.Changed() {
 			a.setInspectorTabIdx(in.tab)
 		}
 	})
@@ -142,10 +162,11 @@ func (a *App) inspectorTabs(c *ui.Context) {
 
 // inspectorPlaceholder is a page's empty state, as inspectorEmpty is for
 // the Quick Help page but with the icon of the page's own.
-func (a *App) inspectorPlaceholder(c *ui.Context, icon *ui.SVG, text string) {
-	ui.Column(c).FillWidth().Grow(1).Center().Padding(0, 20).Gap(8).Children(func() {
-		symbolIcon(c, icon, 32, colors(c).Dim)
-		ui.Text(c, text).FontSize(12).TextColor(colors(c).Muted).TextAlign(ui.Center).FillWidth()
+func (a *App) inspectorPlaceholder(icon *ui.SVG, text string) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 20), style.Gap(8)).Children(func() {
+		symbolIcon(icon, 32, colors().Dim)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(colors().Muted), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
 
@@ -171,33 +192,34 @@ func (a *App) inspectorFileDoc() *doc {
 // it is, and how it is read — name, type, size and modified, the path
 // that opens the file manager, encoding and line endings, and the file's
 // source control status.
-func (a *App) inspectorFilePage(c *ui.Context) {
+func (a *App) inspectorFilePage() {
 	d := a.inspectorFileDoc()
 	if d == nil || d.untitled || strings.HasPrefix(d.path, diffTabPrefix) {
-		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, inspectorText("inspectorNoFile"))
 		return
 	}
-	ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&a.inspector.fileScroll).
+	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&a.inspector.fileScroll).
 		Label(inspectorText("inspectorFilePane")).Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 6, 14, 6).Gap(20).Children(func() {
-			inspectorSection(c, inspectorText("inspectorIdentity"), func() {
-				row := ui.Row(c).FillWidth().Padding(10).Gap(10).AlignItems(ui.Center)
+		ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
+			inspectorSection(inspectorText("inspectorIdentity"), func() {
+				row := ui.Row().Style(style.Width(style.Fill), style.Padding(10), style.Gap(10), style.Align(style.Center))
 				row.Children(func() {
-					fileIcon(c, d.name, 30)
-					ui.Column(c).Shrink(1).Gap(1).Children(func() {
-						ui.Text(c, d.name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
-						ui.Text(c, inspectorFileType(d)).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+					fileIcon(d.name, 30)
+					ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
+						ui.Text(d.name).Style(style.FontSize(13), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(inspectorFileType(d)).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 					})
 				})
 			})
-			inspectorSection(c, inspectorText("inspectorInfo"), func() {
-				inspectorField(c, inspectorText("inspectorSize"), size(d.size))
+			inspectorSection(inspectorText("inspectorInfo"), func() {
+				inspectorField(inspectorText("inspectorSize"), size(d.size))
 				if !d.stamp.modTime.IsZero() {
-					inspectorHairline(c)
-					inspectorField(c, inspectorText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
+					inspectorHairline()
+					inspectorField(inspectorText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
 				}
 			})
-			inspectorSection(c, inspectorText("inspectorLocation"), func() {
+			inspectorSection(inspectorText("inspectorLocation"), func() {
 				loc := filepath.ToSlash(filepath.Dir(d.path))
 				if rel, err := filepath.Rel(a.realRoot, filepath.Dir(d.path)); err == nil && a.realRoot != "" && !strings.HasPrefix(rel, "..") {
 					loc = filepath.ToSlash(rel)
@@ -205,16 +227,18 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 						loc = filepath.Base(a.realRoot)
 					}
 				}
-				row := ui.ButtonBase(c).Label(loc).Tooltip(d.path).FillWidth().Padding(7, 10)
+				row := ui.ButtonBase().Label(loc).Tooltip(d.path).Style(style.Width(style.Fill), style.Padding(7, 10))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if row.Hovered() {
-					row.Background(colors(c).Pill)
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					row.Background(colors().Pill)
 				}
 				row.Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						symbolIcon(c, icons.Folder, 13, colors(c).Muted)
-						ui.Text(c, loc).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-						ui.Box(c).Grow(1)
-						symbolIcon(c, icons.External, 9, colors(c).Dim)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						symbolIcon(icons.Folder, 13, colors().Muted)
+						ui.Text(loc).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+						ui.Box().Style(style.Grow(1))
+						symbolIcon(icons.External, 9, colors().Dim)
 					})
 				})
 				row.OnClick(func() {
@@ -222,7 +246,7 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 				})
 			})
 			if d.kind == workspace.Text || d.plain {
-				inspectorSection(c, inspectorText("inspectorTextSettings"), func() {
+				inspectorSection(inspectorText("inspectorTextSettings"), func() {
 					enc := "UTF-8"
 					if d.bom {
 						enc = inspectorText("inspectorEncodingBOM")
@@ -230,15 +254,15 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 					if d.lossy {
 						enc += inspectorText("inspectorEncodingLossy")
 					}
-					inspectorField(c, inspectorText("inspectorEncoding"), enc)
-					inspectorHairline(c)
-					inspectorField(c, inspectorText("inspectorLineEndings"), inspectorLineEndings(d))
+					inspectorField(inspectorText("inspectorEncoding"), enc)
+					inspectorHairline()
+					inspectorField(inspectorText("inspectorLineEndings"), inspectorLineEndings(d))
 				})
 			}
 			if a.git.root != "" {
 				if status, key := inspectorGitStatus(a, d); status != "" {
-					inspectorSection(c, inspectorText("inspectorSourceControl"), func() {
-						inspectorField(c, inspectorText("inspectorStatus"), inspectorText(key))
+					inspectorSection(inspectorText("inspectorSourceControl"), func() {
+						inspectorField(inspectorText("inspectorStatus"), inspectorText(key))
 					})
 				}
 			}
@@ -248,19 +272,21 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 
 // inspectorField is one label–value row of a section, as Xcode's
 // property rows: the name muted, its value at the end.
-func inspectorField(c *ui.Context, label, value string) {
-	ui.Row(c).FillWidth().Padding(4, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(colors(c).Muted).SingleLine().Shrink(0)
-		ui.Box(c).Grow(1)
-		ui.Text(c, value).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+func inspectorField(label, value string) {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.NoShrink(true))
+		ui.Box().Style(style.Grow(1))
+		ui.Text(value).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 	})
 }
 
 // inspectorHairline is the separator between a section's rows, fainter
 // than the pane's dividers.
-func inspectorHairline(c *ui.Context) {
-	ui.Row(c).FillWidth().Padding(0, 0, 0, 10).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline.Alpha(0.6))
+func inspectorHairline() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 10)).Children(func() {
+		// TODO(mygo 1.0): .Background(colors().Hairline.Alpha(0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline.Alpha(0.6)))
 	})
 }
 
@@ -349,52 +375,57 @@ func inspectorGitStatus(a *App, d *doc) (string, string) {
 // inspectorHistoryPage is Xcode's History inspector: the commits that
 // touched the file the focused editor shows, newest first, each opening
 // its commit view.
-func (a *App) inspectorHistoryPage(c *ui.Context) {
+func (a *App) inspectorHistoryPage() {
 	h := &a.inspector.history
 	a.syncInspectorHistory()
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case a.git.root == "":
-		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNotRepo"))
+		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNotRepo"))
 	case a.inspectorFileDoc() == nil:
-		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, inspectorText("inspectorNoFile"))
 	case h.loading && len(h.commits) == 0:
-		ui.Column(c).Grow(1).FillWidth().Center().Children(func() { ui.Spinner(c) })
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 	case h.err != "":
-		a.inspectorPlaceholder(c, icons.Clock, h.err)
+		a.inspectorPlaceholder(icons.Clock, h.err)
 	case len(h.commits) == 0:
-		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNoHistory"))
+		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNoHistory"))
 	default:
-		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&h.scroll).
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&h.scroll).
 			Label(inspectorText("inspectorHistoryPane")).Children(func() {
-			ui.Column(c).FillWidth().Padding(6, 6, 14, 6).Gap(20).Children(func() {
-				inspectorSection(c, inspectorText("inspectorRecent"), func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
+				inspectorSection(inspectorText("inspectorRecent"), func() {
 					for i, cm := range h.commits {
 						cm := cm
 						if i > 0 {
-							inspectorHairline(c)
+							inspectorHairline()
 						}
-						row := ui.ButtonBase(c).Label(cm.Subject).
-							FillWidth().Padding(7, 10)
+						row := ui.ButtonBase().Label(cm.Subject).
+							Style(style.Width(style.Fill), style.Padding(7, 10))
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if row.Hovered() {
-							row.Background(colors(c).Pill)
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+							row.Background(colors().Pill)
 						}
 						row.Children(func() {
-							ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-								a.commitAvatars(c, cm, avatarSize)
-								ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-									commitSubject(c, cm.Subject, commitSubjectRow)
-									ui.Text(c, a.commitByline(cm)+" · "+cm.Short).FontSize(11).
-										TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+							ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+								a.commitAvatars(cm, avatarSize)
+								ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
+									commitSubject(cm.Subject, commitSubjectRow)
+									// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Text(a.commitByline(cm)+" · "+cm.Short).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 								})
-								compare := ui.ButtonBase(c).Size(22, 22).Padding(0).Radius(4).Center().KeepFocus().
+								compare := ui.ButtonBase().Style(style.Width(22), style.Height(22), style.Padding(0), style.Radius(4), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
 									Label(commandLabel("history.compare")).Tooltip(commandLabel("history.compare"))
+								// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 								if compare.Hovered() {
-									compare.Background(colors(c).Pill)
+									// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+									compare.Background(colors().Pill)
 								}
-								compare.Children(func() { symbolIcon(c, icons.ReplaceMatch, 12, colors(c).Muted) })
-								if compare.Clicked() {
+								compare.Children(func() { symbolIcon(icons.ReplaceMatch, 12, colors().Muted) })
+								compare.OnClick(func() {
 									a.compareInspectorRevision(cm.Hash)
-								}
+								})
 							})
 						})
 						row.OnClick(func() { a.openCommit(cm) })

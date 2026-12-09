@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -82,38 +83,44 @@ func (a *App) syncGitWorktrees() {
 
 // gitWorktreesNavigator is the Worktrees section of the Repositories
 // page: the repository's own checkout and the ones git worktree add made.
-func (a *App) gitWorktreesNavigator(c *ui.Context) {
+func (a *App) gitWorktreesNavigator() {
 	v := &a.git.repositoryView
-	a.repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
+	// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+	a.repoDisclosure(1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
 		func() { v.worktreesClosed = !v.worktreesClosed }, func() {
-			if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).Clicked() {
+			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).OnClick(func() {
 				a.markGitWorktreesStale()
 				a.syncGitWorktrees()
-			}
+			})
 		})
 	if v.worktreesClosed {
 		return
 	}
 	a.syncGitWorktrees()
 	w := &a.git.worktrees
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case w.err != "":
-		ui.Text(c, w.err).FontSize(11).TextColor(colors(c).Err).Padding(2, gitLeafInset(1)).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(w.err).Style(s.FontSize(11), s.TextColor(colors().Err), s.Padding(2, gitLeafInset(1)), s.SingleLine(true), s.Ellipsis("…"))
 	case w.loading && len(w.list) == 0:
-		ui.Row(c).Height(gitSidebarRowHeight).Padding(2, gitLeafInset(1)).Gap(5).Children(func() {
-			ui.Spinner(c).FontSize(10)
-			ui.Text(c, locales.GitScanningWorktrees()).FontSize(11).TextColor(colors(c).Muted)
+		ui.Row().Style(s.Height(gitSidebarRowHeight), s.Padding(2, gitLeafInset(1)), s.Gap(5)).Children(func() {
+			ui.Spinner().Style(s.FontSize(10))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(locales.GitScanningWorktrees()).Style(s.FontSize(11), s.TextColor(colors().Muted))
 		})
 	case len(w.list) == 0:
-		repoEmpty(c.Key("no-worktrees"), 1, locales.GitNoWorktrees())
+		// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+		repoEmpty(1, locales.GitNoWorktrees())
 	default:
 		for _, worktree := range w.list {
-			a.gitWorktreeRow(c, worktree)
+			a.gitWorktreeRow(worktree)
 		}
 	}
 }
 
-func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
+func (a *App) gitWorktreeRow(worktree git.Worktree) {
+	c := ui.Current()
 	current := sameDirectory(worktree.Path, a.git.root)
 	name := filepath.Base(worktree.Path)
 	if worktree.Main {
@@ -127,10 +134,9 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 	if branch != "" {
 		label += " " + branch
 	}
-	gitInsetRow(c, gitFoldRowInset(1), func() {
-		row := ui.ButtonBase(c.Key("worktree:"+worktree.Path)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).
-			AlignItems(ui.Center).Label(label).Tooltip(worktree.Path).Gap(5).Radius(5).
-			Padding(0, 6, 0, 5).KeepFocus()
+	gitInsetRow(gitFoldRowInset(1), func() {
+		row := ui.ButtonBase().Key("worktree:"+worktree.Path).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(worktree.Path).
+			KeepFocus()
 		switch {
 		case current:
 			row.Description(locales.GitCurrentBranch(branch))
@@ -139,8 +145,10 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 		case worktree.Locked:
 			row.Description(locales.GitWorktreeLocked())
 		}
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if current || row.Hovered() {
-			row.Background(c.Theme().Accent.Alpha(0.12))
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			row.Background(s.Palette.Accent.Alpha(0.12))
 		}
 		// Choosing a checkout shows its changes in the Changes section
 		// rather than opening it as another project: the window keeps its
@@ -150,38 +158,41 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 				a.revealGitWorktreeChanges(worktree.Path)
 			}
 		})
+		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		services := c.Services()
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).Chosen() {
+			m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).OnClick(func() {
 				a.openGitWorktree(worktree.Path)
-			}
-			if m.Item(locales.MsgCopyPath()).Chosen() {
+			})
+			m.Item(locales.MsgCopyPath()).OnClick(func() {
 				services.WriteClipboard(worktree.Path)
-			}
+			})
+			// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 			if !worktree.Prunable && m.Item(showInFolderLabel()).Chosen() {
 				mygo.Shell.ShowItemInFolder(worktree.Path)
 			}
 			m.Separator()
-			if m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).Chosen() {
+			m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).OnClick(func() {
 				a.confirmRemoveGitWorktree(worktree)
-			}
+			})
 		})
 		row.Children(func() {
-			symbolIcon(c, icons.Worktree, 13, colors(c).Muted)
-			ui.Text(c, name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Worktree, 13, colors().Muted)
+			ui.Text(name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			if branch != "" {
-				ui.Text(c, branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().
-					Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(branch).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
 			}
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 			switch {
 			case worktree.Prunable:
-				ui.Text(c, locales.GitWorktreePrunable()).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(locales.GitWorktreePrunable()).Style(s.FontSize(10), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
 			case worktree.Locked:
-				symbolIcon(c, icons.Key, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
+				symbolIcon(icons.Key, 12, colors().Muted).Tooltip(locales.GitWorktreeLocked())
 			}
 			if current {
-				symbolIcon(c, icons.GitCurrent, 13, c.Theme().Accent)
+				symbolIcon(icons.GitCurrent, 13, s.Palette.Accent)
 			}
 		})
 	})

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/workspace"
@@ -103,29 +104,34 @@ func (a *App) withEntryPrompt(dir string, entries []string) []string {
 	return entries
 }
 
-func (a *App) entryPanel(c *ui.Context) {
+func (a *App) entryPanel() {
 	q := a.createEntry
 	title := "New File"
 	if q.folder {
 		title = "New Folder"
 	}
-	ui.Column(c).Grow(1).Gap(3).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			if q.folder {
-				folderGlyph(c, false, 16)
+				folderGlyph(false, 16)
 			} else {
-				fileIcon(c, q.name, 16)
+				fileIcon(q.name, 16)
 			}
-			field := ui.TextInput(c, &q.name).Label(title+locales.MsgName()).Placeholder(locales.MsgPath()).Grow(1).Height(20).Padding(0, 4).FontSize(12).TextColor(colors(c).Text).AutoFocus()
-			if field.Submitted() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep q.name in a *ui.Signal and pass it
+			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			field := ui.TextInput(&q.name).Placeholder(locales.MsgPath()).Label(title+locales.MsgName()).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(colors().Text)).AutoFocus()
+			field.OnSubmit(func() {
 				a.submitEntry(q)
-			}
+			})
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			if field.Shortcut(0, ui.KeyEscape) {
 				a.createEntry = nil
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if q.err != "" {
-			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(12).Wrap()
+			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(q.err).Style(s.TextColor(colors().Err), s.FontSize(12))
 		}
 	})
 }

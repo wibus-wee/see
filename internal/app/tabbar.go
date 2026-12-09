@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"see/locales"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -16,33 +16,36 @@ import (
 // tabFileMenu adds to a file tab's context menu the items the
 // navigator's rows offer for a file. Diff, log and other tabs without a
 // file on disk get none of them.
-func (a *App) tabFileMenu(c *ui.Context, m *ui.Menu, tab string, d *doc, diff *gitDiffTab) {
+func (a *App) tabFileMenu(m *ui.Menu, tab string, d *doc, diff *gitDiffTab) {
+	c := ui.Current()
 	if diff != nil || isDiffTab(tab) || d.untitled {
 		return
 	}
 	path := tabPath(tab)
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	if m.Item(commandLabel("navigator.reveal")).Disabled(!a.canRevealInProjectNavigator(path)).Chosen() {
+	m.Item(commandLabel("navigator.reveal")).Disabled(!a.canRevealInProjectNavigator(path)).OnClick(func() {
 		a.revealInProjectNavigator(path)
-	}
-	if m.Item(commandLabel("history.file")).Disabled(a.git.root == "").Chosen() {
+	})
+	m.Item(commandLabel("history.file")).Disabled(a.git.root == "").OnClick(func() {
 		a.showFileHistory(path)
-	}
-	if m.Item(locales.MsgCopyPath()).Chosen() {
+	})
+	m.Item(locales.MsgCopyPath()).OnClick(func() {
 		services.WriteClipboard(path)
-	}
+	})
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if runtime.GOOS == "darwin" && m.Item(locales.QuickLook()).Chosen() {
 		if err := a.host.PreviewItem(path); err != nil {
 			a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
 		}
 	}
-	if m.Item(showInFolderLabel()).Chosen() {
+	m.Item(showInFolderLabel()).OnClick(func() {
 		mygo.Shell.ShowItemInFolder(path)
-	}
+	})
 	m.Separator()
 }
 
-func (a *App) tabBar(c *ui.Context, g *group) {
+func (a *App) tabBar(g *group) {
 	// Names shown by more than one tab get their folder too.
 	type tabNameParent struct {
 		name   string
@@ -65,12 +68,22 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 		}
 	}
 	g.tabSel = slices.Index(g.order, g.active)
-	tabs := ui.TabsBase(c, &g.tabSel, len(g.order))
-	tabs.List.Background(colors(c).TabBar).FillWidth().Height(30).AlignItems(ui.Stretch).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline).Label(locales.MsgOpenFiles())
+	// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep g.tabSel in a *ui.Signal and pass it
+	tabs := ui.TabsBase(&g.tabSel)
+	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	tabs.List.Background(colors().TabBar).FillWidth().Height(30).AlignItems(s.Stretch).BorderWidth(0, 0, 1, 0).BorderColor(colors().Hairline).Label(locales.MsgOpenFiles())
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v, ok := ui.Drop[*tabDrag](tabs.List); ok {
 		a.queueTabDrop(v, g, sideNone, len(g.order))
 	}
 	tabs.List.Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, p := range g.order {
 			path := tabPath(p)
 			d := a.docs[path]
@@ -96,8 +109,19 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				continue
 			}
 			active := p == g.active
-			tab := tabs.Tab(i).Grow(1).Basis(0).MaxWidth(260).MinWidth(90).Padding(0, 8).Gap(6).
-				AlignItems(ui.Center).Justify(ui.Center).BorderWidth(0, 1, 0, 0).BorderColor(colors(c).Hairline)
+			// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
+			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Basis is an attribute now: put s.Basis(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
+			tab := tabs.Tab().Grow(1).Basis(0).MaxWidth(260).MinWidth(90).Padding(0, 8).Gap(6).
+				AlignItems(s.Center).Justify(s.Center).BorderWidth(0, 1, 0, 0).BorderColor(colors().Hairline)
 			if tab.Clicked() && p == g.active {
 				a.userActivateIn(g, p)
 			}
@@ -105,27 +129,29 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				a.pinPreview(g, p)
 			}
 			tab.ContextMenu(func(m *ui.Menu) {
-				a.tabFileMenu(c, m, p, d, diff)
-				if m.Item(commandLabel("tab.close")).Chosen() {
+				a.tabFileMenu(m, p, d, diff)
+				m.Item(commandLabel("tab.close")).OnClick(func() {
 					a.closeTab(g, p)
-				}
+				})
+				// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 				if g.preview == p && m.Item(commandLabel("tab.keepPreview")).Chosen() {
 					a.pinPreview(g, p)
 				}
-				if m.Item(commandLabel("tab.closeOthers")).Chosen() {
+				m.Item(commandLabel("tab.closeOthers")).OnClick(func() {
 					a.closeTabs(g, p, closeOtherTabs)
-				}
-				if m.Item(commandLabel("tab.closeRight")).Chosen() {
+				})
+				m.Item(commandLabel("tab.closeRight")).OnClick(func() {
 					a.closeTabs(g, p, closeRightTabs)
-				}
-				if m.Item(commandLabel("tab.closeSaved")).Chosen() {
+				})
+				m.Item(commandLabel("tab.closeSaved")).OnClick(func() {
 					a.closeTabs(g, p, closeSavedTabs)
-				}
+				})
 			})
 			tab.Drag(&tabDrag{from: g, path: p})
+			// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
 			if v, over := ui.DragOver[*tabDrag](tab); over && v.path != p {
 				tab.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, c.Theme().Accent, 0)
+					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, s.Palette.Accent, 0)
 				})
 			}
 			if v, ok := ui.Drop[*tabDrag](tab); ok {
@@ -134,9 +160,9 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 			hovered := tab.Hovered()
 			switch {
 			case active:
-				tab.Background(colors(c).TabActive)
+				tab.Background(colors().TabActive)
 			case hovered:
-				tab.Background(colors(c).TabHover)
+				tab.Background(colors().TabHover)
 			}
 			if diff != nil && (diff.branch != nil || diff.search != nil) {
 				tab.Tooltip(diff.name)
@@ -156,158 +182,181 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 					nameLabel += " (" + diff.label() + ")"
 				}
 				isModified := d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty()
-				cl := ui.ButtonBase(c).Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Size(16, 16).Radius(4).Center().KeepFocus()
+				cl := ui.ButtonBase().Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
 				if hovered {
-					cl.Children(func() { symbolIcon(c, icons.Close, 10, colors(c).Muted) })
+					cl.Children(func() { symbolIcon(icons.Close, 10, colors().Muted) })
+					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if cl.Hovered() {
-						cl.Background(colors(c).Pill)
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+						cl.Background(colors().Pill)
 					}
 				} else if isModified {
-					cl.Children(func() { ui.Text(c, "●").FontSize(9).TextColor(c.Theme().Accent) })
+					cl.Children(func() { ui.Text("●").Style(s.FontSize(9), s.TextColor(s.Palette.Accent)) })
 				}
 				cl.OnClick(func() { a.closeTab(g, p) })
 				if diff != nil && diff.search != nil {
-					symbolIcon(c, icons.Search, 13, colors(c).Muted)
+					symbolIcon(icons.Search, 13, colors().Muted)
 				} else if diff != nil && diff.page() {
-					symbolIcon(c, icons.Git, 13, colors(c).Muted)
+					symbolIcon(icons.Git, 13, colors().Muted)
 				} else {
-					fileIcon(c, d.name, 13)
+					fileIcon(d.name, 13)
 				}
-				name := ui.Text(c, nameLabel).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+				name := ui.Text(nameLabel).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 				if g.preview == p {
+					// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
 					name.Italic()
 				}
 				switch {
 				case d.gone:
-					name.Strikethrough().TextColor(colors(c).Muted)
+					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Strikethrough is an attribute now: put s.Strikethrough(true) in the element's Style, given a signal or a function of the state
+					name.Strikethrough().TextColor(colors().Muted)
 				case !active:
-					name.TextColor(colors(c).Muted)
+					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+					name.TextColor(colors().Muted)
 				}
 				if count[d.name] > 1 {
 					parent := filepath.Base(filepath.Dir(path))
 					if parentCount[tabNameParent{name: filepath.Base(path), parent: parent}] > 1 {
 						parent = a.workspacePath(filepath.Dir(path))
 					}
-					ui.Text(c, parent).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
+					// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(parent).Style(s.FontSize(11), s.TextColor(colors().Dim), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
 				}
 				if d.loadingVisible {
-					ui.Spinner(c).FontSize(10)
+					ui.Spinner().Style(s.FontSize(10))
 				}
-				ui.Box(c).Size(16, 16).Shrink(0) // balances the close button
+				ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true)) // balances the close button
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.maximized == g {
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 			label := locales.Catalog.Format(i18n.Locale(), "restoreEditorLayout", nil)
-			button := ui.ButtonBase(c).Size(28, 28).Shrink(0).Radius(4).Center().KeepFocus().Label(label).Tooltip(label)
+			button := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Label(label).Tooltip(label)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if button.Hovered() {
-				button.Background(colors(c).Pill)
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				button.Background(colors().Pill)
 			}
-			button.Children(func() { symbolIcon(c, icons.SplitH, 14, colors(c).Muted) })
+			button.Children(func() { symbolIcon(icons.SplitH, 14, colors().Muted) })
 			button.OnClick(func() { a.maximized = nil })
 		}
 	})
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	if tabs.List.Changed() && g.tabSel >= 0 && g.tabSel < len(g.order) {
 		a.userActivateIn(g, g.order[g.tabSel])
 	}
 }
 
-func (a *App) diffJumpBar(c *ui.Context, g *group) {
+func (a *App) diffJumpBar(g *group) {
 	v := g.diffs[g.active]
 	if v == nil || v.review != nil {
 		return
 	}
-	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(5).AlignItems(ui.Center).Background(colors(c).Editor).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.workspaceFolders) > 1 || len(a.git.repositories) > 1 {
 			repositoryLabel := a.workspaceTitle()
 			if a.git.root != "" {
 				repositoryLabel = a.gitRepositoryLabel(a.git.root)
 			}
-			ui.Text(c, repositoryLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine()
-			symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(repositoryLabel).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+			symbolIcon(icons.Chevron, 9, colors().Dim)
 		}
 		label := v.label()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.search != nil {
-			symbolIcon(c, icons.Search, 12, colors(c).Muted)
-			ui.Text(c, "“"+v.search.opts.Query+"”").FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			ui.Text(c, v.search.summary()).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+			symbolIcon(icons.Search, 12, colors().Muted)
+			ui.Text("“"+v.search.opts.Query+"”").Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(v.search.summary()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
 			label = ""
 		} else if v.branch != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, branchDiffText("gitSince")+" "+v.branch.baseName).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(branchDiffText("gitSince")+" "+v.branch.baseName).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			label = ""
 		} else if v.log != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			label = ""
 		} else if v.commit != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, v.rev).FontSize(12).SingleLine()
-			ui.Text(c, v.name).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(v.rev).Style(s.FontSize(12), s.SingleLine(true))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(v.name).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			label = ""
 		} else {
-			fileIcon(c, filepath.Base(v.name), 12)
-			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			fileIcon(filepath.Base(v.name), 12)
+			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if label != "" {
-			ui.Text(c, label).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if v.commit == nil || len(v.commit.files) > 0 {
 			label, tip := diffWhitespaceText("msgWhitespaceChanges"), diffWhitespaceText("msgHideWhitespaceChanges")
 			if a.cfg.HideWhitespaceChanges {
 				tip = diffWhitespaceText("msgShowWhitespaceChanges")
 			}
-			if glyphToggle(c.Key("diff-whitespace"), icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).Clicked() {
+			// TODO(mygo 1.0): glyphToggle no longer takes a context: give the key to the element it makes with .Key
+			glyphToggle(icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).OnClick(func() {
 				a.toggleDiffWhitespace()
-			}
+			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.state != nil {
 			unchangedTip := locales.MsgShowUnchangedDiffLines()
 			if a.cfg.DiffShowUnchanged {
 				unchangedTip = locales.MsgCollapseUnchangedDiffLines()
 			}
-			if glyphToggle(c.Key("diff-unchanged"), icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).Clicked() {
+			// TODO(mygo 1.0): glyphToggle no longer takes a context: give the key to the element it makes with .Key
+			glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
 				a.toggleDiffUnchanged()
-			}
+			})
 			hunks := v.state.Hunks()
 			if v.partial != nil && len(hunks) > 0 {
 				i, _ := v.state.CurrentHunk()
-				ui.Text(c, fmt.Sprintf("%d / %d", max(0, i)+1, len(hunks))).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("%d / %d", max(0, i)+1, len(hunks)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
 			}
-			if glyphButton(c, icons.ChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).Clicked() {
+			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(-1)
-			}
-			if glyphButton(c, icons.ChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).Clicked() {
+			})
+			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(1)
-			}
+			})
 			if v.partial != nil && len(hunks) > 0 {
-				a.gitDiffPartButton(c, v, hunks)
+				a.gitDiffPartButton(v, hunks)
 			}
 			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
 			if a.cfg.DiffUnified {
 				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
 			}
-			if glyphButton(c, icon, label, tip, false, false).Clicked() {
+			glyphButton(icon, label, tip, false, false).OnClick(func() {
 				a.toggleDiffLayout()
-			}
+			})
 		}
 		if !a.showsTabBar(g) {
 			label := locales.MsgClose() + filepath.Base(v.name) + " (" + v.label() + ")"
 			if v.branch != nil {
 				label = locales.MsgClose() + v.name
 			}
-			if glyphButton(c, icons.Close, label, locales.MsgCloseDiff(), false, false).Clicked() {
+			glyphButton(icons.Close, label, locales.MsgCloseDiff(), false, false).OnClick(func() {
 				a.closeTab(g, g.active)
-			}
+			})
 		}
 	})
 }
 
-func (a *App) gitDiffPartButton(c *ui.Context, v *gitDiffTab, hunks []editor.DiffHunk) {
+func (a *App) gitDiffPartButton(v *gitDiffTab, hunks []editor.DiffHunk) {
 	part, canStageLines := gitSelectedPart(v.state, hunks)
 	_, selected := v.state.SelectedLines()
 	label := gitPartialText("gitStageSelectedLines")
@@ -322,15 +371,17 @@ func (a *App) gitDiffPartButton(c *ui.Context, v *gitDiffTab, hunks []editor.Dif
 			label = gitPartialText("gitUnstageHunk")
 		}
 	}
-	button := ui.Button(c.Key("git-diff-part"), label).FontSize(11).Height(20).Padding(0, 7).Shrink(0).KeepFocus().
+	button := ui.Button(label).Key("git-diff-part").Style(s.FontSize(11), s.Height(20), s.Padding(0, 7), s.NoShrink(true)).KeepFocus().
 		Disabled(a.git.busy || selected && !canStageLines).Tooltip(gitPartialText("gitPartialSelectionHint"))
 	if selected {
-		button.TextColor(c.Theme().Accent)
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		button.TextColor(s.Palette.Accent)
 	}
 	button.OnClick(func() { a.applyGitDiffPart(v, part) })
 }
 
-func (a *App) jumpBar(c *ui.Context, g *group) {
+func (a *App) jumpBar(g *group) {
+	c := ui.Current()
 	tab := g.active
 	p := tabPath(tab)
 	if p == "" {
@@ -343,7 +394,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 	modified := d != nil && d.buf != nil && d.buf.Modified()
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
-	showPreview := a.hasRenderedPreview(p)
+	showPreview := isMarkdown(p)
 	if g.jumpBarTab != tab {
 		if g.jumpBarTab != "" {
 			g.jumpFiles, g.jumpFilesDirect = false, false
@@ -353,7 +404,8 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		g.jumpBarTab = tab
 	}
 	segments := a.jumpBarSegments(g, p)
-	pane := g.focusHandle.Bounds(c)
+	pane := g.focusHandle.Bounds()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, _ := c.Size()
 	paneWidth := min(pane.W, windowWidth-pane.X)
 	if paneWidth <= 0 {
@@ -365,30 +417,36 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 			bodyWidth -= 19 + 2
 		}
 	}
-	layout := jumpBarInlineLayout(c, bodyWidth, segments, modified, g.preview == p)
-	ui.Row(c).FillWidth().MinWidth(0).Height(26).Padding(0, 6).Gap(2).AlignItems(ui.Center).Background(colors(c).Editor).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-		g.relatedBounds = g.relatedHandle.Bounds(c)
-		related := ui.ButtonBase(c.Key("related-items")).Label(locales.MsgRelatedItems()).Tooltip(locales.MsgRelatedItems()).Size(22, 22).Radius(4).Center().Bind(&g.relatedHandle)
+	layout := jumpBarInlineLayout(bodyWidth, segments, modified, g.preview == p)
+	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(26), s.Padding(0, 6), s.Gap(2), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		g.relatedBounds = g.relatedHandle.Bounds()
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		related := ui.ButtonBase().Key("related-items").Label(locales.MsgRelatedItems()).Tooltip(locales.MsgRelatedItems()).Style(s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).Bind(&g.relatedHandle)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 		if related.Hovered() || related.Pressed() || g.relatedOpen {
-			related.Background(colors(c).Pill)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			related.Background(colors().Pill)
 		}
-		related.Children(func() { symbolIcon(c, icons.Related, 14, colors(c).Muted) })
+		related.Children(func() { symbolIcon(icons.Related, 14, colors().Muted) })
 		related.PopoverMenuButton(func(menu *ui.Menu) {
 			a.addCounterpartsMenu(menu, g)
 			menu.Separator()
-			if menu.Item(locales.InspectorCallers()).Chosen() {
+			menu.Item(locales.InspectorCallers()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.findUsagesAt(true, ui.Point{X: g.relatedBounds.X, Y: g.relatedBounds.Y + g.relatedBounds.H}, true)
-			}
-			if menu.Item(locales.MsgReferences()).Chosen() {
+			})
+			menu.Item(locales.MsgReferences()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.findUsagesAt(false, ui.Point{X: g.relatedBounds.X, Y: g.relatedBounds.Y + g.relatedBounds.H}, true)
-			}
-			if menu.Item(locales.CallHierarchy()).Chosen() {
+			})
+			menu.Item(locales.CallHierarchy()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.showCallHierarchyAt(g)
-			}
+			})
+			// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 			if a.navigationEnabled(g.active, "typeHierarchy") && menu.Item(navigationText("typeHierarchy", "")).Chosen() {
 				a.setFocusedGroup(g)
 				a.showTypeHierarchyAt(g)
@@ -397,8 +455,8 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 		if !g.relatedOpen {
 			g.counterpartMenu = nil
 		}
-		a.jumpBarPath(c, g, segments, layout, tab, modified)
-		ui.Box(c.Key("jumpbar-spacer")).Grow(1).MinWidth(0)
+		a.jumpBarPath(g, segments, layout, tab, modified)
+		ui.Box().Key("jumpbar-spacer").Style(s.Grow(1), s.MinWidth(0))
 		if showClose {
 			name := filepath.Base(p)
 			if d := a.docs[p]; d != nil {
@@ -407,34 +465,29 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 			if isMarkdownTab(tab) {
 				name += " " + locales.MsgPreview()
 			}
-			if glyphButton(c, icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
+			glyphButton(icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).OnClick(func() {
 				a.closeTab(g, tab)
-			}
+			})
 		}
 		if showBytes {
 			label, tip := locales.MsgFileBytes(), locales.MsgShowFileBytes()
 			if g.hexPreview[p] {
 				label, tip = locales.MsgFileText(), locales.MsgShowFile()
 			}
-			if glyphToggle(c, icons.Hex, label, tip, g.hexPreview[p], false).Clicked() {
+			// TODO(mygo 1.0): this handler changes g.hexPreview, g.hexPreview[p], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			glyphToggle(icons.Hex, label, tip, g.hexPreview[p], false).OnClick(func() {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
 				g.hexPreview[p] = !g.hexPreview[p]
-			}
+			})
 		}
 		if showPreview {
 			label, tip := locales.MsgMarkdownPreview(), commandLabel("markdown.preview")
-			if isMermaid(p) {
-				label = locales.MsgMermaidPreview()
-			}
 			if g.markdownPreview[p] || isMarkdownTab(tab) {
 				label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
-				if isMermaid(p) {
-					label, tip = locales.MsgMermaidSource(), locales.MsgShowMermaidSource()
-				}
 			}
-			if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
+			glyphToggle(icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).OnClick(func() {
 				a.setFocusedGroup(g)
 				if isMarkdownTab(tab) || g.markdownPreview[p] {
 					delete(g.markdownPreview, p)
@@ -442,7 +495,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 				} else {
 					a.openMarkdownTab(g)
 				}
-			}
+			})
 		}
 	})
 }

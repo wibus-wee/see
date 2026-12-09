@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/git"
@@ -19,6 +20,7 @@ import (
 	"see/locales"
 )
 
+// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 type problemsState struct {
 	query    string
 	tree     ui.OutlineState[problemKey]
@@ -356,10 +358,10 @@ func (a *App) startProblemServer(path string) {
 // problemSeverityColor is a diagnostic's color: the editor theme's, so the
 // navigator, the underlines and the inline messages tell severities in the
 // same colors.
-func (a *App) problemSeverityColor(severity editor.Severity) ui.Color {
+func (a *App) problemSeverityColor(severity editor.Severity) s.Color {
 	t := a.edTheme
 	if t == nil {
-		return ui.Color{}
+		return s.Color{}
 	}
 	switch severity {
 	case editor.SeverityWarning:
@@ -412,20 +414,24 @@ func (a *App) problemChildren(k problemKey) []problemKey {
 	return out
 }
 
-func (a *App) problemsNavigator(c *ui.Context) {
+func (a *App) problemsNavigator() {
 	if !a.problems.initialized {
 		a.problems.init()
 	}
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.SearchField(c, &a.problems.query).Label(problemText("filterProblems")).Placeholder(problemText("filterProblems")).FillWidth()
-		ui.Text(c, problemText("problemsProject")).FontSize(11).TextColor(colors(c).Muted).FillWidth()
+	ui.Column().Style(s.Width(s.Fill), s.Padding(navigatorContentTop, 10), s.Gap(6)).Children(func() {
+		// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.problems.query in a *ui.Signal and pass it
+		ui.SearchField(&a.problems.query).Placeholder(problemText("filterProblems")).Label(problemText("filterProblems")).Style(s.Width(s.Fill))
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(problemText("problemsProject")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Width(s.Fill))
 	})
 	a.problemGroups = problemGroupsByFile(a.problemLocations())
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(a.problemGroups.files) == 0 {
 		if a.root != "" && !a.workspaceTrusted() {
-			ui.Column(c).Padding(6, 10).Gap(6).Children(func() {
-				ui.Text(c, a.trustProblemDetail()).TextColor(colors(c).Muted).FillWidth()
-				ui.Button(c, a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
+			ui.Column().Style(s.Padding(6, 10), s.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.trustProblemDetail()).Style(s.TextColor(colors().Muted), s.Width(s.Fill))
+				ui.Button(a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
 			})
 			return
 		}
@@ -436,7 +442,8 @@ func (a *App) problemsNavigator(c *ui.Context) {
 		case a.problems.starting > 0:
 			text = "problemsStarting"
 		}
-		ui.Text(c, problemText(text)).TextColor(colors(c).Muted).Padding(6, 10).FillWidth()
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(problemText(text)).Style(s.TextColor(colors().Muted), s.Padding(6, 10), s.Width(s.Fill))
 		return
 	}
 	// Files open as they first report problems; the arrows and clicks fold
@@ -455,10 +462,12 @@ func (a *App) problemsNavigator(c *ui.Context) {
 		roots[i] = problemKey{path: file, item: -1}
 	}
 	a.problems.tree.Indent = treeRowStep
-	a.problems.tree.Prefix = outlinePrefix(c, treeRowStep)
-	tree := ui.Outline(c, &a.problems.tree, roots, a.problemChildren, func(k problemKey) { a.problemRow(c, k) }).
-		Grow(1).FillWidth().Padding(0, sidebarInset).Label(problemText("problemsList"))
+	a.problems.tree.Prefix = outlinePrefix(treeRowStep)
+	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
+	tree := ui.Outline(&a.problems.tree, roots, a.problemChildren, func(k problemKey) { a.problemRow(k) }).
+		Style(s.Grow(1), s.Width(s.Fill), s.Padding(0, sidebarInset)).Label(problemText("problemsList"))
 	a.reconcileProblemSelection()
+	// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 	if tree.Submitted() && a.problems.row >= 0 && a.problems.row < a.problems.tree.Rows() {
 		a.activateProblemRow(a.problems.tree.Item(a.problems.row))
 	}
@@ -531,33 +540,35 @@ func (a *App) activateProblemRow(k problemKey) {
 	a.openProblem(rows[k.item])
 }
 
-func (a *App) problemRow(c *ui.Context, k problemKey) {
+func (a *App) problemRow(k problemKey) {
 	if k.item < 0 {
-		a.problemFileRow(c, k.path)
+		a.problemFileRow(k.path)
 		return
 	}
 	rows := a.problemGroups.items[k.path]
 	if k.item >= len(rows) {
 		return
 	}
-	a.problemDiagnosticRow(c, rows[k.item], k)
+	a.problemDiagnosticRow(rows[k.item], k)
 }
 
 // problemFileRow is a file's row: its icon, name and folder, with the
 // count of its diagnostics at the end, as Xcode's group rows; a click
 // folds it, as a folder's row in the project navigator.
-func (a *App) problemFileRow(c *ui.Context, path string) {
+func (a *App) problemFileRow(path string) {
 	rel := a.workspacePath(path)
 	name := filepath.Base(rel)
 	dir := filepath.Dir(rel)
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
+	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		fileIcon(c, name, 15)
-		ui.Text(c, name).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+		fileIcon(name, 15)
+		ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.NoShrink(true)).TruncateMiddle()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dir != "." {
-			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(11), s.TextColor(colors().Dim), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		// Errors, warnings and lesser diagnostics count apart, each in its
 		// severity's color, as the Problems panel's badges do in VSCode.
 		bySeverity := map[editor.Severity]int{}
@@ -573,11 +584,12 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 		for i, severity := range []editor.Severity{editor.SeverityError, editor.SeverityWarning, editor.SeverityInfo} {
 			if n := bySeverity[severity]; n > 0 {
 				if i > 0 {
-					ui.Box(c).Width(2).Shrink(0)
+					ui.Box().Style(s.Width(2), s.NoShrink(true))
 				}
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-					symbolIcon(c, problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
-					ui.Text(c, fmt.Sprint(n)).FontSize(11).FontFeatures("tnum").TextColor(colors(c).Muted).SingleLine().Shrink(0)
+				ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					symbolIcon(problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(fmt.Sprint(n)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
 				})
 			}
 		}
@@ -587,6 +599,7 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 		label += " — " + filepath.ToSlash(dir)
 	}
 	row.Label(label).Tooltip(rel)
+	// TODO(mygo 1.0): RowClicked() is gone: use the collection's OnActivate or a row's OnClick
 	if row.RowClicked() {
 		a.activateProblemRow(problemKey{path: path, item: -1})
 	}
@@ -595,28 +608,31 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 // problemDiagnosticRow is a diagnostic's row: its severity's glyph and
 // color, the message over the position and source in smaller, quieter
 // text. A click goes to the diagnostic.
-func (a *App) problemDiagnosticRow(c *ui.Context, p problemLocation, key problemKey) {
+func (a *App) problemDiagnosticRow(p problemLocation, key problemKey) {
 	severity := problemSeverityGlyph(p.diagnostic.Severity)
 	color := a.problemSeverityColor(p.diagnostic.Severity)
 	position := fmt.Sprintf("%d:%d", p.pos.Line+1, p.pos.Col+1)
 	location := fmt.Sprintf("%s:%d:%d", a.workspacePath(p.path), p.pos.Line+1, p.pos.Col+1)
 	label := problemSeverityLabel(p.diagnostic.Severity) + ": " + p.diagnostic.Message + " — " + location
-	row := ui.Row(c).Grow(1).AlignItems(ui.Start).Gap(6).Padding(4, 0)
+	row := ui.Row().Style(s.Grow(1), s.Align(s.Start), s.Gap(6), s.Padding(4, 0))
 	row.Children(func() {
-		ui.Row(c).Height(15).AlignItems(ui.Center).Shrink(0).Children(func() {
-			symbolIcon(c, severity, 12, color)
+		ui.Row().Style(s.Height(15), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			symbolIcon(severity, 12, color)
 		})
-		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, p.diagnostic.Message).FontSize(13).FillWidth().Ellipsis("…").MinWidth(0)
-			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, position).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(p.diagnostic.Message).Style(s.FontSize(13), s.Width(s.Fill), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(position).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
 				if p.diagnostic.Source != "" {
-					ui.Text(c, p.diagnostic.Source).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(p.diagnostic.Source).Style(s.FontSize(11), s.TextColor(colors().Dim), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				}
 			})
 		})
 	})
 	row.Label(label).Tooltip(label)
+	// TODO(mygo 1.0): RowClicked() is gone: use the collection's OnActivate or a row's OnClick
 	if row.RowClicked() {
 		rows := a.problemGroups.items[key.path]
 		if key.item < len(rows) {

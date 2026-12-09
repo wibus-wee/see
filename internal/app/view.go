@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -95,7 +96,8 @@ var startTime = time.Now()
 
 var startTrace = os.Getenv("SEE_TRACE_STARTUP") != ""
 
-func (a *App) view(c *ui.Context) {
+func (a *App) view() {
+	c := ui.Current()
 	a.applyDropActions()
 	a.updateDiffWhitespace()
 	a.quickHelpRendered = false
@@ -110,23 +112,28 @@ func (a *App) view(c *ui.Context) {
 		a.logf("startup: first frame built %v after process start", time.Since(startTime).Round(time.Millisecond))
 	}
 	a.pauseHiddenVideos()
-	a.applyAppearance(c)
+	a.applyAppearance()
 	a.modifiers = c.Modifiers()
 	a.navigatorDragging = false
 	a.settleTabCycles()
 	c.SetTheme(a.theme)
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	a.services = c.Services()
-	a.showCounterpartFeedback(c)
-	a.feedbackView(c)
+	a.showCounterpartFeedback()
+	a.feedbackView()
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	vibrant := c.Vibrancy()
 	if vibrant {
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(s.Background(s.Transparent))
 	}
 	// Cmd held makes hovers links to definitions; letting it go ends one.
 	a.hover.cmd = c.Modifiers()&ui.Cmd != 0
 	if a.root == "" && a.hasWelcome && len(a.docs) == 0 && !a.hasTabs() {
 		// The primary main window hides without a folder; its welcome
 		// window and folderless project windows show these actions.
+		// TODO(mygo 1.0):  (left as it is: the if has an init, an else, or leaves the function)
+		// TODO(mygo 1.0): c.Shortcut(mods, key) is gone: use ui.Shortcut(mods, key, func() { … })
+		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
 			a.host.OpenProjectWindow("")
 		} else if c.Shortcut(ui.Cmd, ui.KeyN) {
@@ -136,20 +143,22 @@ func (a *App) view(c *ui.Context) {
 		} else if c.Shortcut(ui.Cmd, ui.KeyW) {
 			a.host.CloseWindow()
 		}
-		a.welcomeWindow(c)
+		a.welcomeWindow()
 		return
 	}
-	a.shortcuts(c)
+	a.shortcuts()
 	a.syncSymbolHighlights()
 	if a.inspectorOpen() {
 		a.followInspector()
 	}
-	root := ui.Column(c).Fill().ObserveInput(a.observeQuickHelp)
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).ObserveInput(a.observeQuickHelp)
 	target := float32(1)
 	if a.sidebarOff || a.root == "" {
 		target = 0
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	progress := min(max(root.AnimateTo("sidebar", target, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}}), 0), 1)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, _ := c.Size()
 	sidebarLimit := max(0, windowWidth-c.TitleBar().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
 	if a.inspectorOpen() {
@@ -157,18 +166,21 @@ func (a *App) view(c *ui.Context) {
 	}
 	shownWidth := min(a.visibleSidebarWidth(), sidebarLimit) * progress
 	root.Children(func() {
-		a.toolbar(c, shownWidth, vibrant)
+		a.toolbar(shownWidth, vibrant)
 		if a.confirm != nil && a.confirm.inWindow {
 			q := a.confirm
-			a.banner(c, colors(c).WarnBg, q.message, q.actions)
+			a.banner(colors().WarnBg, q.message, q.actions)
 		}
-		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			if progress == 0 {
-				a.editorArea(c)
+				a.editorArea()
 				return
 			}
 			resizedWidth := shownWidth
-			if ui.Split(c, &resizedWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).MinWidth(0).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
+			// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep resizedWidth in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Split(&resizedWidth, func() { a.navigatorPane(vibrant) }, func() { a.editorArea() }).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Changed() && !a.sidebarOff && progress == 1 {
 				resizedWidth = min(resizedWidth, sidebarLimit)
 				if a.navigator == navGit {
 					resizedWidth = max(resizedWidth, gitSidebarMinimumWidth)
@@ -181,62 +193,65 @@ func (a *App) view(c *ui.Context) {
 		})
 	})
 	if a.quick.open {
-		a.quickOpenPanel(c)
+		a.quickOpenPanel()
 	}
 	if a.git.picker.open {
-		a.branchPickerPanel(c)
+		a.branchPickerPanel()
 	}
 	if a.jumpDate.open {
-		a.jumpToDatePanel(c)
+		a.jumpToDatePanel()
 	}
-	a.codeActionMenu(c)
+	a.codeActionMenu()
 	if a.git.repositoryView.tag != nil {
-		a.createTagDialog(c)
+		a.createTagDialog()
 	}
 	if a.deleteConfirm != nil {
-		a.deleteConfirmDialog(c)
+		a.deleteConfirmDialog()
 	}
 }
 
 // deleteConfirmDialog asks a destructive question as a modal alert, so
 // Trash, discarding changes, and dropping a stash all ask the same way.
 // Escape and a click outside it cancel, as the last action does.
-func (a *App) deleteConfirmDialog(c *ui.Context) {
+func (a *App) deleteConfirmDialog() {
+	c := ui.Current()
 	q := a.deleteConfirm
 	if q == nil || len(q.actions) == 0 {
 		return
 	}
 	cancel := q.actions[len(q.actions)-1]
-	pal := colors(c)
-	near, far := ui.RGBA(0, 0, 0, 0.10), ui.RGBA(0, 0, 0, 0.24)
+	pal := colors()
+	near, far := s.RGBA(0, 0, 0, 0.10), s.RGBA(0, 0, 0, 0.24)
 	if c.Theme().Dark {
-		near, far = ui.RGBA(0, 0, 0, 0.30), ui.RGBA(0, 0, 0, 0.50)
+		near, far = s.RGBA(0, 0, 0, 0.30), s.RGBA(0, 0, 0, 0.50)
 	}
-	ui.Overlay(c, func() {
-		back := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).
-			Background(ui.RGBA(0, 0, 0, 0.08)).Modal()
+	ui.Overlay(func() {
+		back := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Background(s.RGBA(0, 0, 0, 0.08))).Modal()
+		// TODO(mygo 1.0): OverlayShortcut(mods, key) is gone: use .OverlayShortcut(mods, key, func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 		if back.OverlayShortcut(0, ui.KeyEscape) {
 			cancel.fn()
 			return
 		}
 		back.OnClick(cancel.fn)
 		back.Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(320).Radius(14).Padding(18, 16, 14, 16).Gap(16).
-				Material(popoverGlass()).Border(1, pal.PopoverEdge).
-				Shadow(0, 1, 3, 0, near).Shadow(0, 16, 40, 0, far).OnClick(func() {}).Children(func() {
-				ui.Text(c, q.message).FontSize(13).FontWeight(500).TextAlign(ui.Center).Wrap().FillWidth()
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			// TODO(mygo 1.0): .Border(pal.PopoverEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(320), s.Radius(14), s.Padding(18, 16, 14, 16), s.Gap(16), s.BorderWidth(1), s.BorderColor(pal.PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, s.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: 0, Color: far})).Material(popoverGlass()).
+				OnClick(func() {}).Children(func() {
+				ui.Text(q.message).Style(s.FontSize(13), s.FontWeight(500), s.TextAlign(s.Center), s.Width(s.Fill))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i := len(q.actions) - 1; i >= 0; i-- {
 						action := q.actions[i]
-						b := ui.Button(c, action.label).Grow(1).Height(28).Radius(7)
+						b := ui.Button(action.label).Style(s.Grow(1), s.Height(28), s.Radius(7))
 						if i == len(q.actions)-1 {
 							b.AutoFocus()
 						} else if i == 0 {
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 							b.TextColor(pal.Err)
 						}
-						if b.Clicked() {
+						b.OnClick(func() {
 							action.fn()
-						}
+						})
 					}
 				})
 			})
@@ -245,14 +260,17 @@ func (a *App) deleteConfirmDialog(c *ui.Context) {
 }
 
 // shortcuts handles the app's keys wherever the focus is.
-func (a *App) shortcuts(c *ui.Context) {
+func (a *App) shortcuts() {
 	// While a terminal has the keyboard, the shell gets the keys with
 	// Control and Alt: the app asks for none of them, as asking takes
 	// the key (Alt+Left moves by words there, Control+- undoes). The
 	// panel's focus is read live too: the frame that takes the click
 	// that moves the keyboard into a terminal still saw the editor.
+	c := ui.Current()
+	// TODO(mygo 1.0): c.FocusWithin(h) is gone: el.FocusWithin() in a binding, on the ui.Element itself
 	inTerm := a.term.open && (a.term.focused || c.FocusWithin(a.term.panelOf))
 	if g := a.focus; g != nil && g.jumpSymbols {
+		// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 		switch {
 		case c.Shortcut(0, ui.KeyEscape):
 			a.closeJumpSymbolPicker(g, true)
@@ -289,20 +307,21 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.splitActive(sideBottom)
 		}
 	}
-	if inTerm && a.terminalShortcuts(c) {
+	if inTerm && a.terminalShortcuts() {
 		return
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, cmd := range commands() {
 		if cmd.shortcutKey == 0 || (inTerm && ((cmd.shortcutMods&ui.Ctrl != 0 && cmd.shortcutKey != ui.KeyBackquote) || cmd.shortcutKey == ui.KeyW)) {
 			continue
 		}
-		if c.Shortcut(cmd.shortcutMods, cmd.shortcutKey) {
+		ui.Shortcut(cmd.shortcutMods, cmd.shortcutKey, func() {
 			if inTerm && cmd.shortcutKey == ui.KeyD && cmd.shortcutMods == ui.Cmd {
 				a.splitTerminal(false)
 			} else {
 				cmd.run(a)
 			}
-		}
+		})
 	}
 	if inTerm {
 		return
@@ -338,12 +357,13 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.cycleTab(1)
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		if st := a.activeEditor(); st != nil {
 			st.Run(editor.Find)
 		}
-	}
+	})
 	if st := a.quickHelp; st != nil {
+		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(0, ui.KeyEscape, func() { a.dismissQuickHelp(st) })
 	} else if c.Shortcut(0, ui.KeyEscape) {
 		if g := a.focus; g != nil {
@@ -388,34 +408,39 @@ func keyLabel(mods, key string) string {
 }
 
 // iconButton is a borderless toolbar button showing an icon, as AppKit's.
-func iconButton(c *ui.Context, icon *ui.SVG, label, tip string, on bool) ui.Element {
-	return iconButtonWithState(c, icon, label, tip, on, false, 6)
+func iconButton(icon *ui.SVG, label, tip string, on bool) ui.Element {
+	return iconButtonWithState(icon, label, tip, on, false, 6)
 }
 
 // glassToolbarButton is a toolbar button on the window's glass that stays
 // pressed while on, as the navigator's, the terminal's and the inspector's.
-func glassToolbarButton(c *ui.Context, icon *ui.SVG, label, tip string, on bool) ui.Element {
-	b := ui.ToggleBase(c, &on).Label(label).Tooltip(tip).Size(32, 32).Radius(16).Shrink(0).KeepFocus().
-		Center().Material(glass.Glass{Interactive: true})
+func glassToolbarButton(icon *ui.SVG, label, tip string, on bool) ui.Element {
+	// TODO(mygo 1.0): ui.ToggleBase takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
+	b := ui.ToggleBase(&on).Label(label).Tooltip(tip).Style(s.Width(32), s.Height(32), s.Radius(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().
+		Material(glass.Glass{Interactive: true})
 	b.Children(func() {
-		face := ui.Box(c).Size(24, 24).Radius(12).Center()
+		face := ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center))
 		if on {
-			face.Background(colors(c).SelectedRow)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			face.Background(colors().SelectedRow)
 		}
-		face.Children(func() { symbolIcon(c, icon, 16, colors(c).Text) })
+		face.Children(func() { symbolIcon(icon, 16, colors().Text) })
 	})
 	return b
 }
 
-func iconButtonWithState(c *ui.Context, icon *ui.SVG, label, tip string, on, disabled bool, radius float32) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(tip).Padding(6).Radius(radius).Shrink(0).KeepFocus().Disabled(disabled)
-	color := colors(c).Muted
+func iconButtonWithState(icon *ui.SVG, label, tip string, on, disabled bool, radius float32) ui.Element {
+	b := ui.ButtonBase().Label(label).Tooltip(tip).Style(s.Padding(6), s.Radius(radius), s.NoShrink(true)).KeepFocus().Disabled(disabled)
+	color := colors().Muted
 	if on {
-		color = c.Theme().Accent
+		color = s.Palette.Accent
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(colors().Pill)
 	}
-	b.Children(func() { symbolIcon(c, icon, 16, color) })
+	b.Children(func() { symbolIcon(icon, 16, color) })
 	return b
 }

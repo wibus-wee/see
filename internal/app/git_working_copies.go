@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -118,7 +119,7 @@ func (a *App) workingCopyAt(root string) *gitWorkingCopy {
 	return nil
 }
 
-func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
+func (a *App) gitWorkingCopiesNavigator() {
 	// The changes list groups the repository's checkouts, so the list is
 	// read here as in the Repositories section.
 	a.syncGitWorktrees()
@@ -127,19 +128,19 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 		for _, workingCopy := range a.git.workingCopies {
 			count += len(workingCopy.changes)
 		}
-		ui.Column(c).Grow(1).FillWidth().Children(func() {
-			a.gitSectionHeader(c, locales.MsgChanges(), count, &a.git.changesClosed, func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			a.gitSectionHeader(locales.MsgChanges(), count, &a.git.changesClosed, func() {
 				if a.git.root != "" {
-					a.branchDiffModePicker(c)
+					a.branchDiffModePicker()
 					if a.git.syncing != "" {
-						ui.Spinner(c).FontSize(10).Tooltip(a.git.syncing)
+						ui.Spinner().Style(s.FontSize(10)).Tooltip(a.git.syncing)
 					}
 					workingCopy := a.workingCopyAt(a.git.root)
 					if workingCopy == nil || !workingCopy.busy {
-						a.syncButtons(c)
+						a.syncButtons()
 					}
 				}
-				a.gitChangesViewButton(c)
+				a.gitChangesViewButton()
 				tip := locales.MsgRefreshStatus()
 				if a.hasRemote() {
 					tip = locales.MsgFetchAndRefreshStatus()
@@ -148,24 +149,24 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 				if workingCopy := a.workingCopyAt(a.git.root); workingCopy != nil {
 					busy = busy || workingCopy.busy
 				}
-				if glyphButton(c, icons.Refresh, locales.MsgRefresh(), tip, false, busy).Clicked() {
+				glyphButton(icons.Refresh, locales.MsgRefresh(), tip, false, busy).OnClick(func() {
 					if a.git.root != "" && a.hasRemote() {
 						a.fetchAndRefresh()
 					} else if a.git.root != "" {
 						a.refreshGit()
 					}
 					a.refreshGitWorkingCopies()
-				}
+				})
 			})
 			if a.git.changesClosed {
 				return
 			}
-			ui.Scroll(c.Key("git-changes-tree")).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Gap(gitSidebarRepositoryGap).Children(func() {
+			ui.ScrollView().Key("git-changes-tree").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(gitSidebarRepositoryGap)).Children(func() {
 					for _, root := range a.workingCopyRoots() {
 						workingCopy := a.workingCopyAt(root)
 						if workingCopy != nil {
-							a.gitWorkingCopyGroup(c, root, workingCopy, 1)
+							a.gitWorkingCopyGroup(root, workingCopy, 1)
 						}
 					}
 				})
@@ -173,20 +174,20 @@ func (a *App) gitWorkingCopiesNavigator(c *ui.Context) {
 		})
 	}
 	history := func() {
-		a.gitHistoryHeader(c)
+		a.gitHistoryHeader()
 		if !a.git.historyClosed {
 			if a.git.root == "" {
-				ui.Text(c, locales.GitSelectRepositoryToSeeChanges()).FontSize(gitSidebarRowLabelSize).
-					TextColor(colors(c).Muted).Padding(8, sidebarInset)
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Muted), s.Padding(8, sidebarInset))
 			} else {
-				a.historyNavigator(c)
+				a.historyNavigator()
 			}
 		}
 	}
-	a.layoutGitSections(c, &a.git.split, changes, history, func() { a.gitRepositoriesSection(c) })
+	a.layoutGitSections(&a.git.split, changes, history, func() { a.gitRepositoriesSection() })
 }
 
-func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWorkingCopy, level int) {
+func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, level int) {
 	staged, unstaged := 0, 0
 	for _, change := range workingCopy.changes {
 		if gitChangeInSection(change, true) {
@@ -211,8 +212,9 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 		}
 		icon = icons.Worktree
 	}
-	ui.Column(c.Key("changes-repository:" + root)).FillWidth().Children(func() {
-		a.repoDisclosure(c.Key("repository-header"), level, label, icon, workingCopy.closed, func() {
+	ui.Column().Key("changes-repository:" + root).Style(s.Width(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+		a.repoDisclosure(level, label, icon, workingCopy.closed, func() {
 			workingCopy.closed = !workingCopy.closed
 		}, func() {
 			busy := workingCopy.busy || root == a.git.root && a.git.busy
@@ -220,18 +222,19 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 				// A worktree's own actions stay reachable while its
 				// changes are folded.
 				current := sameDirectory(worktree.Path, a.git.root)
-				if glyphButton(c, icons.GitOpen, locales.GitWorktreeOpen(), locales.GitWorktreeOpen(), false, current).Clicked() {
+				glyphButton(icons.GitOpen, locales.GitWorktreeOpen(), locales.GitWorktreeOpen(), false, current).OnClick(func() {
 					a.openGitWorktree(worktree.Path)
-				}
-				if glyphButton(c, icons.Trash, locales.GitWorktreeRemove(), locales.GitWorktreeRemove(), false, busy || current).Clicked() {
+				})
+				glyphButton(icons.Trash, locales.GitWorktreeRemove(), locales.GitWorktreeRemove(), false, busy || current).OnClick(func() {
 					a.confirmRemoveGitWorktree(worktree)
-				}
+				})
 				return
 			}
 			if workingCopy.closed {
 				return
 			}
-			if root == a.git.root && len(workingCopy.changes) > 0 && glyphButton(c, icons.Stash, locales.MsgStash(), locales.MsgStash(), false, busy || a.git.stashing).Clicked() {
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+			if root == a.git.root && len(workingCopy.changes) > 0 && glyphButton(icons.Stash, locales.MsgStash(), locales.MsgStash(), false, busy || a.git.stashing).Clicked() {
 				a.beginStash()
 			}
 		})
@@ -244,49 +247,54 @@ func (a *App) gitWorkingCopyGroup(c *ui.Context, root string, workingCopy *gitWo
 				conflicts++
 			}
 		}
-		a.gitWorkingCopyCommitBar(c, root, workingCopy, staged, conflicts > 0, level)
+		a.gitWorkingCopyCommitBar(root, workingCopy, staged, conflicts > 0, level)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if workingCopy.err != "" {
-			ui.Text(c, workingCopy.err).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset, 0, gitFoldInset(level))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(workingCopy.err).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, sidebarInset, 0, gitFoldInset(level)))
 		}
 		if root == a.git.root && a.git.stashing {
-			a.stashBar(c, level)
+			a.stashBar(level)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if workingCopy.loading && len(workingCopy.changes) == 0 {
-			ui.Row(c).Height(gitSidebarRowHeight).Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent).Gap(5).Children(func() {
-				ui.Spinner(c).FontSize(10)
-				ui.Text(c, locales.GitRefreshingChanges()).FontSize(gitSidebarRowLabelSize).TextColor(colors(c).Muted)
+			ui.Row().Style(s.Height(gitSidebarRowHeight), s.Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.Gap(5)).Children(func() {
+				ui.Spinner().Style(s.FontSize(10))
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(locales.GitRefreshingChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Muted))
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(workingCopy.changes) == 0 && !workingCopy.loading && workingCopy.err == "" {
-			ui.Text(c, locales.MsgNoChanges()).FontSize(gitSidebarRowLabelSize).TextColor(colors(c).Muted).
-				Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent).SingleLine().Ellipsis("…").MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(locales.MsgNoChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(colors().Muted), s.Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}
 		busy := workingCopy.busy || root == a.git.root && a.git.busy
 		rowInset := gitFoldRowInset(level + 1)
 		if conflicts > 0 {
-			a.gitSection(c, "git-section:"+root+":conflicted", gitConflictText("gitConflictedFiles"), conflicts, &workingCopy.conflictedClosed, level+1, nil)
+			a.gitSection("git-section:"+root+":conflicted", gitConflictText("gitConflictedFiles"), conflicts, &workingCopy.conflictedClosed, level+1, nil)
 			if !workingCopy.conflictedClosed {
-				a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{conflicted: true}, rowInset)
+				a.gitChangeRows(root, workingCopy, workingCopy.changes, gitChangeTreeSection{conflicted: true}, rowInset)
 			}
 		}
 		if staged > 0 {
-			a.gitSection(c, "git-section:"+root+":staged", locales.MsgStagedChanges(), staged, &workingCopy.stagedClosed, level+1, func() {
-				a.gitSectionActions(c, root, workingCopy, workingCopy.changes, true, busy)
+			a.gitSection("git-section:"+root+":staged", locales.MsgStagedChanges(), staged, &workingCopy.stagedClosed, level+1, func() {
+				a.gitSectionActions(root, workingCopy, workingCopy.changes, true, busy)
 			})
 			if !workingCopy.stagedClosed {
-				a.gitWorkingCopyRows(c, root, workingCopy, true, rowInset)
+				a.gitWorkingCopyRows(root, workingCopy, true, rowInset)
 			}
 		}
 		if unstaged > 0 {
-			a.gitSection(c, "git-section:"+root+":unstaged", locales.MsgUnstagedChanges(), unstaged, &workingCopy.unstagedClosed, level+1, func() {
-				a.gitSectionActions(c, root, workingCopy, workingCopy.changes, false, busy)
+			a.gitSection("git-section:"+root+":unstaged", locales.MsgUnstagedChanges(), unstaged, &workingCopy.unstagedClosed, level+1, func() {
+				a.gitSectionActions(root, workingCopy, workingCopy.changes, false, busy)
 			})
 			if !workingCopy.unstagedClosed {
-				a.gitWorkingCopyRows(c, root, workingCopy, false, rowInset)
+				a.gitWorkingCopyRows(root, workingCopy, false, rowInset)
 			}
 		}
 		if root == a.git.root {
-			a.stashRows(c, level+1)
+			a.stashRows(level + 1)
 		}
 	})
 }
@@ -305,10 +313,9 @@ func (a *App) gitWorktreeAt(root string) (git.Worktree, bool) {
 	return git.Worktree{}, false
 }
 
-func (a *App) gitWorkingCopyRows(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged bool, rowInset float32) {
-	a.gitChangeRows(c, root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged}, rowInset)
+func (a *App) gitWorkingCopyRows(root string, workingCopy *gitWorkingCopy, staged bool, rowInset float32) {
+	a.gitChangeRows(root, workingCopy, workingCopy.changes, gitChangeTreeSection{staged: staged}, rowInset)
 }
-
 
 func (a *App) reconcileGitWorkingCopies() {
 	if !a.gitRepositorySelectionEnabled() && !a.selectedRepositoryHasWorktrees() {

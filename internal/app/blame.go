@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -131,53 +132,63 @@ func (a *App) editorInlays(d *doc, st *editor.State) []editor.Inlay {
 // blameHoverContent is the commit card a line's trailing blame shows
 // under the pointer: author and relative date on the left, short hash
 // jumping to the Git Log on the right, and the commit subject below.
-func (a *App) blameHoverContent(c *ui.Context, b git.BlameLine) {
+func (a *App) blameHoverContent(b git.BlameLine) {
 	if b.Uncommitted {
-		ui.Text(c, logText("blameUncommitted")).FontSize(12).TextColor(colors(c).Muted)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(logText("blameUncommitted")).Style(s.FontSize(12), s.TextColor(colors().Muted))
 		return
 	}
-	ui.Column(c).MaxWidth(360).FillWidth().Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-			a.personAvatar(c, b.Author, b.Email, 18)
-			ui.Text(c, b.Author).FontSize(12).FontWeight(600).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-			ui.Text(c, blameDate(b.Date)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0).
+	ui.Column().Style(s.MaxWidth(360), s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+			a.personAvatar(b.Author, b.Email, 18)
+			ui.Text(b.Author).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(blameDate(b.Date)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true)).
 				Tooltip(b.Date.Local().Format("Mon, Jan 2, 2006 at 15:04"))
-			ui.Box(c).Grow(1)
-			hashBtn := ui.ButtonBase(c).Label(commandLabel("git.revealLineCommit")+": "+b.Short).
-				Tooltip(logText("blameViewInGitLog")).Padding(2, 5).Radius(4).Cursor(ui.CursorPointer).Shrink(0)
+			ui.Box().Style(s.Grow(1))
+			hashBtn := ui.ButtonBase().Label(commandLabel("git.revealLineCommit")+": "+b.Short).
+				Tooltip(logText("blameViewInGitLog")).Style(s.Padding(2, 5), s.Radius(4), s.Cursor(s.CursorPointer), s.NoShrink(true))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if hashBtn.Hovered() {
-				hashBtn.Background(colors(c).Pill)
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				hashBtn.Background(colors().Pill)
 			}
 			hashBtn.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
-				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, b.Short).FontSize(11.5).TextColor(c.Theme().Accent).SingleLine()
-					symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
+				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+					ui.Text(b.Short).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+					symbolIcon(icons.Chevron, 8, colors().Dim)
 				})
 			})
 		})
 		if b.Subject != "" {
-			commitSubject(c, b.Subject, commitSubjectPreview).TextColor(colors(c).Text)
+			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(colors().Text))
 		}
 	})
 }
 
-func (a *App) blameStatus(c *ui.Context, d *doc, st *editor.State) {
+func (a *App) blameStatus(d *doc, st *editor.State) {
 	b, ok := a.lineBlame(d, st)
 	if !ok {
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Uncommitted {
-		ui.Text(c, logText("blameUncommitted")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(logText("blameUncommitted")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
 		return
 	}
 	label := strings.Join([]string{b.Short, b.Author, blameDate(b.Date)}, " · ")
-	button := ui.ButtonBase(c).Label(label).Tooltip(b.Subject+"\n"+b.Date.Local().Format("2006-01-02 15:04:05 MST")+"\n"+commandLabel("git.revealLineCommit")).
-		Padding(2, 5).Radius(4).MaxWidth(480).Shrink(1).Cursor(ui.CursorPointer)
+	button := ui.ButtonBase().Label(label).Tooltip(b.Subject+"\n"+b.Date.Local().Format("2006-01-02 15:04:05 MST")+"\n"+commandLabel("git.revealLineCommit")).
+		Style(s.Padding(2, 5), s.Radius(4), s.MaxWidth(480), s.Shrink(1), s.Cursor(s.CursorPointer))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if button.Hovered() {
-		button.Background(colors(c).Pill)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		button.Background(colors().Pill)
 	}
 	button.OnClick(func() { a.revealLogCommit(b.Hash) }).Children(func() {
-		ui.Text(c, label).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
 	})
 }
 

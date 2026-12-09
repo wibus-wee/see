@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -198,7 +199,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		}
 		// Scroll the list to the row, then find its segments in the access
 		// tree by their bounds inside the row's radio group.
-		h.a.settings.softWrapList.ScrollTo(row, ui.Center)
+		h.a.settings.softWrapList.ScrollTo(row, s.Center)
 		settings.Frame()
 		h.tt.Frame()
 		group, ok := settings.AccessByRole(ui.RoleRadioGroup, groupName+language)

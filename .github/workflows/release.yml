@@ -43,7 +43,7 @@ jobs:
               build/*/*.delta
               build/*/update-*.json
           - name: Linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             platform: linux/amd64,linux/arm64
             files: |
               build/*/*.deb
@@ -58,6 +58,9 @@ jobs:
       - name: Install NSIS
         if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Install GTK 4
+        if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
       - name: Build packages
         env:
           GH_TOKEN: ${{ github.token }}

@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/platform"
@@ -59,7 +58,7 @@ func Main() {
 		}
 	}
 	shellpath.Start()
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 	cfg := config.Load(config.Path())
 	applyIconThemes(cfg)
 	a := newApp(cfg)
@@ -165,7 +164,7 @@ func Main() {
 			// one; the configured material is applied before the window shows.
 			Vibrancy: mygo.VibrancySidebar,
 			Hidden:   true, // until a folder opens (windows.sync)
-			Content:  ui.View(func(c *ui.Context) { a.view(c); wins.sync(win) }),
+			Content:  ui.View(func() { a.view(); wins.sync(win) }),
 		})
 		win.SetVibrancy(projectWindowVibrancy(cfg))
 		configureProjectWindowTabs(win)
@@ -180,11 +179,11 @@ func Main() {
 			DisableMaximize: true,
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			Hidden:          true,
-			Content: ui.View(func(c *ui.Context) {
-				if c.Shortcut(ui.Cmd, ui.KeyW) {
+			Content: ui.View(func() {
+				ui.Shortcut(ui.Cmd, ui.KeyW, func() {
 					welcome.Close() // as its close button
-				}
-				a.welcomeView(c)
+				})
+				a.welcomeView()
 				wins.sync(welcome)
 			}),
 		})

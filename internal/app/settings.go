@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -34,16 +35,16 @@ type settingsPane struct {
 	id       string
 	title    func() string
 	icon     *ui.SVG
-	tile     ui.Color
+	tile     style.Color
 	keywords string
 }
 
-func (p settingsPane) badge(c *ui.Context, size float32) {
+func (p settingsPane) badge(size float32) {
 	if p.icon == nil {
-		ui.Image(c, appIcon()).Size(size, size).Shrink(0)
+		ui.Image(appIcon()).Style(style.Width(size), style.Height(size), style.NoShrink(true))
 		return
 	}
-	iconTile(c, p.icon, p.tile, size)
+	iconTile(p.icon, p.tile, size)
 }
 
 // settingsSection is a group of panes under one title in the sidebar.
@@ -55,31 +56,31 @@ type settingsSection struct {
 func settingsSections() []settingsSection {
 	return []settingsSection{
 		{locales.SettingsApplication, []settingsPane{
-			{"general", locales.General, icons.Sidebar, ui.RGB(0x19, 0x9e, 0xee), strings.Join([]string{
+			{"general", locales.General, icons.Sidebar, style.RGB(0x19, 0x9e, 0xee), strings.Join([]string{
 				locales.Language(), locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgHiddenNames(), locales.MsgFileNesting(),
 				"reopen launch recent folders shell command install uninstall path cli nesting nested files related full off expand collapsed open 嵌套 展开 文件",
 			}, " ")},
-			{"appearance", locales.Appearance, icons.SplitH, ui.RGB(0x68, 0x56, 0xc8), strings.Join(appearanceSearchTerms(runtime.GOOS), " ")},
-			{"notifications", locales.Notifications, icons.Bell, ui.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
-			{"shortcuts", locales.Shortcuts, icons.Command, ui.RGB(0x63, 0x63, 0x66), "keys keyboard"},
+			{"appearance", locales.Appearance, icons.SplitH, style.RGB(0x68, 0x56, 0xc8), strings.Join(appearanceSearchTerms(runtime.GOOS), " ")},
+			{"notifications", locales.Notifications, icons.Bell, style.RGB(0xff, 0x95, 0x00), "notify waiting done failed sound dock badge bounce"},
+			{"shortcuts", locales.Shortcuts, icons.Command, style.RGB(0x63, 0x63, 0x66), "keys keyboard"},
 		}},
 		{locales.SettingsWorkspace, []settingsPane{
-			{"editor", locales.Editor, icons.Lines, ui.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
-			{"intelligence", locales.CodeIntelligence, icons.Braces, ui.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
-			{"source-control", sourceControlSettingsTitle, icons.Git, ui.RGB(0xe9, 0x65, 0x3c), strings.Join([]string{
+			{"editor", locales.Editor, icons.Lines, style.RGB(0x0a, 0x84, 0xff), "font size line numbers relative soft wrap minimap page guide column 页面参考线"},
+			{"intelligence", locales.CodeIntelligence, icons.Braces, style.RGB(0xaf, 0x52, 0xde), "gopls tsrs typescript javascript language server go to definition hover trusted folders trust"},
+			{"source-control", sourceControlSettingsTitle, icons.Git, style.RGB(0xe9, 0x65, 0x3c), strings.Join([]string{
 				locales.MsgGitStatusInTheNavigator(), locales.AutoDiscoverGitRepositories(), locales.AutoFetchGitRepositories(),
 				locales.MsgShowUnchangedDiffLines(), locales.MsgDiffLayout(), "git status repositories auto fetch diff unchanged lines",
 			}, " ")},
-			{"search", locales.Search, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
-			{"terminal", locales.Terminal, icons.Terminal, ui.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
+			{"search", locales.Search, icons.Search, style.RGB(0xdd, 0x32, 0xb5), "ripgrep rg find open quickly files"},
+			{"terminal", locales.Terminal, icons.Terminal, style.RGB(0x2c, 0x2c, 0x2e), "shell font size copy on select panel external ghostty rex seedmux"},
 		}},
 		{locales.SettingsIntegrations, []settingsPane{
-			{"wakatime", func() string { return "WakaTime" }, icons.Clock, ui.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
+			{"wakatime", func() string { return "WakaTime" }, icons.Clock, style.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
 		}},
 		{locales.SettingsMaintenance, []settingsPane{
-			{"beta", locales.BetaFeatures, icons.Flask, ui.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
-			{"advanced", locales.Advanced, icons.Gear, ui.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
-			{"about", locales.About, nil, ui.Transparent, "see version about"},
+			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+			{"advanced", locales.Advanced, icons.Gear, style.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
+			{"about", locales.About, nil, style.Transparent, "see version about"},
 		}},
 	}
 }
@@ -109,6 +110,8 @@ func (a *App) visibleSettings(query string) iter.Seq2[string, settingsPane] {
 	}
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // settingsState is the settings window's own state.
 type settingsState struct {
 	wakaRevision               uint64
@@ -436,8 +439,9 @@ func nextHunk(i int, inside bool, n, dir int) int {
 }
 
 // settingsView is the settings window's view.
-func (a *App) settingsView(c *ui.Context) {
-	a.applyAppearance(c)
+func (a *App) settingsView() {
+	c := ui.Current()
+	a.applyAppearance()
 	c.SetTheme(a.theme)
 	s := &a.settings
 	if s.pane == "" {
@@ -449,60 +453,76 @@ func (a *App) settingsView(c *ui.Context) {
 		s.jobWasRunning = false
 		s.toolFinds = nil
 	}
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if c.Vibrancy() {
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(style.Background(style.Transparent))
 	} else {
-		c.Root().Background(theme.Of(c).Settings)
+		// TODO(mygo 1.0): .Background(theme.Of().Settings) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Background(theme.Of().Settings))
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyW) {
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
 		a.host.CloseSettings()
-	}
+	})
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
-	a.feedbackView(c)
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		side := ui.Column(c).Width(204).Shrink(0).Padding(max(bar.Height, 40), 8, 10, 8).DragWindow()
-		side.Children(func() { a.settingsSidebar(c) })
-		content := ui.Column(c).Grow(1).MinWidth(0).Clip().BorderWidth(0, 0, 0, 1).BorderColor(theme.Of(c).Hairline)
-		content.Children(func() { a.settingsContent(c, bar) })
+	a.feedbackView()
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+		// TODO(mygo 1.0): .Padding(max(bar.Height, 40)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		side := ui.Column().Style(style.Width(204), style.NoShrink(true), style.Padding(max(bar.Height, 40), 8, 10, 8)).DragWindow()
+		side.Children(func() { a.settingsSidebar() })
+		// TODO(mygo 1.0): .BorderColor(theme.Of().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		content := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip), style.BorderColor(theme.Of().Hairline), style.BorderWidth(0, 0, 0, 1))
+		content.Children(func() { a.settingsContent(bar) })
 	})
 }
 
-func (a *App) settingsSidebar(c *ui.Context) {
+func (a *App) settingsSidebar() {
+	c := ui.Current()
 	s := &a.settings
 	q := strings.TrimSpace(s.query)
-	ui.Scroll(c.Key("settings-sections")).Grow(1).FillWidth().Children(func() {
-		list := ui.Column(c).FillWidth().Gap(1)
+	ui.ScrollView().Key("settings-sections").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+		list := ui.Column().Style(style.Width(style.Fill), style.Gap(1))
+		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 		previousPane := ui.Local(list, "sidebar-selection", func() string { return "" })
 		list.Children(func() {
 			last := ""
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for section, p := range a.visibleSettings(q) {
 				if section != last {
-					ui.Text(c, section).FontSize(11).TextColor(theme.Of(c).Muted).Padding(9, 7, 3, 7)
+					// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(section).Style(style.FontSize(11), style.TextColor(theme.Of().Muted), style.Padding(9, 7, 3, 7))
 					last = section
 				}
 				chosen := s.sectionPane() == p.id
 				title := p.title()
-				row := sidebarRow(c.Key(p.id), chosen, title, func() { a.settingsGo(p.id) })
+				// TODO(mygo 1.0): sidebarRow no longer takes a context: give the key to the element it makes with .Key
+				row := sidebarRow(chosen, title, func() { a.settingsGo(p.id) })
 				if chosen && *previousPane != s.pane {
+					// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 					row.ScrollIntoView()
 				}
 				row.Children(func() {
-					p.badge(c, 20)
-					ui.Text(c, title).FontSize(13).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextColor(theme.Of(c).Text)
+					p.badge(20)
+					// TODO(mygo 1.0): .TextColor(theme.Of().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(title).Style(style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.TextColor(theme.Of().Text))
 				})
 			}
 			*previousPane = s.pane
 			if last == "" {
-				ui.Column(c).FillWidth().Padding(24, 8).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, locales.MsgNoResults()).Bold().TextColor(theme.Of(c).Muted)
-					ui.Text(c, locales.MsgFor()+strings.TrimSpace(s.query)+"”").FontSize(11).TextColor(theme.Of(c).Dim).SingleLine().Ellipsis("…")
+				ui.Column().Style(style.Width(style.Fill), style.Padding(24, 8), style.Gap(4), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.MsgNoResults()).Style(style.FontWeight(style.Bold), style.TextColor(theme.Of().Muted))
+					// TODO(mygo 1.0): .TextColor(theme.Of().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.MsgFor()+strings.TrimSpace(s.query)+"”").Style(style.FontSize(11), style.TextColor(theme.Of().Dim), style.SingleLine(true), style.Ellipsis("…"))
 				})
 			}
 		})
 	})
-	ui.SearchField(c, &s.query).Label(locales.MsgSearchSettings()).Placeholder(locales.Search()).FillWidth().Height(28).Radius(14).Margin(8, 0, 0, 0)
+	// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep s.query in a *ui.Signal and pass it
+	ui.SearchField(&s.query).Placeholder(locales.Search()).Label(locales.MsgSearchSettings()).Style(style.Width(style.Fill), style.Height(28), style.Radius(14), style.Margin(8, 0, 0, 0))
 	// Up and Down go from pane to pane, as in System Settings, unless
 	// something else takes them, as a field being typed in.
+	// TODO(mygo 1.0): c.Shortcut is gone: use ui.Shortcut(mods, key, func() { … })
 	if up, down := c.Shortcut(0, ui.KeyUp), c.Shortcut(0, ui.KeyDown); up || down {
 		a.settingsStep(q, up)
 	}
@@ -529,16 +549,21 @@ func (a *App) settingsStep(q string, up bool) {
 	a.settingsGo(ids[i])
 }
 
-func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element {
-	row := ui.ButtonBase(c).Row().Justify(ui.Start).FillWidth().Padding(5, 7).Gap(8).Radius(7).AlignItems(ui.Center).Label(label).Role(ui.RoleRow).AccessSelected(chosen).
-		Transition(ui.ElementTransition{Colors: true, Duration: 90 * time.Millisecond})
+func sidebarRow(chosen bool, label string, fn func()) ui.Element {
+	row := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Justify(style.Start), style.Width(style.Fill), style.Padding(5, 7), style.Gap(8), style.Radius(7), style.Align(style.Center), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})).Label(label).Role(ui.RoleRow).AccessSelected(chosen)
+
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case chosen:
-		row.Background(theme.Of(c).SelectedRow)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		row.Background(theme.Of().SelectedRow)
 	case row.Pressed():
-		row.Background(theme.Of(c).Pill.Mix(theme.Of(c).Text, 0.08))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		row.Background(theme.Of().Pill.Mix(theme.Of().Text, 0.08))
 	case row.Hovered():
-		row.Background(theme.Of(c).Pill)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		row.Background(theme.Of().Pill)
 	}
 	row.OnClick(fn)
 	return row
@@ -546,12 +571,10 @@ func sidebarRow(c *ui.Context, chosen bool, label string, fn func()) ui.Element 
 
 // iconTile draws an icon white on a rounded tile of color, as System
 // Settings' panes have them: lit from above, with a fine rim and shadow.
-func iconTile(c *ui.Context, icon *ui.SVG, color ui.Color, size float32) {
-	ui.Box(c).Size(size, size).Shrink(0).Radius(size*0.26).Center().
-		LinearGradient(ui.LinearGradient{From: color.Mix(ui.RGB(0xff, 0xff, 0xff), 0.22), To: color.Mix(ui.RGB(0, 0, 0), 0.06), Angle: 180}).
-		InsetShadow(0, 0.5, 0, 0, ui.RGBA(0xff, 0xff, 0xff, 0.28)).
-		Shadow(0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.22)).
-		Children(func() { symbolIcon(c, icon, size*0.62, ui.RGB(0xff, 0xff, 0xff)) })
+func iconTile(icon *ui.SVG, color style.Color, size float32) {
+	// TODO(mygo 1.0): .LinearGradient(ui.LinearGradient{From: color.Mix(style.RGB(0xff, 0xff, 0xff), 0.22), To: color.Mix(style.RGB(0, 0, 0), 0.06), Angle: 180}) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.GradientFill(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size*0.26), style.Align(style.Center), style.Justify(style.Center), ui.GradientFill(ui.LinearGradient{From: color.Mix(style.RGB(0xff, 0xff, 0xff), 0.22), To: color.Mix(style.RGB(0, 0, 0), 0.06), Angle: 180}), style.Shadow(style.BoxShadow{X: 0, Y: 0.5, Blur: 0, Spread: 0, Color: style.RGBA(0xff, 0xff, 0xff, 0.28), Inset: true}, style.BoxShadow{X: 0, Y: 0.5, Blur: 1.5, Spread: 0, Color: style.RGBA(0, 0, 0, 0.22)})).
+		Children(func() { symbolIcon(icon, size*0.62, style.RGB(0xff, 0xff, 0xff)) })
 }
 
 func (a *App) versionLabel() string {
@@ -561,7 +584,7 @@ func (a *App) versionLabel() string {
 	return locales.MsgVersion() + a.version
 }
 
-func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
+func (a *App) settingsContent(bar ui.TitleBar) {
 	s := &a.settings
 	title := appName()
 	var pane settingsPane
@@ -571,23 +594,28 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 			break
 		}
 	}
-	ui.Row(c).FillWidth().Height(max(bar.Height, settingsBarHeight)).Padding(0, 16).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
-		pane.badge(c, 23)
+	// TODO(mygo 1.0): .Height(max(bar.Height, settingsBarHeight)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Height(max(bar.Height, settingsBarHeight)), style.Padding(0, 16), style.Gap(8), style.Align(style.Center)).DragWindow().Children(func() {
+		pane.badge(23)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.pane == "search/scope" {
-			ui.ButtonBase(c).Label(title).OnClick(func() {
+			ui.ButtonBase().Label(title).OnClick(func() {
 				if len(s.back) > 0 && s.back[len(s.back)-1] == "search" {
 					s.goBack()
 				} else {
 					a.settingsGo("search")
 				}
-			}).Children(func() { ui.Text(c, title).TextColor(theme.Of(c).Muted) })
-			symbolIcon(c, icons.Forward, 12, theme.Of(c).Muted)
+			}).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(title).Style(style.TextColor(theme.Of().Muted))
+			})
+			symbolIcon(icons.Forward, 12, theme.Of().Muted)
 			title = locales.MsgWhatIsSearched()
 		}
-		ui.Text(c, title).FontSize(16).Bold().SingleLine().Grow(1).Shrink(1).Ellipsis("…")
-		back := iconButtonWithState(c, icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
+		ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.Ellipsis("…"))
+		back := iconButtonWithState(icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(s.back) == 0, 13)
 		back.OnClick(s.goBack)
-		fwd := iconButtonWithState(c, icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
+		fwd := iconButtonWithState(icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(s.forward) == 0, 13)
 		fwd.OnClick(func() {
 			s.back = append(s.back, s.pane)
 			target := s.forward[len(s.forward)-1]
@@ -596,40 +624,43 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 			s.fontOpen = false
 		})
 	})
+	// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 	enter := ui.Motion{Opacity: 0.5, X: 24 * float32(s.motionDir)}
-	ui.Scroll(c.Key(s.pane)).Grow(1).FillWidth().Transition(ui.ElementTransition{Colors: true, Enter: &enter, Duration: 180 * time.Millisecond}).Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 16, 20, 16).Gap(10).Children(func() {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
+	ui.ScrollView().Key(s.pane).Style(style.Grow(1), style.Width(style.Fill)).Transition(ui.ElementTransition{Colors: true, Enter: &enter, Duration: 180 * time.Millisecond}).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 20, 16), style.Gap(10)).Children(func() {
 			switch s.pane {
 			case "wakatime":
-				a.wakaTimePane(c)
+				a.wakaTimePane()
 			case "general":
-				a.generalPane(c)
+				a.generalPane()
 			case "appearance":
-				a.appearancePane(c)
+				a.appearancePane()
 			case "editor":
-				a.editorPane(c)
+				a.editorPane()
 			case "source-control":
-				a.sourceControlPane(c)
+				a.sourceControlPane()
 			case "terminal":
-				a.terminalPane(c)
+				a.terminalPane()
 			case "notifications":
-				a.notificationsPane(c)
+				a.notificationsPane()
 			case "intelligence":
-				a.intelligencePane(c)
+				a.intelligencePane()
 			case "beta":
-				a.betaPane(c)
+				a.betaPane()
 			case "search":
-				a.searchPane(c)
+				a.searchPane()
 			case "search/scope":
-				a.searchScopePane(c)
+				a.searchScopePane()
 			case "shortcuts":
-				a.shortcutsPane(c)
+				a.shortcutsPane()
 			case "advanced":
-				a.advancedPane(c)
+				a.advancedPane()
 			case "dev":
-				a.devPane(c)
+				a.devPane()
 			default:
-				a.aboutPane(c)
+				a.aboutPane()
 			}
 		})
 	})
@@ -638,41 +669,47 @@ func (a *App) settingsContent(c *ui.Context, bar ui.TitleBar) {
 // ----- Groups and rows -----
 
 // card is a rounded group of settings; its rows are divided by lines.
-func card(c *ui.Context, rows ...func()) {
-	ui.Column(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(0, 14).Children(func() {
+func card(rows ...func()) {
+	// TODO(mygo 1.0): .Background(theme.Of().SettingsCard) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Radius(10), style.Background(theme.Of().SettingsCard), style.Padding(0, 14)).Children(func() {
 		for i, row := range rows {
 			if i > 0 {
-				ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
+				// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
 			}
-			ui.Row(c.Key(i)).FillWidth().MinHeight(38).Padding(6, 0).Gap(12).AlignItems(ui.Center).Children(row)
+			ui.Row().Key(i).Style(style.Width(style.Fill), style.MinHeight(38), style.Padding(6, 0), style.Gap(12), style.Align(style.Center)).Children(row)
 		}
 	})
 }
 
 // heading heads a group, as System Settings' section titles.
-func heading(c *ui.Context, s string) {
-	ui.Text(c, s).FontSize(12).TextColor(theme.Of(c).Muted).Padding(6, 4, 0, 4)
+func heading(s string) {
+	// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(s).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.Padding(6, 4, 0, 4))
 }
 
 // labeled is a row's label and its description, which take the room
 // before its control.
-func labeled(c *ui.Context, label, detail string) {
-	ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-		ui.Text(c, label)
+func labeled(label, detail string) {
+	ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+		ui.Text(label)
 		if detail != "" {
-			ui.Text(c, detail).FontSize(12).TextColor(theme.Of(c).Muted)
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
 		}
 	})
 }
 
 // statusCard is a card with a tile, a name, a status, and an action, as
 // the server's at the top of the picture this follows.
-func statusCard(c *ui.Context, icon *ui.SVG, tile ui.Color, name, status string, action func()) {
-	ui.Row(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-		iconTile(c, icon, tile, 38)
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, name).Bold()
-			ui.Text(c, status).FontSize(12).TextColor(theme.Of(c).Muted)
+func statusCard(icon *ui.SVG, tile style.Color, name, status string, action func()) {
+	// TODO(mygo 1.0): .Background(theme.Of().SettingsCard) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Radius(10), style.Background(theme.Of().SettingsCard), style.Padding(12, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+		iconTile(icon, tile, 38)
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+			ui.Text(name).Style(style.FontWeight(style.Bold))
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
 		})
 		if action != nil {
 			action()
@@ -682,7 +719,7 @@ func statusCard(c *ui.Context, icon *ui.SVG, tile ui.Color, name, status string,
 
 // ----- Panes -----
 
-func (a *App) wakaTimePane(c *ui.Context) {
+func (a *App) wakaTimePane() {
 	s := &a.settings
 	if !s.wakaLoaded || (a.wakaTime != nil && s.wakaRevision != a.wakaTime.revision) {
 		if a.wakaTime != nil {
@@ -699,7 +736,7 @@ func (a *App) wakaTimePane(c *ui.Context) {
 	} else if s.wakaCLIMissing {
 		status = locales.WakaTimeNotDownloaded()
 	}
-	card(c, func() {
+	card(func() {
 		switch {
 		case s.wakaSaveFailed:
 			hint = locales.WakaTimeSaveFailed()
@@ -727,13 +764,16 @@ func (a *App) wakaTimePane(c *ui.Context) {
 				}
 			}
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, locales.WakaTimeKey())
-			ui.Text(c, status).FontSize(12).TextColor(theme.Of(c).Muted)
-			ui.Text(c, hint).FontSize(12).TextColor(theme.Of(c).Muted)
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
+			ui.Text(locales.WakaTimeKey())
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(hint).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
 		})
-		ui.TextInput(c, &s.wakaDraft).Password().Label(locales.WakaTimeKey()).Width(160)
-		ui.Button(c.Key("save-wakatime"), locales.MsgSave()).OnClick(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.wakaDraft in a *ui.Signal and pass it
+		ui.TextInput(&s.wakaDraft).Password(true).Label(locales.WakaTimeKey()).Style(style.Width(160))
+		ui.Button(locales.MsgSave()).Key("save-wakatime").OnClick(func() {
 			key := strings.TrimSpace(s.wakaDraft)
 			s.wakaSaveFailed = a.cfg.SetWakaTimeKey(key) != nil
 			if !s.wakaSaveFailed {
@@ -744,9 +784,9 @@ func (a *App) wakaTimePane(c *ui.Context) {
 	})
 }
 
-func (a *App) generalPane(c *ui.Context) {
+func (a *App) generalPane() {
 	s := &a.settings
-	card(c,
+	card(
 		func() {
 			if !s.languageChoiceSet {
 				switch a.cfg.Language {
@@ -757,34 +797,48 @@ func (a *App) generalPane(c *ui.Context) {
 				}
 				s.languageChoiceSet = true
 			}
-			labeled(c, locales.Language(), locales.LanguageDescription())
-			if ui.Segmented(c, &s.languageChoice, locales.System(), "English", "简体中文").Label(locales.Language()).Changed() {
+			labeled(locales.Language(), locales.LanguageDescription())
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep s.languageChoice in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&s.languageChoice, locales.System(), "English", "简体中文").Label(locales.Language()).Changed() {
 				a.cfg.Language = []string{"", "en", "zh-Hans"}[s.languageChoice]
 				mygo.App.SetLocale(a.cfg.Language)
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgOtherwiseTheWelcomeWindowShowsWithTheFolders())
-			if ui.Switch(c, &a.cfg.ReopenLast).Label(locales.MsgReopenTheLastFolderAtLaunch()).Changed() {
+			settingHint(locales.MsgReopenTheLastFolderAtLaunch(), locales.MsgOtherwiseTheWelcomeWindowShowsWithTheFolders())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.ReopenLast in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.ReopenLast).Label(locales.MsgReopenTheLastFolderAtLaunch()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgSeeAsksBeforeClosingATabOrWindow())
-			if ui.Switch(c, &a.cfg.ConfirmClose).Label(locales.MsgAskBeforeClosing()).Changed() {
+			settingHint(locales.MsgAskBeforeClosingUnsavedFiles(), locales.MsgSeeAsksBeforeClosingATabOrWindow())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.ConfirmClose in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.ConfirmClose).Label(locales.MsgAskBeforeClosing()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())
-			if ui.TextInput(c, &a.cfg.HiddenNames).Label(locales.MsgHiddenNames()).Placeholder(".DS_Store").Width(200).Changed() {
+			labeled(locales.MsgHiddenNames(), locales.MsgHideMatchingFilesAndFoldersInTheProject())
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.cfg.HiddenNames in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&a.cfg.HiddenNames).Placeholder(".DS_Store").Label(locales.MsgHiddenNames()).Style(style.Width(200)).Changed() {
 				a.filter.forQuery = ""
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFileNesting(), locales.MsgFileNestingHint())
+			labeled(locales.MsgFileNesting(), locales.MsgFileNestingHint())
 			nesting := 0
 			switch a.cfg.FileNesting {
 			case "full":
@@ -792,37 +846,48 @@ func (a *App) generalPane(c *ui.Context) {
 			case "off":
 				nesting = 2
 			}
-			if ui.Segmented(c, &nesting, locales.MsgNestRelated(), locales.MsgNestFull(), locales.MsgOff()).Label(locales.MsgFileNesting()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep nesting in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&nesting, locales.MsgNestRelated(), locales.MsgNestFull(), locales.MsgOff()).Label(locales.MsgFileNesting()).Changed() {
 				a.cfg.FileNesting = []string{"related", "full", "off"}[nesting]
 				a.nestingSettingChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgExpandNestedFiles(), locales.MsgExpandNestedFilesHint())
+			settingHint(locales.MsgExpandNestedFiles(), locales.MsgExpandNestedFilesHint())
 			expanded := a.cfg.FileNestingExpanded()
-			if ui.Switch(c, &expanded).Label(locales.MsgExpandNestedFiles()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep expanded in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&expanded).Label(locales.MsgExpandNestedFiles()).Changed() {
 				a.cfg.SetFileNestingExpand(expanded)
 				a.nestingSettingChanged()
 			}
 		},
 	)
-	heading(c, locales.MsgShellCommand())
-	a.shellCommandCard(c)
-	heading(c, locales.MsgRecentFolders())
-	card(c, func() {
+	heading(locales.MsgShellCommand())
+	a.shellCommandCard()
+	heading(locales.MsgRecentFolders())
+	card(func() {
 		n := len(a.cfg.Recent)
-		labeled(c, locales.MsgDRecentFolderS(n), locales.MsgShownOnTheWelcomeWindow())
-		if ui.Button(c, locales.MsgClearRecents()).Disabled(n == 0).Clicked() {
+		labeled(locales.MsgDRecentFolderS(n), locales.MsgShownOnTheWelcomeWindow())
+		ui.Button(locales.MsgClearRecents()).Disabled(n == 0).OnClick(func() {
 			a.cfg.ClearRecent()
 			a.settingsChanged()
-		}
+		})
 	})
-	heading(c, locales.MsgStartup())
-	card(c,
+	heading(locales.MsgStartup())
+	card(
 		func() {
-			labeled(c, locales.MsgOpenAtLogin(), locales.MsgStartSeeWhenYouLogIn())
+			labeled(locales.MsgOpenAtLogin(), locales.MsgStartSeeWhenYouLogIn())
 			open := s.openAtLogin()
-			if ui.Switch(c, &open).Label(locales.MsgOpenAtLogin()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&open).Label(locales.MsgOpenAtLogin()).Changed() {
 				if err := mygo.App.SetOpenAtLogin(open); err != nil {
 					// Put the switch back where the system still is, and say
 					// why the change did not take.
@@ -836,12 +901,16 @@ func (a *App) generalPane(c *ui.Context) {
 			}
 		},
 	)
-	heading(c, locales.MsgUpdates())
-	card(c,
+	heading(locales.MsgUpdates())
+	card(
 		func() {
-			labeled(c, locales.MsgAutomaticChecks(), locales.MsgCheckForNewVersionsInTheBackground())
+			labeled(locales.MsgAutomaticChecks(), locales.MsgCheckForNewVersionsInTheBackground())
 			auto := updater.AutomaticChecks()
-			if ui.Switch(c, &auto).Label(locales.MsgAutomaticChecks()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep auto in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&auto).Label(locales.MsgAutomaticChecks()).Changed() {
 				updater.SetAutomaticChecks(auto)
 				a.settingsChanged()
 			}
@@ -853,39 +922,52 @@ func sourceControlSettingsTitle() string {
 	return locales.Catalog.Format(i18n.Locale(), "settingsSourceControl", nil)
 }
 
-func (a *App) sourceControlPane(c *ui.Context) {
-	card(c,
+func (a *App) sourceControlPane() {
+	card(
 		func() {
-			settingHint(c, locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
-			if ui.Switch(c, &a.cfg.GitStatus).Label(locales.MsgGitStatus()).Changed() {
+			settingHint(locales.MsgGitStatusInTheNavigator(), locales.MsgShowEachFileSStatusAndLineCounts())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.GitStatus in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.GitStatus).Label(locales.MsgGitStatus()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
-			if ui.Switch(c, &a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
+			settingHint(locales.AutoDiscoverGitRepositories(), locales.AutoDiscoverGitRepositoriesDescription())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.GitAutoDiscover in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.GitAutoDiscover).Label(locales.AutoDiscoverGitRepositories()).Changed() {
 				a.gitAutoDiscoverSettingChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.AutoFetchGitRepositories(), locales.AutoFetchGitRepositoriesDescription())
+			settingHint(locales.AutoFetchGitRepositories(), locales.AutoFetchGitRepositoriesDescription())
 			enabled := a.cfg.GitAutoFetchEnabled()
-			ui.Switch(c, &enabled).Label(locales.AutoFetchGitRepositories()).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.AutoFetchGitRepositories()).OnClick(func() {
 				a.cfg.SetGitAutoFetch(!a.cfg.GitAutoFetchEnabled())
 				a.settingsChanged()
 			})
 		},
 	)
-	card(c,
+	card(
 		func() {
-			labeled(c, locales.MsgDiffLayout(), locales.MsgShowDiffsInlineOrSideBySide())
+			labeled(locales.MsgDiffLayout(), locales.MsgShowDiffsInlineOrSideBySide())
 			layout := 0
 			if a.cfg.DiffLayout == "unified" || (a.cfg.DiffLayout == "" && a.cfg.DiffUnified) {
 				layout = 1
 			} else if a.cfg.DiffLayout == "split" {
 				layout = 2
 			}
-			if ui.Segmented(c, &layout, locales.MsgAuto(), locales.MsgUnified(), locales.MsgSplit()).Label(locales.MsgDiffLayout()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep layout in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&layout, locales.MsgAuto(), locales.MsgUnified(), locales.MsgSplit()).Label(locales.MsgDiffLayout()).Changed() {
 				a.cfg.DiffLayout = []string{"auto", "unified", "split"}[layout]
 				a.cfg.DiffUnified = a.cfg.DiffLayout == "unified"
 				a.applyEditorPrefsAll()
@@ -893,8 +975,12 @@ func (a *App) sourceControlPane(c *ui.Context) {
 			}
 		},
 		func() {
-			labeled(c, locales.MsgShowUnchangedDiffLines(), locales.MsgShowUnchangedDiffLinesDescription())
-			if ui.Switch(c, &a.cfg.DiffShowUnchanged).Label(locales.MsgShowUnchangedDiffLines()).Changed() {
+			labeled(locales.MsgShowUnchangedDiffLines(), locales.MsgShowUnchangedDiffLinesDescription())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.DiffShowUnchanged in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.DiffShowUnchanged).Label(locales.MsgShowUnchangedDiffLines()).Changed() {
 				a.applyEditorPrefsAcrossWindows()
 				a.settingsChanged()
 			}
@@ -906,18 +992,18 @@ func (a *App) sourceControlPane(c *ui.Context) {
 // outcome inline in the card besides the feedback the window carries.
 // Its own method, not a line of generalPane, so tests can build it
 // without the panes that need the running application.
-func (a *App) shellCommandCard(c *ui.Context) {
+func (a *App) shellCommandCard() {
 	s := &a.settings
-	card(c, func() {
+	card(func() {
 		detail := "Install see in ~/.local/bin to open files and folders from a terminal. Add ~/.local/bin to your PATH if needed."
 		if s.shellCommandMessage != "" {
 			detail = s.shellCommandMessage
 		}
-		labeled(c, locales.MsgSeeCommand(), detail)
-		ui.Button(c.Key("install-see"), locales.Install()).Label(locales.MsgInstallSeeCommand()).OnClick(func() {
+		labeled(locales.MsgSeeCommand(), detail)
+		ui.Button(locales.Install()).Key("install-see").Label(locales.MsgInstallSeeCommand()).OnClick(func() {
 			s.shellCommandMessage = a.installSee()
 		})
-		ui.Button(c.Key("uninstall-see"), locales.MsgUninstall()).Label(locales.MsgUninstallSeeCommand()).OnClick(func() {
+		ui.Button(locales.MsgUninstall()).Key("uninstall-see").Label(locales.MsgUninstallSeeCommand()).OnClick(func() {
 			s.shellCommandMessage = a.uninstallSee()
 		})
 	})
@@ -967,8 +1053,10 @@ func (a *App) languageWrapRow(item ui.ListRow, language string) {
 			mode = 2
 		}
 	}
-	ui.Row(c).FillWidth().MinHeight(32).Padding(3, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, language).Grow(1).Shrink(1).SingleLine().Ellipsis("\u2026").MinWidth(0)
+	ui.Row(c).Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(3, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Text(c, language).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true), style.Ellipsis("\u2026"), style.MinWidth(0))
+		// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep mode in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if ui.Segmented(c, &mode,
 			locales.Catalog.Format(i18n.Locale(), "msgWrapDefault", nil),
 			locales.Catalog.Format(i18n.Locale(), "msgWrapEnabled", nil),
@@ -988,41 +1076,53 @@ func (a *App) languageWrapRow(item ui.ListRow, language string) {
 	})
 }
 
-func (a *App) editorPane(c *ui.Context) {
+func (a *App) editorPane() {
 	s := &a.settings
 	a.initFontValues()
 	s.lineNumbers = a.cfg.LineNumbers
-	heading(c, locales.EditorDisplay())
-	card(c,
+	heading(locales.EditorDisplay())
+	card(
 		func() {
-			labeled(c, locales.MsgLineNumbers(), locales.MsgRelativeNumbersCountFromTheCaretSLine())
-			if ui.Segmented(c, &s.lineNumbers, locales.MsgOn(), locales.MsgRelative(), locales.MsgOff()).Label(locales.MsgLineNumbers()).Changed() {
+			labeled(locales.MsgLineNumbers(), locales.MsgRelativeNumbersCountFromTheCaretSLine())
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep s.lineNumbers in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&s.lineNumbers, locales.MsgOn(), locales.MsgRelative(), locales.MsgOff()).Label(locales.MsgLineNumbers()).Changed() {
 				a.cfg.LineNumbers = s.lineNumbers
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgWrapLines(), locales.MsgLongLinesWrapAtTheEditorSWidth())
-			if ui.Switch(c, &a.cfg.SoftWrap).Label(locales.MsgWrapLines()).Changed() {
+			labeled(locales.MsgWrapLines(), locales.MsgLongLinesWrapAtTheEditorSWidth())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.SoftWrap in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.SoftWrap).Label(locales.MsgWrapLines()).Changed() {
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.ShowInvisibles(), locales.ShowInvisiblesDescription())
-			if ui.Switch(c, &a.cfg.ShowInvisibles).Label(locales.ShowInvisibles()).Changed() {
+			labeled(locales.ShowInvisibles(), locales.ShowInvisiblesDescription())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.ShowInvisibles in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.ShowInvisibles).Label(locales.ShowInvisibles()).Changed() {
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.PageGuide(), locales.PageGuideDescription())
+			labeled(locales.PageGuide(), locales.PageGuideDescription())
 			column := a.cfg.PageGuideColumn()
 			if s.pageGuideShown == 0 || s.pageGuideShown != column {
 				s.pageGuideDraft, s.pageGuideShown = fmt.Sprint(column), column
 			}
-			field := ui.TextInput(c, &s.pageGuideDraft).Label(locales.PageGuideColumn()).Width(64).
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.pageGuideDraft in a *ui.Signal and pass it
+			field := ui.TextInput(&s.pageGuideDraft).Label(locales.PageGuideColumn()).Style(style.Width(64)).
 				Disabled(!a.cfg.EditorShowPageGuide)
 			apply := func(n int) {
 				n = max(1, min(n, config.MaxPageGuideColumn))
@@ -1032,6 +1132,8 @@ func (a *App) editorPane(c *ui.Context) {
 					a.settingsChanged()
 				}
 			}
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			switch {
 			case field.Changed():
 				if n, err := strconv.Atoi(strings.TrimSpace(s.pageGuideDraft)); err == nil && n >= 1 && n <= config.MaxPageGuideColumn {
@@ -1050,77 +1152,107 @@ func (a *App) editorPane(c *ui.Context) {
 				// What was typed and left, invalid, shows the value again.
 				s.pageGuideDraft, s.pageGuideShown = fmt.Sprint(column), column
 			}
-			if ui.Switch(c, &a.cfg.EditorShowPageGuide).Label(locales.ShowPageGuide()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.EditorShowPageGuide in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.EditorShowPageGuide).Label(locales.ShowPageGuide()).Changed() {
 				a.settingsChanged()
 			}
 		},
 	)
-	heading(c, locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil))
-	ui.Text(c, locales.Catalog.Format(i18n.Locale(), "msgLanguageSoftWrapDescription", nil)).FontSize(12).TextColor(theme.Of(c).Muted).Padding(0, 4, 0, 4)
+	heading(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil))
+	// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(locales.Catalog.Format(i18n.Locale(), "msgLanguageSoftWrapDescription", nil)).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.Padding(0, 4, 0, 4))
 	languages := softWrapLanguageNames()
-	list := ui.Column(c).FillWidth().MaxHeight(280).Radius(10).Background(theme.Of(c).SettingsCard)
+	// TODO(mygo 1.0): .Background(theme.Of().SettingsCard) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	list := ui.Column().Style(style.Width(style.Fill), style.MaxHeight(280), style.Radius(10), style.Background(theme.Of().SettingsCard))
 	list.Children(func() {
-		ui.List(c, &s.softWrapList, len(languages)).ItemKey(func(i int) any { return languages[i] }).Grow(1).FillWidth().Label(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil)).Rows(func(item ui.ListRow) {
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
+		ui.List(&s.softWrapList, len(languages)).ItemKey(func(i int) any { return languages[i] }).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil)).Rows(func(item ui.ListRow) {
 			a.languageWrapRow(item, languages[item.Index])
 		})
 	})
-	heading(c, locales.MsgTypography())
-	a.fontPreview(c, false)
-	card(c,
-		func() { a.fontPicker(c, false) },
+	heading(locales.MsgTypography())
+	a.fontPreview(false)
+	card(
+		func() { a.fontPicker(false) },
 		func() {
-			labeled(c, locales.MsgFontSize(), locales.MsgTheEditorSFontSize())
-			ui.Text(c, fmt.Sprintf("%g pt", s.fontSize)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &s.fontSize, 9, 28, 1).Label(locales.MsgFontSize()).Changed() {
+			labeled(locales.MsgFontSize(), locales.MsgTheEditorSFontSize())
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g pt", s.fontSize).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep s.fontSize in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&s.fontSize, 9, 28, 1).Label(locales.MsgFontSize()).Changed() {
 				a.cfg.FontSize = s.fontSize
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFontWeight(), locales.MsgTheWeightOfRegularEditorText())
+			labeled(locales.MsgFontWeight(), locales.MsgTheWeightOfRegularEditorText())
 			weight := float64(a.cfg.EditorFontWeight)
 			if weight == 0 {
 				weight = 400
 			}
-			ui.Text(c, fmt.Sprintf("%g", weight)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &weight, 100, 900, 100).Label(locales.MsgEditorFontWeight()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g", weight).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep weight in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&weight, 100, 900, 100).Label(locales.MsgEditorFontWeight()).Changed() {
 				a.cfg.EditorFontWeight = int(weight)
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgLineHeight(), locales.MsgExtraSpaceBetweenEditorRows())
+			labeled(locales.MsgLineHeight(), locales.MsgExtraSpaceBetweenEditorRows())
 			height := a.cfg.EditorLineHeight
 			if height == 0 {
 				height = 1.5
 			}
-			ui.Text(c, fmt.Sprintf("%g", height)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &height, 1, 3, 0.1).Label(locales.MsgEditorLineHeight()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g", height).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep height in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&height, 1, 3, 0.1).Label(locales.MsgEditorLineHeight()).Changed() {
 				a.cfg.EditorLineHeight = height
 				a.applyEditorPrefsAcrossWindows()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgLigatures(), locales.MsgCombineSupportedCharacterSequences())
+			labeled(locales.MsgLigatures(), locales.MsgCombineSupportedCharacterSequences())
 			enabled := !a.cfg.EditorNoLigatures
-			ui.Switch(c, &enabled).Label(locales.MsgLigatures()).OnClick(func() { a.cfg.EditorNoLigatures = !enabled; a.applyEditorPrefsAll(); a.settingsChanged() })
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.MsgLigatures()).OnClick(func() { a.cfg.EditorNoLigatures = !enabled; a.applyEditorPrefsAll(); a.settingsChanged() })
 		},
 		func() {
-			labeled(c, locales.MsgFontSmoothing(), locales.MsgDrawEditorTextWithAThickerStrokeOn())
-			if ui.Switch(c, &a.cfg.EditorThicken).Label(locales.MsgFontSmoothing()).Changed() {
+			labeled(locales.MsgFontSmoothing(), locales.MsgDrawEditorTextWithAThickerStrokeOn())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.EditorThicken in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.EditorThicken).Label(locales.MsgFontSmoothing()).Changed() {
 				a.applyEditorPrefsAll()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFontFeatures(), locales.MsgCommaSeparatedOpenTypeFeatures())
+			labeled(locales.MsgFontFeatures(), locales.MsgCommaSeparatedOpenTypeFeatures())
 			if a.settings.editorFeaturesDraft == "" && len(a.cfg.EditorFontFeatures) > 0 {
 				a.settings.editorFeaturesDraft = strings.Join(a.cfg.EditorFontFeatures, ", ")
 			}
-			if ui.TextInput(c, &a.settings.editorFeaturesDraft).Label(locales.MsgEditorFontFeatures()).Width(170).Changed() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.settings.editorFeaturesDraft in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&a.settings.editorFeaturesDraft).Label(locales.MsgEditorFontFeatures()).Style(style.Width(170)).Changed() {
 				var feats []string
 				for _, f := range strings.Split(a.settings.editorFeaturesDraft, ",") {
 					f = strings.TrimSpace(f)
@@ -1134,75 +1266,98 @@ func (a *App) editorPane(c *ui.Context) {
 			}
 		},
 		func() {
-			labeled(c, locales.MsgParameterHelp(), locales.MsgParameterHelpDescription())
+			labeled(locales.MsgParameterHelp(), locales.MsgParameterHelpDescription())
 			mode := a.cfg.ParameterHelp
 			if mode == "" {
 				mode = "trigger"
 			}
 			i := map[string]int{"always": 0, "trigger": 1, "off": 2}[mode]
-			if ui.Segmented(c, &i, locales.MsgAlways(), locales.MsgOnTrigger(), locales.MsgOff()).Label(locales.MsgParameterHelp()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep i in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&i, locales.MsgAlways(), locales.MsgOnTrigger(), locales.MsgOff()).Label(locales.MsgParameterHelp()).Changed() {
 				a.cfg.ParameterHelp = []string{"always", "trigger", "off"}[i]
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.FoldImportsOnOpen(), locales.FoldImportsOnOpenDescription())
-			if ui.Switch(c, &a.cfg.EditorFoldImports).Label(locales.FoldImportsOnOpen()).Changed() {
+			labeled(locales.FoldImportsOnOpen(), locales.FoldImportsOnOpenDescription())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.EditorFoldImports in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.EditorFoldImports).Label(locales.FoldImportsOnOpen()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.RenderDocComments(), locales.RenderDocCommentsDescription())
+			labeled(locales.RenderDocComments(), locales.RenderDocCommentsDescription())
 			enabled := !a.cfg.HideDocComments
-			if ui.Switch(c, &enabled).Label(locales.RenderDocComments()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&enabled).Label(locales.RenderDocComments()).Changed() {
 				a.cfg.HideDocComments = !enabled
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.HighlightSymbolOccurrences(), locales.HighlightSymbolOccurrencesDescription())
+			labeled(locales.HighlightSymbolOccurrences(), locales.HighlightSymbolOccurrencesDescription())
 			enabled := !a.cfg.HideSymbolHighlights
-			ui.Switch(c, &enabled).Label(locales.HighlightSymbolOccurrences()).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.HighlightSymbolOccurrences()).OnClick(func() {
 				a.cfg.HideSymbolHighlights = !enabled
 				a.settingsChanged()
 			})
 		},
 		func() {
-			labeled(c, locales.ShowMinimap(), locales.MinimapDescription())
+			labeled(locales.ShowMinimap(), locales.MinimapDescription())
 			enabled := !a.cfg.HideMinimap
-			ui.Switch(c, &enabled).Label(locales.ShowMinimap()).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.ShowMinimap()).OnClick(func() {
 				a.cfg.HideMinimap = !enabled
 				a.settingsChanged()
 			})
 		},
 		func() {
-			labeled(c, locales.ReadingPositionPin(), locales.ReadingPositionPinDescription())
+			labeled(locales.ReadingPositionPin(), locales.ReadingPositionPinDescription())
 			enabled := !a.cfg.HideReadingPin
-			ui.Switch(c, &enabled).Label(locales.ReadingPositionPin()).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.ReadingPositionPin()).OnClick(func() {
 				a.cfg.HideReadingPin = !enabled
 				a.settingsChanged()
 			})
 		},
 		func() {
-			labeled(c, logText("showInlineBlame"), logText("inlineBlameDescription"))
+			labeled(logText("showInlineBlame"), logText("inlineBlameDescription"))
 			enabled := !a.cfg.HideInlineBlame
-			ui.Switch(c, &enabled).Label(logText("showInlineBlame")).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(logText("showInlineBlame")).OnClick(func() {
 				a.cfg.HideInlineBlame = !enabled
 				a.settingsChanged()
 			})
 		},
 		func() {
-			labeled(c, logText("showTypeHints"), logText("typeHintsDescription"))
+			labeled(logText("showTypeHints"), logText("typeHintsDescription"))
 			enabled := !a.cfg.HideTypeHints
-			ui.Switch(c, &enabled).Label(logText("showTypeHints")).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(logText("showTypeHints")).OnClick(func() {
 				a.cfg.HideTypeHints = !enabled
 				a.settingsChanged()
 			})
 		},
 		func() {
-			labeled(c, logText("showInlineDiagnostics"), logText("inlineDiagnosticsDescription"))
+			labeled(logText("showInlineDiagnostics"), logText("inlineDiagnosticsDescription"))
 			enabled := !a.cfg.HideInlineDiagnostics
-			ui.Switch(c, &enabled).Label(logText("showInlineDiagnostics")).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(logText("showInlineDiagnostics")).OnClick(func() {
 				a.cfg.HideInlineDiagnostics = !enabled
 				a.settingsChanged()
 			})
@@ -1211,98 +1366,136 @@ func (a *App) editorPane(c *ui.Context) {
 }
 
 // settingHint keeps explanatory text within reach without expanding every switch row.
-func settingHint(c *ui.Context, label, detail string) {
-	ui.Row(c).Grow(1).Shrink(1).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Shrink(1)
-		info := ui.ButtonBase(c).Size(22, 22).Center().Label(label + ": " + detail).Tooltip(detail)
+func settingHint(label, detail string) {
+	ui.Row().Style(style.Grow(1), style.Shrink(1), style.Gap(4), style.Align(style.Center)).Children(func() {
+		ui.Text(label).Style(style.Shrink(1))
+		info := ui.ButtonBase().Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center)).Label(label + ": " + detail).Tooltip(detail)
+		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 		open := ui.Local(info, "open", func() bool { return false })
 		info.OnClick(func() { *open = !*open }).Children(func() {
-			symbolIcon(c, icons.Info, 14, theme.Of(c).Muted)
+			symbolIcon(icons.Info, 14, theme.Of().Muted)
 		})
-		ui.Popover(c, info, open, func() { ui.Text(c, detail).MaxWidth(240).Padding(8, 10) })
+		ui.Popover(info, open, func() { ui.Text(detail).Style(style.MaxWidth(240), style.Padding(8, 10)) })
 	})
 }
 
-func (a *App) notificationsPane(c *ui.Context) {
-	card(c,
+func (a *App) notificationsPane() {
+	card(
 		func() {
-			settingHint(c, locales.MsgNotifyWhenWaiting(), locales.MsgNotifyWhenATerminalOrAgentNeedsYou())
-			if ui.Switch(c, &a.cfg.NotifyWaiting).Label(locales.MsgNotifyWaiting()).Changed() {
+			settingHint(locales.MsgNotifyWhenWaiting(), locales.MsgNotifyWhenATerminalOrAgentNeedsYou())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.NotifyWaiting in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.NotifyWaiting).Label(locales.MsgNotifyWaiting()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgNotifyWhenDone(), locales.MsgNotifyWhenATaskFinishes())
-			if ui.Switch(c, &a.cfg.NotifyDone).Label(locales.MsgNotifyDone()).Changed() {
+			settingHint(locales.MsgNotifyWhenDone(), locales.MsgNotifyWhenATaskFinishes())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.NotifyDone in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.NotifyDone).Label(locales.MsgNotifyDone()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgNotifyOnFailure(), locales.MsgNotifyWhenSomethingFails())
-			if ui.Switch(c, &a.cfg.NotifyFailed).Label(locales.MsgNotifyFailed()).Changed() {
+			settingHint(locales.MsgNotifyOnFailure(), locales.MsgNotifyWhenSomethingFails())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.NotifyFailed in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.NotifyFailed).Label(locales.MsgNotifyFailed()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgPlaySound(), locales.MsgPlayASoundWithNotifications())
-			if ui.Switch(c, &a.cfg.NotifySound).Label(locales.MsgPlaySound()).Changed() {
+			settingHint(locales.MsgPlaySound(), locales.MsgPlayASoundWithNotifications())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.NotifySound in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.NotifySound).Label(locales.MsgPlaySound()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgDockBadge(), locales.MsgShowABadgeOnTheAppIcon())
-			if ui.Switch(c, &a.cfg.DockBadge).Label(locales.MsgDockBadge()).Changed() {
+			settingHint(locales.MsgDockBadge(), locales.MsgShowABadgeOnTheAppIcon())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.DockBadge in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.DockBadge).Label(locales.MsgDockBadge()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgDockBounce(), locales.MsgBounceTheAppIconWhenNotifying())
-			if ui.Switch(c, &a.cfg.BounceDock).Label(locales.MsgDockBounce()).Changed() {
+			settingHint(locales.MsgDockBounce(), locales.MsgBounceTheAppIconWhenNotifying())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.BounceDock in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.BounceDock).Label(locales.MsgDockBounce()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			settingHint(c, locales.MsgTestNotification(), locales.MsgSendATestNotification())
-			if ui.Button(c, locales.MsgTest()).Clicked() {
+			settingHint(locales.MsgTestNotification(), locales.MsgSendATestNotification())
+			ui.Button(locales.MsgTest()).OnClick(func() {
 				n := mygo.NewNotification(mygo.NotificationOptions{Title: appName(), Body: "Test notification", Silent: !a.cfg.NotifySound})
 				go func() { _ = n.Show() }()
-			}
+			})
 		},
 	)
 }
 
-func (a *App) intelligencePane(c *ui.Context) {
-	heading(c, locales.LanguageServers())
-	ui.Text(c, locales.IntelligenceDescription()).FontSize(12).TextColor(theme.Of(c).Muted).Padding(0, 4, 4, 4)
+func (a *App) intelligencePane() {
+	heading(locales.LanguageServers())
+	// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(locales.IntelligenceDescription()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.Padding(0, 4, 4, 4))
 	s := &a.settings
 	goFind := s.toolFindFor("gopls", func() (string, error) { return findGopls(a.root) }, managedGoplsExists)
 	tsFind := s.toolFindFor("typescript", func() (string, error) { return languages.FindTypeScript(a.root) }, languages.ManagedTypeScriptExists)
 	clangFind := s.toolFindFor("clangd", func() (string, error) { return languages.FindClangd(a.root) }, func() bool { return false })
 	swiftFind := s.toolFindFor("sourcekit-lsp", func() (string, error) { return languages.FindSourceKitLSP(a.root) }, func() bool { return false })
 	cmakeFind := s.toolFindFor("cmake", func() (string, error) { return languages.FindCMakeServer(a.root) }, func() bool { return false })
-	ui.Column(c).FillWidth().Radius(10).Background(theme.Of(c).SettingsCard).Padding(0, 14).Children(func() {
-		a.toolRow(c.Key("go"), toolRow{
+	// TODO(mygo 1.0): .Background(theme.Of().SettingsCard) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Radius(10), style.Background(theme.Of().SettingsCard), style.Padding(0, 14)).Children(func() {
+		// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+		a.toolRow(toolRow{
 			id: "gopls", language: "Go", server: "gopls",
 			path: goFind.path, findErr: goFind.err, state: a.lspState, serverErr: a.lspErr, retry: a.retryLSP,
 			managed: goFind.managed, install: a.installManagedGopls, remove: a.removeManagedGopls,
 			installLabel: locales.MsgInstallGopls(), removeLabel: locales.MsgRemoveManagedGopls(), hint: goplsInstallCommand(),
 		})
-		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("typescript"), toolRow{
+		// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
+		// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+		a.toolRow(toolRow{
 			id: "typescript", language: "TypeScript & JavaScript", server: "tsrs",
 			path: tsFind.path, findErr: tsFind.err, state: a.tsState, serverErr: a.tsErr, retry: a.retryTypeScriptLSP,
 			managed: tsFind.managed, install: a.installManagedTypeScript, remove: a.removeManagedTypeScript,
 			installLabel: locales.MsgInstallTypeScriptJavaScript(), removeLabel: locales.MsgRemoveManagedTypeScriptServer(),
 			hint: "npm install -g tsrs@0.20.1-ts7.1.0-beta",
 		})
-		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("clangd"), toolRow{id: "clangd", language: "C / C++ / Objective-C", server: "clangd", path: clangFind.path, findErr: clangFind.err, state: a.clangState, serverErr: a.clangErr, retry: a.retryClangd, hint: "https://clangd.llvm.org/installation"})
-		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("swift"), toolRow{id: "sourcekit-lsp", language: "Swift", server: "sourcekit-lsp", path: swiftFind.path, findErr: swiftFind.err, state: a.swiftState, serverErr: a.swiftErr, retry: a.retrySwiftLSP, hint: "https://www.swift.org/install/"})
-		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
-		a.toolRow(c.Key("cmake"), toolRow{id: "cmake", language: "CMake", server: "cmake-language-server", path: cmakeFind.path, findErr: cmakeFind.err, state: a.cmakeState, serverErr: a.cmakeErr, retry: a.retryCMake, hint: "pip install cmake-language-server"})
+		// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
+		// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+		a.toolRow(toolRow{id: "clangd", language: "C / C++ / Objective-C", server: "clangd", path: clangFind.path, findErr: clangFind.err, state: a.clangState, serverErr: a.clangErr, retry: a.retryClangd, hint: "https://clangd.llvm.org/installation"})
+		// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
+		// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+		a.toolRow(toolRow{id: "sourcekit-lsp", language: "Swift", server: "sourcekit-lsp", path: swiftFind.path, findErr: swiftFind.err, state: a.swiftState, serverErr: a.swiftErr, retry: a.retrySwiftLSP, hint: "https://www.swift.org/install/"})
+		// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
+		// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+		a.toolRow(toolRow{id: "cmake", language: "CMake", server: "cmake-language-server", path: cmakeFind.path, findErr: cmakeFind.err, state: a.cmakeState, serverErr: a.cmakeErr, retry: a.retryCMake, hint: "pip install cmake-language-server"})
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, spec := range a.customLSPSpecs {
-			ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator)
+			// TODO(mygo 1.0): .Background(theme.Of().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of().Separator))
 			st := struct {
 				state langserver.State
 				err   error
@@ -1312,7 +1505,8 @@ func (a *App) intelligencePane(c *ui.Context) {
 			}
 			idx := i
 			customFind := s.toolFindFor("custom-"+spec.Name, func() (string, error) { return languages.FindConfigured(a.root, spec) }, func() bool { return false })
-			a.toolRow(c.Key("custom-"+spec.Name), toolRow{
+			// TODO(mygo 1.0): toolRow no longer takes a context: give the key to the element it makes with .Key
+			a.toolRow(toolRow{
 				id: spec.Name, language: customLanguageLabel(spec), server: spec.Name,
 				path: customFind.path, findErr: customFind.err, state: st.state, serverErr: st.err,
 				retry: func() { a.retryCustomLSP(idx) },
@@ -1320,25 +1514,27 @@ func (a *App) intelligencePane(c *ui.Context) {
 			})
 		}
 	})
-	heading(c, locales.TrustedFolders())
-	ui.Text(c, locales.TrustedDescription()).FontSize(12).TextColor(theme.Of(c).Muted).Padding(0, 4, 4, 4)
+	heading(locales.TrustedFolders())
+	// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(locales.TrustedDescription()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.Padding(0, 4, 4, 4))
 	if len(a.cfg.Trusted) == 0 {
-		card(c, func() {
-			labeled(c, locales.NoTrustedFolders(), locales.TrustedHint())
+		card(func() {
+			labeled(locales.NoTrustedFolders(), locales.TrustedHint())
 		})
 		return
 	}
 	var rows []func()
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, p := range a.cfg.Trusted {
 		rows = append(rows, func() {
-			folderGlyph(c, false, 18)
-			labeled(c, filepath.Base(p), tildePath(p))
-			if ui.Button(c, locales.Remove()).Label(locales.MsgRemoveTrustedFolder() + p).Clicked() {
+			folderGlyph(false, 18)
+			labeled(filepath.Base(p), tildePath(p))
+			ui.Button(locales.Remove()).Label(locales.MsgRemoveTrustedFolder() + p).OnClick(func() {
 				a.removeTrust(p)
-			}
+			})
 		})
 	}
-	card(c, rows...)
+	card(rows...)
 }
 
 // customLanguageLabel names the files a configured server covers, for its
@@ -1353,6 +1549,7 @@ func customLanguageLabel(spec config.LSPConfig) string {
 	return spec.Name
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // toolRow is a tool in Settings: a language server, or ripgrep, with See's
 // own installation of it.
 type toolRow struct {
@@ -1370,11 +1567,11 @@ type toolRow struct {
 	hint                 string            // how to install it without See
 }
 
-func (a *App) toolRow(c *ui.Context, r toolRow) {
-	status, color := locales.Available(), theme.Of(c).Muted
+func (a *App) toolRow(r toolRow) {
+	status, color := locales.Available(), theme.Of().Muted
 	switch {
 	case r.state == langserver.Failed:
-		status, color = locales.Unavailable(), theme.Of(c).Err
+		status, color = locales.Unavailable(), theme.Of().Err
 	case r.state == langserver.Starting:
 		status = locales.Starting()
 	case r.state == langserver.Ready:
@@ -1383,7 +1580,7 @@ func (a *App) toolRow(c *ui.Context, r toolRow) {
 		// The software may well be installed; it is where it is that
 		// cannot run. Saying NotInstalled would send the user to
 		// install what they have.
-		status, color = locales.Denied(), theme.Of(c).Err
+		status, color = locales.Denied(), theme.Of().Err
 	case r.findErr != nil:
 		status = locales.NotInstalled()
 	}
@@ -1397,62 +1594,71 @@ func (a *App) toolRow(c *ui.Context, r toolRow) {
 	case r.findErr != nil && errors.Is(r.findErr, proc.ErrUntrustedExecutable):
 		detail = r.server + " · " + shortErr(r.findErr)
 	}
-	ui.Column(c).FillWidth().Padding(12, 0).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
-				ui.Text(c, r.language).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					dot := theme.Of(c).Muted
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12, 0), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(3)).Children(func() {
+				ui.Text(r.language).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+					dot := theme.Of().Muted
 					if r.state == langserver.Ready {
-						dot = c.Theme().Accent
+						dot = style.Palette.Accent
 					} else if r.state == langserver.Failed {
-						dot = theme.Of(c).Err
+						dot = theme.Of().Err
 					}
-					ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
-					ui.Text(c, status).FontSize(12).TextColor(color).SingleLine().Shrink(0)
-					ui.Text(c, "· "+detail).FontSize(12).TextColor(theme.Of(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
+					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(status).Style(style.FontSize(12), style.TextColor(color), style.SingleLine(true), style.NoShrink(true))
+					// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("· "+detail).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 				})
 			})
-			a.toolButtons(c, r)
+			a.toolButtons(r)
 		})
-		a.toolNote(c, r)
+		a.toolNote(r)
 	})
 }
 
 // toolButtons are the buttons at the end of a tool's row: that a job is
 // running, or Install when the tool was not found, or Remove when See
 // installed it.
-func (a *App) toolButtons(c *ui.Context, r toolRow) {
+func (a *App) toolButtons(r toolRow) {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.serverJob && a.serverJobName == r.id {
-		ui.Text(c, locales.Working()).FontSize(12).TextColor(theme.Of(c).Muted)
+		// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(locales.Working()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
 		return
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
 	retry := func() {
-		if r.state == langserver.Failed && ui.Button(c.Key("retry"), locales.Retry()).Label(locales.MsgRetry()+r.server).Clicked() {
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		if r.state == langserver.Failed && ui.Button(locales.Retry()).Key("retry").Label(locales.MsgRetry()+r.server).Clicked() {
 			r.retry()
 		}
 	}
 	switch {
 	case r.managed:
 		retry()
-		ui.Button(c.Key("remove"), locales.Remove()).Label(r.removeLabel).OnClick(func() { r.remove(services) })
+		ui.Button(locales.Remove()).Key("remove").Label(r.removeLabel).OnClick(func() { r.remove(services) })
 	case r.findErr != nil:
 		if r.install != nil {
-			ui.Button(c.Key("install"), locales.Install()).Label(r.installLabel).OnClick(func() { r.install(services) })
+			ui.Button(locales.Install()).Key("install").Label(r.installLabel).OnClick(func() { r.install(services) })
 		}
 		if r.hint != "" {
 			label := locales.OtherWays()
 			if a.settings.serverInstall == r.id {
 				label = locales.Done()
 			}
-			if ui.Button(c.Key("ways"), label).Label(locales.MsgOtherWaysToInstall() + r.server).Clicked() {
+			// TODO(mygo 1.0): this handler changes a.settings.serverInstall, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(label).Key("ways").Label(locales.MsgOtherWaysToInstall() + r.server).OnClick(func() {
 				if a.settings.serverInstall == r.id {
 					a.settings.serverInstall = ""
 				} else {
 					a.settings.serverInstall = r.id
 				}
-			}
+			})
 		}
 	default:
 		retry()
@@ -1461,25 +1667,31 @@ func (a *App) toolButtons(c *ui.Context, r toolRow) {
 
 // toolNote shows why an installation failed, and how to install the tool
 // without See.
-func (a *App) toolNote(c *ui.Context, r toolRow) {
+func (a *App) toolNote(r toolRow) {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.serverJobName == r.id && a.serverJobErr != "" {
-		ui.Text(c, a.serverJobErr).FontSize(12).TextColor(theme.Of(c).Err)
+		// TODO(mygo 1.0): .TextColor(theme.Of().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.serverJobErr).Style(style.FontSize(12), style.TextColor(theme.Of().Err))
 	}
 	if a.settings.serverInstall != r.id || r.findErr == nil || r.managed || r.hint == "" {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(6).Padding(2, 0, 2, 0).Children(func() {
-		ui.Text(c, locales.InstallHint()).FontSize(12).TextColor(theme.Of(c).Muted)
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, r.hint).FontSize(12).TextColor(theme.Of(c).Text).Grow(1).Shrink(1)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(2, 0, 2, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(locales.InstallHint()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(r.hint).Style(style.FontSize(12), style.TextColor(theme.Of().Text), style.Grow(1), style.Shrink(1))
+			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			services := c.Services()
-			ui.Button(c.Key("copy"), locales.Copy()).Label(locales.MsgCopy() + r.server + locales.MsgInstallCommand()).OnClick(func() { services.WriteClipboard(r.hint) })
+			ui.Button(locales.Copy()).Key("copy").Label(locales.MsgCopy() + r.server + locales.MsgInstallCommand()).OnClick(func() { services.WriteClipboard(r.hint) })
 		})
 	})
 }
 
-func (a *App) searchPane(c *ui.Context) {
-	settingsSearchPreview(c)
+func (a *App) searchPane() {
+	settingsSearchPreview()
 	rgFind := a.settings.toolFindFor("ripgrep", func() (string, error) { return findRipgrep(a.root) }, managedRipgrepExists)
 	rg, err := rgFind.path, rgFind.err
 	status := "Finds text in the workspace · " + tildePath(rg)
@@ -1496,40 +1708,43 @@ func (a *App) searchPane(c *ui.Context) {
 		installLabel: locales.MsgInstallRipgrep(), removeLabel: locales.MsgRemoveManagedRipgrep(),
 		hint: search.InstallHint(),
 	}
-	statusCard(c, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), "ripgrep", status, func() { a.toolButtons(c, r) })
-	a.toolNote(c, r)
-	link := ui.ButtonBase(c).Row().FillWidth().Padding(10, 14).Radius(10).Gap(8).AlignItems(ui.Center).Label(locales.MsgWhatIsSearched())
-	fill := theme.Of(c).SettingsCard
+	statusCard(icons.Search, style.RGB(0xdd, 0x32, 0xb5), "ripgrep", status, func() { a.toolButtons(r) })
+	a.toolNote(r)
+	link := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Padding(10, 14), style.Radius(10), style.Gap(8), style.Align(style.Center)).Label(locales.MsgWhatIsSearched())
+	fill := theme.Of().SettingsCard
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if link.Hovered() {
-		fill = fill.Mix(theme.Of(c).Text, 0.05)
+		fill = fill.Mix(theme.Of().Text, 0.05)
 	}
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	link.Background(fill).OnClick(func() { a.settingsGo("search/scope") }).Children(func() {
-		iconTile(c, icons.Search, ui.RGB(0xdd, 0x32, 0xb5), 20)
-		ui.Text(c, locales.MsgWhatIsSearched()).Grow(1)
-		symbolIcon(c, icons.Forward, 12, theme.Of(c).Muted)
+		iconTile(icons.Search, style.RGB(0xdd, 0x32, 0xb5), 20)
+		ui.Text(locales.MsgWhatIsSearched()).Style(style.Grow(1))
+		symbolIcon(icons.Forward, 12, theme.Of().Muted)
 	})
 }
 
-func (a *App) searchScopePane(c *ui.Context) {
-	card(c, func() {
-		labeled(c, locales.MsgOpenQuickly(), fmt.Sprintf(locales.MsgListsUpToDFilesByName(), maxQuickFiles))
+func (a *App) searchScopePane() {
+	card(func() {
+		labeled(locales.MsgOpenQuickly(), fmt.Sprintf(locales.MsgListsUpToDFilesByName(), maxQuickFiles))
 	}, func() {
-		ui.Text(c, ".gitignore").Grow(1)
+		ui.Text(".gitignore").Style(style.Grow(1))
 		state := locales.MsgOff()
 		if a.workspaceSettings.UseIgnoreFiles() {
 			state = locales.MsgOn()
 		}
-		ui.Text(c, state).TextColor(theme.Of(c).Muted)
+		// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(state).Style(style.TextColor(theme.Of().Muted))
 	})
-	heading(c, locales.MsgIgnoredFolders())
+	heading(locales.MsgIgnoredFolders())
 	var rows []func()
 	for _, name := range workspace.IgnoredNames() {
-		rows = append(rows, func() { symbolIcon(c, icons.Folder, 16, theme.Of(c).Folder); ui.Text(c, name) })
+		rows = append(rows, func() { symbolIcon(icons.Folder, 16, theme.Of().Folder); ui.Text(name) })
 	}
-	card(c, rows...)
+	card(rows...)
 }
 
-func (a *App) shortcutsPane(c *ui.Context) {
+func (a *App) shortcutsPane() {
 	rows := []struct{ what, mods, key string }{}
 	for _, cmd := range commands() {
 		rows = append(rows, struct{ what, mods, key string }{commandLabel(cmd.id), cmd.mods, cmd.key})
@@ -1537,19 +1752,18 @@ func (a *App) shortcutsPane(c *ui.Context) {
 	var fns []func()
 	for _, r := range rows {
 		fns = append(fns, func() {
-			labeled(c, r.what, "")
+			labeled(r.what, "")
 			if r.key != "" {
-				ui.Text(c, keyLabel(r.mods, r.key)).TextColor(theme.Of(c).Muted).Padding(2, 8).Radius(6).Background(theme.Of(c).Pill)
+				// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(theme.Of().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(keyLabel(r.mods, r.key)).Style(style.TextColor(theme.Of().Muted), style.Padding(2, 8), style.Radius(6), style.Background(theme.Of().Pill))
 			}
 		})
 	}
-	card(c, fns...)
+	card(fns...)
 }
 
 func betaFeatureTitle(id string) string {
-	if id == config.BetaMermaidPreview {
-		return locales.BetaMermaidPreview()
-	}
 	if id == config.BetaMultiRootWorkspaces {
 		return locales.BetaMultiRootWorkspaces()
 	}
@@ -1563,9 +1777,6 @@ func betaFeatureTitle(id string) string {
 }
 
 func betaFeatureDescription(id string) string {
-	if id == config.BetaMermaidPreview {
-		return locales.BetaMermaidPreviewDescription()
-	}
 	if id == config.BetaMultiRootWorkspaces {
 		return locales.BetaMultiRootWorkspacesDescription()
 	}
@@ -1607,9 +1818,6 @@ func betaChoiceTitle(feature, key, choice string) string {
 }
 
 func (a *App) betaSettingChanged(feature string) {
-	if feature == config.BetaMermaidPreview && !a.cfg.BetaEnabled(feature) {
-		a.revertMermaidPreviews()
-	}
 	if feature == config.BetaSidebarVibrancy {
 		a.vibrancySettingChanged()
 		return
@@ -1631,13 +1839,15 @@ func (a *App) betaDraft(feature, key, value string) *string {
 	return draft
 }
 
-func (a *App) betaSettingControl(c *ui.Context, feature string, setting config.BetaSettingInfo) {
+func (a *App) betaSettingControl(feature string, setting config.BetaSettingInfo) {
 	label := betaSettingTitle(feature, setting.Key)
-	labeled(c, label, betaSettingDescription(feature, setting.Key))
+	labeled(label, betaSettingDescription(feature, setting.Key))
 	switch setting.Kind {
 	case config.BetaBoolSetting:
 		value := a.cfg.BetaBool(feature, setting.Key)
-		ui.Switch(c, &value).Label(label).OnClick(func() {
+		// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
+		// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+		ui.Switch(&value).Label(label).OnClick(func() {
 			if a.cfg.SetBetaSetting(feature, setting.Key, value) {
 				a.betaSettingChanged(feature)
 			}
@@ -1652,28 +1862,37 @@ func (a *App) betaSettingControl(c *ui.Context, feature string, setting config.B
 		for i, choice := range setting.Choices {
 			labels[i] = betaChoiceTitle(feature, setting.Key, choice)
 		}
-		if ui.Segmented(c, &index, labels...).Label(label).Changed() {
+		// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep index in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.Segmented(&index, labels...).Label(label).Changed() {
 			if a.cfg.SetBetaSetting(feature, setting.Key, setting.Choices[index]) {
 				a.betaSettingChanged(feature)
 			}
 		}
 	case config.BetaStringSetting:
 		draft := a.betaDraft(feature, setting.Key, a.cfg.BetaString(feature, setting.Key))
-		if ui.TextInput(c, draft).Label(label).Width(170).Changed() {
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.TextInput(draft).Label(label).Style(style.Width(170)).Changed() {
 			if a.cfg.SetBetaSetting(feature, setting.Key, *draft) {
 				a.betaSettingChanged(feature)
 			}
 		}
 	case config.BetaNumberSetting:
 		draft := a.betaDraft(feature, setting.Key, strconv.FormatFloat(a.cfg.BetaNumber(feature, setting.Key), 'f', -1, 64))
-		if ui.TextInput(c, draft).Label(label).Width(110).Changed() {
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.TextInput(draft).Label(label).Style(style.Width(110)).Changed() {
 			if value, err := strconv.ParseFloat(strings.TrimSpace(*draft), 64); err == nil && a.cfg.SetBetaSetting(feature, setting.Key, value) {
 				a.betaSettingChanged(feature)
 			}
 		}
 	case config.BetaIntSetting:
 		draft := a.betaDraft(feature, setting.Key, strconv.Itoa(a.cfg.BetaInt(feature, setting.Key)))
-		if ui.TextInput(c, draft).Label(label).Width(110).Changed() {
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.TextInput(draft).Label(label).Style(style.Width(110)).Changed() {
 			if value, err := strconv.Atoi(strings.TrimSpace(*draft)); err == nil && a.cfg.SetBetaSetting(feature, setting.Key, value) {
 				a.betaSettingChanged(feature)
 			}
@@ -1681,15 +1900,18 @@ func (a *App) betaSettingControl(c *ui.Context, feature string, setting config.B
 	}
 }
 
-func (a *App) betaPane(c *ui.Context) {
+func (a *App) betaPane() {
 	features := config.ActiveBetaFeatures()
-	ui.Text(c, locales.BetaFeaturesDescription()).FontSize(12).TextColor(theme.Of(c).Muted).Padding(14, 4, 2, 4)
+	// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(locales.BetaFeaturesDescription()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted), style.Padding(14, 4, 2, 4))
 	for _, feature := range features {
-		heading(c, betaFeatureTitle(feature.ID))
+		heading(betaFeatureTitle(feature.ID))
 		rows := []func(){func() {
-			labeled(c, betaFeatureTitle(feature.ID), betaFeatureDescription(feature.ID))
+			labeled(betaFeatureTitle(feature.ID), betaFeatureDescription(feature.ID))
 			enabled := a.cfg.BetaEnabled(feature.ID)
-			ui.Switch(c, &enabled).Label(betaFeatureTitle(feature.ID)).OnClick(func() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(betaFeatureTitle(feature.ID)).OnClick(func() {
 				if a.cfg.SetBetaEnabled(feature.ID, enabled) {
 					a.betaSettingChanged(feature.ID)
 				}
@@ -1697,10 +1919,10 @@ func (a *App) betaPane(c *ui.Context) {
 		}}
 		if a.cfg.BetaEnabled(feature.ID) {
 			for _, setting := range feature.Settings {
-				rows = append(rows, func() { a.betaSettingControl(c, feature.ID, setting) })
+				rows = append(rows, func() { a.betaSettingControl(feature.ID, setting) })
 			}
 		}
-		card(c, rows...)
+		card(rows...)
 	}
 }
 
@@ -1717,26 +1939,31 @@ func (a *App) openSettingsConfig(path string) {
 	}
 }
 
-func (a *App) advancedPane(c *ui.Context) {
+func (a *App) advancedPane() {
 	path := a.cfg.Path()
-	card(c,
-		func() { a.devSettingRow(c) },
+	card(
+		func() { a.devSettingRow() },
 		func() {
-			labeled(c, locales.MsgConfigFile(), locales.MsgOpenSeeSConfigurationFile())
-			if ui.Button(c, locales.MsgOpen()).Disabled(path == "").Clicked() {
+			labeled(locales.MsgConfigFile(), locales.MsgOpenSeeSConfigurationFile())
+			ui.Button(locales.MsgOpen()).Disabled(path == "").OnClick(func() {
 				a.openSettingsConfig(path)
-			}
-			ui.Text(c, path).TextColor(theme.Of(c).Muted).FontSize(12)
+			})
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(path).Style(style.TextColor(theme.Of().Muted), style.FontSize(12))
 		},
 		func() {
-			labeled(c, locales.MsgDataFolder(), "")
+			labeled(locales.MsgDataFolder(), "")
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if path != "" {
-				ui.Text(c, filepath.Dir(path)).TextColor(theme.Of(c).Muted).FontSize(12)
+				// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(filepath.Dir(path)).Style(style.TextColor(theme.Of().Muted), style.FontSize(12))
 			}
 		},
 		func() {
-			labeled(c, locales.MsgResetSettings(), locales.MsgResetAllSettingsToTheirDefaults())
-			if ui.Button(c, locales.MsgReset()).Clicked() {
+			labeled(locales.MsgResetSettings(), locales.MsgResetAllSettingsToTheirDefaults())
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Button(locales.MsgReset()).Clicked() {
 				if err := a.cfg.SetWakaTimeKey(""); err != nil {
 					a.fail(locales.WakaTimeSaveFailed())
 					return
@@ -1756,15 +1983,17 @@ func (a *App) advancedPane(c *ui.Context) {
 	)
 }
 
-func (a *App) aboutPane(c *ui.Context) {
-	ui.Column(c).FillWidth().Padding(24, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Image(c, appIcon()).Size(96, 96)
-		ui.Text(c, appName()).FontSize(20).Bold()
-		ui.Text(c, a.versionLabel()).TextColor(theme.Of(c).Muted)
-		ui.Text(c, locales.MsgFastFocusedReadingOfSourceCodeDrawnNatively()).FontSize(12).TextColor(theme.Of(c).Muted)
+func (a *App) aboutPane() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(24, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Image(appIcon()).Style(style.Width(96), style.Height(96))
+		ui.Text(appName()).Style(style.FontSize(20), style.FontWeight(style.Bold))
+		// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.versionLabel()).Style(style.TextColor(theme.Of().Muted))
+		// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(locales.MsgFastFocusedReadingOfSourceCodeDrawnNatively()).Style(style.FontSize(12), style.TextColor(theme.Of().Muted))
 	})
 	if a.root != "" {
-		card(c, func() { labeled(c, locales.MsgFolderOpen(), tildePath(a.root)) })
+		card(func() { labeled(locales.MsgFolderOpen(), tildePath(a.root)) })
 	}
 }
 
@@ -1775,83 +2004,106 @@ func plural(n int) string {
 	return "s"
 }
 
-func (a *App) terminalPane(c *ui.Context) {
+func (a *App) terminalPane() {
 	s := &a.settings
 	a.initFontValues()
-	statusCard(c, icons.Terminal, ui.RGB(0x2c, 0x2c, 0x2e), shellName(),
+	statusCard(icons.Terminal, style.RGB(0x2c, 0x2c, 0x2e), shellName(),
 		"Terminals run your login shell in the open folder, with Ghostty's emulator.", nil)
 	a.cfg.ExternalTerminal = externalTerminalName(a.cfg.ExternalTerminal)
-	heading(c, locales.MsgExternalTerminal())
+	heading(locales.MsgExternalTerminal())
 	rows := []func(){func() {
-		labeled(c, locales.MsgTerminalApp(), locales.MsgOpenTheCurrentFolderWith()+keyLabel("Cmd+Shift+", "C")+".")
-		a.externalTerminalPicker(c)
+		labeled(locales.MsgTerminalApp(), locales.MsgOpenTheCurrentFolderWith()+keyLabel("Cmd+Shift+", "C")+".")
+		a.externalTerminalPicker()
 	}}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.cfg.ExternalTerminal == "Custom App" {
 		rows = append(rows, func() {
-			labeled(c, locales.MsgAppPath(), locales.MsgPathToATerminalApplicationThatCanOpen())
-			ui.TextInput(c, &a.cfg.ExternalTerminalPath).Label(locales.MsgExternalTerminalAppPath()).Placeholder("/Applications/Terminal.app").Width(200).OnChange(func() {
+			labeled(locales.MsgAppPath(), locales.MsgPathToATerminalApplicationThatCanOpen())
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.cfg.ExternalTerminalPath in a *ui.Signal and pass it
+			ui.TextInput(&a.cfg.ExternalTerminalPath).Placeholder("/Applications/Terminal.app").
+				OnSubmit(func() {
+					a.host.LoadTerminalIcon(a.cfg.ExternalTerminalPath)
+				}).Label(locales.MsgExternalTerminalAppPath()).Style(style.Width(200)).OnChange(func() {
 				delete(a.settings.terminalIcons, "Custom App")
 				a.settingsChanged()
 				if strings.HasSuffix(strings.ToLower(a.cfg.ExternalTerminalPath), ".app") {
 					a.host.LoadTerminalIcon(a.cfg.ExternalTerminalPath)
 				}
-			}).OnSubmit(func() {
-				a.host.LoadTerminalIcon(a.cfg.ExternalTerminalPath)
 			})
-			if ui.Button(c, locales.MsgChoose()).Clicked() {
+
+			ui.Button(locales.MsgChoose()).OnClick(func() {
 				a.host.PickTerminalApp()
-			}
+			})
 		})
 	}
-	card(c, rows...)
-	heading(c, locales.MsgTypography())
-	a.fontPreview(c, true)
-	card(c,
-		func() { a.fontPicker(c, true) },
+	card(rows...)
+	heading(locales.MsgTypography())
+	a.fontPreview(true)
+	card(
+		func() { a.fontPicker(true) },
 		func() {
-			labeled(c, locales.MsgFontSize(), locales.MsgTheTerminalFontSize())
-			ui.Text(c, fmt.Sprintf("%g pt", s.termFontSize)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &s.termFontSize, 9, 28, 1).Label(locales.MsgTerminalFontSize()).Changed() {
+			labeled(locales.MsgFontSize(), locales.MsgTheTerminalFontSize())
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g pt", s.termFontSize).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep s.termFontSize in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&s.termFontSize, 9, 28, 1).Label(locales.MsgTerminalFontSize()).Changed() {
 				a.cfg.TermFontSize = s.termFontSize
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFallbackFonts(), locales.MsgCommaSeparatedFamiliesUsedForMissingCharacters())
-			if ui.TextInput(c, &a.cfg.TermFontFallback).Label(locales.MsgFallbackFonts()).Placeholder(locales.MsgSystemFallback()).Width(170).Changed() {
+			labeled(locales.MsgFallbackFonts(), locales.MsgCommaSeparatedFamiliesUsedForMissingCharacters())
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.cfg.TermFontFallback in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&a.cfg.TermFontFallback).Placeholder(locales.MsgSystemFallback()).Label(locales.MsgFallbackFonts()).Style(style.Width(170)).Changed() {
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFontWeight(), locales.MsgTheWeightOfRegularTerminalText())
+			labeled(locales.MsgFontWeight(), locales.MsgTheWeightOfRegularTerminalText())
 			weight := &s.termWeight
-			ui.Text(c, fmt.Sprintf("%g", *weight)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, weight, 100, 900, 100).Label(locales.MsgTerminalFontWeight()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g", *weight).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(weight, 100, 900, 100).Label(locales.MsgTerminalFontWeight()).Changed() {
 				a.cfg.TermFontWeight = int(*weight)
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgFontSmoothing(), locales.MsgDrawTerminalTextWithAThickerStrokeOn())
-			if ui.Switch(c, &a.cfg.TermThicken).Label(locales.MsgFontSmoothing()).Changed() {
+			labeled(locales.MsgFontSmoothing(), locales.MsgDrawTerminalTextWithAThickerStrokeOn())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.TermThicken in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.TermThicken).Label(locales.MsgFontSmoothing()).Changed() {
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgLigatures(), locales.MsgCombineSupportedCharacterSequences())
+			labeled(locales.MsgLigatures(), locales.MsgCombineSupportedCharacterSequences())
 			enabled := !a.cfg.TermNoLigatures
-			ui.Switch(c, &enabled).Label(locales.MsgLigatures()).OnClick(func() { a.cfg.TermNoLigatures = !enabled; a.applyTerminalPrefs(); a.settingsChanged() })
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			ui.Switch(&enabled).Label(locales.MsgLigatures()).OnClick(func() { a.cfg.TermNoLigatures = !enabled; a.applyTerminalPrefs(); a.settingsChanged() })
 		},
 		func() {
-			labeled(c, locales.MsgFontFeatures(), locales.MsgCommaSeparatedOpenTypeFeatures())
+			labeled(locales.MsgFontFeatures(), locales.MsgCommaSeparatedOpenTypeFeatures())
 			if a.settings.termFeaturesDraft == "" && len(a.cfg.TermFontFeatures) > 0 {
 				a.settings.termFeaturesDraft = strings.Join(a.cfg.TermFontFeatures, ", ")
 			}
-			if ui.TextInput(c, &a.settings.termFeaturesDraft).Label(locales.MsgTerminalFontFeatures()).Width(170).Changed() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.settings.termFeaturesDraft in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&a.settings.termFeaturesDraft).Label(locales.MsgTerminalFontFeatures()).Style(style.Width(170)).Changed() {
 				// parse comma-separated
 				var feats []string
 				for _, f := range strings.Split(a.settings.termFeaturesDraft, ",") {
@@ -1866,27 +2118,34 @@ func (a *App) terminalPane(c *ui.Context) {
 			}
 		},
 		func() {
-			labeled(c, locales.MsgLineHeight(), locales.MsgExtraSpaceBetweenTerminalRows())
+			labeled(locales.MsgLineHeight(), locales.MsgExtraSpaceBetweenTerminalRows())
 			height := &s.termHeight
-			ui.Text(c, fmt.Sprintf("%g %%", *height)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, height, -20, 100, 5).Label(locales.MsgTerminalLineHeight()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g %%", *height).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(height, -20, 100, 5).Label(locales.MsgTerminalLineHeight()).Changed() {
 				a.cfg.TermLineHeight = *height
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 	)
-	heading(c, locales.MsgBehavior())
-	card(c,
+	heading(locales.MsgBehavior())
+	card(
 		func() {
-			labeled(c, locales.MsgCopyOnSelect(), locales.MsgSelectingTextCopiesItToTheClipboardAs())
-			if ui.Switch(c, &a.cfg.TermCopyOnSelect).Label(locales.MsgCopyOnSelect()).Changed() {
+			labeled(locales.MsgCopyOnSelect(), locales.MsgSelectingTextCopiesItToTheClipboardAs())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.TermCopyOnSelect in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.TermCopyOnSelect).Label(locales.MsgCopyOnSelect()).Changed() {
 				a.applyTerminalPrefs()
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgCursor(), locales.MsgTheShapeOfTheTerminalCursor())
+			labeled(locales.MsgCursor(), locales.MsgTheShapeOfTheTerminalCursor())
 			cursor := 0
 			switch a.cfg.TermCursor {
 			case "bar":
@@ -1894,27 +2153,38 @@ func (a *App) terminalPane(c *ui.Context) {
 			case "underline":
 				cursor = 2
 			}
-			if ui.Segmented(c, &cursor, locales.MsgBlock(), locales.MsgBar(), locales.MsgUnderline()).Label(locales.MsgCursor()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep cursor in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&cursor, locales.MsgBlock(), locales.MsgBar(), locales.MsgUnderline()).Label(locales.MsgCursor()).Changed() {
 				a.cfg.TermCursor = []string{"block", "bar", "underline"}[cursor]
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgCursorBlink(), locales.MsgLetTheCursorBlink())
+			labeled(locales.MsgCursorBlink(), locales.MsgLetTheCursorBlink())
 			enabled := !a.cfg.TermCursorNoBlink
-			if ui.Switch(c, &enabled).Label(locales.MsgCursorBlink()).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&enabled).Label(locales.MsgCursorBlink()).Changed() {
 				a.cfg.TermCursorNoBlink = !enabled
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgOptionAsAlt(), locales.MsgMakeOptionTheAltMetaKeyOnMacOS())
-			if ui.Switch(c, &a.cfg.TermOptionAsAlt).Label(locales.MsgOptionAsAlt()).Changed() {
+			labeled(locales.MsgOptionAsAlt(), locales.MsgMakeOptionTheAltMetaKeyOnMacOS())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.TermOptionAsAlt in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.TermOptionAsAlt).Label(locales.MsgOptionAsAlt()).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgRightClick(), locales.MsgWhatASecondaryClickDoes())
+			labeled(locales.MsgRightClick(), locales.MsgWhatASecondaryClickDoes())
 			rc := 0
 			switch a.cfg.TermRightClick {
 			case "paste":
@@ -1922,13 +2192,16 @@ func (a *App) terminalPane(c *ui.Context) {
 			case "copyOrPaste":
 				rc = 2
 			}
-			if ui.Segmented(c, &rc, locales.MsgMenu(), locales.MsgPaste(), locales.MsgCopyPaste()).Label(locales.MsgRightClick()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep rc in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&rc, locales.MsgMenu(), locales.MsgPaste(), locales.MsgCopyPaste()).Label(locales.MsgRightClick()).Changed() {
 				a.cfg.TermRightClick = []string{"menu", "paste", "copyOrPaste"}[rc]
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgClipboardRead(), locales.MsgWhetherProgramsMayReadTheClipboard())
+			labeled(locales.MsgClipboardRead(), locales.MsgWhetherProgramsMayReadTheClipboard())
 			cb := 0
 			switch a.cfg.TermClipboard {
 			case "allow":
@@ -1936,122 +2209,164 @@ func (a *App) terminalPane(c *ui.Context) {
 			case "deny":
 				cb = 2
 			}
-			if ui.Segmented(c, &cb, locales.MsgAsk(), locales.MsgAllow(), locales.MsgDeny()).Label(locales.MsgClipboard()).Changed() {
+			// TODO(mygo 1.0): ui.Segmented takes a signal in 1.0, not a pointer: keep cb in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Segmented(&cb, locales.MsgAsk(), locales.MsgAllow(), locales.MsgDeny()).Label(locales.MsgClipboard()).Changed() {
 				a.cfg.TermClipboard = []string{"ask", "allow", "deny"}[cb]
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgDimUnfocused(), locales.MsgFadeTerminalsThatDoNotHaveTheFocus())
-			if ui.Switch(c, &a.cfg.TermDimUnfocused).Label(locales.MsgDimUnfocused()).Changed() {
+			labeled(locales.MsgDimUnfocused(), locales.MsgFadeTerminalsThatDoNotHaveTheFocus())
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.cfg.TermDimUnfocused in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&a.cfg.TermDimUnfocused).Label(locales.MsgDimUnfocused()).Changed() {
 				a.settingsChanged()
 			}
 		},
 	)
-	heading(c, locales.MsgScrolling())
-	card(c,
+	heading(locales.MsgScrolling())
+	card(
 		func() {
-			labeled(c, locales.MsgWheelScroll(), locales.MsgRowsAMouseWheelNotchScrolls())
+			labeled(locales.MsgWheelScroll(), locales.MsgRowsAMouseWheelNotchScrolls())
 			if s.termWheelRows == 0 {
 				s.termWheelRows = a.cfg.TermScrollDiscrete
 				if s.termWheelRows == 0 {
 					s.termWheelRows = 3
 				}
 			}
-			ui.Text(c, fmt.Sprintf("%g", s.termWheelRows)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &s.termWheelRows, 1, 10, 1).Label(locales.MsgWheelScroll()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g", s.termWheelRows).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep s.termWheelRows in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&s.termWheelRows, 1, 10, 1).Label(locales.MsgWheelScroll()).Changed() {
 				a.cfg.TermScrollDiscrete = s.termWheelRows
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgTrackpadScroll(), locales.MsgMultiplierForTrackpadScrolling())
+			labeled(locales.MsgTrackpadScroll(), locales.MsgMultiplierForTrackpadScrolling())
 			if s.termTrackpadScale == 0 {
 				s.termTrackpadScale = a.cfg.TermScrollPrecision
 				if s.termTrackpadScale == 0 {
 					s.termTrackpadScale = 1
 				}
 			}
-			ui.Text(c, fmt.Sprintf("%g", s.termTrackpadScale)).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &s.termTrackpadScale, 0.25, 3, 0.25).Label(locales.MsgTrackpadScroll()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%g", s.termTrackpadScale).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep s.termTrackpadScale in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&s.termTrackpadScale, 0.25, 3, 0.25).Label(locales.MsgTrackpadScroll()).Changed() {
 				a.cfg.TermScrollPrecision = s.termTrackpadScale
 				a.settingsChanged()
 			}
 		},
 	)
-	heading(c, locales.MsgShell())
-	card(c,
+	heading(locales.MsgShell())
+	card(
 		func() {
-			labeled(c, locales.MsgShell(), locales.MsgTheShellTerminalsRun())
-			if ui.TextInput(c, &a.cfg.TermShell).Label(locales.MsgTerminalShell()).Placeholder(locales.MsgLoginShell()).Width(200).Changed() {
+			labeled(locales.MsgShell(), locales.MsgTheShellTerminalsRun())
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.cfg.TermShell in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.TextInput(&a.cfg.TermShell).Placeholder(locales.MsgLoginShell()).Label(locales.MsgTerminalShell()).Style(style.Width(200)).Changed() {
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgScrollback(), locales.MsgMegabytesOfOutputKeptAboveTheScreen())
+			labeled(locales.MsgScrollback(), locales.MsgMegabytesOfOutputKeptAboveTheScreen())
 			v := float64(a.cfg.TermScrollback)
 			if v == 0 {
 				v = 4
 			}
-			ui.Text(c, fmt.Sprintf("%d MB", int(v))).TextColor(theme.Of(c).Muted)
-			if ui.Stepper(c, &v, 0, 64, 1).Label(locales.MsgScrollback()).Changed() {
+			// TODO(mygo 1.0): .TextColor(theme.Of().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%d MB", int(v)).Style(style.TextColor(theme.Of().Muted))
+			// TODO(mygo 1.0): ui.Stepper takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Stepper(&v, 0, 64, 1).Label(locales.MsgScrollback()).Changed() {
 				a.cfg.TermScrollback = int(v)
 				a.settingsChanged()
 			}
 		},
 		func() {
-			labeled(c, locales.MsgEnvironment(), locales.MsgExtraEnvironmentVariablesKEYValue())
+			labeled(locales.MsgEnvironment(), locales.MsgExtraEnvironmentVariablesKEYValue())
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, kv := range a.cfg.TermEnv {
 				idx := i
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, kv).FontSize(12).Grow(1).SingleLine().Ellipsis("…").MinWidth(0)
-					if ui.Button(c, locales.Remove()).Label(locales.MsgRemove() + kv).Clicked() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(kv).Style(style.FontSize(12), style.Grow(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					// TODO(mygo 1.0): this handler changes a.cfg.TermEnv, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					ui.Button(locales.Remove()).Label(locales.MsgRemove() + kv).OnClick(func() {
 						a.cfg.TermEnv = slices.Delete(slices.Clone(a.cfg.TermEnv), idx, idx+1)
 						a.settingsChanged()
-					}
+					})
 				})
 			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				if ui.TextInput(c, &a.settings.envDraft).Label(locales.MsgEnvironmentVariable()).Placeholder("KEY=value").Width(200).Changed() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.settings.envDraft in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if ui.TextInput(&a.settings.envDraft).Placeholder("KEY=value").Label(locales.MsgEnvironmentVariable()).Style(style.Width(200)).Changed() {
 				}
-				if ui.Button(c, locales.MsgAdd()).Clicked() {
+				// TODO(mygo 1.0): this handler changes a.settings.envDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button(locales.MsgAdd()).OnClick(func() {
 					if kv := strings.TrimSpace(a.settings.envDraft); strings.Contains(kv, "=") {
 						a.cfg.TermEnv = append(slices.Clone(a.cfg.TermEnv), kv)
 						a.settings.envDraft = ""
 						a.settingsChanged()
 					}
-				}
+				})
 			})
 		},
 	)
 }
 
-func (a *App) externalTerminalPicker(c *ui.Context) {
-	t := c.Theme()
-	sel := ui.SelectBase(c, &a.cfg.ExternalTerminal)
+func (a *App) externalTerminalPicker() {
+	// TODO(mygo 1.0): ui.SelectBase takes a signal in 1.0, not a pointer: keep a.cfg.ExternalTerminal in a *ui.Signal and pass it
+	sel := ui.SelectBase(&a.cfg.ExternalTerminal)
 	label := func(name string) {
 		if icon := a.settings.terminalIcons[name]; icon != nil {
-			ui.Image(c, icon).Size(18, 18).Shrink(0)
+			ui.Image(icon).Style(style.Width(18), style.Height(18), style.NoShrink(true))
 		} else {
-			symbolIcon(c, icons.Terminal, 18, theme.Of(c).Muted).Shrink(0)
+			symbolIcon(icons.Terminal, 18, theme.Of().Muted).Style(style.NoShrink(true))
 		}
 		display := name
 		if name == "Custom App" && a.cfg.ExternalTerminalPath != "" {
 			display = strings.TrimSuffix(filepath.Base(a.cfg.ExternalTerminalPath), ".app")
 		}
-		ui.Text(c, display).SingleLine().Ellipsis("…")
+		ui.Text(display).Style(style.SingleLine(true), style.Ellipsis("…"))
 	}
-	sel.Trigger.Label(locales.MsgExternalTerminalApp()).Gap(8).Padding(6, 10).Radius(8).Background(t.Surface).Border(1, t.Border).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+	sel.Trigger.Label(locales.MsgExternalTerminalApp()).Gap(8).Padding(6, 10).Radius(8).Background(style.Palette.Surface).Border(1, style.Palette.Border).AlignItems(style.Center).Children(func() {
 		label(a.cfg.ExternalTerminal)
-		symbolIcon(c, icons.Chevron, 10, theme.Of(c).Muted)
+		symbolIcon(icons.Chevron, 10, theme.Of().Muted)
 	})
 	sel.Trigger.OnChange(a.settingsChanged)
 	sel.Popup(func(panel ui.Element) {
-		panel.Padding(4).Radius(10).Material(popoverGlass()).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.15))
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		panel.Padding(4).Radius(10).Material(popoverGlass()).Border(1, style.Palette.Border).Shadow(0, 8, 24, 0, style.RGBA(0, 0, 0, 0.15))
 		for _, name := range externalTerminalNames {
-			item := sel.Item(name).Gap(8).Padding(6, 10).Radius(6).AlignItems(ui.Center)
+			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+			item := sel.Item(name).Gap(8).Padding(6, 10).Radius(6).AlignItems(style.Center)
 			if item.Highlighted() {
-				item.Background(t.Accent).TextColor(t.AccentText)
+				item.Background(style.Palette.Accent).TextColor(style.Palette.AccentText)
 			}
 			item.Children(func() { label(name) })
 		}

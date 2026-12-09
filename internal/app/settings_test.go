@@ -97,7 +97,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if icons.SystemSymbols || xcodeFileIcons {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, "darwin") }, 600, 250)
+	tt := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 600, 250)
 	checkPreview := func(label string, selected bool) {
 		t.Helper()
 		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
@@ -155,7 +155,7 @@ func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing
 			if icons.SystemSymbols != wantThemes || xcodeFileIcons != wantThemes {
 				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", icons.SystemSymbols, xcodeFileIcons, wantThemes)
 			}
-			tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, platform) }, 600, 250)
+			tt := ui.NewTester(func() { h.a.appearancePaneForPlatform(platform) }, 600, 250)
 			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
 				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint"), "Xcode"} {
 					if _, found := tt.Find(label); found != wantThemes {

@@ -29,6 +29,8 @@ import (
 
 // ----- The find navigator: text in the workspace, with ripgrep -----
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 // findState is the find navigator's: its query and options, and the
 // results streaming in from ripgrep.
 type findState struct {
@@ -204,6 +206,7 @@ func (a *App) runFind() {
 	}
 	f.seq++
 	f.results, f.stats, f.err = nil, search.Stats{}, nil
+	// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
 	f.tree.Open = ui.Selection[findKey]{}
 	f.row = -1
 	f.collapseNew = false
@@ -428,6 +431,7 @@ func (a *App) openMatch(k findKey) {
 
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type quickOpen struct {
 	open            bool
 	query           string

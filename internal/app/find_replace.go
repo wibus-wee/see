@@ -5,21 +5,25 @@ import (
 	"os"
 	"path/filepath"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/search"
 	"see/locales"
 )
 
-func (a *App) findReplaceControls(c *ui.Context) {
+func (a *App) findReplaceControls() {
 	f := &a.find
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		if ui.TextInput(c, &f.replacement).Placeholder(locales.MsgReplaceWith()).Label(locales.MsgReplaceWith()).
-			Tooltip(locales.MsgReplaceLiteralHint()).Grow(1).Shrink(1).Disabled(f.replacing).Changed() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep f.replacement in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if ui.TextInput(&f.replacement).Placeholder(locales.MsgReplaceWith()).Label(locales.MsgReplaceWith()).
+			Tooltip(locales.MsgReplaceLiteralHint()).Style(s.Grow(1), s.Shrink(1)).Disabled(f.replacing).Changed() {
 			f.confirm = false
 			f.replaceNote = ""
 		}
-		ui.Button(c, locales.WorkspaceReplaceAll()+"…").Shrink(0).
+		ui.Button(locales.WorkspaceReplaceAll() + "…").Style(s.NoShrink(true)).
 			Disabled(!f.canReplace() || f.stats.Truncated || f.confirm).
 			Tooltip(locales.MsgReviewWorkspaceReplacement()).OnClick(func() {
 			if f.canReplace() && !f.stats.Truncated {
@@ -27,26 +31,31 @@ func (a *App) findReplaceControls(c *ui.Context) {
 			}
 		})
 	})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case f.confirm && f.canReplace():
-		ui.Column(c).FillWidth().Gap(6).Padding(8).Radius(6).Background(colors(c).WarnBg).Children(func() {
-			ui.Text(c, locales.MsgConfirmWorkspaceReplace(f.stats.Matches, f.stats.Files)).FontSize(12).Bold().Wrap()
-			ui.Text(c, locales.MsgWorkspaceReplaceDiskHint()).FontSize(11).Wrap()
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Button(c, locales.Cancel()).OnClick(func() { f.confirm = false })
-				ui.PrimaryButton(c, locales.WorkspaceReplaceAll()).OnClick(func() { a.replaceFind(nil) })
+		// TODO(mygo 1.0): .Background(colors().WarnBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(6), s.Background(colors().WarnBg)).Children(func() {
+			ui.Text(locales.MsgConfirmWorkspaceReplace(f.stats.Matches, f.stats.Files)).Style(s.FontSize(12), s.FontWeight(s.Bold))
+			ui.Text(locales.MsgWorkspaceReplaceDiskHint()).Style(s.FontSize(11))
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				ui.Button(locales.Cancel()).OnClick(func() { f.confirm = false })
+				ui.PrimaryButton(locales.WorkspaceReplaceAll()).OnClick(func() { a.replaceFind(nil) })
 			})
 		})
 	case f.replacing:
-		ui.Text(c, locales.MsgWorkspaceReplacing()).FontSize(11).TextColor(colors(c).Muted).Role(ui.RoleStatus)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(locales.MsgWorkspaceReplacing()).Style(s.FontSize(11), s.TextColor(colors().Muted)).Role(ui.RoleStatus)
 	case f.replaceNote != "":
-		color := colors(c).Muted
+		color := colors().Muted
 		if f.replaceErr {
-			color = colors(c).Err
+			color = colors().Err
 		}
-		ui.Text(c, f.replaceNote).FontSize(11).Wrap().TextColor(color).Role(ui.RoleStatus)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(f.replaceNote).Style(s.FontSize(11), s.TextColor(color)).Role(ui.RoleStatus)
 	case f.stats.Truncated && f.canReplace():
-		ui.Text(c, locales.MsgReplaceSearchLimit()).FontSize(11).Wrap().TextColor(colors(c).Muted)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(locales.MsgReplaceSearchLimit()).Style(s.FontSize(11), s.TextColor(colors().Muted))
 	}
 }
 

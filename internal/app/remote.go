@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -140,7 +141,7 @@ func (a *App) gitPush() {
 // they take the accent, and their count, when there are commits to bring
 // or send. Fetch is the refresh button's, as Xcode's Fetch and Refresh
 // Status.
-func (a *App) syncButtons(c *ui.Context) {
+func (a *App) syncButtons() {
 	if !a.hasRemote() {
 		return
 	}
@@ -152,9 +153,9 @@ func (a *App) syncButtons(c *ui.Context) {
 	if a.git.behind > 0 {
 		pull = locales.Catalog.Format(i18n.Locale(), "msgPullDIncomingCommits", map[string]any{"count": a.git.behind, "tracks": tracks})
 	}
-	if countButton(c, icons.Pull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").Clicked() {
+	countButton(icons.Pull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").OnClick(func() {
 		a.gitPull()
-	}
+	})
 	push := locales.MsgPush() + tracks
 	switch {
 	case a.git.ahead > 0:
@@ -162,9 +163,9 @@ func (a *App) syncButtons(c *ui.Context) {
 	case a.git.upstream == "":
 		push = locales.Catalog.Format(i18n.Locale(), "msgPushSToTheRemoteS", map[string]any{"branch": a.git.branch, "remote": a.git.remotes[0]})
 	}
-	if countButton(c, icons.Push, locales.MsgPush(), push, a.git.ahead, a.git.busy).Clicked() {
+	countButton(icons.Push, locales.MsgPush(), push, a.git.ahead, a.git.busy).OnClick(func() {
 		a.gitPush()
-	}
+	})
 }
 
 func (a *App) hasRemote() bool { return len(a.git.remotes) > 0 || a.git.upstream != "" }
@@ -182,19 +183,22 @@ func (a *App) fetchAndRefresh() {
 
 // countButton is a glyph button with a count beside its glyph, in the
 // accent, while there is one.
-func countButton(c *ui.Context, icon *ui.SVG, label, tip string, n int, disabled bool) ui.Element {
+func countButton(icon *ui.SVG, label, tip string, n int, disabled bool) ui.Element {
 	if n == 0 {
-		return glyphButton(c, icon, label, tip, false, disabled)
+		return glyphButton(icon, label, tip, false, disabled)
 	}
-	b := ui.ButtonBase(c.Key(label)).Label(label).Tooltip(tip).Padding(3, 4, 3, 3).Radius(4).Shrink(0).KeepFocus().Disabled(disabled)
+	b := ui.ButtonBase().Key(label).Label(label).Tooltip(tip).Style(s.Padding(3, 4, 3, 3), s.Radius(4), s.NoShrink(true)).KeepFocus().Disabled(disabled)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(colors().Pill)
 	}
-	accent := c.Theme().Accent
+	accent := s.Palette.Accent
 	b.Children(func() {
-		ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icon, 14, accent)
-			ui.Text(c, fmt.Sprint(n)).FontSize(10).Bold().TextColor(accent)
+		ui.Row().Style(s.Gap(1), s.Align(s.Center)).Children(func() {
+			symbolIcon(icon, 14, accent)
+			ui.Text(fmt.Sprint(n)).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(accent))
 		})
 	})
 	return b

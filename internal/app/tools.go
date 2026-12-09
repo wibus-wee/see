@@ -420,6 +420,7 @@ func isSHA256(s string) bool {
 	return err == nil
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // runInstallJob runs fn off the UI thread, marks the tool's row as working,
 // and hands the result back on it.
 func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Context) error, done func()) {
@@ -445,6 +446,7 @@ func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Con
 	}()
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // removeManagedTool deletes one of See's installations, keeping the folder
 // when it cannot be deleted so its row stays honest.
 func (a *App) removeManagedTool(id string, services ui.Services, dir string, done func()) {
@@ -474,6 +476,7 @@ func (a *App) removeManagedTool(id string, services ui.Services, dir string, don
 
 // ----- The tools in the app -----
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) installManagedRipgrep(services ui.Services) {
 	a.runInstallJob("ripgrep", services, func(ctx context.Context) error {
 		return installRipgrep(ctx, managedRipgrepDir())
@@ -487,6 +490,7 @@ func (a *App) installManagedRipgrep(services ui.Services) {
 	})
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) removeManagedRipgrep(services ui.Services) {
 	a.removeManagedTool("ripgrep", services, managedRipgrepDir(), func() {
 		if a.find.cancel != nil {
@@ -498,6 +502,7 @@ func (a *App) removeManagedRipgrep(services ui.Services) {
 	})
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) installManagedGopls(services ui.Services) {
 	a.runInstallJob("gopls", services, func(ctx context.Context) error {
 		return installGopls(ctx, managedGoplsDir())
@@ -508,6 +513,7 @@ func (a *App) installManagedGopls(services ui.Services) {
 	})
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) removeManagedGopls(services ui.Services) {
 	a.removeManagedTool("gopls", services, managedGoplsDir(), func() {
 		if a.lsp != nil {

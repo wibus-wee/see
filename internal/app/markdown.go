@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -89,7 +90,7 @@ func standaloneHTMLImage(source string) (src, alt string, ok bool) {
 
 func markdownOptions(dir string) *markdown.Options {
 	o := &markdown.Options{LoadImage: markdownImages(dir)}
-	o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+	o.Block = func(d *parser.Document, i int) bool {
 		kind := d.Block(i).Kind
 		if kind != parser.HTMLBlock && kind != parser.Paragraph {
 			return false
@@ -101,7 +102,7 @@ func markdownOptions(dir string) *markdown.Options {
 		// Angle destinations keep parentheses and spaces from changing the syntax.
 		src = strings.NewReplacer("\\", "%5C", "<", "%3C", ">", "%3E", " ", "%20", "\n", "%0A").Replace(src)
 		alt = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]").Replace(alt)
-		markdown.View(c, "!["+alt+"](<"+src+">)", o).FillWidth()
+		markdown.View("!["+alt+"](<"+src+">)", o).FillWidth()
 		return true
 	}
 	return o
@@ -117,7 +118,7 @@ func (a *App) openMarkdownTab(g *group) {
 		return
 	}
 	path := tabPath(g.active)
-	if !a.hasRenderedPreview(path) || a.docs[path] == nil {
+	if !isMarkdown(path) || a.docs[path] == nil {
 		return
 	}
 	key := markdownTab(path)
@@ -151,7 +152,7 @@ func (a *App) openMarkdownLink(d *doc, o *markdown.Options, dest string) {
 	a.followDocLink(d, dest)
 }
 
-func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
+func (a *App) markdownView(g *group, d *doc) {
 	if d.markdownOptions == nil {
 		d.markdownOptions = markdownOptions(filepath.Dir(d.path))
 	}
@@ -163,8 +164,9 @@ func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
 	if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
 		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
 	}
-	scroll := ui.Scroll(c.Key(d.path)).Grow(1).FillWidth().Focusable()
+	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()
 	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		scroll.Focus()
 		a.focusPreview = ""
 	}
@@ -172,8 +174,8 @@ func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
 		a.observeFocusedGroup(g)
 	}
 	a.activityRegion(scroll, d.path, false).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(32, 40, 64, 40).Children(func() {
-			markdown.View(c, d.markdownText, d.markdownOptions).FillWidth().MaxWidth(850)
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
+			markdown.View(d.markdownText, d.markdownOptions).FillWidth().MaxWidth(850)
 		})
 	})
 }

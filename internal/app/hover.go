@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -88,8 +89,8 @@ func (a *App) showHover(d *doc, st *editor.State, cmd bool, r hoverResult) {
 	if cmd {
 		declared = r.declared
 	}
-	st.ShowHover(r.start, r.end, "", func(c *ui.Context) {
-		popoverDocContent(c, r.markdown, declared, func() {
+	st.ShowHover(r.start, r.end, "", func() {
+		popoverDocContent(r.markdown, declared, func() {
 			if declared == nil {
 				return
 			}
@@ -126,7 +127,7 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		}
 		if b, ok := a.lineBlameAt(d, pos.Line); ok {
 			end := snap.LineStart(pos.Line) + len(line)
-			st.ShowHover(end, end, "", func(c *ui.Context) { a.blameHoverContent(c, b) })
+			st.ShowHover(end, end, "", func() { a.blameHoverContent(b) })
 		}
 		return
 	}
@@ -219,21 +220,31 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 
 // renderHover keeps the editor's selectable hover and gives it the app's
 // glass material and popover elevation.
-func (a *App) renderHover(st *editor.State, c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-	editor.DefaultHover(c, panel, h)
-	near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
+func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCard) {
+	c := ui.Current()
+	editor.DefaultHover(panel, h)
+	near, far := style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.16)
 	if c.Theme().Dark {
-		near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+		near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 	}
 	if a.quickHelp == st {
 		a.quickHelpRendered = true
 		a.quickHelpBounds = panel.LayoutBounds()
+		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Label(quickHelpText("quickHelp")).
 			Width(480).MaxWidth(480).MaxWidthPercent(100)
 	} else {
+		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
 		panel.MaxWidth(520).MaxWidthPercent(100)
 	}
-	panel.Padding(10, 12).Radius(10).Material(popoverGlass()).Border(1, colors(c).PopoverEdge).
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	panel.Padding(10, 12).Radius(10).Material(popoverGlass()).Border(1, colors().PopoverEdge).
 		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far)
 }
 
@@ -435,8 +446,8 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 				return
 			}
 			a.quickHelp = st
-			st.ShowHover(start, end, "", func(c *ui.Context) {
-				quickHelpContent(c, md, declared, func() {
+			st.ShowHover(start, end, "", func() {
+				quickHelpContent(md, declared, func() {
 					if declared != nil {
 						a.dismissQuickHelp(st)
 						a.jump(g, from, *declared, enc)
@@ -447,8 +458,8 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 	}()
 }
 
-func quickHelpContent(c *ui.Context, md string, declared *target, open func(), root string, onLink func(string)) {
-	popoverDocContent(c, md, declared, open, root, onLink, 380)
+func quickHelpContent(md string, declared *target, open func(), root string, onLink func(string)) {
+	popoverDocContent(md, declared, open, root, onLink, 380)
 }
 
 func popoverDeclarationOptions() *markdown.Options {
@@ -461,13 +472,13 @@ func popoverDeclarationOptions() *markdown.Options {
 			CodeLineHeight:   1.45,
 			CodeBlockPadding: 0.01,
 		},
-		CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
-			b.Body(c)
+		CodeBlock: func(b *markdown.CodeBlockView) {
+			b.Body()
 		},
 	}
 }
 
-func popoverProseOptions(c *ui.Context, onLink func(string)) *markdown.Options {
+func popoverProseOptions(onLink func(string)) *markdown.Options {
 	return &markdown.Options{
 		OnLink:         onLink,
 		WrapCode:       true,
@@ -479,11 +490,12 @@ func popoverProseOptions(c *ui.Context, onLink func(string)) *markdown.Options {
 			CodeLineHeight:   1.4,
 			CodeBlockPadding: 0.45,
 			BlockSpacing:     0.55,
-			Rule:             colors(c).Hairline,
+			Rule:             colors().Hairline,
 		},
-		CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
-			ui.Column(c).FillWidth().Background(colors(c).Card).Radius(6).Clip().Children(func() {
-				b.Body(c)
+		CodeBlock: func(b *markdown.CodeBlockView) {
+			// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Width(style.Fill), style.Background(colors().Card), style.Radius(6), style.Overflow(style.Clip)).Children(func() {
+				b.Body()
 			})
 		},
 	}
@@ -499,7 +511,7 @@ func declaredLocationLabel(root string, declared target) string {
 	return fmt.Sprintf("%s:%d", filepath.ToSlash(path), declared.pos.Line+1)
 }
 
-func popoverDocContent(c *ui.Context, md string, declared *target, open func(), root string, onLink func(string), maxHeight float32) {
+func popoverDocContent(md string, declared *target, open func(), root string, onLink func(string), maxHeight float32) {
 	sections := splitQuickHelp(md)
 	prose := sections.summary
 	if sections.discussion != "" {
@@ -509,35 +521,42 @@ func popoverDocContent(c *ui.Context, md string, declared *target, open func(), 
 			prose = sections.discussion
 		}
 	}
-	ui.Scroll(c).MaxWidthPercent(100).MaxHeight(maxHeight).Shrink(1).Label(locales.MsgHoverDocumentation()).Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
+	ui.ScrollView().Style(style.MaxWidth(style.Percent(100)), style.MaxHeight(maxHeight), style.Shrink(1)).Label(locales.MsgHoverDocumentation()).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 			if sections.declaration != "" {
-				markdown.View(c, sections.declaration, popoverDeclarationOptions())
+				markdown.View(sections.declaration, popoverDeclarationOptions())
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if prose != "" {
 				if sections.declaration != "" {
-					ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline)
+					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
-				markdown.View(c, prose, popoverProseOptions(c, onLink))
+				markdown.View(prose, popoverProseOptions(onLink))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if declared != nil {
 				if sections.declaration != "" || prose != "" {
-					ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline)
+					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
 				line := declaredLocationLabel(root, *declared)
-				row := ui.ButtonBase(c).Label(line).Tooltip(declared.path).FillWidth().Padding(3, 4).Radius(5).Cursor(ui.CursorPointer)
+				row := ui.ButtonBase().Label(line).Tooltip(declared.path).Style(style.Width(style.Fill), style.Padding(3, 4), style.Radius(5), style.Cursor(style.CursorPointer))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if row.Hovered() {
-					row.Background(colors(c).Pill)
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					row.Background(colors().Pill)
 				}
 				if open != nil {
 					row.OnClick(open)
 				}
 				row.Children(func() {
-					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-						fileIcon(c, filepath.Base(declared.path), 13)
-						ui.Text(c, line).FontSize(11.5).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-						ui.Box(c).Grow(1)
-						symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+						fileIcon(filepath.Base(declared.path), 13)
+						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(line).Style(style.FontSize(11.5), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+						ui.Box().Style(style.Grow(1))
+						symbolIcon(icons.Chevron, 8, colors().Dim)
 					})
 				})
 			}

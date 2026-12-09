@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/internal/lsp"
 	"see/locales"
@@ -154,9 +155,9 @@ func (a *App) jumpFilesMenu(m *ui.Menu, g *group, dir, current string) {
 		return
 	case d.err != nil:
 		m.Item(jumpBarText("jumpFolderError")).Disabled(true).Tooltip(describeErr(d.err))
-		if m.Item(locales.Retry()).Chosen() {
+		m.Item(locales.Retry()).OnClick(func() {
 			a.loadDir(dir)
-		}
+		})
 		return
 	}
 	hasEntries := false
@@ -168,18 +169,23 @@ func (a *App) jumpFilesMenu(m *ui.Menu, g *group, dir, current string) {
 		}
 		hasEntries = true
 		content := func(x ui.MenuItemContent) {
-			ui.Row(x.Context).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(x.Context).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				if e.Dir {
-					folderGlyph(x.Context, false, 13)
+					// TODO(mygo 1.0): folderGlyph reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					folderGlyph(false, 13)
 				} else {
-					fileIcon(x.Context, e.Name, 13)
+					// TODO(mygo 1.0): fileIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					fileIcon(e.Name, 13)
 				}
-				ui.Text(x.Context, e.Name).FontSize(13).TextColor(x.Text).SingleLine().Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(x.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(x.Context, e.Name).Style(style.FontSize(13), style.TextColor(x.Text), style.SingleLine(true), style.Ellipsis("…"))
 				if e.Dir && onPath {
-					symbolIcon(x.Context, icons.Check, 13, x.Text)
+					// TODO(mygo 1.0): symbolIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					symbolIcon(icons.Check, 13, x.Text)
 				}
 			})
 		}
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if e.Dir {
 			it := m.Submenu(e.Name, func(m *ui.Menu) { a.jumpFilesMenu(m, g, p, current) }).ID(p).Content(content)
 			if it.Highlighted() {
@@ -204,11 +210,14 @@ func (a *App) jumpSegmentMenu(m *ui.Menu, g *group, s jumpSegment, current strin
 				it := m.Submenu(a.workspaceFolderLabel(root), func(m *ui.Menu) {
 					a.jumpFilesMenu(m, g, root, current)
 				}).ID(root).Content(func(x ui.MenuItemContent) {
-					ui.Row(x.Context).Gap(6).AlignItems(ui.Center).Children(func() {
-						folderGlyph(x.Context, false, 13)
-						ui.Text(x.Context, a.workspaceFolderLabel(root)).FontSize(13).TextColor(x.Text).SingleLine().Ellipsis("…")
+					ui.Row(x.Context).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						// TODO(mygo 1.0): folderGlyph reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+						folderGlyph(false, 13)
+						// TODO(mygo 1.0): .TextColor(x.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(x.Context, a.workspaceFolderLabel(root)).Style(style.FontSize(13), style.TextColor(x.Text), style.SingleLine(true), style.Ellipsis("…"))
 						if root == s.id.path {
-							symbolIcon(x.Context, icons.Check, 13, x.Text)
+							// TODO(mygo 1.0): symbolIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+							symbolIcon(icons.Check, 13, x.Text)
 						}
 					})
 				})
@@ -263,9 +272,11 @@ func (a *App) jumpSymbolsMenu(m *ui.Menu, g *group, parent, current int) {
 	for _, j := range symbolChildren(o.symbols, parent) {
 		s := o.symbols[j]
 		it := m.Item(s.Name).ID(fmt.Sprint(j, ":", s.Name)).Checked(j == current).Content(func(x ui.MenuItemContent) {
-			ui.Row(x.Context).Gap(6).AlignItems(ui.Center).Children(func() {
-				symbolCrumbIcon(x.Context, s, 14)
-				ui.Text(x.Context, s.Name).FontSize(13).TextColor(x.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Row(x.Context).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): symbolCrumbIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				symbolCrumbIcon(s, 14)
+				// TODO(mygo 1.0): .TextColor(x.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(x.Context, s.Name).Style(style.FontSize(13), style.TextColor(x.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			})
 		})
 		if it.Chosen() {
@@ -278,57 +289,72 @@ func (a *App) jumpSymbolsMenu(m *ui.Menu, g *group, parent, current int) {
 	}
 }
 
-func symbolCrumbIcon(c *ui.Context, s lsp.DocumentSymbol, size float32) {
-	kind, color := symbolKind(c, s.Kind)
-	ui.Box(c).Size(size, size).Radius(3).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+func symbolCrumbIcon(s lsp.DocumentSymbol, size float32) {
+	kind, color := symbolKind(s.Kind)
+	// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(size), style.Height(size), style.Radius(3), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		// The kind letter's line box leaves room under it for a descent
 		// that letters don't have; a small bottom margin puts the glyph
 		// back in the square's middle.
-		ui.Text(c, kind).FontSize(size-5).Bold().TextColor(color).SingleLine().Margin(0, 0, 2, 0)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(kind).Style(style.FontSize(size-5), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true), style.Margin(0, 0, 2, 0))
 	})
 }
 
-func jumpBarCrumb(c *ui.Context, s jumpSegment, width float32, open *bool, modified, preview bool, button bool) ui.Element {
+func jumpBarCrumb(s jumpSegment, width float32, open *bool, modified, preview bool, button bool) ui.Element {
+	c := ui.Current()
 	tip := s.name
 	if s.id.kind == jumpRoot {
 		tip = s.id.path
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	key := c.Key(s.id)
 	var crumb ui.Element
 	if button {
 		crumb = ui.ButtonBase(key)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 		if crumb.Hovered() || crumb.Pressed() || open != nil && *open {
-			crumb.Background(colors(c).Pill)
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			crumb.Background(colors().Pill)
 		}
 	} else {
 		crumb = ui.Row(key)
 	}
-	crumb.Label(s.name).Tooltip(tip).Size(width, jumpBarHitSize).Padding(0, 3).Radius(4).Shrink(0).AlignItems(ui.Center).ClipX()
+	// TODO(mygo 1.0): .ClipX is an attribute now: put s.Overflow(s.ClipX) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+	crumb.Label(s.name).Tooltip(tip).Size(width, jumpBarHitSize).Padding(0, 3).Radius(4).Shrink(0).AlignItems(style.Center).ClipX()
 	crumb.Children(func() {
-		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			pal := colors(c)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			pal := colors()
 			switch s.id.kind {
 			case jumpRoot, jumpDir:
-				folderGlyph(c, false, 13)
+				folderGlyph(false, 13)
 			case jumpFile:
-				fileIcon(c, s.name, 13)
+				fileIcon(s.name, 13)
 			case jumpAncestor, jumpCurrent:
 				if s.hasIcon() {
-					symbolCrumbIcon(c, s.symbol, 13)
+					symbolCrumbIcon(s.symbol, 13)
 				}
 			}
 			color := pal.Text
 			if s.id.kind <= jumpDir || !s.hasIcon() {
 				color = pal.Muted
 			}
-			t := ui.Text(c, s.name).FontSize(12).TextColor(color).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			t := ui.Text(s.name).Style(style.FontSize(12), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			if s.id.kind == jumpFile {
 				t.TruncateMiddle()
 				if preview {
+					// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
 					t.Italic()
 				}
 				if modified {
-					ui.Text(c, "●").FontSize(9).TextColor(c.Theme().Accent).Shrink(0)
+					ui.Text("●").Style(style.FontSize(9), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 				}
 			}
 		})
@@ -336,7 +362,7 @@ func jumpBarCrumb(c *ui.Context, s jumpSegment, width float32, open *bool, modif
 	return crumb
 }
 
-func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layout []jumpBarSlot, tab string, modified bool) {
+func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot, tab string, modified bool) {
 	p := tabPath(tab)
 	file, current := -1, -1
 	var symbolPath []jumpSegment
@@ -365,10 +391,10 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 			a.closeJumpSymbolPicker(g, false)
 		}
 	}
-	ui.Row(c.Key(tab)).Gap(2).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
+	ui.Row().Key(tab).Style(style.Gap(2), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX)).Children(func() {
 		for i, slot := range layout {
 			if i != 0 {
-				symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+				symbolIcon(icons.Chevron, 9, colors().Dim)
 			}
 			hasFile := file >= slot.start && file < slot.end
 			hasCurrent := current >= slot.start && current < slot.end
@@ -376,9 +402,11 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 			var anchor ui.Element
 			if slot.overflow {
 				hidden := segments[slot.start:slot.end]
-				anchor = ui.ButtonBase(c.Key(struct{ overflow jumpSegmentID }{s.id})).Label("Jump Bar overflow").Size(slot.width, jumpBarHitSize).
-					Radius(jumpBarHitSize / 2).Center().Shrink(0).Background(colors(c).Pill)
-				anchor.Children(func() { symbolIcon(c, icons.Ellipsis, 14, colors(c).Muted) })
+				// TODO(mygo 1.0): .Size(slot.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				anchor = ui.ButtonBase().Key(struct{ overflow jumpSegmentID }{s.id}).Label("Jump Bar overflow").Style(style.Width(slot.width), style.Height(jumpBarHitSize), style.Radius(jumpBarHitSize/2), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(colors().Pill))
+				anchor.Children(func() { symbolIcon(icons.Ellipsis, 14, colors().Muted) })
+				// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 				open := ui.Local(anchor, "open", func() bool { return false })
 				if hasFile {
 					open = &g.jumpFiles
@@ -392,9 +420,9 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 						id := fmt.Sprint(segment.id.kind, ":", segment.id.path, ":", segment.id.declaration, ":", segment.id.position, ":", segment.id.depth, ":", segment.id.name)
 						switch {
 						case segment.id.kind == jumpCurrent:
-							if m.Item(segment.name).ID(id).Chosen() {
+							m.Item(segment.name).ID(id).OnClick(func() {
 								a.openJumpSymbolPicker(g)
-							}
+							})
 						case segment.id.kind == jumpFile && slot.start+j != file:
 							m.Item(segment.name).ID(id).Disabled(true)
 						default:
@@ -420,20 +448,21 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 				} else if hasCurrent {
 					open = &g.jumpSymbols
 				}
-				anchor = jumpBarCrumb(c, s, slot.width, open, modified, g.preview == p, s.id.kind != jumpFile || hasFile)
+				anchor = jumpBarCrumb(s, slot.width, open, modified, g.preview == p, s.id.kind != jumpFile || hasFile)
 				if hasCurrent {
-					if anchor.Clicked() {
+					anchor.OnClick(func() {
 						if g.jumpSymbols {
 							a.closeJumpSymbolPicker(g, false)
 						} else {
 							a.openJumpSymbolPicker(g)
 						}
-					}
+					})
 				} else if s.id.kind != jumpFile || hasFile {
 					if open == nil {
 						open = ui.Local(anchor, "open", func() bool { return false })
 						if *open {
-							anchor.Background(colors(c).Pill)
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+							anchor.Background(colors().Pill)
 						}
 					}
 					wasOpen := *open
@@ -441,6 +470,7 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 						a.jumpSegmentMenu(m, g, s, p, true)
 					}, ui.PopoverMenuButtonOptions{Open: open, Panel: jumpBarMenuPanel})
 					menuOpen = menuOpen || *open
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					if hasFile && (anchor.Clicked() || !wasOpen && *open) && g.pendingPreview != nil {
 						a.userActivateIn(g, tab)
 					}
@@ -448,22 +478,24 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 				if s.id.kind == jumpFile {
 					if d := a.docs[p]; !a.showsTabBar(g) && d != nil {
 						anchor.ContextMenu(func(m *ui.Menu) {
-							a.tabFileMenu(c, m, tab, d, nil)
-							if m.Item(commandLabel("tab.close")).Chosen() {
+							a.tabFileMenu(m, tab, d, nil)
+							m.Item(commandLabel("tab.close")).OnClick(func() {
 								a.closeTab(g, tab)
-							}
+							})
+							// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 							if hasFile && g.preview == tab && m.Item(commandLabel("tab.keepPreview")).Chosen() {
 								a.pinPreview(g, tab)
 							}
 						})
 					}
+					// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
 					if hasFile && anchor.DoubleClicked() && g.preview == p {
 						a.pinPreview(g, p)
 					}
 				}
 			}
 			if hasCurrent && g.jumpSymbols {
-				a.jumpSymbolPickerPopover(c, g, anchor)
+				a.jumpSymbolPickerPopover(g, anchor)
 			}
 		}
 	})
@@ -473,15 +505,18 @@ func (a *App) jumpBarPath(c *ui.Context, g *group, segments []jumpSegment, layou
 
 func jumpBarMenuPanel(panel ui.Element) {
 	popoverMenuPanel(panel)
+	// TODO(mygo 1.0): .MaxHeightPercent is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
 	panel.MaxHeightPercent(70)
 }
 
-func (a *App) jumpSymbolPickerPopover(c *ui.Context, g *group, anchor ui.Element) {
+func (a *App) jumpSymbolPickerPopover(g *group, anchor ui.Element) {
+	c := ui.Current()
 	viewport := c.Root().Bounds()
 	bounds := anchor.Bounds()
 	popoverRoom := jumpSymbolPopoverRoom(viewport, bounds)
 	width := min(460, max(240, viewport.W-20))
-	popover := ui.Popover(c, anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(c, g, width, popoverRoom) })
+	// TODO(mygo 1.0): ui.Popover takes a signal in 1.0, not a pointer: keep g.jumpSymbols in a *ui.Signal and pass it
+	popover := ui.Popover(anchor, &g.jumpSymbols, func() { a.jumpSymbolPicker(g, width, popoverRoom) })
 	shift := min(0, viewport.X+viewport.W-bounds.X-width-12)
 	popover.Margin(4, 0, 0, shift)
 	if popover.Dismissed() {
@@ -507,6 +542,7 @@ func (a *App) openJumpSymbolPicker(g *group) {
 	}
 	g.jumpSymbolFilter = ""
 	g.jumpSymbolSelection = a.currentSymbol()
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	g.jumpSymbolList = ui.ListState{}
 	g.jumpSymbolListQuery = ""
 	g.jumpSymbolListSelection = -1
@@ -520,6 +556,7 @@ func (a *App) closeJumpSymbolPicker(g *group, restoreEditor bool) {
 	g.jumpSymbols = false
 	g.jumpSymbolFilter = ""
 	g.jumpSymbolSelection = -1
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	g.jumpSymbolList = ui.ListState{}
 	g.jumpSymbolListQuery = ""
 	g.jumpSymbolListSelection = -1
@@ -575,9 +612,10 @@ func (a *App) chooseJumpSymbol(g *group, index int) {
 	}
 }
 
-func (a *App) jumpSymbolPicker(c *ui.Context, g *group, width, maxHeight float32) {
+func (a *App) jumpSymbolPicker(g *group, width, maxHeight float32) {
 	matches := a.jumpSymbolMatches(g.jumpSymbolFilter)
 	if g.jumpSymbolListQuery != g.jumpSymbolFilter {
+		// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 		g.jumpSymbolList = ui.ListState{}
 		g.jumpSymbolListQuery = g.jumpSymbolFilter
 		g.jumpSymbolListSelection = -1
@@ -599,50 +637,75 @@ func (a *App) jumpSymbolPicker(c *ui.Context, g *group, width, maxHeight float32
 		g.jumpSymbolList.ScrollIntoView(selected)
 		g.jumpSymbolListSelection = g.jumpSymbolSelection
 	}
-	picker := ui.Column(c).Width(width).MaxHeight(maxHeight).Padding(8).Gap(6)
+	picker := ui.Column().Style(style.Width(width), style.MaxHeight(maxHeight), style.Padding(8), style.Gap(6))
 	picker.Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, outlineText("outlineTitle")).Bold().SingleLine().Shrink(0)
-			ui.Text(c, filepath.Base(a.outline.shown.path)).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
-			ui.Box(c).Grow(1)
-			ui.Text(c, fmt.Sprint(len(a.outline.symbols))).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+		ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(outlineText("outlineTitle")).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.NoShrink(true))
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(filepath.Base(a.outline.shown.path)).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Shrink(1))
+			ui.Box().Style(style.Grow(1))
+			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(fmt.Sprint(len(a.outline.symbols))).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
 		})
-		ui.TextInput(c, &g.jumpSymbolFilter).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).FillWidth().Shrink(0).AutoFocus().
-			OnSubmit(func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) })
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep g.jumpSymbolFilter in a *ui.Signal and pass it
+		ui.TextInput(&g.jumpSymbolFilter).Placeholder(outlineText("filterSymbols")).
+			OnSubmit(func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) }).Label(outlineText("filterSymbols")).Style(style.Width(style.Fill), style.NoShrink(true)).AutoFocus()
+
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(matches) == 0 {
-			ui.Text(c, outlineText("noMatchingSymbols")).TextColor(colors(c).Muted).FontSize(12).Padding(6, 10).FillWidth()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(outlineText("noMatchingSymbols")).Style(style.TextColor(colors().Muted), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
 			return
 		}
 		listHeight := min(float32(len(matches))*36, 440)
-		ui.List(c, &g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).FillWidth().Height(listHeight).MaxHeight(440).Shrink(1).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
+		ui.List(&g.jumpSymbolList, len(matches)).ItemKey(func(i int) any { return matches[i] }).Style(style.Width(style.Fill), style.Height(listHeight), style.MaxHeight(440), style.Shrink(1)).Label(outlineText("outlineTitle")).Rows(func(item ui.ListRow) {
 			c := item.Context
 			i := matches[item.Index]
 			s := a.outline.symbols[i]
-			kind, color := symbolKind(c, s.Kind)
-			row := ui.ButtonBase(c.Key(fmt.Sprint("jump-symbol-", i))).FillWidth().Padding(4, 6, 4, 6+float32(min(s.Depth, 8))*14).Radius(5).
+			// TODO(mygo 1.0): symbolKind reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			kind, color := symbolKind(s.Kind)
+			// TODO(mygo 1.0): .Padding(6 + float32(min(s.Depth, 8))*14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			row := ui.ButtonBase(c.Key(fmt.Sprint("jump-symbol-", i))).Style(style.Width(style.Fill), style.Padding(4, 6, 4, 6+float32(min(s.Depth, 8))*14), style.Radius(5)).
 				Label(fmt.Sprintf("%s, line %d", s.Name, s.Position.Line+1))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if i == g.jumpSymbolSelection {
-				row.Background(colors(c).SelectedRow)
+				// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				row.Background(colors().SelectedRow)
 			} else if row.Hovered() {
-				row.Background(colors(c).Pill)
+				// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				row.Background(colors().Pill)
 			}
 			row.OnClick(func() { a.chooseJumpSymbol(g, i) })
 			row.OnShortcut(0, ui.KeyEnter, func() { a.chooseJumpSymbol(g, g.jumpSymbolSelection) })
 			row.Children(func() {
-				ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(16, 16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
+				ui.Row(c).Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box(c).Style(style.Width(16), style.Height(16), style.Radius(4), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(c, kind).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 					})
-					ui.Text(c, s.Name).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					ui.Text(c, s.Name).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if s.Detail != "" && !strings.Contains(s.Detail, "\n") && !callableKind(s.Kind) {
-						ui.Text(c, s.Detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
+						// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+						// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(c, s.Detail).Style(style.FontSize(11), style.TextColor(colors().Dim), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
 					}
-					ui.Box(c).Grow(1)
-					ui.Text(c, fmt.Sprint(s.Position.Line+1)).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+					ui.Box(c).Style(style.Grow(1))
+					// TODO(mygo 1.0): colors reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+					// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(c, fmt.Sprint(s.Position.Line+1)).Style(style.FontSize(10), style.TextColor(colors().Dim), style.SingleLine(true), style.NoShrink(true))
 				})
 			})
 		})
 	})
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 	if picker.Shortcut(0, ui.KeyEscape) {
 		a.closeJumpSymbolPicker(g, true)
 	}

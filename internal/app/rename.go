@@ -11,6 +11,7 @@ import (
 	"see/internal/nav"
 	"see/internal/workspace"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,9 +27,11 @@ func (a *App) beginRename(path string) {
 	a.renameEntry = &renamePrompt{path: path, name: filepath.Base(path)}
 }
 
-func (a *App) renameField(c *ui.Context, q *renamePrompt) {
-	ui.Column(c).Grow(1).Children(func() {
-		field := ui.TextInput(c, &q.name).Label(locales.MsgRename()+filepath.Base(q.path)).Grow(1).Height(20).Padding(0, 4).FontSize(12).TextColor(colors(c).Text).AutoFocus()
+func (a *App) renameField(q *renamePrompt) {
+	ui.Column().Style(s.Grow(1)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep q.name in a *ui.Signal and pass it
+		// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		field := ui.TextInput(&q.name).Label(locales.MsgRename()+filepath.Base(q.path)).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(colors().Text)).AutoFocus()
 		if !q.selected {
 			q.selected = true
 			stem := strings.TrimSuffix(q.name, filepath.Ext(q.name))
@@ -37,24 +40,27 @@ func (a *App) renameField(c *ui.Context, q *renamePrompt) {
 			}
 			field.SetTextSelection(0, utf8.RuneCountInString(stem))
 		}
-		if field.Submitted() {
-			a.submitRename(c, q)
-		}
+		field.OnSubmit(func() {
+			a.submitRename(q)
+		})
+		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 		if field.Shortcut(0, ui.KeyEscape) {
-			a.endRename(c)
+			a.endRename()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if q.err != "" {
-			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(11).Wrap()
+			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(q.err).Style(s.TextColor(colors().Err), s.FontSize(11))
 		}
 	})
 }
 
-func (a *App) endRename(c *ui.Context) {
+func (a *App) endRename() {
 	a.renameEntry = nil
-	a.tree.List.Handle.Focus(c)
+	a.tree.List.Handle.Focus()
 }
 
-func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
+func (a *App) submitRename(q *renamePrompt) {
 	if a.renameEntry != q {
 		return
 	}
@@ -65,11 +71,11 @@ func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
 	}
 	dst := filepath.Join(filepath.Dir(q.path), name)
 	if dst == q.path {
-		a.endRename(c)
+		a.endRename()
 		return
 	}
 	gen := a.gen
-	a.endRename(c)
+	a.endRename()
 	go func() {
 		target, err := os.Lstat(dst)
 		if err == nil {

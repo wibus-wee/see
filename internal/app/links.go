@@ -7,6 +7,7 @@ import (
 	"see/locales"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -207,27 +208,30 @@ func (a *App) diffLinkURL(v *gitDiffTab, t diffLinkTarget) string {
 // it copies the page of the diff's lines at that commit, as the
 // editor's Copy Link menu item does of the lines selected at the
 // commit checked out.
-func (a *App) diffLinkButton(c *ui.Context, v *gitDiffTab, t diffLinkTarget) {
+func (a *App) diffLinkButton(v *gitDiffTab, t diffLinkTarget) {
 	link := a.diffLinkURL(v, t)
 	if link == "" {
 		return
 	}
 	host := hostName(a.git.web)
 	label := locales.EditorContextCopyHostLink(host)
-	b := ui.ButtonBase(c).Label(label).Tooltip(link).Height(22).Padding(0, 8).Radius(4).KeepFocus().Cursor(ui.CursorPointer)
+	b := ui.ButtonBase().Label(label).Tooltip(link).Style(style.Height(22), style.Padding(0, 8), style.Radius(4), style.Cursor(style.CursorPointer)).KeepFocus()
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if b.Hovered() {
-		b.Background(colors(c).Pill)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(colors().Pill)
 	}
 	b.Children(func() {
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icons.Link, 11, colors(c).Muted)
-			ui.Text(c, label).FontSize(11).TextColor(colors(c).Text).SingleLine()
+		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+			symbolIcon(icons.Link, 11, colors().Muted)
+			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(11), style.TextColor(colors().Text), style.SingleLine(true))
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.services.WriteClipboard(link)
 		a.flash(locales.MsgCopiedThe() + host + locales.MsgLink())
-	}
+	})
 }
 
 // hostName names the repository's host for a menu: GitHub, GitLab, or
@@ -256,19 +260,19 @@ func (a *App) linkItems(menu *ui.Menu, d *doc, st *editor.State) {
 	if d.untitled {
 		return
 	}
-	if menu.Item(editorContextMenuText("editorContextCopyCodeReference", nil)).Chosen() {
+	menu.Item(editorContextMenuText("editorContextCopyCodeReference", nil)).OnClick(func() {
 		ref := a.codeReference(d, st)
 		a.services.WriteClipboard(ref)
 		a.flash(locales.MsgCopied() + ref + ".")
-	}
+	})
 	if link := a.webLink(d, st); link != "" {
 		host := hostName(a.git.web)
-		if menu.Item(editorContextMenuText("editorContextCopyHostLink", map[string]any{"host": host})).Chosen() {
+		menu.Item(editorContextMenuText("editorContextCopyHostLink", map[string]any{"host": host})).OnClick(func() {
 			a.services.WriteClipboard(link)
 			a.flash(locales.MsgCopiedThe() + host + locales.MsgLink())
-		}
-		if menu.Item(editorContextMenuText("editorContextOpenOnHost", map[string]any{"host": host})).Chosen() {
+		})
+		menu.Item(editorContextMenuText("editorContextOpenOnHost", map[string]any{"host": host})).OnClick(func() {
 			a.services.OpenURL(link)
-		}
+		})
 	}
 }

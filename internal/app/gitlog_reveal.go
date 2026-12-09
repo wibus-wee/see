@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"see/internal/git"
 )
@@ -33,7 +33,7 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 	for i, cm := range h.commits {
 		if cm.Hash == v.pending {
 			a.chooseLogCommit(v, cm)
-			v.list.ScrollTo(i, ui.Center)
+			v.list.ScrollTo(i, s.Center)
 			return
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -27,7 +28,7 @@ func isVideoPath(path string) bool {
 	return false
 }
 
-func (a *App) videoPreview(c *ui.Context, g *group, d *doc) {
+func (a *App) videoPreview(g *group, d *doc) {
 	if g.videos == nil {
 		g.videos = make(map[string]*videoPreview)
 	}
@@ -44,7 +45,7 @@ func (a *App) videoPreview(c *ui.Context, g *group, d *doc) {
 		if v.player != nil {
 			v.player.Close()
 		}
-		a.message(c, locales.VideoFailed(), v.err.Error(), locales.Retry(), func() {
+		a.message(locales.VideoFailed(), v.err.Error(), locales.Retry(), func() {
 			if v.player != nil {
 				v.player.Close()
 			}
@@ -53,47 +54,56 @@ func (a *App) videoPreview(c *ui.Context, g *group, d *doc) {
 		return
 	}
 	p := v.player
-	ui.Column(c).Grow(1).FillWidth().Padding(16).Gap(10).Label(locales.VideoPreview()).Children(func() {
-		ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Video(c, p).Fill().Fit(ui.Contain).Label(locales.VideoPreview())
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(16), style.Gap(10)).Label(locales.VideoPreview()).Children(func() {
+		ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+			ui.Video(p).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(locales.VideoPreview())
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !p.Ready() {
-			ui.Text(c, locales.MsgLoading()).TextColor(colors(c).Muted)
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(locales.MsgLoading()).Style(style.TextColor(colors().Muted))
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			label := locales.VideoPlay()
 			if p.Playing() {
 				label = locales.VideoPause()
 			}
-			if ui.Button(c.Key("video-play"), label).Clicked() {
+			ui.Button(label).Key("video-play").OnClick(func() {
 				if p.Playing() {
 					p.Pause()
 				} else {
 					p.Play()
 				}
-			}
+			})
 			pos, dur := p.Position().Seconds(), p.Duration().Seconds()
-			if ui.Slider(c.Key("video-seek"), &pos, 0, max(dur, 0.001)).Grow(1).Disabled(dur <= 0).Label(locales.VideoSeek()).Changed() {
+			// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep pos in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Slider(&pos, 0, max(dur, 0.001)).Key("video-seek").Style(style.Grow(1)).Disabled(dur <= 0).Label(locales.VideoSeek()).Changed() {
 				p.Seek(time.Duration(pos * float64(time.Second)))
 			}
 			clock := func(t time.Duration) string { s := int(t / time.Second); return fmt.Sprintf("%d:%02d", s/60, s%60) }
-			ui.Text(c, clock(p.Position())+" / "+clock(p.Duration())).SingleLine()
+			ui.Text(clock(p.Position()) + " / " + clock(p.Duration())).Style(style.SingleLine(true))
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			label := locales.VideoMute()
 			if p.Muted() {
 				label = locales.VideoUnmute()
 			}
-			if ui.Button(c.Key("video-mute"), label).Clicked() {
+			ui.Button(label).Key("video-mute").OnClick(func() {
 				p.SetMuted(!p.Muted())
-			}
-			ui.Text(c, locales.VideoVolume())
+			})
+			ui.Text(locales.VideoVolume())
 			volume := p.Volume()
-			if ui.Slider(c.Key("video-volume"), &volume, 0, 1).Width(140).Label(locales.VideoVolume()).Changed() {
+			// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep volume in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Slider(&volume, 0, 1).Key("video-volume").Style(style.Width(140)).Label(locales.VideoVolume()).Changed() {
 				p.SetVolume(volume)
 			}
 			loop := p.Loop()
-			ui.Checkbox(c.Key("video-loop"), &loop, locales.VideoLoop()).OnClick(func() { p.SetLoop(loop) })
+			// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep loop in a *ui.Signal and pass it
+			ui.Checkbox(&loop, locales.VideoLoop()).Key("video-loop").OnClick(func() { p.SetLoop(loop) })
 		})
 	})
 }

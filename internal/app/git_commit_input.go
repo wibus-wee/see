@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -17,10 +18,10 @@ import (
 type gitCommitKind int
 
 const (
-	gitCommitNone gitCommitKind = iota // no message, or another action runs
-	gitCommitReady                     // staged changes, or a merge in progress
-	gitCommitConfirmStageAll           // unstaged changes, none staged
-	gitCommitConfirmEmpty              // nothing to commit at all
+	gitCommitNone            gitCommitKind = iota // no message, or another action runs
+	gitCommitReady                                // staged changes, or a merge in progress
+	gitCommitConfirmStageAll                      // unstaged changes, none staged
+	gitCommitConfirmEmpty                         // nothing to commit at all
 )
 
 // gitCommitKindOf decides what committing in a checkout does, from the
@@ -42,7 +43,7 @@ func gitCommitKindOf(changes []git.Change, merging bool, message string, busy bo
 }
 
 // commitBar is the fixed composer below the Git changes tree.
-func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
+func (a *App) commitBar(staged int, conflicted bool) {
 	if conflicted {
 		return
 	}
@@ -50,7 +51,7 @@ func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
 	commit := func() {
 		a.commitGitChanges(kind)
 	}
-	a.gitComposer(c, "git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
+	a.gitComposer("git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
 }
 
 // commitGitChanges is what the repository's composer does on commit: it
@@ -73,7 +74,7 @@ func (a *App) commitGitChanges(kind gitCommitKind) {
 	}
 }
 
-func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
+func (a *App) gitWorkingCopyCommitBar(root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
 	if conflicted {
 		return
 	}
@@ -82,7 +83,7 @@ func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *g
 	commit := func() {
 		a.commitGitWorkingCopyChanges(root, workingCopy, kind)
 	}
-	a.gitComposer(c, "git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
+	a.gitComposer("git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
 }
 
 func (a *App) commitGitWorkingCopyChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
@@ -165,31 +166,32 @@ const (
 // to eight of them before it scrolls, and only Cmd+Enter, or the control
 // itself, commits. The control stays one keystroke away whatever it asks
 // first: the question answers with a click, not the draft retyped.
-func (a *App) gitComposer(c *ui.Context, key string, message *string, kind gitCommitKind, staged int, merging bool, level int, commit func()) {
+func (a *App) gitComposer(key string, message *string, kind gitCommitKind, staged int, merging bool, level int, commit func()) {
 	can := kind != gitCommitNone
 	tip := locales.Catalog.Format(i18n.Locale(), "msgCommitDStagedChanges", map[string]any{"count": staged})
 	if merging {
 		tip = gitConflictText("gitCommitMerge")
 	}
-	ui.Column(c).Shrink(0).FillWidth().Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(colors(c).Separator)
-		ui.Row(c).FillWidth().Padding(3, sidebarInset, 3, gitFoldInset(level)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).FillWidth().Radius(gitComposerControlSize/2+gitComposerInset).Background(colors(c).Pill).
-				Padding(gitComposerInset, gitComposerInset, gitComposerInset, gitComposerTextInset).Gap(4).AlignItems(ui.End).Children(func() {
-				in := ui.TextAreaBase(c.Key(key), message).Placeholder(locales.MsgCommitMessage()).Label(locales.MsgCommitMessage()).
-					FontSize(12).FixedLineHeight(gitComposerLineHeight).Lines(1, 8).Grow(1).
-					Padding((gitComposerControlSize-gitComposerLineHeight)/2, 0)
+	ui.Column().Style(s.NoShrink(true), s.Width(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colors().Separator))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(3, sidebarInset, 3, gitFoldInset(level)), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.Radius(gitComposerControlSize/2+gitComposerInset), s.Background(colors().Pill), s.Padding(gitComposerInset, gitComposerInset, gitComposerInset, gitComposerTextInset), s.Gap(4), s.Align(s.End)).Children(func() {
+				in := ui.TextAreaBase(message).Placeholder(locales.MsgCommitMessage()).
+					Lines(1, 8).Key(key).Label(locales.MsgCommitMessage()).
+					Style(s.FontSize(12), s.FixedLineHeight(gitComposerLineHeight), s.Grow(1), s.Padding((gitComposerControlSize-gitComposerLineHeight)/2, 0))
 				in.OnShortcut(ui.Cmd, ui.KeyEnter, commit)
-				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(gitComposerControlSize, gitComposerControlSize).Radius(gitComposerControlSize / 2).Center().Disabled(!can).KeepFocus()
-				color := colors(c).Dim
+				b := ui.ButtonBase().Label(locales.MsgCommit()).Tooltip(tip).Style(s.Width(gitComposerControlSize), s.Height(gitComposerControlSize), s.Radius(gitComposerControlSize/2), s.Align(s.Center), s.Justify(s.Center)).Disabled(!can).KeepFocus()
+				color := colors().Dim
 				if can {
-					b.Background(c.Theme().Accent)
-					color = ui.RGB(0xff, 0xff, 0xff)
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+					b.Background(s.Palette.Accent)
+					color = s.RGB(0xff, 0xff, 0xff)
 				}
-				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
+				b.Children(func() { symbolIcon(icons.CommitArrow, 12, color) })
 				b.OnClick(commit)
 			})
 		})
 	})
 }
-

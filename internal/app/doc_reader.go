@@ -6,6 +6,7 @@ import (
 
 	"see/internal/doccomment"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -15,7 +16,7 @@ type readerCache struct {
 	language      string
 	blocks        []doccomment.Block
 	font          ui.Font
-	muted, accent ui.Color
+	muted, accent s.Color
 	layouts       map[int]readerLayout
 }
 
@@ -126,7 +127,7 @@ func mergeReaderReplacements(colors, reader []editor.Replacement) []editor.Repla
 	return out
 }
 
-func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []editor.Replacement {
+func (a *App) readerReplacements(d *doc, st *editor.State) []editor.Replacement {
 	if a.cfg.HideDocComments || d.buf.Language() == nil {
 		return nil
 	}
@@ -136,13 +137,14 @@ func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []edit
 	}
 	blocks := d.readerCache.blocks
 	cache := d.readerCache
-	muted := c.Theme().Text.Alpha(0.72)
-	if cache.layouts == nil || cache.font != st.Font || cache.muted != muted || cache.accent != c.Theme().Accent {
-		cache.font, cache.muted, cache.accent = st.Font, muted, c.Theme().Accent
+	muted := s.Palette.Text.Alpha(0.72)
+	if cache.layouts == nil || cache.font != st.Font || cache.muted != muted || cache.accent != s.Palette.Accent {
+		cache.font, cache.muted, cache.accent = st.Font, muted, s.Palette.Accent
 		cache.layouts = make(map[int]readerLayout)
 	}
 	sels := st.Selections()
 	var replacements []editor.Replacement
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, block := range blocks {
 		if readerBlockRaw(block, sels) {
 			continue
@@ -159,7 +161,7 @@ func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []edit
 			if !ok {
 				var spans []ui.Span
 				for _, part := range readerSpans(line.Text) {
-					span := ui.Span{Text: part.text, Size: st.Font.Size, Color: muted, Italic: part.italic}
+					span := ui.Span{Text: part.text, Style: s.Of(s.FontSize(st.Font.Size), s.TextColor(muted), s.Italic(part.italic))}
 					if span.Size <= 0 {
 						span.Size = 13
 					}
@@ -167,24 +169,28 @@ func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []edit
 						span.Weight = 600
 					}
 					if part.link {
-						span.Color = c.Theme().Accent
+						span.Color = s.Palette.Accent
 					}
 					if part.code {
 						span.Font = st.Font.Family
 						if span.Font == "" {
 							span.Font = "monospace"
 						}
-						span.Background = c.Theme().Text.Alpha(0.06)
+						span.Background = s.Palette.Text.Alpha(0.06)
 						span.Radius = 2
 					}
 					spans = append(spans, span)
 				}
-				width, _ := ui.ShapeRichText(spans, ui.Font{Size: st.Font.Size}, 0).Size()
+				width, _ := ui.ShapeRichText(spans, s.FontSize(st.Font.Size), 0).Size()
 				layout = readerLayout{spans: spans, width: max(1, width)}
 				cache.layouts[line.Start] = layout
 			}
-			replacements = append(replacements, editor.Replacement{Start: line.Start, End: line.End, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.Text), Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
-				e.Cursor(ui.CursorText).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() { ui.RichText(c, layout.spans...).FontSize(st.Font.Size) })
+			replacements = append(replacements, editor.Replacement{Start: line.Start, End: line.End, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.Text), Content: func(e ui.Element, r editor.Replacement) {
+				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+				e.Cursor(s.CursorText).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() {
+					// TODO(mygo 1.0): .FontSize(st.Font.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Spans(layout.spans).Style(s.FontSize(st.Font.Size))
+				})
 			}})
 		}
 	}

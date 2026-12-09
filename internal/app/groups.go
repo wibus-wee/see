@@ -14,6 +14,8 @@ import (
 	"see/locales"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // group is an editor area with tabs of its own, as Xcode's editors
 // side by side: each shows its documents in editors of its own, which
 // keep their own place, over the buffers all groups share.
@@ -843,6 +845,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	}
 	if !alreadyOpen && hexList != nil {
 		if to.hexLists == nil {
+			// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 			to.hexLists = map[string]*ui.ListState{}
 		}
 		to.hexLists[path] = hexList
@@ -928,6 +931,7 @@ func (a *App) splitActive(s side) {
 				a.loadCommitView(cv)
 			} else {
 				cv := *v.commit
+				// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 				cv.scroll = ui.ScrollState{}
 				cv.collapsed = cloneBoolMap(v.commit.collapsed)
 				cv.files = slices.Clone(v.commit.files)

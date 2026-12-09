@@ -59,19 +59,17 @@ func TestMultiRootWorkspacesBetaFeatureIsRegistered(t *testing.T) {
 	t.Fatalf("multi-root workspaces is not an active beta feature: %+v", ActiveBetaFeatures())
 }
 
-func TestMermaidPreviewBetaFeatureIsRegistered(t *testing.T) {
+func TestMermaidPreviewBetaFeatureIsRetired(t *testing.T) {
+	const id = "mermaid-preview"
 	for _, feature := range ActiveBetaFeatures() {
-		if feature.ID == BetaMermaidPreview {
-			if len(feature.Settings) != 0 {
-				t.Fatalf("mermaid preview should not have beta parameters: %+v", feature.Settings)
-			}
-			if Load("").BetaEnabled(BetaMermaidPreview) {
-				t.Fatal("mermaid preview beta should default disabled")
-			}
-			return
+		if feature.ID == id {
+			t.Fatal("mermaid preview is still active")
 		}
 	}
-	t.Fatalf("mermaid preview is not an active beta feature: %+v", ActiveBetaFeatures())
+	cfg := Load(writeConfig(t, `{"betaFeatures":{"mermaid-preview":{"enabled":true}}}`))
+	if _, ok := cfg.Beta[id]; ok {
+		t.Fatal("retired mermaid preview setting was not discarded")
+	}
 }
 
 func TestSidebarVibrancyBetaFeatureIsRegistered(t *testing.T) {

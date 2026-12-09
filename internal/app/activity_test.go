@@ -94,6 +94,7 @@ func TestEditorActivityRequiresUserChange(t *testing.T) {
 	}
 	p.before(st, ui.InputEvent{Kind: ui.InputPointerDown})
 	p.changed(st)
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	p.before(st, ui.InputEvent{Kind: ui.InputPointerMove})
 	st.Select(1, 4)
 	if !p.changed(st) {

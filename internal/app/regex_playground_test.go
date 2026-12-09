@@ -57,8 +57,8 @@ func TestRegexDiagramOptionalBypassFitsDefaultAndEnlargedTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	var layout regexRailLayout
-	tt := ui.NewTester(func(c *ui.Context) {
-		layout = layoutRegexRail(diagram.Root, nil, false, c)
+	tt := ui.NewTester(func() {
+		layout = layoutRegexRail(diagram.Root, nil, false)
 	}, 680, 420)
 	tt.Frame()
 	if layout.node.Kind != regexplayground.DiagramSequence || len(layout.children) != 2 || len(layout.positions) != 2 || layout.children[1].node.Kind != regexplayground.DiagramRepeat {

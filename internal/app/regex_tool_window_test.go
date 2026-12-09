@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
@@ -83,18 +84,18 @@ func TestRegexToolWindowTitleAndAllResizeHandles(t *testing.T) {
 
 	for _, test := range []struct {
 		label         string
-		cursor        ui.Cursor
+		cursor        s.CursorShape
 		dx, dy        float32
 		width, height bool
 	}{
-		{locales.RegexToolResizeNorth(), ui.CursorResizeN, 0, -8, false, true},
-		{locales.RegexToolResizeSouth(), ui.CursorResizeS, 0, 8, false, true},
-		{locales.RegexToolResizeWest(), ui.CursorResizeW, -8, 0, true, false},
-		{locales.RegexToolResizeEast(), ui.CursorResizeE, 8, 0, true, false},
-		{locales.RegexToolResizeNorthWest(), ui.CursorResizeNWSE, -8, -8, true, true},
-		{locales.RegexToolResizeNorthEast(), ui.CursorResizeNESW, 8, -8, true, true},
-		{locales.RegexToolResizeSouthWest(), ui.CursorResizeNESW, -8, 8, true, true},
-		{locales.RegexToolResizeSouthEast(), ui.CursorResizeNWSE, 8, 8, true, true},
+		{locales.RegexToolResizeNorth(), s.CursorResizeN, 0, -8, false, true},
+		{locales.RegexToolResizeSouth(), s.CursorResizeS, 0, 8, false, true},
+		{locales.RegexToolResizeWest(), s.CursorResizeW, -8, 0, true, false},
+		{locales.RegexToolResizeEast(), s.CursorResizeE, 8, 0, true, false},
+		{locales.RegexToolResizeNorthWest(), s.CursorResizeNWSE, -8, -8, true, true},
+		{locales.RegexToolResizeNorthEast(), s.CursorResizeNESW, 8, -8, true, true},
+		{locales.RegexToolResizeSouthWest(), s.CursorResizeNESW, -8, 8, true, true},
+		{locales.RegexToolResizeSouthEast(), s.CursorResizeNWSE, 8, 8, true, true},
 	} {
 		t.Run(test.label, func(t *testing.T) {
 			target, ok := h.tt.Find(test.label)
@@ -113,7 +114,7 @@ func TestRegexToolWindowTitleAndAllResizeHandles(t *testing.T) {
 			if got := h.tt.Cursor(); got != test.cursor {
 				t.Fatalf("cursor at %s = %v, want %v", test.label, got, test.cursor)
 			}
-			if test.cursor == ui.CursorResizeNWSE || test.cursor == ui.CursorResizeNESW {
+			if test.cursor == s.CursorResizeNWSE || test.cursor == s.CursorResizeNESW {
 				corner := target
 				corner.W, corner.H = target.W/2, target.H/2
 				if test.dx > 0 {
@@ -171,7 +172,7 @@ func TestRegexToolCloseAndNorthEastResizeRemainReachable(t *testing.T) {
 		x, y := closeBounds.X+closeBounds.W/2, closeBounds.Y+closeBounds.H/2
 		h.tt.Move(x, y)
 		h.tt.Frame()
-		if got := h.tt.Cursor(); got == ui.CursorResizeNESW || got == ui.CursorResizeNWSE {
+		if got := h.tt.Cursor(); got == s.CursorResizeNESW || got == s.CursorResizeNWSE {
 			t.Fatalf("close center shows resize cursor %v", got)
 		}
 		if err := h.tt.Click(locales.Close()); err != nil {
@@ -196,7 +197,7 @@ func TestRegexToolCloseAndNorthEastResizeRemainReachable(t *testing.T) {
 		x, y := target.X+target.W/2, target.Y+target.H/2
 		h.tt.Move(x, y)
 		h.tt.Frame()
-		if got := h.tt.Cursor(); got != ui.CursorResizeNESW {
+		if got := h.tt.Cursor(); got != s.CursorResizeNESW {
 			t.Fatalf("cursor next to Close = %v, want northeast diagonal resize", got)
 		}
 		before := h.a.regexToolWindow.rect
@@ -449,7 +450,7 @@ func TestRegexToolWindowClampsWhenSidebarExpands(t *testing.T) {
 	splitterY := groupBeforeResize.Y + groupBeforeResize.H/2
 	h.tt.Move(splitterX, splitterY)
 	h.tt.Frame()
-	if cursor := h.tt.Cursor(); cursor != ui.CursorResizeEW {
+	if cursor := h.tt.Cursor(); cursor != s.CursorResizeEW {
 		t.Fatalf("sidebar divider did not expose its horizontal resize cursor: %v", cursor)
 	}
 	h.tt.Press(splitterX, splitterY)

@@ -5,6 +5,7 @@ package app
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,9 +34,9 @@ func TestSystemSymbolRendersWithTint(t *testing.T) {
 	set := old
 	set.SystemSymbols = true
 	useAppIcons(set)
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			symbolIcon(c, icons.Search, 32, ui.RGB(200, 20, 20))
+	view := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+			symbolIcon(icons.Search, 32, s.RGB(200, 20, 20))
 		})
 	}, 40, 40)
 	img := view.Image()

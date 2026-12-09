@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,9 +15,10 @@ func terminalKeyTester(t *testing.T, focused bool) (*harness, *ui.Tester, *[]ui.
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.a.term = termPanel{open: true, view: panelTerminal, focused: focused}
 	var got []ui.Key
-	tt := ui.NewTester(func(c *ui.Context) {
-		h.a.shortcuts(c)
-		ui.Box(c).Fill().Focusable().AutoFocus().HandleInput(func(ev ui.InputEvent) bool {
+	tt := ui.NewTester(func() {
+		h.a.shortcuts()
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().AutoFocus().HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputKeyDown {
 				got = append(got, ev.Key)
 			}

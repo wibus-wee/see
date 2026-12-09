@@ -658,6 +658,7 @@ func (f *fakeHost) SetAppearance(appearance string) {
 
 func (f *fakeHost) OpenFontPopover(anchor ui.Rect, terminal bool) {
 	if f.fontPopover != nil {
-		f.fontPopover(anchor, terminal)
+		// TODO(mygo 1.0): fontPopover reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		f.fontPopover(terminal)
 	}
 }

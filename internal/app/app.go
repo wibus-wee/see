@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -77,6 +78,10 @@ func (p *poster) load() platform.Scheduler {
 	return nil
 }
 
+// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
@@ -261,7 +266,7 @@ type App struct {
 	modifiers             ui.Modifiers  // keyboard modifiers held this frame
 	edTheme               *editor.Theme // a stable object: applyAppearance replaces its contents
 	themeDark             bool
-	themeAccent           ui.Color
+	themeAccent           style.Color
 	themeGen              int // bumped when the themes' contents are replaced
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
@@ -306,7 +311,6 @@ type doc struct {
 	markdownText    string
 	markdownVersion uint64
 	markdownCached  bool
-	mermaid         mermaidRender
 	hex             *hexState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
@@ -891,6 +895,7 @@ func (a *App) closeWorkspace() {
 	a.endTabCycle()
 	a.stopGoTask()
 	a.task = nil
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a.taskList = ui.ListState{}
 	a.closeTerminals()
 	for _, g := range a.groups() {
@@ -907,6 +912,7 @@ func (a *App) closeWorkspace() {
 	a.watchCancels = nil
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
+	// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 	a.tree = ui.OutlineState[string]{}
 	a.treeRow = -1
 	a.tree.List.Selected = &a.treeRow
@@ -1834,8 +1840,8 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 	a.loadGitBase(d)
 	st.ContextMenu = func(menu *ui.Menu) { a.editorContextMenu(menu, g, d, st) }
 	st.OnHover = func(r editor.HoverRequest) { a.hoverAt(d, st, r) }
-	st.RenderHover = func(c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-		a.renderHover(st, c, panel, h)
+	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
+		a.renderHover(st, panel, h)
 	}
 	return st
 }
