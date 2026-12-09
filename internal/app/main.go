@@ -557,7 +557,7 @@ func Main() {
 						currentWin.Update(func() { currentApp.cfg.HideDocComments = !currentApp.cfg.HideDocComments; currentApp.settingsChanged() })
 					}},
 					{Label: locales.Folding(), Submenu: currentApp.foldingMenu(currentWin.Update)},
-				}...)}, projectWindowMenu(runtime.GOOS == "darwin", canMerge, func() {
+				}...)}, projectWindowMenu(runtime.GOOS, canMerge, func() {
 					mergeProjectWindows(projects, active)
 					if varSetMenu != nil {
 						varSetMenu()
