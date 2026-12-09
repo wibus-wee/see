@@ -22,6 +22,7 @@ func codeActionHarness(t *testing.T, actions []lsp.CodeAction) (*harness, *doc, 
 	h.a.cfg.Trust(root)
 	h.fc.codeActions = actions
 	d := h.open("main.go")
+	h.settleFrames(func() bool { return h.a.lsp.Current() != nil })
 	return h, d, h.a.activeEditor()
 }
 
