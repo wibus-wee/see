@@ -134,8 +134,9 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 						for i := range indices {
 							indices[i] = i
 						}
+						rows := *q
 						list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
-							ui.Dynamic(func() { a.quickRow(i, selection.Get() == i, choose) })
+							ui.Dynamic(func() { a.quickRow(&rows, i, selection.Get() == i, choose) })
 						}).Style(style.Grow(1), style.Width(style.Fill), style.MaxHeight(380)).Label(label)
 						if symbolMode {
 							list.Style(style.Height(float32(min(len(q.results), 10)) * 36))
@@ -151,8 +152,7 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 	})
 }
 
-func (a *App) quickRow(i int, selected bool, choose func(int)) {
-	q := &a.quick
+func (a *App) quickRow(q *quickOpen, i int, selected bool, choose func(int)) {
 	r := q.results[i]
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {

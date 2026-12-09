@@ -249,9 +249,7 @@ func TestQuickHelpCommandPaletteAndDismissal(t *testing.T) {
 	if !ok {
 		t.Fatal("editor caret is not available")
 	}
-	h.a.openQuickPanel(">")
-	h.a.quick.query = ">Show Quick Help"
-	h.a.rankQuick()
+	h.a.openQuickPanel(">Show Quick Help")
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEnter)
 	waitForQuickHelp(t, h, st, "Returns the result.")

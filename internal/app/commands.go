@@ -75,7 +75,12 @@ func commandsFor(goos string) []command {
 		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
 		{"bookmark.toggle", "Toggle Bookmark", "Alt+Cmd+", "B", ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
 		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
-		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) { a.focus.jumpFiles, a.focus.jumpFilesDirect = true, true }},
+		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) {
+			if g := a.focus; g != nil && g.jumpFilesMenu != nil {
+				g.jumpFilesDirect = true
+				g.jumpFilesMenu.Set(true)
+			}
+		}},
 		{"counterpart.next", "Next Counterpart", counterpartLabel, "↓", counterpartMods, ui.KeyDown, func(a *App) { a.switchCounterpart(1) }},
 		{"counterpart.previous", "Previous Counterpart", counterpartLabel, "↑", counterpartMods, ui.KeyUp, func(a *App) { a.switchCounterpart(-1) }},
 		{"git.show", "Show Git", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navGit); a.refreshGitForUser() }},

@@ -241,6 +241,19 @@ func (h *harness) treeHas(p string) bool {
 	return slices.Contains(h.a.filter.rows, p)
 }
 
+func drawnMenuItems(tt *ui.Tester) []string {
+	var names []string
+	for _, item := range tt.AccessAll() {
+		if !item.Offscreen {
+			switch item.Role {
+			case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+				names = append(names, item.Name)
+			}
+		}
+	}
+	return names
+}
+
 func clickAtWith(tt *ui.Tester, mods ui.Modifiers, p ui.Point) {
 	tt.Press(p, mods)
 	tt.Release(p)

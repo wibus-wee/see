@@ -537,7 +537,6 @@ func (a *App) document(g *group, d *doc) {
 			st.DiffBase = st.Buffer
 		}
 		a.syncBlame(d)
-		a.syncInlayHints(d, st)
 		a.syncDocumentLinks(d, st)
 		a.syncFoldingRanges(d, st)
 		textBackgrounds := st.TextBackgrounds
@@ -587,6 +586,7 @@ func (a *App) document(g *group, d *doc) {
 				st.RenderFindBar = nil
 			}
 			ed = editor.View(st).Key(d.path).Style(style.Grow(1), style.Height(style.Fill))
+			ed.DrawOver(func(*ui.Painter, ui.Rect) { a.syncInlayHints(d, st) })
 			refreshCompletionsAfterDeletion(st, cs)
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)

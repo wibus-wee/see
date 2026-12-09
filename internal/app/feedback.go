@@ -101,8 +101,9 @@ func (a *App) record(e feedbackEvent) {
 	if feedbackLog != nil {
 		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: e.msg, kind: e.kind})
 	}
-	if a.ctx != nil {
-		a.drainFeedback(a.ctx)
+	if a.ctx != nil && len(a.feedback.events) == 1 {
+		c := a.ctx
+		c.Post(func() { a.drainFeedback(c) })
 	}
 }
 

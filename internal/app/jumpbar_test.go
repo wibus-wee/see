@@ -866,8 +866,7 @@ func TestJumpBarKeepsFileAndSymbolCrumbsAt510DIP(t *testing.T) {
 	showSiblingFiles := func() {
 		files := jumpShortcut(t, "Show Group Files")
 		h.tt.Key(files.shortcutMods, files.shortcutKey)
-		h.settleFrames(func() bool { return len(h.tt.Menu()) > 0 })
-		got := h.tt.Menu()
+		got := drawnMenuItems(h.tt)
 		if len(got) != 2 || !slices.Contains(got, fileName) || !slices.Contains(got, "neighbor.go") {
 			t.Fatalf("Show Group Files should open direct siblings, got %q", got)
 		}
@@ -881,14 +880,14 @@ func TestJumpBarKeepsFileAndSymbolCrumbsAt510DIP(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "neighbor.go") {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "packages") || slices.Contains(got, fileName) || slices.Contains(got, "neighbor.go") {
 		t.Fatalf("mouse capsule did not return to full overflow after dismiss: %q", got)
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 
 	showSiblingFiles()
-	if err := h.tt.ChooseMenuItem("neighbor.go"); err != nil {
+	if err := h.tt.Click("neighbor.go"); err != nil {
 		t.Fatal(err)
 	}
 	neighbor := filepath.Join(h.a.root, "packages", "components", "src", "components", "settings", "neighbor.go")
@@ -911,7 +910,7 @@ func TestJumpBarKeepsFileAndSymbolCrumbsAt510DIP(t *testing.T) {
 	if err := h.tt.Click("Jump Bar overflow"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.tt.Menu(); !slices.Contains(got, "packages") || slices.Contains(got, "neighbor.go") {
+	if got := drawnMenuItems(h.tt); !slices.Contains(got, "packages") || slices.Contains(got, "neighbor.go") {
 		t.Fatalf("mouse capsule did not return to full overflow after selection: %q", got)
 	}
 	if got, want := h.a.activePath(), neighbor; got != want {
