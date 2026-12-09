@@ -157,6 +157,7 @@ func (a *App) setDocumentLanguage(d *doc) {
 	d.detectedVersion, d.detectedName, d.languageChecked = d.buf.Version(), d.name, true
 	if oldLanguage != lang {
 		a.applyEditorPrefsAll()
+		bumpGitView(d.languageRevision)
 	}
 }
 

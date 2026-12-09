@@ -378,6 +378,7 @@ type doc struct {
 	wrappedFold       bool // wrappedLang folds by the server's ranges
 	manualLanguage    *editor.Language
 	languageManual    bool
+	languageRevision  *ui.Signal[uint64]
 	detectedVersion   uint64
 	detectedName      string
 	languageChecked   bool

@@ -235,6 +235,16 @@ func (a *App) groupView(g *group) {
 
 func (a *App) documentLanguageMenu(d *doc) {
 	c := ui.Current()
+	if d.languageRevision == nil {
+		d.languageRevision = ui.NewSignal(uint64(0))
+	}
+	ui.Dynamic(func() {
+		d.languageRevision.Get()
+		a.documentLanguageButton(c, d)
+	})
+}
+
+func (a *App) documentLanguageButton(c *ui.Context, d *doc) {
 	current := documentLanguage(d)
 	name := locales.InspectorTypeText()
 	if current != nil {
@@ -257,7 +267,8 @@ func (a *App) documentLanguageMenu(d *doc) {
 			})
 		}
 	}, ui.PopoverMenuButtonOptions{
-		Panel: style.Of(popoverMenuPanel(), style.MaxHeight(style.Percent(70))),
+		Placement: ui.Placement{EdgeMargin: 32},
+		Panel:     popoverMenuPanel(),
 	})
 }
 
