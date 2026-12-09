@@ -446,7 +446,7 @@ func TestRegexToolWindowClampsWhenSidebarExpands(t *testing.T) {
 	h.tt.Advance(300 * time.Millisecond)
 
 	groupBeforeResize := regexToolGroupBounds(t, h, p.group)
-	splitterX := h.a.sidebarW + 0.5
+	splitterX := h.a.sidebarW.Get() + 0.5
 	splitterY := groupBeforeResize.Y + groupBeforeResize.H/2
 	h.tt.Move(splitterX, splitterY)
 	h.tt.Frame()
@@ -457,8 +457,8 @@ func TestRegexToolWindowClampsWhenSidebarExpands(t *testing.T) {
 	h.tt.Move(splitterX+200, splitterY)
 	h.tt.Release(splitterX+200, splitterY)
 	h.tt.Frame()
-	if h.a.sidebarW < 450 {
-		t.Fatalf("sidebar divider did not expand the sidebar: width=%v", h.a.sidebarW)
+	if h.a.sidebarW.Get() < 450 {
+		t.Fatalf("sidebar divider did not expand the sidebar: width=%v", h.a.sidebarW.Get())
 	}
 
 	window, ok := h.tt.Find(locales.RegexToolWindow())
@@ -508,13 +508,13 @@ func TestRegexToolWindowClampsRestoredGeometryToSmallViewport(t *testing.T) {
 	if saved.RegexToolX != wide.X || saved.RegexToolWidth != wide.W {
 		t.Fatalf("wide geometry was not persisted before restore: %+v", saved)
 	}
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.tt.Advance(300 * time.Millisecond)
-	h.a.sidebarOff = false
+	h.a.sidebarOff.Set(false)
 	h.tt.Advance(300 * time.Millisecond)
 	h.a.restoreRegexToolWindow(saved)
 	h.tt.Frame()
-	if h.a.sidebarOff || regexToolGroupBounds(t, h, sourceGroup).X <= 0 {
+	if h.a.sidebarOff.Get() || regexToolGroupBounds(t, h, sourceGroup).X <= 0 {
 		t.Fatal("sidebar did not reopen beside the split editor")
 	}
 

@@ -38,9 +38,9 @@ func (a *App) syncFilter() {
 	q := strings.TrimSpace(f.query)
 	if q == "" {
 		if f.saved {
-			a.tree.Open.Clear()
+			a.treeOpen.Clear()
 			for _, dir := range f.savedOpen {
-				a.tree.Open.Add(dir)
+				a.treeOpen.Add(dir)
 			}
 			f.saved = false
 		}
@@ -64,14 +64,14 @@ func (a *App) syncFilter() {
 	}
 	if !f.saved {
 		f.saved = true
-		f.savedOpen = slices.Collect(a.tree.Open.All())
+		f.savedOpen = a.treeOpen.PeekKeys()
 	}
 	// Every folder a match is in opens, as a filter's outline shows its
 	// matches at once; clearing the filter puts back the folders that
 	// were open before.
-	a.tree.Open.Clear()
+	a.treeOpen.Clear()
 	for dir := range f.tree {
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 	if a.treeRow >= a.tree.Rows() {
 		a.treeRow = -1

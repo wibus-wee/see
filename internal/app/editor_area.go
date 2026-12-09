@@ -444,7 +444,7 @@ func (a *App) groupContent(g *group) {
 			// as the revision comparison's.
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 				view := editor.DiffView(v.state).Grow(1).FillWidth()
-				a.diffActivity(view, v.state, a.tabFile(g, g.active))
+				a.diffActivity(view, a.tabFile(g, g.active))
 				if a.focusGroupTarget == g {
 					view.Focus()
 				}
@@ -456,7 +456,7 @@ func (a *App) groupContent(g *group) {
 			return
 		}
 		view := editor.DiffView(v.state).Grow(1).FillWidth()
-		a.diffActivity(view, v.state, a.tabFile(g, g.active))
+		a.diffActivity(view, a.tabFile(g, g.active))
 		if a.focusGroupTarget == g {
 			view.Focus()
 		}

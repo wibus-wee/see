@@ -42,7 +42,7 @@ func TestCloseWithoutConfirmationDiscards(t *testing.T) {
 			}
 			h.a.closeDoc(d.path)
 			h.tt.Frame()
-			if h.a.confirm != nil || h.a.docs[d.path] != nil {
+			if h.a.confirm.Get() != nil || h.a.docs[d.path] != nil {
 				t.Fatal("dirty document was not closed")
 			}
 			if untitled {
@@ -66,7 +66,7 @@ func TestCloseWithoutConfirmationDiscards(t *testing.T) {
 
 func TestCloneCompletionRedrawsWelcome(t *testing.T) {
 	a, w, mainWin, welcomeWin := newTestWindows(t)
-	a.showWelcome = true
+	a.showWelcome.Set(true)
 	a.clone = welcomeClone{open: true, cloning: true}
 	w.sync(nil)
 	before := welcomeWin.updates

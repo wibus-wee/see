@@ -214,7 +214,7 @@ func (a *App) revealGitWorktreeChanges(root string) {
 // changes, or a locked one, is git's to refuse: the question says what
 // removal leaves behind and asks again with force where git refused.
 func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil || a.wsCtx == nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil || a.wsCtx == nil {
 		return
 	}
 	if worktree.Main || worktree.Bare || !a.canRemoveGitWorktree(worktree.Path) {
@@ -240,19 +240,19 @@ func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
 	}
 	q.actions = []action{
 		{locales.GitWorktreeRemove(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.removeGitWorktree(worktree, false, 0)
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // canRemoveGitWorktree reports whether git may remove the checkout at
@@ -319,7 +319,7 @@ func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 // checkout, saying what the force takes with it: a lock first, then the
 // changes left in it.
 func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, asked int) {
-	if a.deleteConfirm != nil {
+	if a.deleteConfirm.Get() != nil {
 		a.fail(locales.MsgGit() + gitErrLine(cause))
 		return
 	}
@@ -334,19 +334,19 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.GitWorktreeRemoveAnyway(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.removeGitWorktree(worktree, true, asked)
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // forgetGitWorktree lets go of what the window showed of a checkout that

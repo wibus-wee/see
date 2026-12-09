@@ -95,10 +95,10 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 	if err := h.tt.ChooseMenuItem(locales.GitDeleteBranchAction()); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "feature") {
-		t.Fatalf("deleting a branch did not ask: %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "feature") {
+		t.Fatalf("deleting a branch did not ask: %+v", h.a.deleteConfirm.Get())
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 	if git.Resolve(context.Background(), root, "refs/heads/feature") != "" {
 		t.Fatal("branch remains after deleting it")
@@ -111,10 +111,10 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 	if err := h.tt.ChooseMenuItem(locales.GitDeleteTagAction()); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "v1.0") {
-		t.Fatalf("deleting a tag did not ask: %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "v1.0") {
+		t.Fatalf("deleting a tag did not ask: %+v", h.a.deleteConfirm.Get())
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 	if git.Resolve(context.Background(), root, "refs/tags/v1.0") != "" {
 		t.Fatal("tag remains after deleting it")
@@ -127,17 +127,17 @@ func TestGitRepositoriesDeleteRefs(t *testing.T) {
 	if err := h.tt.ChooseMenuItem(locales.GitDeleteRemoteBranchAction()); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "origin") {
-		t.Fatalf("deleting a remote branch did not ask: %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "origin") {
+		t.Fatalf("deleting a remote branch did not ask: %+v", h.a.deleteConfirm.Get())
 	}
-	h.a.deleteConfirm.actions[1].fn()
+	h.a.deleteConfirm.Get().actions[1].fn()
 }
 
 func TestGitRepositoriesFoldExpandsUnderChanges(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 
 	if h.a.git.repositoryView.open {
@@ -261,7 +261,7 @@ func TestSingleDiscoveredRepositoryGroupsItsChanges(t *testing.T) {
 	if !h.a.showsRepositoryChanges() {
 		t.Fatalf("one discovered repository should still show as a group: %+v", h.a.git.repositories)
 	}
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if !h.tt.HasText("app") || !h.tt.HasText("Unstaged diff: a.txt") {
 		t.Fatalf("grouped working copy is missing its repository header or file: %q", h.tt.Texts())
@@ -294,7 +294,7 @@ func TestCodeWorkspaceSelectsEachConfiguredRepositoryWithoutNestedDiscovery(t *t
 		t.Fatalf("configured repository selection = enabled %v, repositories %v, nested discovery %v", h.a.gitRepositorySelectionEnabled(), h.a.git.repositories, h.a.cfg.GitAutoDiscover)
 	}
 
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.repositoryView.open = true
 	h.tt.Frame()
 	if err := h.tt.Click("Backend"); err != nil {
@@ -371,7 +371,7 @@ func TestDiscoveredRepositoryChangesStayGroupedAndScoped(t *testing.T) {
 	if h.a.git.root != "" || !h.a.showsRepositoryChanges() {
 		t.Fatalf("discovered repositories should show together without implicit selection: root=%q repositories=%v", h.a.git.root, h.a.git.repositories)
 	}
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	for _, label := range []string{"frontend", "backend", "shared.txt"} {
 		if !h.tt.HasText(label) {
@@ -474,10 +474,10 @@ func TestDiscoveredRepositoryChangesStayGroupedAndScoped(t *testing.T) {
 	}
 
 	h.a.discardGitWorkingCopyChange(frontend, frontChange)
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("discarding a group change did not ask for confirmation")
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool {
 		return !frontCopy.busy && !frontCopy.loading && len(frontCopy.changes) == 0 && frontView.partial == nil && len(frontView.state.Hunks()) == 0
 	})
@@ -522,7 +522,7 @@ func TestDiscoveredRepositoryCommitComposersShowForUnstagedChanges(t *testing.T)
 		}
 		return true
 	})
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	var fields, buttons, headers, sections, fileRows []ui.AccessInfo
 	for _, access := range h.tt.AccessAll() {

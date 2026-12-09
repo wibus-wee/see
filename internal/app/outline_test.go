@@ -109,7 +109,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		}
 	}
 	h.tt.Frame()
-	if h.a.navigator != navOutline || h.a.sidebarOff {
+	if h.a.navigator.Get() != navOutline || h.a.sidebarOff.Get() {
 		t.Fatal("command did not show the outline")
 	}
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
@@ -265,7 +265,8 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	h.a.lsp = serverOf(h.a.root, client)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	view := h.a.outline.files[d.path]
@@ -342,7 +343,8 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	h.a.lsp = serverOf(h.a.root, client)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 
@@ -466,7 +468,8 @@ func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {
 	h.a.lsp = serverOf(h.a.root, client)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	select {
 	case <-entered:

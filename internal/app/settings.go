@@ -1559,12 +1559,12 @@ type toolRow struct {
 	state                langserver.State
 	serverErr            error
 	retry                func()
-	managed              bool              // See's copy is there, even if it cannot run
-	install              func(ui.Services) // installs See's copy
-	remove               func(ui.Services) // removes See's copy
-	installLabel         string            // what its Install button says, and is found by
-	removeLabel          string            // what its Remove button is found by
-	hint                 string            // how to install it without See
+	managed              bool   // See's copy is there, even if it cannot run
+	install              func() // installs See's copy
+	remove               func() // removes See's copy
+	installLabel         string // what its Install button says, and is found by
+	removeLabel          string // what its Remove button is found by
+	hint                 string // how to install it without See
 }
 
 func (a *App) toolRow(r toolRow) {
@@ -1641,10 +1641,10 @@ func (a *App) toolButtons(r toolRow) {
 	switch {
 	case r.managed:
 		retry()
-		ui.Button(locales.Remove()).Key("remove").Label(r.removeLabel).OnClick(func() { r.remove(services) })
+		ui.Button(locales.Remove()).Key("remove").Label(r.removeLabel).OnClick(func() { r.remove() })
 	case r.findErr != nil:
 		if r.install != nil {
-			ui.Button(locales.Install()).Key("install").Label(r.installLabel).OnClick(func() { r.install(services) })
+			ui.Button(locales.Install()).Key("install").Label(r.installLabel).OnClick(func() { r.install() })
 		}
 		if r.hint != "" {
 			label := locales.OtherWays()
@@ -1934,7 +1934,7 @@ func (a *App) openSettingsConfig(path string) {
 		}
 	}
 	if d := a.openFile(path, nil); d != nil {
-		a.showWelcome = false
+		a.showWelcome.Set(false)
 		a.host.FocusWorkspace()
 	}
 }

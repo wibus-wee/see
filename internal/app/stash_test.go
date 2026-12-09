@@ -20,7 +20,7 @@ func TestStashChangesBrowseApplyDrop(t *testing.T) {
 	writeFile(t, root, "new.txt", "new\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 
@@ -84,7 +84,7 @@ func TestStashChangesBrowseApplyDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("drop did not ask")
 	}
 	if err := h.tt.Click("Drop Stash"); err != nil {
@@ -127,7 +127,7 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	stashes := func() []string {
@@ -202,8 +202,8 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "“edit c”") {
-		t.Fatalf("drop asks %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "“edit c”") {
+		t.Fatalf("drop asks %+v", h.a.deleteConfirm.Get())
 	}
 	if err := h.tt.Click("Drop Stash"); err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestStashLeavesBranchComparison(t *testing.T) {
 	h.readGit()
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.beginStash()
-	if h.a.git.branchDiffMode != uncommittedMode || !h.a.git.stashing || h.a.navigator != navGit {
+	if h.a.git.branchDiffMode != uncommittedMode || !h.a.git.stashing || h.a.navigator.Get() != navGit {
 		t.Fatalf("mode %v stashing %v", h.a.git.branchDiffMode, h.a.git.stashing)
 	}
 }

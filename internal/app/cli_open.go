@@ -68,8 +68,8 @@ func (a *App) openStdin(path string) {
 	a.docs[draft] = d
 	a.openFile(draft, nil)
 	a.focusEditor = a.focus.eds[draft]
-	a.welcomeNote = ""
-	a.showWelcome = false
+	a.welcomeNote.Set("")
+	a.showWelcome.Set(false)
 	a.saveConfig()
 }
 
@@ -120,7 +120,7 @@ func cliDiffTab(old, new string) string {
 // directories are compared with git's --no-index diff, files with the
 // diff viewer's own comparison.
 func (a *App) showCliDiff(old, new string) {
-	a.showWelcome = false
+	a.showWelcome.Set(false)
 	if a.root == "" {
 		// A folderless window starts welcome-sized; a diff asks for the
 		// room a workspace gets.

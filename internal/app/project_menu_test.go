@@ -40,7 +40,7 @@ func TestTitlebarProjectMenuOpensRecentFolder(t *testing.T) {
 	}
 	h.tt.CloseMenu()
 	h.tt.Frame()
-	if h.a.titleOpen {
+	if h.a.titleOpen.Get() {
 		t.Fatal("project menu stayed open after dismissal")
 	}
 }

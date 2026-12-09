@@ -78,10 +78,6 @@ func (p *poster) load() platform.Scheduler {
 	return nil
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
@@ -115,7 +111,7 @@ type App struct {
 	wsCtx               context.Context
 	wsCancel            context.CancelFunc
 	dirs                map[string]*dirState
-	tree                ui.OutlineState[string]
+	treeOpen            *ui.Set[string] // the folders the Files navigator shows open
 	outline             outlineState
 	calls               calls
 	treeRow             int
@@ -210,7 +206,8 @@ type App struct {
 		err   error
 	}
 	serverJob      bool
-	serverJobName  string // the tool an installation or a removal is of
+	serverJobs     *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
+	serverJobName  string          // the tool an installation or a removal is of
 	serverJobErr   string
 	lspState       langserver.State
 	lspErr         error
@@ -225,7 +222,7 @@ type App struct {
 	signature     signatureState
 	completions   map[int]*completionState
 	task          *taskRun
-	taskList      ui.ListState
+	taskList      *ui.Signal[int] // the task output line chosen
 	term          termPanel
 	logs          logs.Store
 	settings      settingsState
@@ -235,35 +232,35 @@ type App struct {
 	bookmarksUI   bookmarksState
 	quick         quickOpen
 	jumpDate      jumpToDate
-	confirm       *confirmation
-	deleteConfirm *confirmation
+	confirm       *ui.Signal[*confirmation]
+	deleteConfirm *ui.Signal[*confirmation]
 	createEntry   *entryPrompt
 	renameEntry   *renamePrompt
 	allowDirty    bool
 	quitApproved  bool
 
-	navigator             int  // the primary sidebar's navigator
-	rightNavigator        int  // the view moved into the right sidebar, or navNone
-	navigatorDragging     bool // a primary navigator view is being dragged
-	sidebarOff            bool
-	titleButton           ui.Handle // the toolbar's project name, over which its menu shows
-	titleOpen             bool
+	navigator             *ui.Signal[int]    // the primary sidebar's navigator
+	workspace             *ui.Signal[string] // root, for the views that follow it
+	rightNavigator        int                // the view moved into the right sidebar, or navNone
+	navigatorDragging     bool               // a primary navigator view is being dragged
+	sidebarOff            *ui.Signal[bool]
+	titleButton           ui.Element // the toolbar's project name, over which its menu shows
+	titleOpen             *ui.Signal[bool]
 	avatars               map[string]*avatarEntry // authors' pictures, by email
-	services              ui.Services             // the window's clipboard and browser, for menus built without a context
-	branchHandle          ui.Handle               // the toolbar's branch, under which the branch picker shows
-	welcomeNote           string
-	clone                 welcomeClone // the welcome window's Clone Repository dialog
-	showWelcome           bool         // the welcome window over an open workspace
-	hasWelcome            bool         // this app owns the welcome window
-	version               string       // the app's, shown on the welcome window
-	sidebarW              float32
+	ctx                   *ui.Context             // the window of the app, for menus and work outside its view
+	branchHandle          ui.Element              // the toolbar's branch, under which the branch picker shows
+	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
+	clone                 welcomeClone            // the welcome window's Clone Repository dialog
+	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
+	hasWelcome            bool                    // this app owns the welcome window
+	version               string                  // the app's, shown on the welcome window
+	sidebarW              *ui.Signal[float32]
 	saveTimer             *time.Timer // a settings save waiting for changes to stop
 	restoringSession      bool
 	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
 	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
 	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
 	theme                 *ui.Theme
-	modifiers             ui.Modifiers  // keyboard modifiers held this frame
 	edTheme               *editor.Theme // a stable object: applyAppearance replaces its contents
 	themeDark             bool
 	themeAccent           style.Color
@@ -430,21 +427,32 @@ func newApp(cfg *config.Config) *App {
 		startLSP:              languages.StartGopls,
 		logf:                  log.Printf,
 		treeRow:               -1,
-		sidebarW:              260,
+		sidebarW:              ui.NewSignal[float32](260),
+		navigator:             ui.NewSignal(navFiles),
+		workspace:             ui.NewSignal(""),
+		welcomeNote:           ui.NewSignal(""),
+		serverJobs:            ui.NewSignal(0),
+		clone:                 newWelcomeClone(),
+		sidebarOff:            ui.NewSignal(false),
+		titleOpen:             ui.NewSignal(false),
+		showWelcome:           ui.NewSignal(false),
+		confirm:               ui.NewSignal[*confirmation](nil),
+		deleteConfirm:         ui.NewSignal[*confirmation](nil),
+		treeOpen:              ui.NewSet[string](),
+		taskList:              ui.NewSignal(-1),
 		rightNavigator:        navNone,
 		ownsStandaloneSession: true,
 		standaloneSessionDocs: make(map[string]struct{}),
 		discardedSessionDocs:  make(map[string]struct{}),
 	}
 	if cfg.SidebarWidth >= 160 {
-		a.sidebarW = cfg.SidebarWidth
+		a.sidebarW.Set(cfg.SidebarWidth)
 	}
 	a.logf = func(format string, args ...any) {
 		message := fmt.Sprintf(format, args...)
 		a.logs.Add(slog.LevelInfo, "app", message)
 		log.Print(message)
 	}
-	a.tree.List.Selected = &a.treeRow
 	a.resetLayout()
 	a.find.init()
 	a.callsInit()
@@ -658,12 +666,13 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			delete(a.watchCancels, root)
 		}
 		delete(a.ignored, root)
-		a.tree.Open.Remove(root)
+		a.treeOpen.Delete(root)
 	}
 	a.workspaceFolders = slices.Clone(folders)
 	a.reloadFolderSettings()
 	a.workspaceChanged = !a.isCodeWorkspace()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if resolved, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = resolved
@@ -682,7 +691,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			a.startWatchFolder(folder.Path)
 		}
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.workspaceRootsEpoch++
@@ -696,7 +705,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 		a.stopLanguageServers()
 		a.initLanguageServers()
 		a.openServerDocuments(nil)
-		if a.navigator == navProblems && !a.sidebarOff {
+		if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 			a.problems.started, a.problems.starting = false, 0
 			a.startProjectDiagnostics()
 		}
@@ -710,7 +719,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 func (a *App) openWorkspace(dir string) {
 	workspaceID, err := filepath.Abs(dir)
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		return
 	}
 	workspaceID = filepath.Clean(workspaceID)
@@ -746,7 +755,7 @@ func (a *App) openWorkspace(dir string) {
 		}
 	}
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		if errors.Is(err, fs.ErrNotExist) && slices.Contains(a.cfg.Recent, dir) {
 			a.cfg.RemoveRecent(dir)
 			a.saveConfig()
@@ -765,24 +774,25 @@ func (a *App) openWorkspace(dir string) {
 	a.workspaceRootsEpoch++
 	a.invalidateQuickFiles()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if r, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = r
 	}
-	a.welcomeNote = ""
-	a.showWelcome = false
+	a.welcomeNote.Set("")
+	a.showWelcome.Set(false)
 	a.wsCtx, a.wsCancel = context.WithCancel(context.Background())
 	a.initLanguageServers()
 	for _, folder := range folders {
 		a.loadDir(folder.Path)
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.startWatch()
 	a.startGit()
 	a.restoreSession()
-	if a.navigator == navProblems && !a.sidebarOff {
+	if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 		a.startProjectDiagnostics()
 	}
 	a.windowWidth, a.windowHeight = config.WorkspaceSize(a.cfg.Workspaces[workspaceID])
@@ -873,7 +883,7 @@ func (a *App) closeWorkspace() {
 	a.createEntry = nil
 	a.renameEntry = nil
 	a.cancelRename()
-	a.deleteConfirm = nil
+	a.deleteConfirm.Set(nil)
 	// Persist the session before throwing its documents away. In particular,
 	// a standalone window may own entries in the shared empty-root session.
 	a.saveConfig()
@@ -895,8 +905,7 @@ func (a *App) closeWorkspace() {
 	a.endTabCycle()
 	a.stopGoTask()
 	a.task = nil
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	a.taskList = ui.ListState{}
+	a.taskList.Set(-1)
 	a.closeTerminals()
 	for _, g := range a.groups() {
 		for path := range g.videos {
@@ -905,6 +914,7 @@ func (a *App) closeWorkspace() {
 	}
 	a.stopLanguageServers()
 	a.root, a.realRoot, a.workspaceID = "", "", ""
+	a.workspace.Set("")
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
 	a.folderSettings = nil
@@ -912,14 +922,10 @@ func (a *App) closeWorkspace() {
 	a.watchCancels = nil
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
-	// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-	a.tree = ui.OutlineState[string]{}
+	a.treeOpen.Clear()
 	a.treeRow = -1
-	a.tree.List.Selected = &a.treeRow
 	a.callsStop()
-	a.calls.tree = ui.OutlineState[int]{}
-	a.calls.row = -1
-	a.calls.tree.List.Selected = &a.calls.row
+	a.callsInit()
 	a.reveal = ""
 	a.filter = treeFilter{}
 	a.docs = map[string]*doc{}
@@ -1036,7 +1042,7 @@ func (a *App) children(p string) []string {
 		return nil
 	}
 	d := a.dirs[p]
-	if !a.tree.Open.Has(p) {
+	if !a.treeOpen.Has(p) {
 		if d != nil && d.loaded {
 			return a.entryPaths(d)
 		}
@@ -1174,7 +1180,7 @@ func (a *App) openNests(d *dirState) {
 			continue
 		}
 		a.offeredNests[parent] = true
-		a.tree.Open.Add(parent)
+		a.treeOpen.Add(parent)
 	}
 }
 
@@ -1309,9 +1315,9 @@ func (a *App) revealInTree(p string) {
 		return
 	}
 	root := a.workspaceRootForPath(p)
-	a.tree.Open.Add(root)
+	a.treeOpen.Add(root)
 	for dir := filepath.Dir(p); dir != root && workspace.Within(root, dir); dir = filepath.Dir(dir) {
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 	a.reveal = p
 }
@@ -2267,7 +2273,7 @@ func (a *App) trust() {
 		a.initLanguageServers()
 	}
 	a.openServerDocuments(nil)
-	if a.navigator == navProblems {
+	if a.navigator.Get() == navProblems {
 		a.startProjectDiagnostics()
 	}
 	if fn := a.afterTrust; fn != nil {
@@ -2439,28 +2445,28 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 	if d.wrappedLang == lang {
 		baseLang = d.baseLang
 	}
+	orig, parsed := baseLang.Tokenizer.(editor.HighlighterFunc)
 	sem, fold, inlays := false, false, false
 	if sc, ok := client.(semanticTokensClient); ok && sc.HasSemanticTokens() &&
-		baseLang.Tokenizer != nil && baseLang.Highlighter == nil {
+		baseLang.Tokenizer != nil && !parsed {
 		sem = true // the semantic layer needs a tokenizer to build on
 	}
 	// The fold layer goes on once ranges are in; until then the
 	// language's own highlighter keeps the gutter's indentation guess.
 	if fc, ok := client.(foldingRangeClient); ok && fc.HasFoldingRange() &&
-		d.foldRanges != nil && (baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		d.foldRanges != nil && baseLang.Tokenizer != nil {
 		fold = true
 	}
 	if ic, ok := client.(inlayHintClient); ok && ic.HasInlayHints() &&
-		(baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		baseLang.Tokenizer != nil {
 		inlays = true
 	}
 	if !sem && !fold && !inlays || d.wrappedLang == lang && (!fold || d.wrappedFold) && (!inlays || d.wrappedInlays) {
 		return // nothing to add, or already wrapped with all it gets
 	}
 	ctx, gen := a.wsCtx, a.gen
-	orig := baseLang.Highlighter
 	wrapped := *baseLang
-	wrapped.Highlighter = func(text editor.Snapshot, invalidate func()) editor.Highlighter {
+	wrapped.Tokenizer = editor.HighlighterFunc(func(text editor.Snapshot, invalidate func()) editor.Highlighter {
 		var base editor.Highlighter
 		if orig != nil {
 			base = orig(text, invalidate)
@@ -2495,7 +2501,7 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = trackInlayEdits(base, d)
 		}
 		return base
-	}
+	})
 	d.wrappedInlays = inlays
 	d.baseLang, d.wrappedLang, d.wrappedFold = baseLang, &wrapped, fold
 	d.buf.SetLanguage(&wrapped)

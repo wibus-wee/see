@@ -238,7 +238,8 @@ func (a *App) previewProblem(p problemLocation) {
 }
 
 func (a *App) showProblems() {
-	a.sidebarOff, a.navigator = false, navProblems
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navProblems)
 	a.startProjectDiagnostics()
 }
 

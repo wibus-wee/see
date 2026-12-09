@@ -21,13 +21,11 @@ const toastFade = 200 * time.Millisecond
 // its own edges.
 const toastMaxWidth = 440
 
-// feedbackView is how every window shows what the app reports: it drains
-// the events recorded since the last frame into toasts, and builds them
-// as the app's own. A window calls it once, in place of the theme's
-// toasts: one that drained without it would show the theme's look, and
-// one that built without draining would show nothing at all.
+// feedbackView is how every window shows what the app reports: it shows
+// the events recorded before the window had a view as toasts, and builds
+// them as the app's own, in place of the theme's toasts.
 func (a *App) feedbackView() {
-	a.drainFeedback()
+	a.drainFeedback(ui.Current())
 	a.toastViewport()
 }
 
@@ -36,17 +34,12 @@ func (a *App) feedbackView() {
 // toast covers, as the toolbar and the popovers do, so a toast reads as
 // floating over the editor rather than as a block laid on it.
 func (a *App) toastViewport() {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
-	ui.ToastViewportBase(func(viewport ui.Element, toasts []ui.Toast) {
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		viewport.Bottom(24).AlignItems(s.Center).Gap(8)
-		for _, t := range toasts {
-			a.toast(t, min(toastMaxWidth, w-32))
-		}
+	size := ui.Current().Size()
+	maxWidth := func() float32 { return min(toastMaxWidth, size.Get().Width-32) }
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewport.Style(s.Bottom(24), s.Align(s.Center), s.Gap(8))
+	}, func(t ui.ToastParts) {
+		a.toast(t, maxWidth)
 	})
 }
 
@@ -176,19 +169,11 @@ func offsetPolyline(pts [][2]float32, h float32) [][2]float32 {
 
 // toastPillLook styles a toast's pill: the app's glass, the popover's rim
 // and the shadow, so a live toast and the Dev pane's previews read the
-// same. e is the pill's root, a ToastBase root or a plain box.
-func toastPillLook(e ui.Element, pal *theme.Palette, maxWidth float32) ui.Element {
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Row is an attribute now: put s.Direction(s.Horizontal) in the element's Style, given a signal or a function of the state
-	return e.Row().AlignItems(s.Center).Gap(8).Padding(8, 13).Radius(17).
-		MaxWidth(maxWidth).Material(glass.Glass{}).Border(1, toastRim(pal)).
-		Shadow(0, 10, 30, 0, s.RGBA(0, 0, 0, 0.35))
+// same. e is the pill's root, a toast's root or a plain box.
+func toastPillLook[W s.LengthValue](e ui.Element, pal *theme.Palette, maxWidth W) ui.Element {
+	return e.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(8, 13), s.Radius(17),
+		s.MaxWidth(maxWidth), s.BorderWidth(1), s.BorderColor(toastRim(pal)),
+		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(0, 0, 0, 0.35)})).Material(glass.Glass{})
 }
 
 // toastHead builds a toast's leading parts: the badge, then the title, and
@@ -197,14 +182,11 @@ func toastHead(pal *theme.Palette, badge toastBadge, title, description string) 
 	ui.Box().Style(s.Width(toastBadgeSize), s.Height(toastBadgeSize), s.NoShrink(true)).
 		Draw(func(p *ui.Painter, r ui.Rect) { drawToastBadge(p, r, badge, pal) })
 	if description == "" {
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(pal.Text), s.Shrink(1))
 		return
 	}
 	ui.Column().Style(s.Gap(2), s.Shrink(1)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.Text))
-		// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(description).Style(s.FontSize(11), s.TextColor(pal.Muted))
 	})
 }
@@ -212,74 +194,33 @@ func toastHead(pal *theme.Palette, badge toastBadge, title, description string) 
 // toastActionLook styles a toast's action: its button on a live toast, a
 // plain box in the Dev pane's previews.
 func toastActionLook(e ui.Element, accent s.Color) ui.Element {
-	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	return e.Padding(3, 8).Radius(9).Shrink(0).FontSize(12).FontWeight(600).TextColor(accent)
+	return e.Style(s.Padding(3, 8), s.Radius(9), s.NoShrink(true), s.FontSize(12), s.FontWeight(600), s.TextColor(accent))
 }
 
 // toastCloseLook styles a toast's close mark, as its button on a live
 // toast or a plain box in the Dev pane's previews.
 func toastCloseLook(e ui.Element, pal *theme.Palette) ui.Element {
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-	return e.Size(20, 20).Radius(10).Shrink(0).Center().Background(pal.Pill)
+	return e.Style(s.Width(20), s.Height(20), s.Radius(10), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(pal.Pill))
 }
+
+// toastFadeAttr fades a toast in as it shows and out as it closes.
+var toastFadeAttr = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: toastFade, NonMotion: true}, Opacity: true}),
+	s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 
 // toast builds one toast as ToastViewportBase's look: a glass pill of
 // the title, and the description under it when it has one, which the
 // close button ends early. Escape does too, while the keyboard focus is
 // in the toast.
-func (a *App) toast(t ui.Toast, maxWidth float32) {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.ToastBase is gone: ToastViewportBase's toast function gets each toast's ToastParts, and c.AddToast adds one
-	p := ui.ToastBase(t)
+func (a *App) toast(t ui.ToastParts, maxWidth func() float32) {
 	pal := colors()
-	badge := toastBadgeOf(t)
-	pill := toastPillLook(p.Root, pal, maxWidth)
-	// It fades in, and out with the last moments of a toast that closes
-	// itself; one whose time the pointer stopped keeps its opacity.
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	opacity := pill.AnimateTo("fade", 1, ui.Animation{Duration: toastFade, NonMotion: true})
-	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-	if left := p.Left(); left > 0 {
-		switch {
-		case left < toastFade:
-			opacity = min(opacity, float32(left)/float32(toastFade))
-			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-			c.AnimationFrame()
-		default:
-			// The theme's look asks for the frame in which the fade out
-			// starts; without it, the fade would begin at its halfway point.
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(left - toastFade)
-		}
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	pill.Style(ui.LiveOpacity(opacity))
-	pill.Children(func() {
+	badge := toastBadgeOf(t.Toast)
+	toastPillLook(t.Root, pal, maxWidth).Style(toastFadeAttr).Children(func() {
 		toastHead(pal, badge, t.Title, t.Description)
 		if t.Action != "" {
-			b := toastActionLook(p.ActionButton().Label(t.Action), s.Palette.Accent)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(pal.Pill)
-			}
-			b.Children(func() { ui.Text(t.Action) })
+			toastActionLook(t.ActionButton().Label(t.Action), s.Palette.Accent).Style(hoverBackground(pillColor)).
+				Children(func() { ui.Text(t.Action) })
 		}
-		close := toastCloseLook(p.CloseButton().Label(locales.Close()), pal)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if close.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			close.Background(pal.SelectedRow)
-		}
-		close.Children(func() { symbolIcon(icons.Close, 9, pal.Muted) })
+		toastCloseLook(t.CloseButton().Label(locales.Close()), pal).Style(hoverBackground(func() s.Color { return colors().SelectedRow })).
+			Children(func() { symbolIcon(icons.Close, 9, pal.Muted) })
 	})
 }

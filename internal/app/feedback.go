@@ -101,14 +101,15 @@ func (a *App) record(e feedbackEvent) {
 	if feedbackLog != nil {
 		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: e.msg, kind: e.kind})
 	}
+	if a.ctx != nil {
+		a.drainFeedback(a.ctx)
+	}
 }
 
-// drainFeedback moves the events recorded since the last frame into
-// toasts. AddToast dedups on the event's ID, so repeating an action
+// drainFeedback moves the events recorded into toasts of c's window. AddToast dedups on the event's ID, so repeating an action
 // refreshes one toast instead of stacking copies of it, while two
 // terminals saying the same thing keep their own toasts.
-func (a *App) drainFeedback() {
-	c := ui.Current()
+func (a *App) drainFeedback(c *ui.Context) {
 	f := &a.feedback
 	for _, e := range f.events {
 		t := ui.Toast{ID: e.id, Title: e.msg}

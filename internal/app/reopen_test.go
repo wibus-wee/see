@@ -48,7 +48,7 @@ func TestReopenClosedTabSkipsDirtyFiles(t *testing.T) {
 	if len(h.a.closed) != 0 {
 		t.Fatal("an unsaved file was recorded: its reopening would drop the edit")
 	}
-	if h.a.confirm == nil {
+	if h.a.confirm.Get() == nil {
 		t.Fatal("closing an unsaved file did not ask")
 	}
 }

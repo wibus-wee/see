@@ -365,7 +365,7 @@ func (a *App) refreshSelectedGit() {
 	a.git.loading = true
 	a.git.refreshSeq++
 	ctx, gen, seq := a.wsCtx, a.gen, a.git.refreshSeq
-	counting := a.navigator == navGit && !a.sidebarOff
+	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
 	go func() {
 		// One status --porcelain=v2 --branch names HEAD, the branch and
 		// what it tracks as well as the changes; for-each-ref and remote
@@ -866,7 +866,7 @@ func (a *App) openGitFileIn(root string, ch git.Change) {
 }
 
 func (a *App) discardGitChange(ch git.Change) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil {
 		return
 	}
 	joined, ok := gitFilePath(a.git.root, ch.Path)
@@ -885,10 +885,10 @@ func (a *App) discardGitChange(ch git.Change) {
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.DiscardChanges(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
 				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 				return
@@ -925,16 +925,16 @@ func (a *App) discardGitChange(ch git.Change) {
 			}()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (a *App) discardGitChanges(chs []git.Change) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil {
 		return
 	}
 	for _, ch := range chs {
@@ -952,10 +952,10 @@ func (a *App) discardGitChanges(chs []git.Change) {
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.DiscardChanges(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.git.busy = true
 			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
 			go func() {
@@ -1005,12 +1005,12 @@ func (a *App) discardGitChanges(chs []git.Change) {
 			}()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func gitChangeKey(staged bool, path string) string {

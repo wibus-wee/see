@@ -24,7 +24,7 @@ func TestProblemsNavigatorKeyboardSelectionNavigates(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
 	h.tt.Frame()
-	if h.a.navigator != navProblems {
+	if h.a.navigator.Get() != navProblems {
 		t.Fatal("shortcut did not show Problems")
 	}
 	// Click the first diagnostic of the second file group, then move the

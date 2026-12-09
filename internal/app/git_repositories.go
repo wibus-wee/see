@@ -226,26 +226,26 @@ func (a *App) gitRepositoryLabel(root string) string {
 // confirmDelete asks before deleting a Git ref, then deletes it in the
 // repository the question was asked about.
 func (a *App) confirmDelete(label, message, done string, remove func(context.Context, string) error) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil || a.wsCtx == nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil || a.wsCtx == nil {
 		return
 	}
 	ctx, root := a.wsCtx, a.git.root
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{label, func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.runBranchJob(done, func() error { return remove(ctx, root) })
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (a *App) selectGitRepository(root string) {
@@ -296,7 +296,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.peek, a.git.branchPanel = nil, nil
 	a.git.stashMessage = ""
 	a.git.repositoryView.tag = nil
-	a.deleteConfirm = nil
+	a.deleteConfirm.Set(nil)
 	a.git.history = gitHistory{all: history.all, seq: history.seq + 1, list: history.list, stale: true}
 	a.reconcileGitWorkingCopies()
 	if root != "" {

@@ -79,8 +79,8 @@ func TestMultiRootWorkspaceRequiresBetaOptIn(t *testing.T) {
 	if h.a.workspaceID != "" || len(h.a.workspaceFolders) != 0 {
 		t.Fatalf("workspace opened without beta opt-in: id=%q folders=%v", h.a.workspaceID, h.a.workspaceFolders)
 	}
-	if !strings.Contains(h.a.welcomeNote, locales.WorkspaceRequiresBeta()) {
-		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote)
+	if !strings.Contains(h.a.welcomeNote.Get(), locales.WorkspaceRequiresBeta()) {
+		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote.Get())
 	}
 
 	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
@@ -179,7 +179,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 			t.Errorf("tree is missing peer root %q", root)
 		}
 		src := filepath.Join(root, "src")
-		h.a.tree.Open.Add(src)
+		h.a.treeOpen.Add(src)
 		h.a.loadDir(src)
 	}
 	h.settle(func() bool {
@@ -210,7 +210,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 	if len(h.a.find.results) != 2 || h.a.find.results[0].Path == h.a.find.results[1].Path {
 		t.Fatalf("text search results did not preserve both roots: %+v", h.a.find.results)
 	}
-	h.a.navigator = navFind
+	h.a.navigator.Set(navFind)
 	h.tt.Frame()
 	for _, label := range []string{filepath.Join("Client", "src"), filepath.Join("Server", "src")} {
 		if !h.tt.HasText(label) {
@@ -350,9 +350,9 @@ func TestWorkspaceSafetyRegressions(t *testing.T) {
 
 	h.a.trust()
 	target := filepath.Join(root, "main.go")
-	h.a.tree.Open.Remove(root)
+	h.a.treeOpen.Delete(root)
 	h.a.revealInTree(target)
-	if !h.a.tree.Open.Has(root) || h.a.reveal != target {
+	if !h.a.treeOpen.Has(root) || h.a.reveal != target {
 		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.tree.Open, h.a.reveal)
 	}
 }
@@ -709,7 +709,7 @@ func TestNestedCodeWorkspaceRootsKeepOneFileIdentity(t *testing.T) {
 		return h.a.dirs[parent] != nil && h.a.dirs[parent].loaded && h.a.dirs[child] != nil && h.a.dirs[child].loaded
 	})
 	src := filepath.Join(child, "src")
-	h.a.tree.Open.Add(src)
+	h.a.treeOpen.Add(src)
 	h.a.loadDir(src)
 	h.settle(func() bool { return h.a.dirs[src] != nil && h.a.dirs[src].loaded })
 	h.tt.Frame()

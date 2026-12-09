@@ -19,8 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"see/internal/langserver"
 	"see/internal/languages"
 	"see/internal/proc"
@@ -420,14 +418,14 @@ func isSHA256(s string) bool {
 	return err == nil
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // runInstallJob runs fn off the UI thread, marks the tool's row as working,
 // and hands the result back on it.
-func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Context) error, done func()) {
+func (a *App) runInstallJob(id string, fn func(context.Context) error, done func()) {
 	if a.serverJob {
 		return
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
+	a.serverJobs.Set(a.serverJobs.Peek() + 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
 		defer cancel()
@@ -441,19 +439,19 @@ func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Con
 			if done != nil {
 				done()
 			}
-			services.Invalidate()
+			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
 	}()
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // removeManagedTool deletes one of See's installations, keeping the folder
 // when it cannot be deleted so its row stays honest.
-func (a *App) removeManagedTool(id string, services ui.Services, dir string, done func()) {
+func (a *App) removeManagedTool(id string, dir string, done func()) {
 	if a.serverJob {
 		return
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
+	a.serverJobs.Set(a.serverJobs.Peek() + 1)
 	go func() {
 		var err error
 		if dir == "" {
@@ -469,16 +467,15 @@ func (a *App) removeManagedTool(id string, services ui.Services, dir string, don
 			if done != nil {
 				done()
 			}
-			services.Invalidate()
+			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
 	}()
 }
 
 // ----- The tools in the app -----
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) installManagedRipgrep(services ui.Services) {
-	a.runInstallJob("ripgrep", services, func(ctx context.Context) error {
+func (a *App) installManagedRipgrep() {
+	a.runInstallJob("ripgrep", func(ctx context.Context) error {
 		return installRipgrep(ctx, managedRipgrepDir())
 	}, func() {
 		// The next find, and the file list, use the new binary.
@@ -490,9 +487,8 @@ func (a *App) installManagedRipgrep(services ui.Services) {
 	})
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) removeManagedRipgrep(services ui.Services) {
-	a.removeManagedTool("ripgrep", services, managedRipgrepDir(), func() {
+func (a *App) removeManagedRipgrep() {
+	a.removeManagedTool("ripgrep", managedRipgrepDir(), func() {
 		if a.find.cancel != nil {
 			a.find.cancel()
 		}
@@ -502,9 +498,8 @@ func (a *App) removeManagedRipgrep(services ui.Services) {
 	})
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) installManagedGopls(services ui.Services) {
-	a.runInstallJob("gopls", services, func(ctx context.Context) error {
+func (a *App) installManagedGopls() {
+	a.runInstallJob("gopls", func(ctx context.Context) error {
 		return installGopls(ctx, managedGoplsDir())
 	}, func() {
 		if a.serverJobErr == "" {
@@ -513,9 +508,8 @@ func (a *App) installManagedGopls(services ui.Services) {
 	})
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) removeManagedGopls(services ui.Services) {
-	a.removeManagedTool("gopls", services, managedGoplsDir(), func() {
+func (a *App) removeManagedGopls() {
+	a.removeManagedTool("gopls", managedGoplsDir(), func() {
 		if a.lsp != nil {
 			a.lsp.StopWait(2 * time.Second)
 		}

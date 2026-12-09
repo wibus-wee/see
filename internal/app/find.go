@@ -137,8 +137,10 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 // open is the user's, and revealing it does not retype it, as VS Code
 // seeds only on reveal.
 func (a *App) openFindNavigator() {
-	reveal := a.sidebarOff || a.navigator != navFind
-	a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
+	reveal := a.sidebarOff.Get() || a.navigator.Get() != navFind
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navFind)
+	a.find.focus = true
 	seed := ""
 	if reveal || a.hasSelection() {
 		seed = a.findQuerySeed()

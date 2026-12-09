@@ -22,7 +22,7 @@ import (
 // offline does not cost the session its avatars.
 
 type avatarEntry struct {
-	bitmap  *ui.Bitmap
+	bitmap  *ui.Signal[*ui.Bitmap] // the views showing it follow it
 	loading bool
 	// retry is when the entry may be asked again: soon after a failure,
 	// much later after a picture or a certain none.
@@ -61,7 +61,7 @@ const (
 )
 
 // avatarOf is the picture of email, or nil while it is read or when
-// there is none.
+// there is none. Read in a binding, it is followed as the picture comes.
 func (a *App) avatarOf(email string) *ui.Bitmap {
 	key := strings.ToLower(strings.TrimSpace(email))
 	if key == "" {
@@ -72,10 +72,10 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 	}
 	e := a.avatars[key]
 	if e != nil && (e.loading || avatarNow().Before(e.retry)) {
-		return e.bitmap
+		return e.bitmap.Get()
 	}
 	if e == nil {
-		e = &avatarEntry{}
+		e = &avatarEntry{bitmap: ui.NewSignal[*ui.Bitmap](nil)}
 		a.avatars[key] = e
 	}
 	e.loading = true
@@ -92,7 +92,8 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 			bmp, err = bitmapOf(data)
 		}
 		a.post.Post(func() {
-			e.loading, e.bitmap = false, bmp
+			e.loading = false
+			e.bitmap.Set(bmp)
 			if err != nil && !errors.Is(err, avatar.ErrNone) {
 				e.retry = avatarNow().Add(avatarRetryError)
 			} else {
@@ -117,21 +118,16 @@ func bitmapOf(data []byte) (*ui.Bitmap, error) {
 // own size, scaled to this one.
 func (a *App) personAvatar(name, email string, size float32) ui.Element {
 	c := ui.Current()
-	box := ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2)).Role(ui.RoleImage).Label(name)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if bm := a.avatarOf(email); bm != nil {
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		return box.Clip().Children(func() {
-			ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
-		})
-	}
 	own := c.Theme().FontSize * 2.25
 	k, off := size/own, (size-own)/2
-	return box.Children(func() {
-		// TODO(mygo 1.0): .Left(off) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(off) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ui.Avatar(name, nil).Style(s.Position(s.Absolute), s.Left(off), s.Top(off)).Scale(k, k)
+	return ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Overflow(s.Clip)).Role(ui.RoleImage).Label(name).Children(func() {
+		ui.DynamicOn(func() *ui.Bitmap { return a.avatarOf(email) }, func(bm *ui.Bitmap) {
+			if bm != nil {
+				ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
+				return
+			}
+			ui.Avatar(name, nil).Style(s.Position(s.Absolute), s.Left(off), s.Top(off), s.Scale(k))
+		})
 	})
 }
 
@@ -145,8 +141,6 @@ func (a *App) commitAvatars(cm git.Commit, size float32) {
 			co := cm.CoAuthors[0]
 			small := size * 0.6
 			ring := small + 3
-			// TODO(mygo 1.0): .Radius(ring / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(colors().Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(ring), s.Height(ring), s.Radius(ring/2), s.Align(s.Center), s.Justify(s.Center), s.Background(colors().Sidebar), s.Position(s.Absolute), s.Right(-3), s.Bottom(-3)).Children(func() {
 				a.personAvatar(co.Name, co.Email, small)
 			})
@@ -163,15 +157,11 @@ func (a *App) personLine(p git.Person, role, detail string) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"))
 				if role != "" {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Background(colors().Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(role).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Background(colors().Pill), s.Padding(0, 5), s.Radius(4), s.SingleLine(true))
 				} else {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(p.Email).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				}
 			})
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(detail).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})

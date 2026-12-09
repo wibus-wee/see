@@ -43,7 +43,7 @@ func TestRenameCommitKeepsKeyboardInTree(t *testing.T) {
 func TestRenameInputKeepsReadableText(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"rename-me.txt": "x\n"}))
 	a := h.a
-	a.sidebarW = 260
+	a.sidebarW.Set(260)
 	p := filepath.Join(a.root, "rename-me.txt")
 	h.settleFrames(func() bool { return h.treeHas(p) })
 	for i := range a.tree.Rows() {

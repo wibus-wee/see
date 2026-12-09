@@ -208,7 +208,7 @@ func TestExplicitOpenPinsPendingPreviewWithoutDroppingOldPreview(t *testing.T) {
 func TestClickingActiveTabCancelsPendingPreview(t *testing.T) {
 	h, a := newPreviewHarness(t)
 	g := h.a.focus
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
 	b := pendingPreviewDoc(h, "b.txt")
@@ -323,7 +323,7 @@ func TestClosingDirtyOutgoingPreviewCancelsPendingTarget(t *testing.T) {
 	a.buf.Set("A-dirty-marker")
 	h.host.confirm = func(string) (int, error) { return 2, nil }
 	h.a.closeTab(g, a.path)
-	h.settle(func() bool { return h.a.confirm == nil })
+	h.settle(func() bool { return h.a.confirm.Get() == nil })
 	h.tt.Frame()
 	if !g.has(a.path) || !a.buf.Modified() || a.buf.String() != "A-dirty-marker" || g.pendingPreview != nil || g.has(b.path) || h.a.docs[b.path] != nil {
 		t.Fatalf("closing a dirty outgoing tab lost it or retained the pending target: tabs=%v pending=%+v docs=%v", g.order, g.pendingPreview, h.a.docs)

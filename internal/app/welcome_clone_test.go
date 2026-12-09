@@ -10,7 +10,7 @@ import (
 
 func TestRecentContextMenuRemovesRow(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.a.cfg.Recent = []string{"/work/alpha", "/work/beta"}
 	h.tt.Frame()
 	if err := h.tt.RightClick("/work/beta"); err != nil {
@@ -27,7 +27,7 @@ func TestRecentContextMenuRemovesRow(t *testing.T) {
 
 func TestRecentContextMenuRevealsInFileManager(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.a.cfg.Recent = []string{"/work/alpha"}
 	h.tt.Frame()
 	if err := h.tt.RightClick("/work/alpha"); err != nil {
@@ -41,7 +41,7 @@ func TestRecentContextMenuRevealsInFileManager(t *testing.T) {
 
 func TestWelcomeCloneActionOpensDialog(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.tt.Frame()
 	if !h.tt.HasText(welcomeText("welcomeCloneRepository")) {
 		t.Fatal("welcome lacks the clone action")
@@ -68,7 +68,7 @@ func TestCloneRepositoryRequiresURL(t *testing.T) {
 
 func TestCloneRepositoryClonesAndOpens(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	var gotURL, gotTarget string
 	old := gitClone
 	gitClone = func(url, target string) error {
@@ -87,7 +87,7 @@ func TestCloneRepositoryClonesAndOpens(t *testing.T) {
 	if h.a.clone.open || h.a.clone.err != "" {
 		t.Fatalf("dialog did not close cleanly: %+v", h.a.clone)
 	}
-	if h.a.showWelcome {
+	if h.a.showWelcome.Get() {
 		t.Fatal("welcome stayed up over the cloned workspace")
 	}
 }

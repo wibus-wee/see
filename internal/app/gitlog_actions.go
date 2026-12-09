@@ -216,7 +216,7 @@ func (a *App) copyChangedPaths(cm git.Commit) {
 				return
 			}
 			text := changedPaths(d.Files)
-			a.services.WriteClipboard(text)
+			a.copyText(text)
 			a.flash(locales.MsgCopied() + firstPath(text))
 		})
 	}()

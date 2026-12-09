@@ -59,7 +59,7 @@ func (a *App) fileMenu(run func(func())) *mygo.MenuItem {
 		mygo.Separator(),
 		{Label: locales.MsgCloseFolder(), Accelerator: closeKey, Click: do(a.closeFolder)},
 		mygo.Separator(),
-		{Label: locales.MsgWelcomeToSee(), Click: do(func() { a.showWelcome = true })},
+		{Label: locales.MsgWelcomeToSee(), Click: do(func() { a.showWelcome.Set(true) })},
 	}}
 }
 
@@ -72,5 +72,5 @@ func (a *App) closeFolder() {
 		return
 	}
 	a.closeWorkspace()
-	a.showWelcome = true
+	a.showWelcome.Set(true)
 }

@@ -186,7 +186,7 @@ func (a *App) revisionContent(g *group, v *gitDiffTab) {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(inspectorText("inspectorNoHistory")) })
 		default:
 			if v.state != nil {
-				a.diffActivity(editor.DiffView(v.state).Grow(1).FillWidth(), v.state, r.path)
+				a.diffActivity(editor.DiffView(v.state).Grow(1).FillWidth(), r.path)
 			} else {
 				ui.Box().Style(s.Grow(1))
 			}

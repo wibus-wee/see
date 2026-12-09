@@ -15,7 +15,7 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 	root := historyRepo(t)
 	gitRun(t, root, "tag", "release-preview")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -95,7 +95,7 @@ func TestGitLogRefsColumnFitsLongBranchNames(t *testing.T) {
 	const name = "feat/commit-detail-shared-preview"
 	gitRun(t, root, "branch", name, "HEAD~2")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -119,7 +119,7 @@ func TestGitLogAuthorAndHashColumnsFitTheirText(t *testing.T) {
 	gitRun(t, root, "commit", "--allow-empty", "--author", author+" <alex@example.com>",
 		"-qm", "A long author", "-m", "Co-authored-by: "+coAuthor+" <bea@example.com>")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -151,7 +151,7 @@ func TestGitLogDateColumnFitsTheWidestStamp(t *testing.T) {
 	// at may be, and the column must hold both without changing size.
 	gitRun(t, root, "commit", "--allow-empty", "--date", "2026-11-27 08:08:08", "-qm", "A wide stamp")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -199,7 +199,7 @@ func TestGitLogFilteredHistoryCanLoadMore(t *testing.T) {
 
 func TestGitLogDenseGraphScrollsWithoutCollapsingColumns(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })

@@ -93,7 +93,7 @@ func (a *App) captureSession() {
 		n := a.rightNavigator
 		rightNavigator = &n
 	}
-	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff, Navigator: a.navigator, RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
+	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
 	if a.workspaceChanged {
 		workspace.Folders = savedWorkspaceFolders(a.workspaceFolders)
 	}
@@ -230,9 +230,9 @@ func (a *App) restoreSession() {
 	}
 	a.restoringSession = true
 	defer func() { a.restoringSession = false }()
-	a.sidebarOff = s.SidebarHidden
+	a.sidebarOff.Set(s.SidebarHidden)
 	if s.Navigator >= navFiles && s.Navigator <= navBookmarks {
-		a.navigator = s.Navigator
+		a.navigator.Set(s.Navigator)
 	}
 	a.git.changesClosed, a.git.stashesClosed, a.git.historyClosed, a.git.split, a.git.logSplit = s.ChangesClosed, s.StashesClosed, s.HistoryClosed, s.GitSplit, s.GitLogSplit
 	a.openRestoredTerminals(s)

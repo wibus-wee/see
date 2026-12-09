@@ -524,7 +524,7 @@ func (a *App) inspectorDocButton() {
 // alone until there is a resolver for it.
 func (a *App) openDocLink(dest string) {
 	if u, err := url.Parse(dest); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		a.services.OpenURL(dest)
+		a.ctx.OpenURL(dest)
 	}
 }
 

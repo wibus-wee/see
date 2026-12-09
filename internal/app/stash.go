@@ -17,7 +17,9 @@ func (a *App) beginStash() {
 	if a.git.root == "" || len(a.git.changes) == 0 {
 		return
 	}
-	a.sidebarOff, a.navigator, a.git.changesClosed = false, navGit, false
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navGit)
+	a.git.changesClosed = false
 	a.git.branchDiffMode, a.git.stashing = uncommittedMode, true
 }
 
@@ -183,26 +185,26 @@ func (a *App) applyStash(s git.Stash, drop bool) {
 
 // dropStash asks before a stash is dropped, as git keeps no way back.
 func (a *App) dropStash(s git.Stash) {
-	if a.git.busy || a.deleteConfirm != nil {
+	if a.git.busy || a.deleteConfirm.Get() != nil {
 		return
 	}
 	q := &confirmation{message: locales.Catalog.Format(i18n.Locale(), "msgDropTheStashSItsChangesCannotBeRecovered", map[string]any{"message": s.Message})}
 	q.actions = []action{
 		{locales.MsgDropStashAction(), func() {
-			if a.deleteConfirm != q {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			ctx, root := a.wsCtx, a.git.root
 			a.stashJob(locales.MsgDroppedTheStash(), func() error { return git.StashDrop(ctx, root, s) }, nil)
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // stashJob runs a stash command as a branch switch is run, once no file

@@ -142,9 +142,9 @@ func TestFindNavigatorFitsANarrowSidebar(t *testing.T) {
 		h := newHarness(t, root)
 		h.a.cfg.Trust(root)
 		h.open("a.txt")
-		h.a.navigator = navFind
+		h.a.navigator.Set(navFind)
 		h.a.find.opts.Query = "Natural daylight outside."
-		h.a.sidebarW = width
+		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 
 		// The splitter is the sidebar's right edge.

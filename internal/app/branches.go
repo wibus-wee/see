@@ -417,7 +417,7 @@ func (a *App) branchButton() {
 	a.git.picker.anchor = a.branchHandle.Bounds()
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	b := ui.ButtonBase().Label(locales.MsgSwitchBranch()).Tooltip(locales.MsgSwitchBranch2()+a.git.branch).
-		Style(style.Padding(0, 4, 0, 2), style.Radius(5), style.Shrink(1)).KeepFocus().Bind(&a.branchHandle)
+		Style(style.Padding(0, 4, 0, 2), style.Radius(5), style.Shrink(1)).KeepFocus().Ref(&a.branchHandle)
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	if b.Hovered() || b.Pressed() || a.git.picker.open {

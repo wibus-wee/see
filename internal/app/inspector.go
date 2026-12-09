@@ -18,7 +18,6 @@ import (
 // the Quick Help of the caret's symbol — and the divider and its width
 // are shared by all of them.
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // inspectorFileHistory is the History page's commits of the file the
 // focused editor shows, read once per path.
 type inspectorFileHistory struct {
@@ -28,7 +27,7 @@ type inspectorFileHistory struct {
 	loading bool
 	err     string
 	seq     uint64
-	scroll  ui.ScrollState
+	scroll  *ui.ScrollState // made as the page first shows
 }
 
 const inspectorHistoryPage = 50
@@ -95,30 +94,14 @@ type inspectorSegment struct {
 }
 
 // inspectorTabs switches the pane's pages with the same icon-only glass
-// segmented track the primary navigator bar uses.
+// segmented track the primary navigator bar uses. A thumb of glass slides
+// to the page chosen.
 func (a *App) inspectorTabs() {
 	c := ui.Current()
+	const segGap = 2
+	tab := ui.NewSignal(a.inspectorTabIdx())
+	thumb := ui.AnimateTo(func() float32 { return float32(tab.Get()) }, thumbSpring)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
-		const segGap = 2
-		ids := a.inspectorTabIDs()
-		count := len(ids)
-		segW := (a.inspectorW() - 26 - float32((count-1)*segGap)) / float32(count)
-		in := &a.inspector
-		in.tab = a.inspectorTabIdx()
-		// TODO(mygo 1.0): ui.SegmentedBase takes a signal in 1.0, not a pointer: keep in.tab in a *ui.Signal and pass it
-		parts := ui.SegmentedBase(&in.tab)
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-		parts.Group.FillWidth().Height(30).Padding(3).Gap(segGap).Radius(15).
-			Background(style.Palette.Text.Alpha(0.06)).Label(inspectorText("inspectorTabs"))
-		if c.Preferences().HighContrast {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			parts.Group.Border(1, style.Palette.Border)
-		}
 		segments := []inspectorSegment{
 			{icons.Page, inspectorText("inspectorFileTip")},
 			{icons.Clock, inspectorText("inspectorHistoryTip")},
@@ -128,35 +111,31 @@ func (a *App) inspectorTabs() {
 			icon, label := navigatorViewSpec(a.rightNavigator)
 			segments = append(segments, inspectorSegment{icon: icon, label: label})
 		}
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		at := parts.Group.AnimateTo("thumb", float32(in.tab), thumbSpring)
-		parts.Group.Children(func() {
-			// TODO(mygo 1.0): .Width(segW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .MarginEnd(-(segW + segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MarginEnd(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Start(at * (segW + segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.InsetStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(segW), style.Height(24), style.Radius(12), style.NoShrink(true), style.MarginEnd(-(segW + segGap)), style.InsetStart(at*(segW+segGap))).
-				Material(glass.Glass{Interactive: true}).PassThrough(true)
-			for i, s := range segments {
-				i, s := i, s
-				// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was i)
-				// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-				seg := parts.Segment().Grow(1).Height(24).Radius(12).Center().Label(s.label).Tooltip(s.label)
-				seg.Children(func() {
-					color := colors().Muted
-					if i == in.tab {
-						color = colors().Text
+		count := float32(len(segments))
+		segW := func() float32 { return (a.inspectorW() - 26 - (count-1)*segGap) / count }
+		parts := ui.SegmentedBase(tab)
+		parts.Group.Label(inspectorText("inspectorTabs")).OnChange(func() { a.setInspectorTabIdx(tab.Peek()) }).
+			Style(style.Width(style.Fill), style.Height(30), style.Padding(3), style.Gap(segGap), style.Radius(15), style.Background(style.Palette.Text.Alpha(0.06)),
+				style.Dynamic(func() style.Attr {
+					if c.Preferences().HighContrast {
+						return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 					}
-					symbolIcon(s.icon, 14, color)
-				})
+					return style.Of()
+				}))
+		parts.Group.Children(func() {
+			ui.Box().Style(style.Width(segW), style.Height(24), style.Radius(12), style.NoShrink(true),
+				style.MarginEnd(func() float32 { return -(segW() + segGap) }),
+				style.InsetStart(func() float32 { return thumb.Get() * (segW() + segGap) })).
+				Material(glass.Glass{Interactive: true}).PassThrough(true)
+			for i, seg := range segments {
+				parts.Segment().Label(seg.label).Tooltip(seg.label).
+					Style(style.Grow(1), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center)).
+					Children(func() {
+						symbolIcon(seg.icon, 14, colors().Text).Hidden(func() bool { return tab.Get() != i })
+						symbolIcon(seg.icon, 14, colors().Muted).Hidden(func() bool { return tab.Get() == i })
+					})
 			}
 		})
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if parts.Group.Changed() {
-			a.setInspectorTabIdx(in.tab)
-		}
 	})
 }
 
@@ -165,8 +144,7 @@ func (a *App) inspectorTabs() {
 func (a *App) inspectorPlaceholder(icon *ui.SVG, text string) {
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 20), style.Gap(8)).Children(func() {
 		symbolIcon(icon, 32, colors().Dim)
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(text).Style(style.FontSize(12), style.TextColor(colors().Muted), style.TextAlign(style.Center), style.Width(style.Fill))
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(mutedColor), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
 
@@ -207,8 +185,7 @@ func (a *App) inspectorFilePage() {
 					fileIcon(d.name, 30)
 					ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
 						ui.Text(d.name).Style(style.FontSize(13), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(inspectorFileType(d)).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+						ui.Text(inspectorFileType(d)).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 					})
 				})
 			})
@@ -228,11 +205,7 @@ func (a *App) inspectorFilePage() {
 					}
 				}
 				row := ui.ButtonBase().Label(loc).Tooltip(d.path).Style(style.Width(style.Fill), style.Padding(7, 10))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if row.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					row.Background(colors().Pill)
-				}
+				row.Style(hoverBackground(pillColor))
 				row.Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 						symbolIcon(icons.Folder, 13, colors().Muted)
@@ -242,7 +215,7 @@ func (a *App) inspectorFilePage() {
 					})
 				})
 				row.OnClick(func() {
-					a.services.OpenURL("file://" + filepath.Dir(d.path))
+					a.ctx.OpenURL("file://" + filepath.Dir(d.path))
 				})
 			})
 			if d.kind == workspace.Text || d.plain {
@@ -274,8 +247,7 @@ func (a *App) inspectorFilePage() {
 // property rows: the name muted, its value at the end.
 func inspectorField(label, value string) {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.NoShrink(true))
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(mutedColor), style.SingleLine(true), style.NoShrink(true))
 		ui.Box().Style(style.Grow(1))
 		ui.Text(value).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 	})
@@ -285,8 +257,7 @@ func inspectorField(label, value string) {
 // than the pane's dividers.
 func inspectorHairline() {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 10)).Children(func() {
-		// TODO(mygo 1.0): .Background(colors().Hairline.Alpha(0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline.Alpha(0.6)))
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return colors().Hairline.Alpha(0.6) }))
 	})
 }
 
@@ -378,7 +349,10 @@ func inspectorGitStatus(a *App, d *doc) (string, string) {
 func (a *App) inspectorHistoryPage() {
 	h := &a.inspector.history
 	a.syncInspectorHistory()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if h.scroll == nil {
+		h.scroll = ui.NewScrollState()
+	}
+	// TODO(mygo 1.0): the page is made once; the inspector pane (quickhelp.go) must rebuild it, in a ui.Dynamic, as the focused file and its history change
 	switch {
 	case a.git.root == "":
 		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNotRepo"))
@@ -391,7 +365,7 @@ func (a *App) inspectorHistoryPage() {
 	case len(h.commits) == 0:
 		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNoHistory"))
 	default:
-		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(&h.scroll).
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(h.scroll).
 			Label(inspectorText("inspectorHistoryPane")).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
 				inspectorSection(inspectorText("inspectorRecent"), func() {
@@ -402,26 +376,17 @@ func (a *App) inspectorHistoryPage() {
 						}
 						row := ui.ButtonBase().Label(cm.Subject).
 							Style(style.Width(style.Fill), style.Padding(7, 10))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if row.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							row.Background(colors().Pill)
-						}
+						row.Style(hoverBackground(pillColor))
 						row.Children(func() {
 							ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
 								a.commitAvatars(cm, avatarSize)
 								ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
 									commitSubject(cm.Subject, commitSubjectRow)
-									// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-									ui.Text(a.commitByline(cm)+" · "+cm.Short).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+									ui.Text(a.commitByline(cm)+" · "+cm.Short).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 								})
 								compare := ui.ButtonBase().Style(style.Width(22), style.Height(22), style.Padding(0), style.Radius(4), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
 									Label(commandLabel("history.compare")).Tooltip(commandLabel("history.compare"))
-								// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-								if compare.Hovered() {
-									// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-									compare.Background(colors().Pill)
-								}
+								compare.Style(hoverBackground(pillColor))
 								compare.Children(func() { symbolIcon(icons.ReplaceMatch, 12, colors().Muted) })
 								compare.OnClick(func() {
 									a.compareInspectorRevision(cm.Hash)

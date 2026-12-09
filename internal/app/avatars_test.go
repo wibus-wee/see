@@ -87,7 +87,7 @@ func TestAvatarKeepsANoneForADay(t *testing.T) {
 	if *calls != 1 {
 		t.Fatalf("a certain none was asked again at once: %d fetches", *calls)
 	}
-	if a.avatars[key].bitmap != nil {
+	if a.avatars[key].bitmap.Peek() != nil {
 		t.Fatal("a bitmap for an address with none")
 	}
 }

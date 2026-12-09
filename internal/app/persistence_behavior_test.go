@@ -217,7 +217,7 @@ func TestTextAndPreviewSessionRestoresSplitPositions(t *testing.T) {
 	right.eds[d.path].GoTo(editor.Pos{Line: 2, Col: 2})
 	markdown := h.open("readme.md")
 	h.a.openMarkdownTab(right)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.a.captureSession()
 	next := newHarness(t, "")
 	next.a.cfg = h.a.cfg

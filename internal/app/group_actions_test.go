@@ -35,7 +35,7 @@ func TestEditorGroupKeyboardNavigation(t *testing.T) {
 	h.a.rankQuick()
 	h.a.chooseQuick(0)
 	h.tt.Frame()
-	if h.a.focus != left || !left.has(b.path) || right.has(b.path) || h.a.docs[b.path] != b || h.a.confirm != nil {
+	if h.a.focus != left || !left.has(b.path) || right.has(b.path) || h.a.docs[b.path] != b || h.a.confirm.Get() != nil {
 		t.Fatal("move lost shared buffer or did not focus destination")
 	}
 	h.a.moveTabToNextEditor()

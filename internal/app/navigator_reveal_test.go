@@ -19,21 +19,22 @@ func TestRevealInProjectNavigatorShortcut(t *testing.T) {
 	h := newHarness(t, writeTree(t, files))
 	a := h.a
 	a.trustDismissed = true
-	a.sidebarOff, a.navigator = true, navProblems
+	a.sidebarOff.Set(true)
+	a.navigator.Set(navProblems)
 	d := h.open("src/components/Widget.test.ts")
-	a.tree.Open.Clear()
+	a.treeOpen.Clear()
 	a.reveal = ""
 	st := a.activeEditor()
 	a.focusEditor = st
 	h.tt.Frame()
 
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
-	if a.sidebarOff || a.navigator != navFiles {
+	if a.sidebarOff.Get() || a.navigator.Get() != navFiles {
 		t.Fatal("shortcut did not show the project navigator")
 	}
 	h.settleFrames(func() bool { return h.treeHas(d.path) })
 	assertNavigatorSelection(t, h, d.path)
-	if !a.tree.Open.Has(filepath.Join(a.root, "src", "components", "Widget.tsx")) {
+	if !a.treeOpen.Has(filepath.Join(a.root, "src", "components", "Widget.tsx")) {
 		t.Fatal("the parent of the nested file stayed closed")
 	}
 	if a.activeEditor() != st {
@@ -58,7 +59,7 @@ func TestRevealInProjectNavigatorFromPaletteClearsFilter(t *testing.T) {
 	a.quick.files = []string{"src/current.txt", "docs/other.txt"}
 	a.filter.query = "other"
 	h.tt.Frame()
-	if h.treeHas(d.path) || a.tree.Open.Has(src) {
+	if h.treeHas(d.path) || a.treeOpen.Has(src) {
 		t.Fatal("test filter did not hide the active file")
 	}
 
@@ -69,7 +70,7 @@ func TestRevealInProjectNavigatorFromPaletteClearsFilter(t *testing.T) {
 		t.Fatal("reveal command is missing from the palette")
 	}
 	h.tt.Key(0, ui.KeyEnter)
-	if a.filter.query != "" || !a.tree.Open.Has(src) {
+	if a.filter.query != "" || !a.treeOpen.Has(src) {
 		t.Fatal("reveal did not clear the filter and reopen the file's folder")
 	}
 	assertNavigatorSelection(t, h, d.path)
@@ -78,13 +79,13 @@ func TestRevealInProjectNavigatorFromPaletteClearsFilter(t *testing.T) {
 func TestRevealInProjectNavigatorWithNoProjectFile(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"existing.txt": "existing\n"}))
 	h.a.newFile()
-	h.a.navigator = navProblems
+	h.a.navigator.Set(navProblems)
 	h.tt.Frame()
 	if h.a.commandEnabled("navigator.reveal") {
 		t.Fatal("reveal is enabled for an untitled tab")
 	}
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
-	if h.a.navigator != navProblems {
+	if h.a.navigator.Get() != navProblems {
 		t.Fatal("reveal changed the navigator with no project file to select")
 	}
 }

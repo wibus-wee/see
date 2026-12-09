@@ -407,7 +407,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 	workingCopy.loading = true
 	workingCopy.refreshSeq++
 	seq, gen, ctx := workingCopy.refreshSeq, a.gen, a.wsCtx
-	counting := a.navigator == navGit && !a.sidebarOff
+	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
 	go func() {
 		state, err := git.Sync(ctx, root, counting)
 		a.post.Post(func() {
@@ -531,7 +531,7 @@ func (a *App) discardGitWorkingCopyChange(root string, change git.Change) {
 
 func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 	workingCopy := a.workingCopyAt(root)
-	if root == "" || workingCopy == nil || workingCopy.busy || a.deleteConfirm != nil {
+	if root == "" || workingCopy == nil || workingCopy.busy || a.deleteConfirm.Get() != nil {
 		return
 	}
 	paths := make([]string, len(changes))
@@ -553,10 +553,10 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.DiscardChanges(), func() {
-			if a.deleteConfirm != q || workingCopy.busy || a.workingCopyAt(root) != workingCopy {
+			if a.deleteConfirm.Get() != q || workingCopy.busy || a.workingCopyAt(root) != workingCopy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			for i := range changes {
 				if doc := a.docs[paths[i]]; doc != nil && doc.buf != nil && doc.buf.Modified() {
 					a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
@@ -627,12 +627,12 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 			}()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (g *gitWorkingCopy) changeKeys() []string {

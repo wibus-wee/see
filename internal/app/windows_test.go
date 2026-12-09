@@ -30,8 +30,8 @@ func newTestWindows(t *testing.T) (*App, *windows, *testWindow, *testWindow) {
 // window up, as Xcode does, rather than showing the empty main window.
 func TestClosingWelcomeWithoutFolderShowsNoWindow(t *testing.T) {
 	a, w, mainWin, welcomeWin := newTestWindows(t)
-	a.showWelcome = true
-	w.sync(nil)
+	a.showWelcome.Set(true)
+	w.sync()
 	if !welcomeWin.shown || mainWin.shown {
 		t.Fatalf("at launch: welcome shown %v, main shown %v", welcomeWin.shown, mainWin.shown)
 	}
@@ -47,7 +47,7 @@ func TestClosingWelcomeWithoutFolderShowsNoWindow(t *testing.T) {
 
 func TestEmptyFolderlessWindowDrawsWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.tt.Frame()
 	if !h.tt.HasText("Show this window when See launches") {
 		t.Error("a folderless window did not draw the welcome screen")
@@ -56,7 +56,7 @@ func TestEmptyFolderlessWindowDrawsWelcome(t *testing.T) {
 
 func TestNewWindowShortcutFromWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	called := false
 	h.host.openProject = func(path string) bool {
 		called = path == ""
@@ -73,10 +73,10 @@ func TestNewWindowShortcutFromWelcome(t *testing.T) {
 // A folderless window with a file open is a real window, and stays up.
 func TestFolderlessDocumentShowsMainWindow(t *testing.T) {
 	a, w, mainWin, welcomeWin := newTestWindows(t)
-	a.showWelcome = false
+	a.showWelcome.Set(false)
 	a.docs["/tmp/note.txt"] = &doc{path: "/tmp/note.txt"}
 
-	w.sync(nil)
+	w.sync()
 	if !mainWin.shown {
 		t.Error("a folderless window with a file open stayed hidden")
 	}

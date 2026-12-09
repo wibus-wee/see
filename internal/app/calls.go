@@ -778,7 +778,7 @@ func (a *App) copyCallLocation(k int) {
 	if err != nil {
 		return
 	}
-	a.services.WriteClipboard(fmt.Sprintf("%s:%d", p, a.callSiteRange(n).Start.Line+1))
+	a.copyText(fmt.Sprintf("%s:%d", p, a.callSiteRange(n).Start.Line+1))
 }
 
 // callsStop ends the panel's request: the workspace closed or the

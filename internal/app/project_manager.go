@@ -66,7 +66,7 @@ func approveProjectQuit(projects []*projectWindow, done func()) {
 			p.win.Show()
 			p.win.Focus()
 			p.win.Update(func() {
-				p.app.showWelcome = false
+				p.app.showWelcome.Set(false)
 				proceed := func() {
 					for _, d := range pending {
 						if d.buf != nil {

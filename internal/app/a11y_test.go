@@ -100,7 +100,8 @@ func TestGitControlsFollowTheLocale(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.sidebarOff, h.a.navigator = false, navGit
+	h.a.sidebarOff.Set(false)
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	for _, name := range []string{
 		locales.MsgStageAllChanges(),
@@ -143,7 +144,8 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 		{"find", navFind}, {"git", navGit}, {"problems", navProblems},
 		{"outline", navOutline}, {"bookmarks", navBookmarks},
 	} {
-		h.a.sidebarOff, h.a.navigator = false, nav.id
+		h.a.sidebarOff.Set(false)
+		h.a.navigator.Set(nav.id)
 		audit(nav.name, h.tt)
 	}
 	// The general pane asks the system to open the app at login, which

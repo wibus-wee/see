@@ -29,7 +29,8 @@ func findCollapseHarness(t *testing.T) *harness {
 	}
 	h.a.find.stats = search.Stats{Files: 2, Matches: 2}
 	h.a.find.ran = search.Options{Query: "seed"}
-	h.a.sidebarOff, h.a.navigator = false, navFind
+	h.a.sidebarOff.Set(false)
+	h.a.navigator.Set(navFind)
 	h.tt.Frame()
 	return h
 }

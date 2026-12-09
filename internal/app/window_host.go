@@ -71,7 +71,7 @@ func (h *windowHost) Focused() bool {
 
 func (h *windowHost) FocusWorkspace() {
 	if h.wins != nil {
-		h.wins.sync(nil)
+		h.wins.sync()
 	}
 	h.win.Focus()
 	h.win.Update(func() {})

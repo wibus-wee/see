@@ -21,7 +21,7 @@ type entryPrompt struct {
 }
 
 func (a *App) requestTrash(path string) {
-	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || a.deleteConfirm != nil {
+	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || a.deleteConfirm.Get() != nil {
 		return
 	}
 	var dirty []*doc
@@ -36,10 +36,10 @@ func (a *App) requestTrash(path string) {
 	q := &confirmation{message: locales.TrashQuestion(filepath.Base(path))}
 	q.actions = []action{
 		{locales.MoveToTrash(), func() {
-			if a.deleteConfirm != q {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			gen, trash, post := a.gen, a.host.TrashItem, a.post.Post
 			go func() {
 				err := trash(path)
@@ -60,12 +60,12 @@ func (a *App) requestTrash(path string) {
 			}()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (a *App) entryTarget() string {
@@ -87,7 +87,7 @@ func (a *App) beginEntry(dir string, folder bool) {
 	a.createEntry = &entryPrompt{dir: dir, folder: folder}
 	if dir != a.root {
 		a.revealInTree(dir)
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 }
 
@@ -180,7 +180,7 @@ func (a *App) submitEntry(q *entryPrompt) {
 			a.refreshDir(q.dir)
 			a.quick.files, a.quick.err = nil, nil
 			a.filter.forQuery = ""
-			a.tree.Open.Add(q.dir)
+			a.treeOpen.Add(q.dir)
 			a.revealInTree(path)
 			if !q.folder {
 				a.userOpen(path)
@@ -223,7 +223,7 @@ func (a *App) copyInto(dir string, paths []string) {
 			a.refreshDir(dir)
 			a.quick.files, a.quick.err = nil, nil
 			a.filter.forQuery = ""
-			a.tree.Open.Add(dir)
+			a.treeOpen.Add(dir)
 			if len(failures) > 0 {
 				a.fail(locales.MsgCouldNotCopy() + strings.Join(failures, "; "))
 			}

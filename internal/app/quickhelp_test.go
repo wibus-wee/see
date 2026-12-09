@@ -426,7 +426,7 @@ func TestQuickHelpSourceJumpScratchReturnDoesNotResurrect(t *testing.T) {
 	if !h.tt.HasText("docs.go:7") {
 		t.Fatalf("Declared In link is missing: %q", h.tt.Texts())
 	}
-	h.a.services.WriteClipboard("func Greeting(name string) string")
+	h.a.copyText("func Greeting(name string) string")
 	if err := h.tt.Click("docs.go:7"); err != nil {
 		t.Fatal(err)
 	}

@@ -23,12 +23,12 @@ import (
 
 // navigatorPane is the primary sidebar, over the window's material where
 // there is one: the navigator selector bar, then the navigator chosen.
-func (a *App) navigatorPane(vibrant bool) {
+func (a *App) navigatorPane(vibrant ui.Reader[bool]) {
 	// TODO(mygo 1.0): .Background(sidebarColor(vibrant)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(sidebarColor(vibrant)))
 	pane.Children(func() {
 		a.navigatorBar()
-		a.navigatorContent(a.navigator)
+		a.navigatorContent(a.navigator.Get())
 	})
 }
 
@@ -121,10 +121,10 @@ func (a *App) moveNavigatorRight(navigator int) {
 	a.rightNavigator = navigator
 	a.setInspectorOpen(true)
 	a.setInspectorTab(inspectorNavigatorTab)
-	if a.navigator == navigator {
+	if a.navigator.Get() == navigator {
 		for next := navFiles; next <= navBookmarks; next++ {
 			if next != a.rightNavigator {
-				a.navigator = next
+				a.navigator.Set(next)
 				break
 			}
 		}
@@ -153,14 +153,13 @@ func (a *App) navigatorBar() {
 		}
 		pill.Children(func() {
 			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).Children(func() {
-				// TODO(mygo 1.0): ui.SegmentedBase takes a signal in 1.0, not a pointer: keep a.navigator in a *ui.Signal and pass it
-				parts := ui.SegmentedBase(&a.navigator).Key("navigator")
+				parts := ui.SegmentedBase(a.navigator).Key("navigator")
 				// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 				parts.Group.Height(30).Padding(3).Gap(segGap).Label(locales.MsgNavigator())
 				// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-				at := parts.Group.AnimateTo("thumb", float32(a.navigator), thumbSpring)
+				at := parts.Group.AnimateTo("thumb", float32(a.navigator.Get()), thumbSpring)
 				parts.Group.Children(func() {
 					// TODO(mygo 1.0): .Start(3 + at*(segW+segGap)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.InsetStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Key("navigator-thumb").Style(style.Position(style.Absolute), style.InsetStart(3+at*(segW+segGap)), style.Top(3), style.Width(segW), style.Height(24), style.Radius(12), style.ZIndex(-1)).Material(glass.Glass{Interactive: true}).PassThrough(true)
@@ -179,7 +178,7 @@ func (a *App) navigatorBar() {
 						}
 						seg.Children(func() {
 							color := colors().Muted
-							if i == a.navigator {
+							if i == a.navigator.Get() {
 								color = colors().Text
 							}
 							symbolIcon(s.icon, 14, color)
@@ -191,13 +190,13 @@ func (a *App) navigatorBar() {
 				})
 				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 				if parts.Group.Changed() {
-					if a.navigator == a.rightNavigator {
+					if a.navigator.Get() == a.rightNavigator {
 						a.rightNavigator = navNone
 						if a.inspector.layout.Tab == inspectorNavigatorTab {
 							a.setInspectorTab("quickhelp")
 						}
 					}
-					switch a.navigator {
+					switch a.navigator.Get() {
 					case navGit:
 						a.refreshGitForUser()
 					case navProblems:
@@ -320,7 +319,7 @@ func (a *App) treeHeading() {
 		})
 		// TODO(mygo 1.0): this handler changes a.reveal, a.treeRow, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		glyphButton(icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).OnClick(func() {
-			a.tree.Open.Clear()
+			a.treeOpen.Clear()
 			a.reveal = ""
 			a.treeRow = -1
 		})
@@ -423,7 +422,8 @@ func (a *App) revealInProjectNavigator(path string) {
 	if !a.canRevealInProjectNavigator(path) {
 		return
 	}
-	a.sidebarOff, a.navigator = false, navFiles
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navFiles)
 	a.filter.query, a.filter.focus, a.filter.toList = "", false, false
 	a.syncFilter()
 	a.revealInTree(path)
@@ -434,7 +434,7 @@ func (a *App) fileTree(roots []string) {
 		if d := a.dirs[filepath.Dir(a.reveal)]; d != nil {
 			for parent, children := range d.nested {
 				if slices.Contains(children, a.reveal) {
-					a.tree.Open.Add(parent)
+					a.treeOpen.Add(parent)
 					break
 				}
 			}
@@ -508,10 +508,10 @@ func (a *App) isTreeDir(p string) bool {
 }
 
 func (a *App) toggleDir(p string) {
-	if a.tree.Open.Has(p) {
-		a.tree.Open.Remove(p)
+	if a.treeOpen.Has(p) {
+		a.treeOpen.Delete(p)
 	} else {
-		a.tree.Open.Add(p)
+		a.treeOpen.Add(p)
 	}
 }
 
@@ -577,12 +577,12 @@ func (a *App) treeItem(p string) {
 	row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(3, 0))
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
-			treeIcon(name, e.Dir, a.tree.Open.Has(p), 16)
+			treeIcon(name, e.Dir, a.treeOpen.Has(p), 16)
 			a.renameField(a.renameEntry)
 			return
 		}
 		t := treeLabel(treeLabelOptions{
-			Name: name, Dir: e.Dir, Open: a.tree.Open.Has(p), IconSize: 16, FontSize: workspaceTreeFontSize, Dim: dim, Project: isWorkspaceRoot,
+			Name: name, Dir: e.Dir, Open: a.treeOpen.Has(p), IconSize: 16, FontSize: workspaceTreeFontSize, Dim: dim, Project: isWorkspaceRoot,
 		})
 		if isWorkspaceRoot {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state

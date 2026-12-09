@@ -42,7 +42,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 			}
 			h := newHarness(t, root)
 			h.a.cfg = config.Load(path)
-			h.a.showWelcome = root == ""
+			h.a.showWelcome.Set(root == "")
 			host := &settingsTestHost{fakeHost: h.host}
 			h.a.host = host
 			t.Cleanup(func() {
@@ -59,7 +59,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 				if err := tt.Click(locales.MsgOpen()); err != nil {
 					t.Fatal(err)
 				}
-				if h.a.showWelcome || !host.workspaceFocused || h.a.root != root {
+				if h.a.showWelcome.Get() || !host.workspaceFocused || h.a.root != root {
 					t.Fatal("Open did not bring the editor forward in the same workspace")
 				}
 				if got := h.a.focus.order; len(got) != 1 || got[0] != h.a.focus.active {

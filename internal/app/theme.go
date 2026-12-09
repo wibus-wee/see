@@ -17,8 +17,10 @@ func colors() *theme.Palette { return theme.Of() }
 func popoverGlass() glass.Glass { return glass.Glass{Clarity: 0.5} }
 
 // popoverMenuPanel styles the panel of a drawn menu — and of each of its
-// submenus — as the app's popovers (PopoverMenuButtonOptions.Panel).
-func popoverMenuPanel(panel ui.Element) { panel.Material(popoverGlass()) }
+// submenus — with the edge of the app's popovers
+// (PopoverMenuButtonOptions.Panel). A style takes no material: the panel
+// keeps the theme's surface.
+var popoverMenuPanel = style.Dynamic(func() style.Attr { return style.BorderColor(colors().PopoverEdge) })
 
 // colors returns the palette of the appearance the app last drew in, for
 // what is not drawn in a frame of its own.
@@ -37,20 +39,27 @@ func (a *App) colors() *theme.Palette {
 // The theme objects never change: their contents are replaced, so every
 // editor and diff holding them — a preview pinned in a panel or a peek
 // as much as a tab's editor — follows without being found and re-pointed.
-func (a *App) applyAppearance() {
-	c := ui.Current()
-	base := c.Theme() // the default theme: the system's appearance and accent
-	if a.theme != nil && a.themeDark == base.Dark && a.themeAccent == style.Palette.Accent {
-		return
-	}
-	a.themeDark, a.themeAccent = base.Dark, style.Palette.Accent
-	a.themeGen++
-	ut, ed := theme.New(base, c.Preferences().TextScale)
-	if a.theme == nil {
-		a.theme, a.edTheme = ut, ed
-		return
-	}
-	*a.theme, *a.edTheme = *ut, *ed
+func (a *App) applyAppearance(c *ui.Context) {
+	ui.Effect(func() {
+		p := c.Preferences()
+		light, _ := theme.New(ui.LightTheme().WithPreferences(p), p.TextScale)
+		dark, _ := theme.New(ui.DarkTheme().WithPreferences(p), p.TextScale)
+		c.SetThemes(light, dark)
+	})
+	ui.Effect(func() {
+		base := c.Theme()
+		if a.theme != nil && a.themeDark == base.Dark && a.themeAccent == base.Accent {
+			return
+		}
+		a.themeDark, a.themeAccent = base.Dark, base.Accent
+		a.themeGen++
+		ut, ed := theme.New(base, c.Preferences().TextScale)
+		if a.theme == nil {
+			a.theme, a.edTheme = ut, ed
+			return
+		}
+		*a.theme, *a.edTheme = *ut, *ed
+	})
 }
 
 // chooseAppearance forces light or dark, or "" follows the system, and

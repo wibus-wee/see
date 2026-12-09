@@ -34,184 +34,194 @@ func toolbarMoreLabel() string {
 	return locales.Catalog.Format(i18n.Locale(), "toolbarMoreActions", nil)
 }
 
+// toolbarLayout is what the toolbar has room for. It changes at widths
+// alone, so the toolbar is built again only as it crosses one.
+type toolbarLayout struct {
+	folder        bool // the window has a folder open
+	allActions    bool // the split and log buttons show, else the more menu holds them
+	directToggles bool // the terminal and inspector toggles show
+	projectIcon   bool // the project shows as an icon, without its name and branch
+	quickLabel    bool // Open Quickly shows its label
+	centerQuick   bool // Open Quickly stands in the middle of the window
+}
+
 // toolbar aligns the navigator controls with the sidebar and groups the
 // document navigation and editor actions over the workspace.
-func (a *App) toolbar(sidebarWidth float32, vibrant bool) {
+func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	bar := c.TitleBar()
-	// A folderless window has no sidebar: its header leaves only room for
-	// the window buttons, without the toggle.
-	headerWidth := float32(44)
-	if a.root == "" {
-		headerWidth = 12
+	bar, size := c.TitleBar(), c.Size()
+	folder := func() bool { return a.workspace.Get() != "" }
+	header := func() float32 {
+		// A folderless window has no sidebar: its header leaves only room
+		// for the window buttons, without the toggle.
+		w := float32(44)
+		if !folder() {
+			w = 12
+		}
+		// The line after the sidebar is in the header, so both lines
+		// share the same x.
+		return max(max(bar.Get().Left, 8)+w, sidebarWidth()+1)
 	}
-	closedWidth := max(bar.Left, 8) + headerWidth
-	// Split places its one-point divider after the sidebar; include it in
-	// the header so both divider lines share the same x position.
-	width := max(closedWidth, sidebarWidth+1)
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	windowWidth, _ := c.Size()
-	room := windowWidth - width - bar.Right - toolbarLeftPad - toolbarRightPad
-	titleRoom, actionsRoom := a.toolbarProjectWidth(), float32(toolbarActionsRoom)
-	var document *doc
-	if a.root == "" {
-		actionsRoom -= toolbarButtonWidth + toolbarGap
-		if a.focus != nil {
-			document = a.docs[tabPath(a.focus.active)]
-			if document != nil {
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				nameWidth, _ := c.MeasureText(0, ui.Span{Text: document.name, Style: style.Of(style.FontSize(12), style.FontWeight(700))})
+	room := func() float32 {
+		return size.Get().Width - header() - bar.Get().Right - toolbarLeftPad - toolbarRightPad
+	}
+	quickLeft := func() float32 { return (room() - toolbarQuickWidth) / 2 }
+	layout := func() toolbarLayout {
+		room := room()
+		titleRoom, actionsRoom := a.toolbarProjectWidth(), float32(toolbarActionsRoom)
+		if !folder() {
+			actionsRoom -= toolbarButtonWidth + toolbarGap
+			if d := a.toolbarDocument(); d != nil {
+				nameWidth := ui.ShapeText(d.name, style.Of(style.FontSize(12), style.FontWeight(700)), 0).Width
 				titleRoom = min(nameWidth+16+4, 200)
 			}
 		}
+		quickLeft := (room - toolbarQuickWidth) / 2
+		return toolbarLayout{
+			folder:        folder(),
+			allActions:    room >= toolbarPairWidth+titleRoom+toolbarButtonWidth+actionsRoom+3*toolbarGap,
+			directToggles: room >= toolbarPairWidth+titleRoom+4*toolbarButtonWidth+5*toolbarGap,
+			projectIcon:   folder() && room < titleRoom+2*toolbarButtonWidth+2*toolbarGap,
+			quickLabel:    room >= toolbarPairWidth+titleRoom+toolbarQuickWidth+actionsRoom+3*toolbarGap,
+			centerQuick:   quickLeft >= max(actionsRoom+toolbarGap, toolbarPairWidth+titleRoom+2*toolbarGap),
+		}
 	}
-	allActions := room >= toolbarPairWidth+titleRoom+toolbarButtonWidth+actionsRoom+3*toolbarGap
-	directToggles := room >= toolbarPairWidth+titleRoom+4*toolbarButtonWidth+5*toolbarGap
-	projectIcon := a.root != "" && room < titleRoom+2*toolbarButtonWidth+2*toolbarGap
-	quickLabel := room >= toolbarPairWidth+titleRoom+toolbarQuickWidth+actionsRoom+3*toolbarGap
-	quickLeft := (room - toolbarQuickWidth) / 2
-	centerQuick := quickLeft >= max(actionsRoom+toolbarGap, toolbarPairWidth+titleRoom+2*toolbarGap)
+	height := func() float32 { return max(bar.Get().Height, toolbarHeight) }
 	// The sidebar runs up to the window's top edge, as macOS 27's: the
 	// toolbar's hairline is under the content alone, and the sidebar's
 	// header joins the navigator bar below it without a line.
-	// TODO(mygo 1.0): .Height(max(bar.Height, toolbarHeight)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	row := ui.Row().Style(style.Width(style.Fill), style.Height(max(bar.Height, toolbarHeight)), style.Align(style.Stretch)).DragWindow()
-	row.Children(func() {
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(max(bar.Left, 8) + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		sidebarHeader := ui.Row().Style(style.Width(width), style.NoShrink(true), style.Height(style.Fill), style.Padding(0, 0, 0, max(bar.Left, 8)+12), style.Align(style.Center))
-		if a.root != "" && !a.sidebarOff {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			sidebarHeader.Background(sidebarColor(vibrant)).BorderWidth(0, 1, 0, 0).BorderColor(colors().Separator)
-		} else {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			sidebarHeader.Background(colors().Toolbar).BorderWidth(0, 0, 1, 0).BorderColor(colors().Hairline)
-		}
-		sidebarHeader.Children(func() {
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if a.root != "" && glassToolbarButton(icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), !a.sidebarOff).Clicked() {
-				a.sidebarOff = !a.sidebarOff
+	ui.Row().Style(style.Width(style.Fill), style.Height(height), style.Align(style.Stretch)).DragWindow().Children(func() {
+		sidebarShown := func() bool { return folder() && !a.sidebarOff.Get() }
+		ui.Row().Style(style.Width(header), style.NoShrink(true), style.Height(style.Fill), style.Align(style.Center), style.Dynamic(func() style.Attr {
+			pad := style.Padding(0, 0, 0, max(bar.Get().Left, 8)+12)
+			if sidebarShown() {
+				return style.Of(pad, style.Background(sidebarColor(vibrant.Get())), style.BorderWidth(0, 1, 0, 0), style.BorderColor(colors().Separator))
 			}
-		})
-		// TODO(mygo 1.0): .Padding(bar.Right + toolbarRightPad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(colors().Toolbar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Padding(0, bar.Right+toolbarRightPad, 0, toolbarLeftPad), style.Gap(toolbarGap), style.Align(style.Center), style.Background(colors().Toolbar), style.BorderColor(colors().Hairline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if directToggles {
-				ui.Row().Key("history").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
-					back := iconButtonWithState(icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(a.hist.Back) == 0, 13)
-					back.OnClick(func() {
-						a.goBack()
-					})
-					// TODO(mygo 1.0): .Background(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(1), style.Height(16), style.Background(colors().Separator))
-					fwd := iconButtonWithState(icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(a.hist.Forward) == 0, 13)
-					fwd.OnClick(func() {
-						a.goForward()
-					})
+			return style.Of(pad, style.Background(colors().Toolbar), style.BorderWidth(0, 0, 1, 0), style.BorderColor(colors().Hairline))
+		})).Children(func() {
+			ui.Show(folder, func() {
+				glassToolbarButton(icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), func() bool { return !a.sidebarOff.Get() }).OnClick(func() {
+					a.sidebarOff.Set(!a.sidebarOff.Peek())
 				})
-			}
-			project := ui.Column().Key("project").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Align(style.Start), style.Justify(style.Center))
-			if centerQuick {
-				// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-				project.MaxWidth(quickLeft - toolbarPairWidth - 2*toolbarGap)
-			}
-			project.Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if projectIcon {
-					a.projectTitle(true)
-				} else {
-					if a.root != "" {
-						ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
-							a.projectTitle(false)
-							a.branchButton()
-						})
-					} else if document != nil {
-						ui.Row().Key("document-title").Style(style.Width(style.Fill), style.Height(20), style.Gap(4), style.Align(style.Center), style.Overflow(style.ClipX)).
-							Label(document.name).Tooltip(document.name).Children(func() {
-							fileIcon(document.name, 16)
-							ui.Text(document.name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
-						})
-					}
-					a.activityView()
-				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if centerQuick {
-				ui.Box().Style(style.Grow(1))
-			} else {
-				a.quickButton(quickLabel)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if allActions {
-				ui.Row().Key("splits").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
-					iconButton(icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).OnClick(func() {
-						a.splitActive(sideRight)
-					})
-					iconButton(icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).OnClick(func() {
-						a.splitActive(sideBottom)
-					})
-				})
-				if a.root != "" {
-					logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
-					// TODO(mygo 1.0): glassToolbarButton no longer takes a context: give the key to the element it makes with .Key
-					logButton := glassToolbarButton(icons.Git, locales.MsgShowLog(),
-						locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
-					logButton.OnClick(func() {
-						a.openGitLog()
-					})
-				}
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if directToggles {
-				// TODO(mygo 1.0): glassToolbarButton no longer takes a context: give the key to the element it makes with .Key
-				glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.term.open).OnClick(func() {
-					a.toggleTerminal()
-				})
-				// TODO(mygo 1.0): glassToolbarButton no longer takes a context: give the key to the element it makes with .Key
-				inspectorButton := glassToolbarButton(icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen())
-				// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-				ui.DragOver[*navigatorDrag](inspectorButton)
-				// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-				if drag, ok := ui.Drop[*navigatorDrag](inspectorButton); ok {
-					a.queueNavigatorDrop(drag.navigator)
-				}
-				inspectorButton.OnClick(func() {
-					a.toggleInspector()
-				})
-			}
-			if !allActions {
-				a.toolbarMore(directToggles, projectIcon)
-			}
 		})
-		if centerQuick {
-			// TODO(mygo 1.0): .Left(width + toolbarLeftPad + quickLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Top((max(bar.Height, toolbarHeight) - toolbarButtonWidth) / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			a.quickButton(true).Style(style.Position(style.Absolute), style.Left(width+toolbarLeftPad+quickLeft), style.Top((max(bar.Height, toolbarHeight)-toolbarButtonWidth)/2))
+		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Gap(toolbarGap), style.Align(style.Center), style.Background(toolbarColor), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0), style.Dynamic(func() style.Attr {
+			return style.Padding(0, bar.Get().Right+toolbarRightPad, 0, toolbarLeftPad)
+		})).Children(func() {
+			ui.DynamicOn(layout, func(l toolbarLayout) { a.toolbarItems(l, quickLeft) })
+		})
+		ui.Show(func() bool { return layout().centerQuick }, func() {
+			a.quickButton(true).Style(style.Position(style.Absolute),
+				style.Left(func() float32 { return header() + toolbarLeftPad + quickLeft() }),
+				style.Top(func() float32 { return (height() - toolbarButtonWidth) / 2 }))
+		})
+	})
+}
+
+// toolbarDocument is the document a folderless window's toolbar names.
+func (a *App) toolbarDocument() *doc {
+	if a.root != "" || a.focus == nil {
+		return nil
+	}
+	return a.docs[tabPath(a.focus.active)]
+}
+
+// toolbarItems are the toolbar's controls after the sidebar's header, as
+// many as l has room for.
+func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
+	if l.directToggles {
+		ui.Row().Key("history").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
+			iconButtonWithState(icons.Back, locales.MsgBack(), locales.MsgBack(), false, func() bool { return len(a.hist.Back) == 0 }, 13).OnClick(func() {
+				a.goBack()
+			})
+			ui.Box().Style(style.Width(1), style.Height(16), style.Background(separatorColor))
+			iconButtonWithState(icons.Forward, locales.MsgForward(), locales.MsgForward(), false, func() bool { return len(a.hist.Forward) == 0 }, 13).OnClick(func() {
+				a.goForward()
+			})
+		})
+	}
+	project := ui.Column().Key("project").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Align(style.Start), style.Justify(style.Center))
+	if l.centerQuick {
+		project.Style(style.MaxWidth(func() float32 { return quickLeft() - toolbarPairWidth - 2*toolbarGap }))
+	}
+	project.Children(func() {
+		if l.projectIcon {
+			a.projectTitle(true)
+			return
 		}
+		if l.folder {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+				a.projectTitle(false)
+				a.branchButton()
+			})
+		} else {
+			ui.Dynamic(func() {
+				document := a.toolbarDocument()
+				if document == nil {
+					return
+				}
+				ui.Row().Key("document-title").Style(style.Width(style.Fill), style.Height(20), style.Gap(4), style.Align(style.Center), style.Overflow(style.ClipX)).
+					Label(document.name).Tooltip(document.name).Children(func() {
+					fileIcon(document.name, 16)
+					ui.Text(document.name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				})
+			})
+		}
+		ui.Dynamic(a.activityView)
+	})
+	if l.centerQuick {
+		ui.Box().Style(style.Grow(1))
+	} else {
+		a.quickButton(l.quickLabel)
+	}
+	if l.allActions {
+		ui.Row().Key("splits").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
+			iconButton(icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).OnClick(func() {
+				a.splitActive(sideRight)
+			})
+			iconButton(icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).OnClick(func() {
+				a.splitActive(sideBottom)
+			})
+		})
+		if l.folder {
+			logOn := func() bool { return a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil }
+			glassToolbarButton(icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).
+				Disabled(func() bool { return a.git.root == "" }).OnClick(func() {
+				a.openGitLog()
+			})
+		}
+	}
+	if l.directToggles {
+		glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
+			a.toggleTerminal()
+		})
+		a.takesNavigatorDrop(glassToolbarButton(icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen)).OnClick(func() {
+			a.toggleInspector()
+		})
+	}
+	if !l.allActions {
+		a.toolbarMore(l.directToggles, l.projectIcon)
+	}
+}
+
+// takesNavigatorDrop makes el a place to drop a navigator's segment on,
+// which moves the navigator to the inspector.
+func (a *App) takesNavigatorDrop(el ui.Element) ui.Element {
+	return el.OnDragOver(func(*navigatorDrag, bool) {}).OnDrop(func(drag *navigatorDrag, _ ui.Point) {
+		a.queueNavigatorDrop(drag.navigator)
 	})
 }
 
 func (a *App) toolbarProjectWidth() float32 {
-	c := ui.Current()
-	if a.root == "" {
+	if a.workspace.Get() == "" {
 		return 0
 	}
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	title, _ := c.MeasureText(0, ui.Span{Text: a.workspaceTitle(), Style: style.FontWeight(700)})
-	width := title + 5 + 4 + 9 // project button padding, gap and chevron
+	measure := func(text string, attrs style.Attr) float32 { return ui.ShapeText(text, attrs, 0).Width }
+	width := measure(a.workspaceTitle(), style.FontWeight(700)) + 5 + 4 + 9 // project button padding, gap and chevron
 	if a.git.branch != "" {
-		branch, _ := c.MeasureText(0, ui.Span{Text: a.git.branch, Style: style.FontSize(11)})
-		width += 4 + branch + 6 + 11 + 8 + 8 // between-button gap, padding, icons and inner gaps
+		width += 4 + measure(a.git.branch, style.FontSize(11)) + 6 + 11 + 8 + 8 // between-button gap, padding, icons and inner gaps
 		if count := aheadBehind(a.git.ahead, a.git.behind); count != "" {
-			counter, _ := c.MeasureText(0, ui.Span{Text: count, Style: style.FontSize(10)})
-			width += 4 + counter
+			width += 4 + measure(count, style.FontSize(10))
 		}
 	}
 	return min(max(112, width+2), 200)
@@ -221,9 +231,7 @@ func (a *App) quickButton(showLabel bool) ui.Element {
 	quick := ui.ButtonBase().Key("quick").Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
 		Label(locales.MsgOpenQuickly()).Tooltip(locales.MsgOpenQuickly2() + keyLabel("Cmd+Shift+", "O") + ")").Material(glass.Glass{Interactive: true})
 	if showLabel {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		quick.Width(toolbarQuickWidth).Padding(0, 12)
+		quick.Style(style.Width(toolbarQuickWidth), style.Padding(0, 12))
 	}
 	quick.Children(func() {
 		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
@@ -239,19 +247,13 @@ func (a *App) quickButton(showLabel bool) ui.Element {
 	return quick
 }
 
+// toolbarMore is the menu of the actions the toolbar has no room for.
 func (a *App) toolbarMore(directToggles, projectIcon bool) {
 	label := toolbarMoreLabel()
 	button := ui.ButtonBase().Key("more").Label(label).Tooltip(label).Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).KeepFocus().Material(glass.Glass{Interactive: true})
 	button.Children(func() { symbolIcon(icons.Ellipsis, 16, colors().Text) })
-	anchor := button.Bounds()
 	if !directToggles {
-		// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-		ui.DragOver[*navigatorDrag](button)
-		// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if drag, ok := ui.Drop[*navigatorDrag](button); ok {
-			a.queueNavigatorDrop(drag.navigator)
-		}
+		a.takesNavigatorDrop(button)
 	}
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		if !directToggles {
@@ -265,7 +267,7 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 		}
 		if projectIcon && a.git.branch != "" {
 			m.Item(locales.MsgSwitchBranch()).OnClick(func() {
-				a.openBranchPicker(anchor)
+				a.openBranchPicker(button.Bounds())
 			})
 			m.Separator()
 		}
@@ -275,9 +277,10 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 		m.Item(commandLabel("editorGroup.splitDown")).OnClick(func() {
 			a.splitActive(sideBottom)
 		})
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if a.root != "" && m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").Chosen() {
-			a.openGitLog()
+		if a.root != "" {
+			m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").OnClick(func() {
+				a.openGitLog()
+			})
 		}
 		if !directToggles {
 			m.Separator()
@@ -295,30 +298,23 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 // native menu of the recent folders, with the one open checked, so the
 // window's title is also the way between projects.
 func (a *App) projectTitle(iconOnly bool) {
-	titlePath := a.workspaceID
-	if titlePath == "" {
-		titlePath = a.root
-	}
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	b := ui.ButtonBase().Label(locales.MsgSwitchProject()).Tooltip(tildePath(titlePath)).
-		Style(style.Padding(0, 5, 0, 0), style.Radius(6), style.Shrink(1)).Bind(&a.titleButton)
+	b := ui.ButtonBase().Label(locales.MsgSwitchProject()).
+		Tooltip(func() string {
+			if a.workspace.Get() == "" {
+				return ""
+			}
+			if a.workspaceID != "" {
+				return tildePath(a.workspaceID)
+			}
+			return tildePath(a.root)
+		}).
+		Style(style.Padding(0, 5, 0, 0), style.Radius(6), style.Shrink(1), pressBackground(pillColor)).Ref(&a.titleButton)
 	if iconOnly {
-		// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-		b.Size(toolbarButtonWidth, toolbarButtonWidth).Padding(0).Center().Radius(16).Shrink(0).
+		b.Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(16), style.Shrink(0)).
 			Material(glass.Glass{Interactive: true})
 	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if b.Hovered() || b.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
-	}
 	if runtime.GOOS == "linux" {
-		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: &a.titleOpen, Panel: popoverMenuPanel})
+		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: a.titleOpen, Panel: popoverMenuPanel})
 	} else {
 		b.OnClick(func() {
 			r := a.titleButton.Bounds()
@@ -331,7 +327,7 @@ func (a *App) projectTitle(iconOnly bool) {
 			return
 		}
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-			ui.Text(a.workspaceTitle()).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(func() string { a.workspace.Get(); return a.workspaceTitle() }).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			symbolIcon(icons.Chevron, 9, colors().Dim).Style(style.NoShrink(true))
 		})
 	})
@@ -392,55 +388,6 @@ func projectLabel(recent []string, p string) string {
 		}
 	}
 	return name
-}
-
-// modeSwitch is the segmented control in the middle of the toolbar, as
-// Xcode's and Peek's: a track, and the chosen side raised from it. It
-// switches the navigator, and shows the sidebar as it does.
-func (a *App) modeSwitch() {
-	c := ui.Current()
-	t := c.Theme()
-	const pad, inset = 12, 2
-	var widest float32
-	for _, label := range []string{locales.Files(), locales.Find()} {
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		w, _ := c.MeasureText(0, ui.Span{Text: label, Style: style.FontSize(t.FontSize)})
-		widest = max(widest, w)
-	}
-	track, chosen := style.Palette.Text.Alpha(0.06), style.Palette.Background
-	if t.Dark {
-		track, chosen = style.Palette.Text.Alpha(0.10), style.Palette.Text.Alpha(0.24)
-	}
-	// TODO(mygo 1.0): ui.SegmentedBase takes a signal in 1.0, not a pointer: keep a.navigator in a *ui.Signal and pass it
-	parts := ui.SegmentedBase(&a.navigator)
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	parts.Group.Height(24).AlignItems(style.Stretch).Padding(inset).Gap(inset).Radius(7).Background(track)
-	if c.Preferences().HighContrast {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		parts.Group.Border(1, style.Palette.Border)
-	}
-	parts.Group.Children(func() {
-		for i, label := range []string{locales.Files(), locales.Find()} {
-			// TODO(mygo 1.0): .Segment() takes no index in 1.0: the first call makes segment 0, the next segment 1, so call it in their order (it was i)
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-			s := parts.Segment().Width(widest + 2*pad).Radius(5).TextColor(style.Palette.Text)
-			if i == a.navigator {
-				s.Background(chosen).Shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.15))
-			}
-			s.Children(func() { ui.Text(label).Style(style.FontSize(t.FontSize), style.SingleLine(true)) })
-		}
-	})
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if parts.Group.Changed() {
-		a.sidebarOff = false
-	}
 }
 
 // activeServer is the language server of the focused file: its state, the
@@ -511,27 +458,17 @@ func (a *App) activityView() {
 		case state == langserver.Degraded:
 			dot = style.RGB(0xff, 0x95, 0x00)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if dot != colors().Muted {
-			// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
 		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.finding:
 			ui.Spinner().Style(style.FontSize(11))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.findingLabel).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"))
 		case a.task != nil && a.task.status == "taskRunning":
 			ui.Spinner().Style(style.FontSize(11))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("go "+strings.Join(a.task.kind.Args(), " ")).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-			stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(commandLabel("tasks.stop")).Style(style.Padding(0, 2), style.Radius(4))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if stop.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				stop.Background(colors().Pill)
-			}
+			stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(commandLabel("tasks.stop")).Style(style.Padding(0, 2), style.Radius(4), hoverBackground(pillColor))
 			stop.Children(func() { symbolIcon(icons.Stop, 10, colors().Muted) })
 			stop.OnClick(func() {
 				a.stopGoTask()
@@ -541,22 +478,15 @@ func (a *App) activityView() {
 			if serverErr != nil {
 				msg = name + ": " + shortErr(serverErr)
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(msg).Style(style.FontSize(12), style.TextColor(colors().Err), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			ui.Button(locales.Retry()).Label(locales.MsgRetry()+name).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
 				retry()
 			})
 		case a.find.running:
 			ui.Spinner().Style(style.FontSize(11))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.Searching()).Style(style.FontSize(12), style.TextColor(colors().Muted))
 			if a.find.cancel != nil {
-				stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(locales.MsgCancelSearch()).Style(style.Padding(0, 2), style.Radius(4))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if stop.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					stop.Background(colors().Pill)
-				}
+				stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(locales.MsgCancelSearch()).Style(style.Padding(0, 2), style.Radius(4), hoverBackground(pillColor))
 				stop.Children(func() { symbolIcon(icons.Stop, 10, colors().Muted) })
 				stop.OnClick(func() {
 					a.find.cancel()
@@ -564,10 +494,8 @@ func (a *App) activityView() {
 			}
 		case state == langserver.Starting:
 			ui.Spinner().Style(style.FontSize(11))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgStarting()+name+"…").Style(style.FontSize(12), style.TextColor(colors().Muted))
 		case a.watchErr != nil:
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgNotWatchingForChanges()).Style(style.FontSize(12), style.TextColor(colors().Muted)).Tooltip(a.watchErr.Error())
 		case state == langserver.Degraded:
 			ui.Text(locales.MsgDegraded()+name).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00))).Tooltip(locales.MsgDegradedExplanation())

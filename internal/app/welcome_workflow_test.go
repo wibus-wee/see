@@ -14,7 +14,7 @@ import (
 
 func TestWelcomeActionsAndEmptyState(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.tt.Frame()
 
 	for _, text := range []string{
@@ -68,7 +68,7 @@ func TestWelcomeReopenStaysAboveLaunchCheckbox(t *testing.T) {
 
 func TestNewFileShortcutFromFolderlessWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	resized := 0
 	h.host.resize = func(width, height int) { resized++ }
 
@@ -81,8 +81,8 @@ func TestNewFileShortcutFromFolderlessWelcome(t *testing.T) {
 		t.Fatalf("Cmd+N created %d drafts, want one", len(h.a.docs))
 	}
 	d := h.a.docs[h.a.activePath()]
-	if d == nil || !d.untitled || d.name != "Untitled" || h.a.showWelcome {
-		t.Fatalf("unexpected draft/welcome state: draft=%+v showWelcome=%v", d, h.a.showWelcome)
+	if d == nil || !d.untitled || d.name != "Untitled" || h.a.showWelcome.Get() {
+		t.Fatalf("unexpected draft/welcome state: draft=%+v showWelcome=%v", d, h.a.showWelcome.Get())
 	}
 	if h.a.activeEditor() == nil {
 		t.Fatal("new draft did not open an editor")
@@ -97,15 +97,15 @@ func TestNewFileShortcutFromFolderlessWelcome(t *testing.T) {
 
 func TestNewFileShortcutFromStandaloneWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	tt := ui.NewTester(h.a.welcomeView, welcomeWidth, welcomeHeight)
 
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyN)
 	tt.Frame()
 
-	if len(h.a.docs) != 1 || h.a.showWelcome {
-		t.Fatalf("standalone welcome Cmd+N: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome)
+	if len(h.a.docs) != 1 || h.a.showWelcome.Get() {
+		t.Fatalf("standalone welcome Cmd+N: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome.Get())
 	}
 }
 
@@ -114,7 +114,7 @@ func TestNewFileFromWorkspaceWelcomeOverlay(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(ui.Cmd|ui.Shift, ui.Key1)
 	h.tt.Frame()
-	if !h.a.showWelcome {
+	if !h.a.showWelcome.Get() {
 		t.Fatal("Shift+Cmd+1 did not show the welcome overlay")
 	}
 
@@ -123,8 +123,8 @@ func TestNewFileFromWorkspaceWelcomeOverlay(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyN)
 	tt.Frame()
 
-	if len(h.a.docs) != 1 || h.a.showWelcome {
-		t.Fatalf("overlay Cmd+N: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome)
+	if len(h.a.docs) != 1 || h.a.showWelcome.Get() {
+		t.Fatalf("overlay Cmd+N: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome.Get())
 	}
 	if d := h.a.docs[h.a.activePath()]; d == nil || !d.untitled {
 		t.Fatalf("overlay did not open an untitled draft: %+v", d)
@@ -133,7 +133,7 @@ func TestNewFileFromWorkspaceWelcomeOverlay(t *testing.T) {
 
 func TestFileMenuNewFileEnabledOnWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	menu := h.a.fileMenu(func(fn func()) { fn() })
 	item := menu.Submenu[0]
 	if item.Disabled {
@@ -144,14 +144,14 @@ func TestFileMenuNewFileEnabledOnWelcome(t *testing.T) {
 	}
 
 	item.Click(nil, nil)
-	if len(h.a.docs) != 1 || h.a.showWelcome {
-		t.Fatalf("New File menu action: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome)
+	if len(h.a.docs) != 1 || h.a.showWelcome.Get() {
+		t.Fatalf("New File menu action: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome.Get())
 	}
 }
 
 func TestNewWindowShortcutStillDoesNotCreateDraft(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	opened := 0
 	h.host.openProject = func(path string) bool {
 		if path != "" {
@@ -616,7 +616,7 @@ func TestSecondDraftNameIsSavePanelDefault(t *testing.T) {
 
 func TestNewFileCacheFailureKeepsWelcome(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
@@ -634,10 +634,10 @@ func TestNewFileCacheFailureKeepsWelcome(t *testing.T) {
 	t.Cleanup(func() { _ = os.Remove(seeCache) })
 
 	h.a.newFile()
-	if len(h.a.docs) != 0 || !h.a.showWelcome {
-		t.Fatalf("failed cache creation: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome)
+	if len(h.a.docs) != 0 || !h.a.showWelcome.Get() {
+		t.Fatalf("failed cache creation: docs=%d showWelcome=%v", len(h.a.docs), h.a.showWelcome.Get())
 	}
-	if _, isErr := h.feedbackError(); h.a.welcomeNote == "" || !isErr {
+	if _, isErr := h.feedbackError(); h.a.welcomeNote.Get() == "" || !isErr {
 		t.Fatal("failed cache creation did not expose the existing error feedback")
 	}
 }

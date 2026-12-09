@@ -127,29 +127,29 @@ func committedSubject(steps [][]string) string {
 // is busy keeps the question there rather than closing it over a commit
 // that does not run.
 func (a *App) askGitCommit(question, yes string, busy func() bool, commit func()) {
-	if a.deleteConfirm != nil {
+	if a.deleteConfirm.Get() != nil {
 		return
 	}
 	q := &confirmation{message: question}
 	q.actions = []action{
 		{yes, func() {
-			if a.deleteConfirm != q {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
 			if busy() {
 				a.flash(locales.MsgGitBusyTryAgain())
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			commit()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // A one-line draft is as tall as the commit control, so its text sits

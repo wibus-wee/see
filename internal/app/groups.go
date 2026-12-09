@@ -531,7 +531,7 @@ func (a *App) noteRecent(path string) {
 // settleTabCycles lands the walks whose modifier is no longer held.
 func (a *App) settleTabCycles() {
 	for _, g := range a.groups() {
-		if g.cycleActive && a.modifiers&g.cycleMod == 0 {
+		if g.cycleActive && a.ctx.Modifiers()&g.cycleMod == 0 {
 			a.landTabCycle(g)
 		}
 	}
@@ -567,7 +567,7 @@ func (a *App) cycleTab(dir int) {
 			a.userActivate(g.order[(i+dir+len(g.order))%len(g.order)])
 			return
 		}
-		g.cycleMod = a.modifiers & (ui.Ctrl | ui.Cmd)
+		g.cycleMod = a.ctx.Modifiers() & (ui.Ctrl | ui.Cmd)
 		g.cycleActive = true
 	}
 	// The walk moves dir through cycle, past tabs closed since it began.

@@ -79,7 +79,8 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	head := git.Head(context.Background(), root)
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.SetSize(harnessWidth, 1000)
 	h.tt.Frame()
 
@@ -220,7 +221,8 @@ func TestBranchDiffCompareModeReopensClosedEmptyTab(t *testing.T) {
 	root := gitRepo(t, map[string]string{"same.txt": "same\n"}, "base")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -269,7 +271,8 @@ func TestBranchDiffPickerCancellationCanBeRecoveredFromNavigator(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "base\n"}, "base")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -374,7 +377,8 @@ func TestBranchDiffEmptyState(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
 		baseRef:  "refs/heads/main",
@@ -391,7 +395,8 @@ func TestBranchDiffNavigatorShowsComparisonError(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
 		baseRef:  "refs/heads/missing",
@@ -505,8 +510,9 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
-	h.a.sidebarW = 420
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.a.sidebarW.Set(420)
 	h.tt.SetSize(harnessWidth, 800)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
@@ -530,7 +536,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	if !h.tt.HasText("+596") || !h.tt.HasText("−750") {
 		t.Fatalf("comparison row does not show the fixed +596/-750 counts: %q", h.tt.Texts())
 	}
-	h.a.sidebarW = 800
+	h.a.sidebarW.Set(800)
 	h.tt.Frame()
 	naturalWidths := map[string]float32{}
 	for _, path := range paths {
@@ -538,7 +544,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	}
 	naturalPathWidth := directoryBounds(t, h.tt, nestedPath).W
 	for _, width := range []float32{420, gitSidebarMinimumWidth} {
-		h.a.sidebarW = width
+		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 		assertBasenameUsesAvailableWidth(t, h.tt, nestedPath, "", naturalWidths[nestedPath], branchDiffTextAreaWidth(t, h.tt, nestedPath, "+596"))
 		assertBasenameUsesAvailableWidth(t, h.tt, longPath, "", naturalWidths[longPath], branchDiffTextAreaWidth(t, h.tt, longPath, "+1"))
@@ -558,7 +564,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 			t.Fatalf("directory path did not give space back to the basename at normal width: natural %.1f, current %.1f", naturalPathWidth, directoryBounds(t, h.tt, nestedPath).W)
 		}
 	}
-	h.a.sidebarW = 420
+	h.a.sidebarW.Set(420)
 	h.tt.Frame()
 	row, ok := h.tt.Find(nestedPath)
 	if !ok {

@@ -12,7 +12,7 @@ import (
 
 func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
-	h.a.sidebarW = 210
+	h.a.sidebarW.Set(210)
 	h.tt.Frame()
 
 	if _, ok := h.tt.AccessByRole(ui.RoleRadioGroup, locales.MsgNavigator()); !ok {
@@ -54,8 +54,8 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 		t.Fatalf("clicking the revealed navigator segment: %v", err)
 	}
 	h.tt.Frame()
-	if h.a.navigator != navBookmarks {
-		t.Fatalf("clicking the revealed navigator segment chose %d", h.a.navigator)
+	if h.a.navigator.Get() != navBookmarks {
+		t.Fatalf("clicking the revealed navigator segment chose %d", h.a.navigator.Get())
 	}
 }
 
@@ -79,8 +79,8 @@ func TestActiveNavigatorDropIntoRightSidebarWaitsForTheNextBuild(t *testing.T) {
 	h.tt.Release(target.X+target.W/2, target.Y+target.H/2)
 	h.tt.Frame()
 
-	if h.a.rightNavigator != navFiles || h.a.navigator == navFiles {
-		t.Fatalf("active navigator move left=%d right=%d", h.a.navigator, h.a.rightNavigator)
+	if h.a.rightNavigator != navFiles || h.a.navigator.Get() == navFiles {
+		t.Fatalf("active navigator move left=%d right=%d", h.a.navigator.Get(), h.a.rightNavigator)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestNavigatorViewCanMoveToRightSidebar(t *testing.T) {
 	if h.a.rightNavigator != navOutline {
 		t.Fatalf("moved navigator = %d, want outline", h.a.rightNavigator)
 	}
-	if h.a.navigator == navOutline {
+	if h.a.navigator.Get() == navOutline {
 		t.Fatal("moved navigator remained selected in the primary sidebar")
 	}
 	if !h.tt.HasText(outlineText("outlineTitle")) {
@@ -257,7 +257,7 @@ func TestNavigatorViewCanMoveToClosedRightSidebar(t *testing.T) {
 
 func TestNavigatorKeyboardSelectionScrollsIntoView(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
-	h.a.sidebarW = 210
+	h.a.sidebarW.Set(210)
 	h.tt.Frame()
 	if err := h.tt.Click(locales.MsgProjectNavigator()); err != nil {
 		t.Fatalf("focusing the navigator: %v", err)
@@ -266,8 +266,8 @@ func TestNavigatorKeyboardSelectionScrollsIntoView(t *testing.T) {
 		h.tt.Key(0, ui.KeyRight)
 		h.tt.Advance(80 * time.Millisecond)
 	}
-	if h.a.navigator != navBookmarks {
-		t.Fatalf("right arrows chose navigator %d", h.a.navigator)
+	if h.a.navigator.Get() != navBookmarks {
+		t.Fatalf("right arrows chose navigator %d", h.a.navigator.Get())
 	}
 	last, ok := h.tt.AccessByRole(ui.RoleRadio, bookmarkText("bookmarksTitle"))
 	if !ok || last.Offscreen {
@@ -315,8 +315,8 @@ func TestNavigatorBarSegmentsAreAccessible(t *testing.T) {
 		if seg.Description != name {
 			t.Errorf("navigator segment %q has description %q", name, seg.Description)
 		}
-		if seg.Checked != (i == h.a.navigator) {
-			t.Errorf("navigator segment %q checked = %v with %d chosen", name, seg.Checked, h.a.navigator)
+		if seg.Checked != (i == h.a.navigator.Get()) {
+			t.Errorf("navigator segment %q checked = %v with %d chosen", name, seg.Checked, h.a.navigator.Get())
 		}
 	}
 }
@@ -329,12 +329,12 @@ func TestProjectTreeRowsStayInsideSidebarInset(t *testing.T) {
 		plain:   "x\n",
 	})
 	h := newHarness(t, root)
-	h.a.sidebarW = 260
+	h.a.sidebarW.Set(260)
 	h.a.git.root = root
 	h.a.git.decor = map[string]byte{filepath.Join(root, changed): 'U'}
 	h.tt.Frame()
 
-	visibleEnd := h.a.sidebarW - sidebarInset
+	visibleEnd := h.a.sidebarW.Get() - sidebarInset
 	plainRect, ok := h.tt.Find(plain)
 	if !ok {
 		t.Fatalf("plain file row is missing: %q", h.tt.Texts())

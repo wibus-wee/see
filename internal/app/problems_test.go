@@ -30,7 +30,7 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
 	h.settle(func() bool { return h.a.problems.started && h.a.problems.starting == 0 })
-	if h.a.navigator != navProblems || h.a.sidebarOff {
+	if h.a.navigator.Get() != navProblems || h.a.sidebarOff.Get() {
 		t.Fatal("shortcut did not show Problems")
 	}
 	for _, text := range []string{"Earlier warning", "Later error", "Other file error", "a.txt:2:1", "lint"} {

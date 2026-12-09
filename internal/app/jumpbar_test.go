@@ -104,7 +104,7 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 			t.Fatalf("missing %q in %q", text, h.tt.Texts())
 		}
 	}
-	if h.a.navigator == navOutline {
+	if h.a.navigator.Get() == navOutline {
 		t.Fatal("the jump bar needs the outline navigator")
 	}
 	shot := func(env string) {
@@ -357,8 +357,8 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 	d := h.open("a.go")
 	st := h.a.activeEditor()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
-	if h.a.navigator != navFiles {
-		t.Fatalf("navigator=%v, want the file tree", h.a.navigator)
+	if h.a.navigator.Get() != navFiles {
+		t.Fatalf("navigator=%v, want the file tree", h.a.navigator.Get())
 	}
 	current := symbols[fillerCount]
 	at := st.Buffer.Offset(editor.Pos{Line: current.Position.Line, Col: 0})
@@ -587,7 +587,7 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	h.a.lsp = serverOf(h.a.root, client)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("deep/branch/a.go")
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
@@ -956,7 +956,7 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 	h.a.addWorkspaceFolder(secondary)
 	h.a.openIn(h.a.focus, filepath.Join(secondary, path), goTo{})
 	h.settle(func() bool { return h.a.activeEditor() != nil })
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	resize := func(width int) {
 		h.tt.SetSize(width, harnessHeight)
 		h.tt.Advance(300 * time.Millisecond)
@@ -1109,7 +1109,7 @@ func newSplitJumpBarHarnessWithSize(t *testing.T, windowWidth int, current strin
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.tt.SetSize(windowWidth, harnessHeight)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()

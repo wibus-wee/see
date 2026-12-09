@@ -137,7 +137,7 @@ func TestMockRenderGitLog(t *testing.T) {
 	gitRun(t, root, "branch", "--set-upstream-to=origin-main", "main")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	v := h.a.focus.diffs[gitLogTab].log

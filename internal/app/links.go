@@ -229,7 +229,7 @@ func (a *App) diffLinkButton(v *gitDiffTab, t diffLinkTarget) {
 		})
 	})
 	b.OnClick(func() {
-		a.services.WriteClipboard(link)
+		a.copyText(link)
 		a.flash(locales.MsgCopiedThe() + host + locales.MsgLink())
 	})
 }
@@ -262,17 +262,17 @@ func (a *App) linkItems(menu *ui.Menu, d *doc, st *editor.State) {
 	}
 	menu.Item(editorContextMenuText("editorContextCopyCodeReference", nil)).OnClick(func() {
 		ref := a.codeReference(d, st)
-		a.services.WriteClipboard(ref)
+		a.copyText(ref)
 		a.flash(locales.MsgCopied() + ref + ".")
 	})
 	if link := a.webLink(d, st); link != "" {
 		host := hostName(a.git.web)
 		menu.Item(editorContextMenuText("editorContextCopyHostLink", map[string]any{"host": host})).OnClick(func() {
-			a.services.WriteClipboard(link)
+			a.copyText(link)
 			a.flash(locales.MsgCopiedThe() + host + locales.MsgLink())
 		})
 		menu.Item(editorContextMenuText("editorContextOpenOnHost", map[string]any{"host": host})).OnClick(func() {
-			a.services.OpenURL(link)
+			a.ctx.OpenURL(link)
 		})
 	}
 }
