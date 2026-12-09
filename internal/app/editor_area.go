@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"see/locales"
 	"strings"
 	"unicode/utf8"
 
@@ -14,6 +13,7 @@ import (
 
 	"see/internal/git"
 	"see/internal/workspace"
+	"see/locales"
 )
 
 // tabDrag is a tab, or a file of the tree, being dragged: onto a tab bar
@@ -33,22 +33,26 @@ func (a *App) editorArea() {
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Overflow(style.ClipX)).Children(func() {
 			a.editorsAndPanel(func() {
-				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-				ui.Column().Key("regex-tool-editor-workspace").Style(style.Width(style.Fill), style.Height(style.Fill)).Bind(&a.regexToolWindow.workspaceHandle).Children(func() {
-					if g := a.maximized; g != nil && a.layout.find(g) != nil && len(a.groups()) > 1 {
-						a.groupView(g)
-					} else {
-						a.layoutView(a.layout)
-					}
+				var workspace ui.Element
+				ui.Column().Key("regex-tool-editor-workspace").Style(style.Width(style.Fill), style.Height(style.Fill)).Ref(&workspace).Children(func() {
+					ui.Dynamic(func() {
+						a.workspace.Get()
+						if a.layout != nil {
+							a.layout.revisionSignal().Get()
+						}
+						if g := a.maximized; g != nil && a.layout.find(g) != nil && len(a.groups()) > 1 {
+							a.groupView(g)
+						} else {
+							a.layoutView(a.layout)
+						}
+					})
 					if p := a.regexPlayground; a.regexToolSourceVisible(p) {
-						a.regexToolWindowView(p, a.regexToolWindow.workspaceHandle.Bounds(), p.group.focusHandle.Bounds())
+						a.regexToolWindowView(p, workspace.Bounds(), p.group.focusHandle.Bounds())
 					}
 				})
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.inspectorOpen() {
-			// TODO(mygo 1.0): .Width(a.inspectorW()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(a.inspectorW()), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
 				a.inspectorDivider()
 				a.inspectorView()
@@ -65,21 +69,14 @@ func (a *App) editorArea() {
 // right sidebar is closed. Dropping there opens the moved view on the right
 // instead of making the user open Quick Help first.
 func (a *App) navigatorDropPane() {
-	// TODO(mygo 1.0): .Background(colors().Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().Sidebar), style.Radius(6))
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	_, over := ui.DragOver[*navigatorDrag](pane)
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.queueNavigatorDrop(drag.navigator)
-	}
+	over := ui.NewSignal(false)
+	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if over {
-			// TODO(mygo 1.0): .Background(colors().DropZone) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Show(over, func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().DropZone), style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(6)).PassThrough(true)
-		}
+		})
 	})
 }
 
@@ -94,19 +91,17 @@ func (a *App) layoutView(n *layout) {
 	// A drop in the first child can collapse n before the second is built.
 	left, right := n.a, n.b
 	first, second := func() { a.layoutView(left) }, func() { a.layoutView(right) }
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if n.percent == nil {
+		n.percent = ui.NewSignal(n.pct)
+	}
+	changed := func() {
+		n.pct = n.percent.Peek()
+		a.saveConfigSoon()
+	}
 	if n.vertical {
-		// TODO(mygo 1.0): ui.SplitVerticalPercent takes a signal in 1.0, not a pointer: keep n.pct in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if ui.SplitVerticalPercent(&n.pct, first, second).Key(n).Style(style.Grow(1), style.Width(style.Fill)).Changed() {
-			a.saveConfigSoon()
-		}
+		ui.SplitVerticalPercent(n.percent, first, second).Key(n).Style(style.Grow(1), style.Width(style.Fill)).OnChange(changed)
 	} else {
-		// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep n.pct in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if ui.SplitPercent(&n.pct, first, second).Key(n).Style(style.Grow(1), style.Height(style.Fill)).Changed() {
-			a.saveConfigSoon()
-		}
+		ui.SplitPercent(n.percent, first, second).Key(n).Style(style.Grow(1), style.Height(style.Fill)).OnChange(changed)
 	}
 }
 
@@ -125,17 +120,14 @@ func (a *App) showsTabBar(g *group) bool {
 func (a *App) groupView(g *group) {
 	focused := g == a.focus && len(a.groups()) > 1
 	// The root is transparent where the window material shows; the editor stays opaque.
-	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	col := ui.Column().Key(g).Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().Editor)).FocusRing(false).
-		Bind(&g.focusHandle).
+	col := ui.Column().Key(g).Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return colors().Editor })).FocusRing(false).
+		Ref(&g.focusHandle).
 		Label(fmt.Sprintf("%s %d", locales.Catalog.Format(i18n.Locale(), "editorGroup", nil), g.id))
 
 	if !a.groupHasFocusTarget(g) {
 		col.Focusable()
 		if a.focusGroupTarget == g {
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			col.Focus()
+			col.AutoFocus()
 		}
 	}
 	if focused {
@@ -145,70 +137,67 @@ func (a *App) groupView(g *group) {
 		})
 	}
 	col.Children(func() {
-		if a.showsTabBar(g) {
-			a.tabBar(g)
-		}
-		if len(g.order) > 0 {
-			if isDiffTab(g.active) {
-				a.diffJumpBar(g)
-			} else {
-				a.jumpBar(g)
+		ui.DynamicOn(g.revisionSignal().Get, func(_ uint64) {
+			if a.showsTabBar(g) {
+				a.tabBar(g)
 			}
-		}
-		if len(g.order) == 0 || isDiffTab(g.active) {
-			g.jumpBarTab = ""
-			g.jumpPathMenu, g.jumpSymbolPath = false, nil
-			g.jumpFiles, g.jumpFilesDirect = false, false
-			if g.jumpSymbols {
-				a.closeJumpSymbolPicker(g, false)
+			if len(g.order) > 0 {
+				if isDiffTab(g.active) {
+					a.diffJumpBar(g)
+				} else {
+					a.jumpBar(g)
+				}
 			}
-		}
-		if g == a.focus {
-			if a.trustAsk && g.eds[g.active] != nil {
-				a.trustBanner()
+			if len(g.order) == 0 || isDiffTab(g.active) {
+				g.jumpBarTab = ""
+				g.jumpPathMenu, g.jumpSymbolPath = false, nil
+				g.jumpFiles, g.jumpFilesDirect = false, false
+				if g.jumpSymbols {
+					a.closeJumpSymbolPicker(g, false)
+				}
 			}
-		}
-		a.dropArea(g, func() { a.groupContent(g) })
-		if v := g.diffs[g.active]; v != nil && v.branch != nil {
-			a.branchDiffStatusBar(g, v.branch)
-		} else if v != nil && v.search != nil {
-			a.searchEditStatusBar(g, v.search)
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if st := g.eds[g.active]; st != nil {
-			d := a.docs[g.active]
-			if d != nil {
-				a.detectDocumentLanguage(d)
+			if g == a.focus {
+				if a.trustAsk && g.eds[g.active] != nil {
+					a.trustBanner()
+				}
 			}
-			pos := st.CursorPos()
-			line := st.Buffer.Line(pos.Line)
-			column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
-			// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-				a.blameStatus(a.docs[g.active], st)
-				if d := a.docs[g.active]; d != nil {
-					if _, found := g.regexAtCaret(d, st); found {
-						button := ui.Button(locales.CommandTestRegex()).Key("regex-context-action").Style(style.FontSize(10), style.Height(20), style.Padding(1, 5), style.NoShrink(true)).Label(locales.CommandTestRegex())
-						button.OnClick(func() { a.openRegexPlaygroundFor(g, d, st) })
+			a.dropArea(g, func() { a.groupContent(g) })
+			if v := g.diffs[g.active]; v != nil && v.branch != nil {
+				a.branchDiffStatusBar(g, v.branch)
+			} else if v != nil && v.search != nil {
+				a.searchEditStatusBar(g, v.search)
+			}
+			if st := g.eds[g.active]; st != nil {
+				d := a.docs[g.active]
+				if d != nil {
+					a.detectDocumentLanguage(d)
+				}
+				pos := st.CursorPos()
+				line := st.Buffer.Line(pos.Line)
+				column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
+				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+					a.blameStatus(a.docs[g.active], st)
+					if d := a.docs[g.active]; d != nil {
+						if _, found := g.regexAtCaret(d, st); found {
+							button := ui.Button(locales.CommandTestRegex()).Key("regex-context-action").Style(style.FontSize(10), style.Height(20), style.Padding(1, 5), style.NoShrink(true)).Label(locales.CommandTestRegex())
+							button.OnClick(func() { a.openRegexPlaygroundFor(g, d, st) })
+						}
 					}
-				}
-				ui.Box().Style(style.Grow(1))
-				if pending := g.pendingPreview; pending != nil && pending.doc.loadingVisible {
-					loading := locales.MsgLoading2() + pending.doc.name + "…"
-					ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-						ui.Spinner().Style(style.FontSize(10))
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(loading).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.Shrink(1), style.MinWidth(0)).Tooltip(loading)
-					})
-				}
-				if d != nil && d.buf != nil {
-					a.documentLanguageMenu(d)
-				}
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf(locales.MsgLineDColumnD(), pos.Line+1, column).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
-			})
-		}
+					ui.Box().Style(style.Grow(1))
+					if pending := g.pendingPreview; pending != nil && pending.doc.loadingVisible {
+						loading := locales.MsgLoading2() + pending.doc.name + "…"
+						ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
+							ui.Spinner().Style(style.FontSize(10))
+							ui.Text(loading).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.Shrink(1), style.MinWidth(0)).Tooltip(loading)
+						})
+					}
+					if d != nil && d.buf != nil {
+						a.documentLanguageMenu(d)
+					}
+					ui.Textf(locales.MsgLineDColumnD(), pos.Line+1, column).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+				})
+			}
+		})
 	})
 }
 
@@ -221,13 +210,8 @@ func (a *App) documentLanguageMenu(d *doc) {
 	}
 	label := locales.Language() + ": " + name
 	button := ui.ButtonBase().Key("document-language").Label(label).Tooltip(label).Style(style.Height(20), style.Padding(0, 5), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(d.plain)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if button.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(colors().Pill)
-	}
+	button.Style(hoverBackground(pillColor))
 	button.Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(name).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 	})
 	dark := c.Theme().Dark
@@ -241,11 +225,7 @@ func (a *App) documentLanguageMenu(d *doc) {
 			})
 		}
 	}, ui.PopoverMenuButtonOptions{
-		Panel: func(panel ui.Element) {
-			popoverMenuPanel(panel)
-			// TODO(mygo 1.0): .MaxHeightPercent is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-			panel.MaxHeightPercent(70)
-		},
+		Panel: style.Of(popoverMenuPanel, style.MaxHeight(style.Percent(70))),
 	})
 }
 
@@ -253,69 +233,45 @@ func (a *App) documentLanguageMenu(d *doc) {
 // open in a new editor there, in its middle in this one.
 func (a *App) dropArea(g *group, content func()) {
 	area := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	_, over := ui.DragOver[*tabDrag](area)
-	// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
-	fileOver := area.FileDragOver()
-	zone := sideNone
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	if x, y, in := area.PointerPosition(); in || over || fileOver {
+	zone := ui.NewSignal(sideNone)
+	dragging := ui.NewSignal(false)
+	atZone := func(at ui.Point) side {
+		x, y, _ := area.WindowToLocal(at.X, at.Y)
 		b := area.LayoutBounds()
-		zone = zoneAt(x, y, b.W, b.H)
+		return zoneAt(x, y, b.W, b.H)
 	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if v, ok := ui.Drop[*tabDrag](area); ok {
-		a.queueTabDrop(v, g, zone, len(g.order))
-	}
-	// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
-	if paths := area.DroppedFiles(); paths != nil {
+	move := func(at ui.Point) { zone.Set(atZone(at)) }
+	area.OnDragOver(func(_ *tabDrag, over bool) { dragging.Set(over) })
+	area.OnDragMove(func(_ *tabDrag, at ui.Point) { move(at) })
+	area.OnDrop(func(v *tabDrag, at ui.Point) { a.queueTabDrop(v, g, atZone(at), len(g.order)) })
+	area.OnFileDragOver(dragging.Set).OnFileDragMove(move).OnFileDrop(func(paths []string) {
+		target := zone.Peek()
 		a.queueDropAction(func() {
 			if a.layout.find(g) != nil {
-				a.openDropped(g, zone, paths)
+				a.openDropped(g, target, paths)
 			}
 		})
-	}
+	})
 	area.Children(func() {
 		content()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if over || fileOver {
-			b := area.LayoutBounds()
-			// TODO(mygo 1.0): .Background(colors().DropZone) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			hl := ui.Box().Style(style.Position(style.Absolute), style.Background(colors().DropZone), style.Radius(6), style.BorderWidth(2), style.BorderColor(style.Palette.Accent)).PassThrough(true)
-			switch zone {
-			case sideLeft:
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-				hl.Left(4).Top(4).Bottom(4).Width(b.W/2 - 8)
-			case sideRight:
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-				hl.Right(4).Top(4).Bottom(4).Width(b.W/2 - 8)
-			case sideTop:
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-				hl.Left(4).Right(4).Top(4).Height(b.H/2 - 8)
-			case sideBottom:
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-				hl.Left(4).Right(4).Bottom(4).Height(b.H/2 - 8)
-			default:
-				// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-				hl.Left(4).Right(4).Top(4).Bottom(4)
-			}
-		}
+		ui.Show(dragging, func() {
+			size := area.Size()
+			ui.Box().Style(style.Position(style.Absolute), style.Background(func() style.Color { return colors().DropZone }), style.Radius(6), style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Dynamic(func() style.Attr {
+				b := size.Get()
+				switch zone.Get() {
+				case sideLeft:
+					return style.Of(style.Left(4), style.Top(4), style.Bottom(4), style.Width(max(0, b.Width/2-8)))
+				case sideRight:
+					return style.Of(style.Right(4), style.Top(4), style.Bottom(4), style.Width(max(0, b.Width/2-8)))
+				case sideTop:
+					return style.Of(style.Left(4), style.Right(4), style.Top(4), style.Height(max(0, b.Height/2-8)))
+				case sideBottom:
+					return style.Of(style.Left(4), style.Right(4), style.Bottom(4), style.Height(max(0, b.Height/2-8)))
+				default:
+					return style.Of(style.Left(4), style.Right(4), style.Top(4), style.Bottom(4))
+				}
+			})).PassThrough(true)
+		})
 	})
 }
 
@@ -343,6 +299,9 @@ func zoneAt(x, y, w, h float32) side {
 
 func (a *App) queueDropAction(fn func()) {
 	a.dropActions = append(a.dropActions, fn)
+	if a.ctx != nil {
+		a.ctx.After(0, a.applyDropActions)
+	}
 }
 
 // applyDropActions runs drops before the view builds. Applying one where
@@ -397,7 +356,6 @@ func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
 }
 
 func (a *App) groupContent(g *group) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v := g.diffs[g.active]; v != nil && v.commit != nil {
 		a.commitContent(g, v.commit)
 		return
@@ -424,13 +382,11 @@ func (a *App) groupContent(g *group) {
 	} else if v != nil && v.state == nil {
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgReading() + v.name + "…").Style(style.TextColor(colors().Muted))
 		})
 		return
 	} else if v != nil && v.change && v.patch.OldName == "" && v.patch.NewName == "" {
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgNoChanges()).Style(style.TextColor(colors().Muted))
 		})
 		return
@@ -443,7 +399,7 @@ func (a *App) groupContent(g *group) {
 			// A commit's file: the diff over a bar with its permalink,
 			// as the revision comparison's.
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-				view := editor.DiffView(v.state).Grow(1).FillWidth()
+				view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
 				a.diffActivity(view, a.tabFile(g, g.active))
 				if a.focusGroupTarget == g {
 					view.Focus()
@@ -455,7 +411,7 @@ func (a *App) groupContent(g *group) {
 			})
 			return
 		}
-		view := editor.DiffView(v.state).Grow(1).FillWidth()
+		view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
 		a.diffActivity(view, a.tabFile(g, g.active))
 		if a.focusGroupTarget == g {
 			view.Focus()
@@ -466,15 +422,22 @@ func (a *App) groupContent(g *group) {
 		return
 	}
 	d := a.docs[tabPath(g.active)]
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d == nil {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgNoEditor()).Style(style.FontSize(20), style.TextColor(colors().Dim))
-			// TODO(mygo 1.0): .TextColor(colors().Dim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+keyLabel("Cmd+Shift+", "O")+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
 		})
 		return
+	}
+	if d.loading {
+		visible := d.loadingVisible
+		ui.OnFrame(func(ui.Frame) bool {
+			if d.loading && d.loadingVisible == visible {
+				return true
+			}
+			g.touch()
+			return false
+		})
 	}
 	a.document(g, d)
 }
@@ -485,14 +448,12 @@ func (a *App) document(g *group, d *doc) {
 		a.cancelCompletions(g, g.eds[cs.path])
 	}
 	st := g.eds[d.path]
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case d.err != nil:
 		a.message(locales.MsgCouldNotOpen()+d.name, describeErr(d.err), locales.Retry(), func() { a.reloadDoc(d) })
 	case d.loadingVisible && st == nil:
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgLoading2() + d.name + "…").Style(style.TextColor(colors().Muted))
 		})
 	case !g.hexPreview[d.path] && d.video:
@@ -514,7 +475,10 @@ func (a *App) document(g *group, d *doc) {
 		if st.Theme == nil {
 			st.Theme = a.edTheme
 		}
-		if v := d.buf.Version(); v != d.lspVersion {
+		ui.Watch(st.Version, func(v, _ uint64) {
+			if v == d.lspVersion {
+				return
+			}
 			a.invalidateHover()
 			d.lspVersion = v
 			a.captureEditedLocalHistory(d)
@@ -532,9 +496,9 @@ func (a *App) document(g *group, d *doc) {
 				m.Changed(d.uri, d.buf.Snapshot())
 			}
 			if d.buf.Modified() && g.preview == d.path {
-				g.preview = ""
+				a.pinPreview(g, d.path)
 			}
-		}
+		})
 		if d.conflict {
 			a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() { a.saveDoc(d, true) }}})
 		}
@@ -545,8 +509,6 @@ func (a *App) document(g *group, d *doc) {
 			})
 		}
 		if status := a.scopeEditStatus(st); status != "" {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(status).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(6, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 		}
 		if d.plain || d.lossy {
@@ -554,8 +516,6 @@ func (a *App) document(g *group, d *doc) {
 			if d.lossy {
 				msg = "Bytes that are not UTF-8 show as �. This file is read-only to protect its encoding."
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(msg).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(3, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 		}
 		previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
@@ -598,7 +558,11 @@ func (a *App) document(g *group, d *doc) {
 		}
 		var ed ui.Element
 		minimap := a.showsMinimap(g, d)
-		ui.Row().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.Width(style.Fill)).OnHover(func(over bool) {
+			if !over {
+				g.pointerInEditor = false
+			}
+		}).Children(func() {
 			cs := a.completionFor(g)
 			if g != a.focus && (cs.visible || cs.cancel != nil || cs.resolvePending) {
 				a.cancelCompletions(g, st)
@@ -615,8 +579,7 @@ func (a *App) document(g *group, d *doc) {
 			if !minimap {
 				st.RenderFindBar = nil
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			ed = editor.View(c.Key(d.path), st).Grow(1).FillHeight()
+			ed = editor.View(st).Key(d.path).Style(style.Grow(1), style.Height(style.Fill))
 			refreshCompletionsAfterDeletion(st, cs)
 			if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 				a.cancelCompletions(g, st)
@@ -641,13 +604,12 @@ func (a *App) document(g *group, d *doc) {
 			}
 		}
 		st.DiffBase = base
-		// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-		x, y, over := ed.PointerPosition()
-		if over {
+		ed.OnPointerMove(func(x, y float32) {
 			wx, wy := ed.LocalToWindow(x, y)
 			g.pointerAnchor = ui.Point{X: wx, Y: wy}
 			g.pointerInEditor = true
-		}
+		})
+		ui.OnCleanup(func() { g.pointerInEditor = false })
 		bounds := ed.LayoutBounds()
 		pos := st.CursorPos()
 		fontSize := st.Font.Size
@@ -658,8 +620,7 @@ func (a *App) document(g *group, d *doc) {
 		if lineHeight <= 0 {
 			lineHeight = 1.5
 		}
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		charWidth, _ := c.MeasureText(0, ui.Span{Text: "0", Style: style.Of(style.Font(st.Font.Family), style.FontSize(fontSize))})
+		charWidth := c.ShapeText("0", style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 		gutter := float32(8)
 		if st.LineNumbers != editor.LineNumbersOff {
 			gutter += float32(max(3, len(fmt.Sprint(d.buf.LineCount())))+2) * charWidth
@@ -697,11 +658,6 @@ func (a *App) document(g *group, d *doc) {
 				}
 				bar := changeBar{r: ui.Rect{X: barX - 3, Y: top, W: 9, H: bottom - top}, line: line}
 				g.changeBars = append(g.changeBars, bar)
-				hovered := over && bar.r.Contains(g.pointerAnchor.X, g.pointerAnchor.Y)
-				if hovered {
-					// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-					ed.Cursor(style.CursorPointer)
-				}
 				ui.Overlay(func() {
 					key := struct {
 						group *group
@@ -710,16 +666,8 @@ func (a *App) document(g *group, d *doc) {
 					// The bar's face, for the eye and assistive technology:
 					// the pointer passes through to the editor, which keeps
 					// the wheel and takes the press (changeBarInput).
-					// TODO(mygo 1.0): .Left(bar.r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Top(bar.r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Width(bar.r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Height(bar.r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					b := ui.ButtonBase().Key(key).Style(style.Position(style.Absolute), style.Left(bar.r.X), style.Top(bar.r.Y), style.Width(bar.r.W), style.Height(bar.r.H), style.Radius(3)).
 						PassThrough(true).Label(fmt.Sprintf(locales.MsgShowGitChangeAtLineD(), line+1))
-					if hovered {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						b.Background(style.RGBA(128, 128, 128, 0.25))
-					}
 					b.OnClick(func() { a.showGitPeek(g, d, st, line) })
 				})
 			}
@@ -727,29 +675,40 @@ func (a *App) document(g *group, d *doc) {
 		origin := ui.Point{X: bounds.X, Y: bounds.Y}
 		var activity *editorActivity
 		if a.activityEnabled() && !d.untitled {
-			// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-			activity = ui.Local(ed, "source-activity", func() editorActivity { return editorActivity{} })
-			if activity.changed(st) {
-				a.recordWakaTime(d.path, false, false)
-			}
+			activity = &editorActivity{}
 		}
-		st.OnInput = func(ev ui.InputEvent) bool {
-			if activity != nil {
-				activity.before(st, ev)
-				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-				if ev.Kind == ui.InputScroll && ev.DX != 0 && !ev.Momentum {
+		ed.OnPinch(func(ui.Pinch) {
+			if g.colorPreview != nil {
+				g.dismissColorPreview()
+			}
+		})
+		st.OnInput = func(ev editor.InputEvent) bool {
+			if ev.Kind == editor.InputScroll {
+				if activity != nil && ev.DX != 0 {
 					a.recordWakaTime(d.path, false, false)
 				}
-			}
-			if g.colorPreview != nil && (ev.Kind == ui.InputScroll || ev.Kind == ui.InputZoom) {
-				g.dismissColorPreview()
+				if g.colorPreview != nil {
+					g.dismissColorPreview()
+				}
 			}
 			if a.changeBarInput(g, d, st, origin, ev) {
 				return true
 			}
-			if cs := a.completionFor(g); completionInputEdits(ev) {
+			in, ok := editorObservedInput(ev)
+			if !ok {
+				return false
+			}
+			if activity != nil {
+				activity.before(st, in)
+				c.After(0, func() {
+					if activity.changed(st) {
+						a.recordWakaTime(d.path, false, false)
+					}
+				})
+			}
+			if cs := a.completionFor(g); completionInputEdits(in) {
 				hasSourceResults := cs.incomplete || (cs.visible && len(cs.originals) > 0)
-				backspace := completionInputBackspace(ev)
+				backspace := completionInputBackspace(in)
 				if hasSourceResults || (backspace && cs.cancel != nil) {
 					var refresh *completionEditRefresh
 					if backspace && cs.resultSeq != 0 && st.Buffer != nil {
@@ -759,24 +718,24 @@ func (a *App) document(g *group, d *doc) {
 					cs.refreshAfterEdit = refresh
 				}
 			}
-			if cs := a.completionFor(g); cs.visible && completionNavigationInput(ev) {
+			if cs := a.completionFor(g); cs.visible && completionNavigationInput(in) {
 				a.cancelCompletionResolve(cs)
 				cs.hasResolveSelected = false
 			}
-			if cs := a.completionFor(g); cs.visible && completionAcceptInput(ev) {
+			if cs := a.completionFor(g); cs.visible && completionAcceptInput(in) {
 				a.cancelCompletionResolve(cs)
 				cs.hasResolveSelected = false
 			}
-			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
+			if in.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
 				cs := a.completionFor(g)
 				if cs.visible || cs.cancel != nil {
 					a.cancelCompletions(g, st)
 				}
 			}
-			if a.signatureInput(g, st, ev) {
+			if a.signatureInput(g, st, in) {
 				return true
 			}
-			return a.quickHelpEditorInput(g, d, st, ev)
+			return a.quickHelpEditorInput(g, d, st, in)
 		}
 		if peek := a.git.peek; peek != nil && peek.doc == d && peek.group == g {
 			diff, visible := a.gitPeekDiff(peek, st)
@@ -791,7 +750,7 @@ func (a *App) document(g *group, d *doc) {
 					return
 				}
 				ui.ScrollView().Style(style.MinHeight(0), style.Width(style.Fill)).TrackScroll(&peek.scroll).Label(locales.MsgGitChangePreview()).Children(func() {
-					editor.DiffView(diff).FillWidth()
+					editor.DiffView(diff).Style(style.Width(style.Fill))
 				})
 			})
 		}
@@ -826,7 +785,7 @@ func (a *App) document(g *group, d *doc) {
 		}
 		line := d.buf.Line(pos.Line)
 		prefix := strings.ReplaceAll(line[:min(pos.Col, len(line))], "\t", "    ")
-		width, _ := c.MeasureText(0, ui.Span{Text: prefix, Style: style.Of(style.Font(st.Font.Family), style.FontSize(fontSize))})
+		width := c.ShapeText(prefix, style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 		caretX := min(bounds.X+bounds.W-4, max(bounds.X+gutter, bounds.X+gutter+width))
 		g.caretAnchor = ui.Point{X: caretX, Y: min(bounds.Y+bounds.H-4, max(bounds.Y, bounds.Y+float32(st.LineTop(pos.Line)-st.ScrollY())+fontSize*lineHeight))}
 		a.syncSignature(g, d, st)
@@ -836,7 +795,6 @@ func (a *App) document(g *group, d *doc) {
 		switch {
 		case a.focusEditor == st || a.focusGroupTarget == g:
 			// A navigation went here: the keys read on from it.
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			ed.Focus()
 			a.focusEditor = nil
 		case g == a.focus && !a.term.open && !d.previewOpened:
@@ -894,50 +852,64 @@ type changeBar struct {
 // whose top left is origin in the window, taking the press and its
 // release from the editor. The bars take nothing else: the wheel over
 // them scrolls the editor as anywhere in it.
-func (a *App) changeBarInput(g *group, d *doc, st *editor.State, origin ui.Point, ev ui.InputEvent) bool {
-	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
+func (a *App) changeBarInput(g *group, d *doc, st *editor.State, origin ui.Point, ev editor.InputEvent) bool {
 	switch ev.Kind {
-	case ui.InputPointerDown:
+	case editor.InputPointerDown:
 		if ev.Button != 0 {
 			return false
 		}
 		for _, bar := range g.changeBars {
-			if bar.r.Contains(origin.X+ev.X, origin.Y+ev.Y) {
+			if bar.r.Contains(ui.Point{X: origin.X + ev.X, Y: origin.Y + ev.Y}) {
 				g.changeBarPress = true
 				a.showGitPeek(g, d, st, bar.line)
 				return true
 			}
 		}
-	case ui.InputPointerMove, ui.InputPointerUp:
+	case editor.InputPointerMove, editor.InputPointerUp:
 		if g.changeBarPress {
-			g.changeBarPress = ev.Kind == ui.InputPointerMove
+			g.changeBarPress = ev.Kind == editor.InputPointerMove
 			return true
 		}
 	}
 	return false
 }
 
+func editorObservedInput(ev editor.InputEvent) (ui.InputEvent, bool) {
+	var kind ui.InputKind
+	switch ev.Kind {
+	case editor.InputKeyDown:
+		kind = ui.InputKeyDown
+	case editor.InputText:
+		kind = ui.InputText
+	case editor.InputCommand:
+		kind = ui.InputCommand
+	case editor.InputPointerDown:
+		kind = ui.InputPointerDown
+	case editor.InputPointerUp:
+		kind = ui.InputPointerUp
+	default:
+		return ui.InputEvent{}, false
+	}
+	return ui.InputEvent{Kind: kind, Key: ev.Key, Code: ev.Code, Mods: ev.Mods, Repeat: ev.Repeat,
+		Text: ev.Text, X: ev.X, Y: ev.Y, Button: ev.Button, Clicks: ev.Clicks, Canceled: ev.Canceled}, true
+}
+
 func (a *App) relatedView(ch *defChoices) {
-	c := ui.Current()
 	if ch.collapsed == nil {
 		ch.collapsed = make(map[string]bool)
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Grow(2), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ch.previewEditor == nil {
 				message := "Loading code preview…"
 				if ch.buffers != nil {
 					message = "Code preview unavailable"
 				}
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(message).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(12))
 			} else {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				editor.View(c.Key("reference-code"), ch.previewEditor).Grow(1).FillWidth()
+				editor.View(ch.previewEditor).Key("reference-code").Style(style.Grow(1), style.Width(style.Fill))
 			}
 		})
-		// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.BorderColor(colors().Separator), style.BorderWidth(0, 0, 0, 1)).Children(func() {
 			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgNavigationResults()).Children(func() {
 				ui.Column().Style(style.Width(style.Fill)).Children(func() {
@@ -1006,57 +978,34 @@ func (a *App) editorPeekSizedContent(bounds ui.Rect, st *editor.State, line int,
 	}
 	name, detail, _ := strings.Cut(title, " — ")
 	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(bounds.X + inset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(max(200, bounds.W-2*inset)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		panel := ui.Column().Style(style.Position(style.Absolute), style.Left(bounds.X+inset), style.Width(max(200, bounds.W-2*inset)))
 		if fitContent {
-			// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-			panel.MaxHeight(height).Role(ui.RoleGroup).Label(title)
+			panel.Style(style.MaxHeight(height)).Role(ui.RoleGroup).Label(title)
 			if y < top {
-				// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-				_, viewHeight := c.Size()
-				// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-				panel.Bottom(viewHeight - (top - gap))
+				panel.Style(style.Bottom(func() float32 { return c.Size().Get().Height - (top - gap) }))
 			} else {
-				// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-				panel.Top(y)
+				panel.Style(style.Top(y))
 			}
 		} else {
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-			panel.Top(y).Height(height)
+			panel.Style(style.Top(y), style.Height(height))
 		}
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		panel.
-			Radius(10).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far).Children(func() {
-			// TODO(mygo 1.0): .BorderColor(pal.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		panel.Style(style.Radius(10), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(pal.PopoverEdge),
+			style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: near}, style.BoxShadow{Y: 10, Blur: 28, Color: far})).Material(popoverGlass()).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(header), style.NoShrink(true), style.Padding(0, 8, 0, 14), style.Gap(6), style.Align(style.Center), style.BorderColor(pal.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 				ui.Text(name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Shrink(1))
 				if detail != "" {
-					// TODO(mygo 1.0): .TextColor(pal.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(detail).Style(style.FontSize(12), style.TextColor(pal.Muted), style.SingleLine(true), style.Shrink(2))
 				}
 				ui.Box().Style(style.Grow(1))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if act != nil {
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 					if act.destructive {
 						button := ui.ButtonBase().Label(act.label).Style(style.Padding(3, 6), style.Radius(4), style.Cursor(style.CursorPointer))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if button.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							button.Background(pal.Pill)
-						}
+						button.Style(hoverBackground(pillColor))
 						button.OnClick(act.do).Children(func() {
-							// TODO(mygo 1.0): .TextColor(pal.Err.Alpha(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(act.label).Style(style.FontSize(11), style.TextColor(pal.Err.Alpha(0.75)))
 						})
-					} else if glyphButton(act.icon, act.label, act.tip, false, false).Clicked() {
-						act.do()
+					} else {
+						glyphButton(act.icon, act.label, act.tip, false, false).OnClick(act.do)
 					}
 				}
 				glyphButton(icons.Close, closeLabel, locales.MsgClose(), false, false).OnClick(func() {
@@ -1065,11 +1014,9 @@ func (a *App) editorPeekSizedContent(bounds ui.Rect, st *editor.State, line int,
 			})
 			body := ui.Column().Style(style.MinHeight(0), style.Width(style.Fill), style.Overflow(style.Clip))
 			if fitContent {
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				body.Padding(0, 0, 6, 0)
+				body.Style(style.Padding(0, 0, 6, 0))
 			} else {
-				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-				body.Grow(1)
+				body.Style(style.Grow(1))
 			}
 			body.Children(content)
 		})
@@ -1093,7 +1040,6 @@ func (a *App) banner(bg style.Color, msg string, actions []action) {
 func (a *App) message(title, detail, button string, fn func()) {
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Padding(24)).Children(func() {
 		ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold))
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(detail).Style(style.TextColor(colors().Muted), style.MaxWidth(520), style.TextAlign(style.Center))
 		if button != "" {
 			ui.Button(button).OnClick(fn)
@@ -1105,11 +1051,9 @@ func (a *App) trustBanner() {
 	// The decision is the lead; what servers may do reads as the detail
 	// under it, or the wall of text buried the buttons the banner exists
 	// for.
-	// TODO(mygo 1.0): .Background(colors().InfoBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12), style.Gap(12), style.Align(style.Center), style.Background(colors().InfoBg)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
 			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.TrustBannerDetail()).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Width(style.Fill))
 		})
 		ui.Button(a.trustButtonLabel()).OnClick(a.trust)

@@ -53,7 +53,6 @@ type minimap struct {
 	diagKey    uint64
 	diagSource []editor.Diagnostic
 
-	h          float32
 	room       float32
 	drag       bool
 	grab       float32
@@ -126,86 +125,79 @@ func (g *group) minimapOf(path string) *minimap {
 func (a *App) minimap(g *group, d *doc, st *editor.State) {
 	m := g.minimapOf(d.path)
 	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
-		m.find = minimapFind{*f.Query(), *f.CaseSensitive(), *f.WholeWord(), *f.Regexp()}
+		m.find = minimapFind{f.Query().Get(), f.CaseSensitive().Get(), f.WholeWord().Get(), f.Regexp().Get()}
 		editor.DefaultFindBar(bar, f)
 	}
-	lines := d.buf.LineCount()
-	version := d.buf.Version()
-	var language *editor.Language
-	if !d.plain {
-		language = d.buf.Language()
-	}
-	l := layoutMinimap(lines, m.h, st.ScrollY(), st.ViewportHeight(), st.LineTop(lines))
-	m.lastLayout = l
-	first := int(l.off / minimapRow)
-	last := min(lines, first+int(m.h/minimapRow)+1)
-	if m.h > 0 && !m.busy && (m.bmp == nil || m.version != version || m.language != language || m.themeGen != a.themeGen || first < m.from || last > m.to) {
-		a.renderMinimap(m, d, first, last)
-	}
-	if count, _ := st.FindMatches(); count == 0 {
-		m.find = minimapFind{}
-	}
-	if !m.matchBusy && (m.find != m.matchKey || m.find.query != "" && m.matchVer != version) {
-		a.findMinimapMatches(m, d)
-	}
-	a.minimapDiagnostics(m, d)
-
 	t := a.edTheme
-	// TODO(mygo 1.0): .Background(t.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	box := ui.Box().Key(struct {
 		minimap string
 	}{d.path}).Style(s.Width(minimapWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(t.Background)).
 		Label(locales.MinimapLabel()).Role(ui.RoleSlider)
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	_, _, m.hover = box.PointerPosition()
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-	box.HandleInput(func(ev ui.InputEvent) bool {
-		scrollTo := func(y float64) {
-			before := st.ScrollY()
-			st.SetScrollY(y)
-			if before != st.ScrollY() && !d.untitled {
-				a.recordWakaTime(d.path, false, false)
-			}
+	size := box.Size()
+	ui.Watch(size.Get, func(_, _ ui.Size) { box.Repaint() })
+	ui.Watch(st.Version, func(_, _ uint64) { box.Repaint() })
+	box.OnHover(func(over bool) { m.hover = over; box.Repaint() })
+	scrollTo := func(y float64) {
+		before := st.ScrollY()
+		st.SetScrollY(y)
+		if before != st.ScrollY() && !d.untitled {
+			a.recordWakaTime(d.path, false, false)
 		}
+		box.Repaint()
+	}
+	box.OnPointer(func(ev ui.PointerEvent) {
 		l := m.lastLayout
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button != 0 {
-				return false
+				return
 			}
 			m.drag = true
+			box.Repaint()
 			if ev.Y >= l.boxY && ev.Y < l.boxY+l.boxH {
 				m.grab = ev.Y - l.boxY
 			} else {
 				m.grab = l.boxH / 2
 				scrollTo(l.scrollFor(ev.Y - m.grab))
 			}
-			return true
-		case ui.InputPointerMove:
-			if !m.drag {
-				return false
+		case ui.PointerMove:
+			if m.drag {
+				scrollTo(l.scrollFor(ev.Y - m.grab))
 			}
-			scrollTo(l.scrollFor(ev.Y - m.grab))
-			return true
-		case ui.InputPointerUp:
-			if !m.drag {
-				return false
-			}
+		case ui.PointerRelease, ui.PointerCancel:
 			m.drag = false
-			return true
-		case ui.InputScroll:
-			scrollTo(min(max(st.ScrollY()+float64(ev.DY), 0), l.maxScroll))
-			return true
+			box.Repaint()
 		}
-		return false
 	})
-	var hunks []editor.DiffHunk
-	if d.gitChanges != nil {
-		hunks = d.gitChanges.Hunks()
-	}
+	box.OnScroll(func(ev ui.ScrollEvent) bool {
+		_, dy := ev.Distance()
+		scrollTo(min(max(st.ScrollY()+float64(dy), 0), m.lastLayout.maxScroll))
+		return true
+	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		m.h = r.H
+		lines, version := d.buf.LineCount(), d.buf.Version()
+		var language *editor.Language
+		if !d.plain {
+			language = d.buf.Language()
+		}
+		l := layoutMinimap(lines, r.H, st.ScrollY(), st.ViewportHeight(), st.LineTop(lines))
+		m.lastLayout = l
+		first := int(l.off / minimapRow)
+		last := min(lines, first+int(r.H/minimapRow)+1)
+		if r.H > 0 && !m.busy && (m.bmp == nil || m.version != version || m.language != language || m.themeGen != a.themeGen || first < m.from || last > m.to) {
+			a.renderMinimap(m, d, first, last, box.Repaint)
+		}
+		if count, _ := st.FindMatches(); count == 0 {
+			m.find = minimapFind{}
+		}
+		if !m.matchBusy && (m.find != m.matchKey || m.find.query != "" && m.matchVer != version) {
+			a.findMinimapMatches(m, d, box.Repaint)
+		}
+		a.minimapDiagnostics(m, d)
+		var hunks []editor.DiffHunk
+		if d.gitChanges != nil {
+			hunks = d.gitChanges.Hunks()
+		}
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, t.Text.Alpha(0.06), 0)
 		p.Clip(r, 0, func() { a.paintMinimap(p, r, m, l, lines, hunks) })
 	})
@@ -288,7 +280,7 @@ func (a *App) minimapDiagnostics(m *minimap, d *doc) {
 	}
 }
 
-func (a *App) renderMinimap(m *minimap, d *doc, first, last int) {
+func (a *App) renderMinimap(m *minimap, d *doc, first, last int, repaint func()) {
 	from := max(0, first-minimapMaxLines/4)
 	to := min(d.buf.LineCount(), max(last, from+minimapMaxLines))
 	from = max(0, min(from, to-minimapMaxLines))
@@ -306,6 +298,7 @@ func (a *App) renderMinimap(m *minimap, d *doc, first, last int) {
 		a.post.Post(func() {
 			m.busy = false
 			m.bmp, m.from, m.to, m.version, m.language, m.themeGen = ui.NewBitmap(img), from, to, snap.Version(), lang, gen
+			repaint()
 		})
 	}()
 }
@@ -320,8 +313,6 @@ func drawMinimap(text editor.Snapshot, lang *editor.Language, t *editor.Theme, f
 	case lang == nil:
 	case lang.Tokenizer != nil:
 		hl = editor.NewTokenHighlighter(lang.Tokenizer, text)
-	case lang.Highlighter != nil:
-		hl = lang.Highlighter(text, func() {})
 	}
 	if hl != nil && !hl.Highlight(to-1, 2*time.Second) {
 		hl = nil
@@ -374,7 +365,7 @@ func fillMinimap(img *image.RGBA, x, y int, c s.Color) {
 	}
 }
 
-func (a *App) findMinimapMatches(m *minimap, d *doc) {
+func (a *App) findMinimapMatches(m *minimap, d *doc, repaint func()) {
 	key, snap := m.find, d.buf.Snapshot()
 	if key.query == "" {
 		m.matchKey, m.matches = key, nil
@@ -386,6 +377,7 @@ func (a *App) findMinimapMatches(m *minimap, d *doc) {
 		a.post.Post(func() {
 			m.matchBusy = false
 			m.matchKey, m.matchVer, m.matches = key, snap.Version(), lines
+			repaint()
 		})
 	}()
 }

@@ -26,8 +26,7 @@ type jumpBarMeasure struct {
 
 func jumpBarTextWidth(text string, italic bool) float32 {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.FontSize(12), style.Italic(italic))})
+	w := c.ShapeText(text, style.Of(style.FontSize(12), style.Italic(italic)), 0).Width
 	return float32(math.Ceil(float64(w)))
 }
 

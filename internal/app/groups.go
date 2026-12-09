@@ -14,8 +14,6 @@ import (
 	"see/locales"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // group is an editor area with tabs of its own, as Xcode's editors
 // side by side: each shows its documents in editors of its own, which
 // keep their own place, over the buffers all groups share.
@@ -29,6 +27,7 @@ type group struct {
 	cycleMod        ui.Modifiers // the modifier the walk began under; letting it go lands the walk
 	cycleActive     bool         // Ctrl+Tab is walking cycle: activating does not touch mru
 	focusSeq        uint64
+	revision        *ui.Signal[uint64]
 	colorPreview    *colorPreviewState
 	preview         string
 	pendingPreview  *previewTransition
@@ -37,29 +36,29 @@ type group struct {
 	pending         map[string]goTo // where to go once a document loads
 	markdownPreview map[string]bool
 	hexPreview      map[string]bool
-	hexLists        map[string]*ui.ListState
+	hexLists        map[string]*ui.ScrollState
 	hexControls     map[string]*hexControl
 	diffs           map[string]*gitDiffTab
-	tabSel          int
-	focusHandle     ui.Handle
-	relatedHandle   ui.Handle
+	tabSel          *ui.Signal[int]
+	focusHandle     ui.Element
+	relatedHandle   ui.Element
 	relatedBounds   ui.Rect
-	relatedOpen     bool
+	relatedOpen     *ui.Signal[bool]
 	counterpartMenu *counterpartMenu
 	// jumpFiles opens the file menu; jumpSymbols opens the symbol picker.
-	jumpFiles, jumpSymbols  bool
-	jumpSymbolFilter        string
-	jumpSymbolSelection     int
-	jumpSymbolList          ui.ListState
-	jumpSymbolListQuery     string
-	jumpSymbolListSelection int
-	jumpFilesDirect         bool
-	jumpBarTab              string
-	jumpPathMenu            bool
-	jumpSymbolPath          []jumpSegment
-	closing                 bool // its tabs are going away with the group
-	pointerAnchor           ui.Point
-	pointerInEditor         bool
+	jumpFiles, jumpSymbols         bool
+	jumpFilesMenu, jumpSymbolsMenu *ui.Signal[bool]
+	jumpSymbolFilter               string
+	jumpSymbolSelection            int
+	jumpSymbolList                 *ui.ListElement[int, int]
+
+	jumpFilesDirect bool
+	jumpBarTab      string
+	jumpPathMenu    bool
+	jumpSymbolPath  []jumpSegment
+	closing         bool // its tabs are going away with the group
+	pointerAnchor   ui.Point
+	pointerInEditor bool
 	// changeBars are the Git change bars the editor shows, in the window,
 	// and changeBarPress is whether a press on one is being taken.
 	changeBars     []changeBar
@@ -150,6 +149,7 @@ func (a *App) setFocusedGroup(g *group) {
 func (a *App) pinPreview(g *group, path string) {
 	if g.preview == path {
 		g.preview = ""
+		g.touch()
 	}
 	if p := g.pendingPreview; p != nil && p.doc.path == path {
 		a.cancelPendingPreview(g)
@@ -255,8 +255,34 @@ type layout struct {
 	g        *group
 	vertical bool
 	pct      float32
+	percent  *ui.Signal[float32]
+	revision *ui.Signal[uint64]
 	a, b     *layout
 	parent   *layout
+}
+
+func (n *layout) revisionSignal() *ui.Signal[uint64] {
+	if n.revision == nil {
+		n.revision = ui.NewSignal(uint64(0))
+	}
+	return n.revision
+}
+
+func (n *layout) touch() {
+	rev := n.revisionSignal()
+	rev.Set(rev.Peek() + 1)
+}
+
+func (g *group) revisionSignal() *ui.Signal[uint64] {
+	if g.revision == nil {
+		g.revision = ui.NewSignal(uint64(0))
+	}
+	return g.revision
+}
+
+func (g *group) touch() {
+	rev := g.revisionSignal()
+	rev.Set(rev.Peek() + 1)
 }
 
 func (n *layout) leaves(out []*group) []*group {
@@ -299,7 +325,7 @@ func (a *App) hasTabs() bool {
 
 func (a *App) newGroup() *group {
 	a.nextGroup++
-	return &group{id: a.nextGroup, eds: map[string]*editor.State{}, pending: map[string]goTo{}, tabSel: -1}
+	return &group{id: a.nextGroup, eds: map[string]*editor.State{}, pending: map[string]goTo{}, tabSel: ui.NewSignal(-1), relatedOpen: ui.NewSignal(false)}
 }
 
 // resetLayout leaves one empty group.
@@ -309,8 +335,13 @@ func (a *App) resetLayout() {
 		a.releaseCompletionGroup(g)
 	}
 	g := a.newGroup()
+	prev := a.layout
 	a.layout = &layout{g: g}
 	a.observeFocusedGroup(g)
+	if prev != nil {
+		a.layout.revision = prev.revision
+		a.layout.touch()
+	}
 }
 
 // splitBeside puts a new, empty group at s of g.
@@ -325,12 +356,13 @@ func (a *App) splitBeside(g *group, s side) *group {
 	nw := &layout{g: ng, parent: leaf}
 	leaf.g = nil
 	leaf.vertical = s == sideTop || s == sideBottom
-	leaf.pct = 50
+	leaf.pct, leaf.percent = 50, nil
 	if s == sideLeft || s == sideTop {
 		leaf.a, leaf.b = nw, old
 	} else {
 		leaf.a, leaf.b = old, nw
 	}
+	a.layout.touch()
 	return ng
 }
 
@@ -354,7 +386,7 @@ func (a *App) removeGroup(g *group) {
 		sib = p.b
 	}
 	// The parent becomes the sibling.
-	p.g, p.vertical, p.pct, p.a, p.b = sib.g, sib.vertical, sib.pct, sib.a, sib.b
+	p.g, p.vertical, p.pct, p.a, p.b, p.percent = sib.g, sib.vertical, sib.pct, sib.a, sib.b, sib.percent
 	if p.a != nil {
 		p.a.parent, p.b.parent = p, p
 	}
@@ -365,6 +397,7 @@ func (a *App) removeGroup(g *group) {
 		}
 	}
 	a.closeRegexPlaygroundForSource(g, "")
+	a.layout.touch()
 }
 
 // addTab puts path in g at index at (its end when out of range), or
@@ -378,6 +411,7 @@ func (g *group) addTab(path string, at int) {
 	}
 	at = min(max(at, 0), len(g.order))
 	g.order = slices.Insert(g.order, at, path)
+	g.touch()
 }
 
 // activateIn makes path the active tab of g, and g the focused group.
@@ -385,6 +419,7 @@ func (a *App) activateIn(g *group, path string) {
 	if !g.has(path) {
 		return
 	}
+	defer g.touch()
 	if p := g.pendingPreview; p != nil {
 		if p.doc.path == path {
 			g.pendingPreview = nil
@@ -392,8 +427,9 @@ func (a *App) activateIn(g *group, path string) {
 			a.cancelPendingPreview(g)
 		}
 	}
-	if a.maximized != g {
+	if a.maximized != nil && a.maximized != g {
 		a.maximized = nil
+		a.layout.touch()
 	}
 	if a.focus != nil && a.focus != g {
 		a.focus.dismissColorPreview()
@@ -618,6 +654,7 @@ func (a *App) closeTab(g *group, path string) {
 	if !g.has(path) {
 		return
 	}
+	defer g.touch()
 	docPath := tabPath(path)
 	if g.colorPreview != nil && (g.colorPreview.path == docPath || g.active == path) {
 		g.dismissColorPreview()
@@ -738,6 +775,9 @@ func (a *App) releaseIfUnused(path string) {
 // moveTab moves a tab from one group to another, at index at, or into a
 // new group at s of to. Its editor goes with it, keeping its place.
 func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
+	if from != nil {
+		defer from.touch()
+	}
 	if from != nil && from.preview == path {
 		from.preview = ""
 	}
@@ -845,8 +885,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	}
 	if !alreadyOpen && hexList != nil {
 		if to.hexLists == nil {
-			// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-			to.hexLists = map[string]*ui.ListState{}
+			to.hexLists = map[string]*ui.ScrollState{}
 		}
 		to.hexLists[path] = hexList
 	}
@@ -931,7 +970,6 @@ func (a *App) splitActive(s side) {
 				a.loadCommitView(cv)
 			} else {
 				cv := *v.commit
-				// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 				cv.scroll = ui.ScrollState{}
 				cv.collapsed = cloneBoolMap(v.commit.collapsed)
 				cv.files = slices.Clone(v.commit.files)
