@@ -23,9 +23,9 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 		if kind == "implementation" {
 			item.Shortcut(ui.Cmd, ui.KeyF12)
 		}
-		if item.Chosen() {
+		item.OnClick(func() {
 			a.goToLocation(g, d, st.Buffer.Offset(st.CursorPos()), kind)
-		}
+		})
 	}
 	menu.Item(commandLabel("hierarchy.calls")).OnClick(func() {
 		a.observeFocusedGroup(g)
@@ -69,17 +69,14 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 			})
 			m.Separator()
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if !d.untitled && m.Item(commandLabel("history.file")).Chosen() {
-			a.showFileHistory(d.path)
+		if !d.untitled {
+			m.Item(commandLabel("history.file")).OnClick(func() { a.showFileHistory(d.path) })
 		}
 		localHistoryItem := m.Item(commandLabel("history.local")).Disabled(!a.localHistorySupported(d))
 		if !a.localHistorySupported(d) {
 			localHistoryItem.Tooltip(localHistoryText("localHistoryUnsupported"))
 		}
-		if localHistoryItem.Chosen() {
-			a.showLocalHistory(g, d)
-		}
+		localHistoryItem.OnClick(func() { a.showLocalHistory(g, d) })
 		m.Item(commandLabel("history.compare")).OnClick(func() {
 			a.showRevision(g, d, "")
 		})

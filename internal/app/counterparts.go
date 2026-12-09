@@ -160,12 +160,10 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 		m.MaxWidth(320)
 		for _, p := range paths {
 			name := filepath.Base(p)
-			m.Item(name).ID(p).Content(func(x ui.MenuItemContent) {
-				ui.Row(x.Context).Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): fileIcon reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			m.Item(name).ID(p).Content(func(ui.MenuItemContent) {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 					fileIcon(name, 13)
-					// TODO(mygo 1.0): .TextColor(x.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(x.Context, name).Style(s.FontSize(13), s.TextColor(x.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+					ui.Text(name).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				})
 			}).OnClick(func() {
 				a.jumpToCounterpart(g, p)

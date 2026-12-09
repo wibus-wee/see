@@ -15,7 +15,7 @@ type readerCache struct {
 	version       uint64
 	language      string
 	blocks        []doccomment.Block
-	font          ui.Font
+	font          editor.Font
 	muted, accent s.Color
 	layouts       map[int]readerLayout
 }
@@ -144,7 +144,6 @@ func (a *App) readerReplacements(d *doc, st *editor.State) []editor.Replacement 
 	}
 	sels := st.Selections()
 	var replacements []editor.Replacement
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, block := range blocks {
 		if readerBlockRaw(block, sels) {
 			continue
@@ -161,34 +160,33 @@ func (a *App) readerReplacements(d *doc, st *editor.State) []editor.Replacement 
 			if !ok {
 				var spans []ui.Span
 				for _, part := range readerSpans(line.Text) {
-					span := ui.Span{Text: part.text, Style: s.Of(s.FontSize(st.Font.Size), s.TextColor(muted), s.Italic(part.italic))}
-					if span.Size <= 0 {
-						span.Size = 13
+					fontSize := st.Font.Size
+					if fontSize <= 0 {
+						fontSize = 13
 					}
-					if part.bold {
-						span.Weight = 600
-					}
+					color := muted
 					if part.link {
-						span.Color = s.Palette.Accent
+						color = s.Palette.Accent
+					}
+					look := s.Of(s.FontSize(fontSize), s.TextColor(color), s.Italic(part.italic))
+					if part.bold {
+						look = s.Of(look, s.FontWeight(600))
 					}
 					if part.code {
-						span.Font = st.Font.Family
-						if span.Font == "" {
-							span.Font = "monospace"
+						family := st.Font.Family
+						if family == "" {
+							family = "monospace"
 						}
-						span.Background = s.Palette.Text.Alpha(0.06)
-						span.Radius = 2
+						look = s.Of(look, s.Font(family), s.Background(s.Palette.Text.Alpha(0.06)), s.Radius(2))
 					}
-					spans = append(spans, span)
+					spans = append(spans, ui.Span{Text: part.text, Style: look})
 				}
-				width, _ := ui.ShapeRichText(spans, s.FontSize(st.Font.Size), 0).Size()
+				width := ui.ShapeRichText(spans, s.FontSize(st.Font.Size), 0).Width
 				layout = readerLayout{spans: spans, width: max(1, width)}
 				cache.layouts[line.Start] = layout
 			}
 			replacements = append(replacements, editor.Replacement{Start: line.Start, End: line.End, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.Text), Content: func(e ui.Element, r editor.Replacement) {
-				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-				e.Cursor(s.CursorText).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() {
-					// TODO(mygo 1.0): .FontSize(st.Font.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				e.Style(s.Cursor(s.CursorText)).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() {
 					ui.Spans(layout.spans).Style(s.FontSize(st.Font.Size))
 				})
 			}})

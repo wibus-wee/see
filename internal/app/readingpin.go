@@ -194,8 +194,7 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 	if len(headers) == 0 {
 		return
 	}
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	charWidth, _ := c.MeasureText(0, ui.Span{Text: "0", Style: style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight)))})
+	charWidth := c.ShapeText("0", style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight))), 0).Width
 	numberWidth := float32(0)
 	if st.LineNumbers != editor.LineNumbersOff {
 		numberWidth = float32(max(3, len(fmt.Sprint(count)))) * charWidth
@@ -237,42 +236,21 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 	if tabSize <= 0 {
 		tabSize = 4
 	}
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	ui.Column().Key("sticky scopes").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(right), style.ZIndex(-1)).
-		// Keep pointer presses on the buttons; wheel events still bubble to the editor.
-		HandleInput(func(ui.InputEvent) bool { return false }).
 		Label(locales.ReadingPositionPin()).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, s := range headers {
 			line := s.Position.Line
 			source := stickySource(st.Buffer.Line(line), tabSize)
-			// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .BorderColor(palette.Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			b := ui.ButtonBase().Key(line).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Height(height), style.NoShrink(true), style.Justify(style.Start), style.Align(style.Center), style.Overflow(style.Clip), style.Cursor(style.CursorPointer), style.Background(background), style.BorderColor(palette.Separator), style.BorderWidth(0, 0, 1, 0)).Label(strings.TrimSpace(source))
 
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if b.Hovered() || b.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(background.Mix(palette.Text, 0.07))
-			}
+			b.Style(pressBackground(func() style.Color { return background.Mix(palette.Text, 0.07) }))
 			b.Children(func() {
 				if numberRight > 0 {
-					// TODO(mygo 1.0): .Font(font.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontSize(font.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontWeight(font.Weight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(edTheme.LineNumber) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(fmt.Sprint(line+1)).Style(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight)), style.TextColor(edTheme.LineNumber), style.Width(numberRight), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
 				}
-				// TODO(mygo 1.0): .Width(textX - numberRight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(textX-numberRight), style.NoShrink(true))
-				// TODO(mygo 1.0): .Font(font.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontSize(font.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontWeight(font.Weight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
 				ui.Spans(stickySpans(source, lang, edTheme)).Style(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(
-					font.Weight)), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1)).FontFeatures(font.Features)
+					font.Weight)), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.FontFeatures(font.Features))
 			})
 			b.OnClick(func() { a.openPinSymbol(g, s.Position) })
 		}

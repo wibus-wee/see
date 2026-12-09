@@ -216,15 +216,10 @@ func (a *App) diffLinkButton(v *gitDiffTab, t diffLinkTarget) {
 	host := hostName(a.git.web)
 	label := locales.EditorContextCopyHostLink(host)
 	b := ui.ButtonBase().Label(label).Tooltip(link).Style(style.Height(22), style.Padding(0, 8), style.Radius(4), style.Cursor(style.CursorPointer)).KeepFocus()
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(colors().Pill)
-	}
+	b.Style(hoverBackground(pillColor))
 	b.Children(func() {
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			symbolIcon(icons.Link, 11, colors().Muted)
-			// TODO(mygo 1.0): .TextColor(colors().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label).Style(style.FontSize(11), style.TextColor(colors().Text), style.SingleLine(true))
 		})
 	})
