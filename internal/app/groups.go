@@ -78,14 +78,14 @@ type previewTransition struct {
 }
 
 // goTo is a place to show in a document: a position of the buffer, or
-// a server's, converted once the text is there, and how many bytes to
-// select from it.
+// a server's, converted once the text is there, and what to select from it.
 type goTo struct {
-	folds  []int
-	pos    *editor.Pos
-	lsp    *lsp.Position
-	enc    string
-	selLen int
+	folds   []int
+	pos     *editor.Pos
+	lsp     *lsp.Position
+	enc     string
+	selLen  int
+	endLine int // inclusive, 1-based; zero for no line range
 }
 
 func (g *group) has(path string) bool { return slices.Contains(g.order, path) }
