@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -110,7 +111,8 @@ type App struct {
 	wsCtx               context.Context
 	wsCancel            context.CancelFunc
 	dirs                map[string]*dirState
-	tree                ui.OutlineState[string]
+	dirsRevision        *ui.Signal[uint64]
+	treeOpen            *ui.Set[string] // the folders the Files navigator shows open
 	outline             outlineState
 	calls               calls
 	treeRow             int
@@ -144,11 +146,14 @@ type App struct {
 	focusPreview       string        // a preview to give the keyboard to once loaded
 	closed             []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
 	quickHelp          *editor.State
-	quickHelpBounds    ui.Rect
-	quickHelpRendered  bool
+	quickHelpRange     [2]int
+	quickHelpHide      func()
 	quickHelpRequest   *editor.State
 	quickHelpSeq       uint64
 	inspector          quickHelpInspector
+	inspectorLayoutRev *ui.Signal[uint64]
+
+	editorSettingsRevision *ui.Signal[uint64]
 
 	// Navigation.
 	hist                nav.History
@@ -159,6 +164,7 @@ type App struct {
 	findingLabel        string
 	navigationMenuState [8]bool
 	scopeSeq            uint64
+	scopeRevision       *ui.Signal[uint64]
 	scopeCancel         context.CancelFunc
 	scopePendingState   *editor.State
 	scopePendingGroup   *group
@@ -172,6 +178,7 @@ type App struct {
 	counterpartMiss     counterpartFeedback
 	peek                *peekState // a definition peeked at from an editor
 	regexPlayground     *regexPlayground
+	regexToolRevision   *ui.Signal[uint64]
 	regexToolWindow     regexToolWindowState
 	references          referenceList
 	referencesEmpty     bool         // the last pin found no references
@@ -205,7 +212,8 @@ type App struct {
 		err   error
 	}
 	serverJob      bool
-	serverJobName  string // the tool an installation or a removal is of
+	serverJobs     *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
+	serverJobName  string          // the tool an installation or a removal is of
 	serverJobErr   string
 	lspState       langserver.State
 	lspErr         error
@@ -220,7 +228,7 @@ type App struct {
 	signature     signatureState
 	completions   map[int]*completionState
 	task          *taskRun
-	taskList      ui.ListState
+	taskList      *ui.Signal[int] // the task output line chosen
 	term          termPanel
 	logs          logs.Store
 	settings      settingsState
@@ -230,38 +238,38 @@ type App struct {
 	bookmarksUI   bookmarksState
 	quick         quickOpen
 	jumpDate      jumpToDate
-	confirm       *confirmation
-	deleteConfirm *confirmation
+	confirm       *ui.Signal[*confirmation]
+	deleteConfirm *ui.Signal[*confirmation]
 	createEntry   *entryPrompt
 	renameEntry   *renamePrompt
 	allowDirty    bool
 	quitApproved  bool
 
-	navigator             int  // the primary sidebar's navigator
-	rightNavigator        int  // the view moved into the right sidebar, or navNone
-	navigatorDragging     bool // a primary navigator view is being dragged
-	sidebarOff            bool
-	titleButton           ui.Handle // the toolbar's project name, over which its menu shows
-	titleOpen             bool
+	navigator             *ui.Signal[int]    // the primary sidebar's navigator
+	workspace             *ui.Signal[string] // root, for the views that follow it
+	rightNavigator        int                // the view moved into the right sidebar, or navNone
+	navigatorDragging     bool               // a primary navigator view is being dragged
+	sidebarOff            *ui.Signal[bool]
+	titleButton           ui.Element // the toolbar's project name, over which its menu shows
+	titleOpen             *ui.Signal[bool]
 	avatars               map[string]*avatarEntry // authors' pictures, by email
-	services              ui.Services             // the window's clipboard and browser, for menus built without a context
-	branchHandle          ui.Handle               // the toolbar's branch, under which the branch picker shows
-	welcomeNote           string
-	clone                 welcomeClone // the welcome window's Clone Repository dialog
-	showWelcome           bool         // the welcome window over an open workspace
-	hasWelcome            bool         // this app owns the welcome window
-	version               string       // the app's, shown on the welcome window
-	sidebarW              float32
+	ctx                   *ui.Context             // the window of the app, for menus and work outside its view
+	branchHandle          ui.Element              // the toolbar's branch, under which the branch picker shows
+	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
+	clone                 welcomeClone            // the welcome window's Clone Repository dialog
+	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
+	hasWelcome            bool                    // this app owns the welcome window
+	version               string                  // the app's, shown on the welcome window
+	sidebarW              *ui.Signal[float32]
 	saveTimer             *time.Timer // a settings save waiting for changes to stop
 	restoringSession      bool
 	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
 	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
 	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
 	theme                 *ui.Theme
-	modifiers             ui.Modifiers  // keyboard modifiers held this frame
 	edTheme               *editor.Theme // a stable object: applyAppearance replaces its contents
 	themeDark             bool
-	themeAccent           ui.Color
+	themeAccent           style.Color
 	themeGen              int // bumped when the themes' contents are replaced
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
@@ -306,7 +314,6 @@ type doc struct {
 	markdownText    string
 	markdownVersion uint64
 	markdownCached  bool
-	mermaid         mermaidRender
 	hex             *hexState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
@@ -327,6 +334,7 @@ type doc struct {
 	diskText          string
 	expectation       fileobs.Observation // the on-disk bytes this buffer saves against
 	conflict          bool
+	diskStatus        *ui.Signal[documentDiskStatus]
 	lspVersion        uint64
 	diagnostics       []editor.Diagnostic
 	diagnosticVersion uint64
@@ -338,6 +346,7 @@ type doc struct {
 	blameKey          string
 	blameVersion      uint64
 	blameReady        bool
+	blameRevision     *ui.Signal[uint64]
 	blameSeq          uint64
 	blameTimer        *time.Timer
 	blameCancel       context.CancelFunc
@@ -352,6 +361,7 @@ type doc struct {
 	docLinks          []docLink
 	linkBufVer        uint64 // the buffer's version docLinks were built of
 	linkLocal         bool   // docLinks came of the Markdown parser, not a server
+	linkRevision      *ui.Signal[uint64]
 	linkVersion       uint64 // the buffer's version links were last asked for
 	linkSeq           int
 	linkTimer         *time.Timer
@@ -369,6 +379,7 @@ type doc struct {
 	wrappedFold       bool // wrappedLang folds by the server's ranges
 	manualLanguage    *editor.Language
 	languageManual    bool
+	languageRevision  *ui.Signal[uint64]
 	detectedVersion   uint64
 	detectedName      string
 	languageChecked   bool
@@ -421,26 +432,40 @@ func newApp(cfg *config.Config) *App {
 		localHistoryStore:     localHistoryStore,
 		localHistoryErr:       localHistoryErr,
 		dirs:                  map[string]*dirState{},
+		dirsRevision:          ui.NewSignal(uint64(0)),
+		scopeRevision:         ui.NewSignal(uint64(0)),
 		post:                  newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
 		host:                  platform.NoDesktop{},
 		startLSP:              languages.StartGopls,
 		logf:                  log.Printf,
 		treeRow:               -1,
-		sidebarW:              260,
+		sidebarW:              ui.NewSignal[float32](260),
+		navigator:             ui.NewSignal(navFiles),
+		workspace:             ui.NewSignal(""),
+		welcomeNote:           ui.NewSignal(""),
+		serverJobs:            ui.NewSignal(0),
+		clone:                 newWelcomeClone(),
+		sidebarOff:            ui.NewSignal(false),
+		titleOpen:             ui.NewSignal(false),
+		showWelcome:           ui.NewSignal(false),
+		confirm:               ui.NewSignal[*confirmation](nil),
+		deleteConfirm:         ui.NewSignal[*confirmation](nil),
+		treeOpen:              ui.NewSet[string](),
+		quick:                 newQuickOpen(),
+		taskList:              ui.NewSignal(-1),
 		rightNavigator:        navNone,
 		ownsStandaloneSession: true,
 		standaloneSessionDocs: make(map[string]struct{}),
 		discardedSessionDocs:  make(map[string]struct{}),
 	}
 	if cfg.SidebarWidth >= 160 {
-		a.sidebarW = cfg.SidebarWidth
+		a.sidebarW.Set(cfg.SidebarWidth)
 	}
 	a.logf = func(format string, args ...any) {
 		message := fmt.Sprintf(format, args...)
 		a.logs.Add(slog.LevelInfo, "app", message)
 		log.Print(message)
 	}
-	a.tree.List.Selected = &a.treeRow
 	a.resetLayout()
 	a.find.init()
 	a.callsInit()
@@ -654,12 +679,13 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			delete(a.watchCancels, root)
 		}
 		delete(a.ignored, root)
-		a.tree.Open.Remove(root)
+		a.treeOpen.Delete(root)
 	}
 	a.workspaceFolders = slices.Clone(folders)
 	a.reloadFolderSettings()
 	a.workspaceChanged = !a.isCodeWorkspace()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if resolved, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = resolved
@@ -678,7 +704,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			a.startWatchFolder(folder.Path)
 		}
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.workspaceRootsEpoch++
@@ -692,7 +718,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 		a.stopLanguageServers()
 		a.initLanguageServers()
 		a.openServerDocuments(nil)
-		if a.navigator == navProblems && !a.sidebarOff {
+		if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 			a.problems.started, a.problems.starting = false, 0
 			a.startProjectDiagnostics()
 		}
@@ -706,7 +732,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 func (a *App) openWorkspace(dir string) {
 	workspaceID, err := filepath.Abs(dir)
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		return
 	}
 	workspaceID = filepath.Clean(workspaceID)
@@ -742,7 +768,7 @@ func (a *App) openWorkspace(dir string) {
 		}
 	}
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		if errors.Is(err, fs.ErrNotExist) && slices.Contains(a.cfg.Recent, dir) {
 			a.cfg.RemoveRecent(dir)
 			a.saveConfig()
@@ -761,24 +787,25 @@ func (a *App) openWorkspace(dir string) {
 	a.workspaceRootsEpoch++
 	a.invalidateQuickFiles()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if r, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = r
 	}
-	a.welcomeNote = ""
-	a.showWelcome = false
+	a.welcomeNote.Set("")
+	a.showWelcome.Set(false)
 	a.wsCtx, a.wsCancel = context.WithCancel(context.Background())
 	a.initLanguageServers()
 	for _, folder := range folders {
 		a.loadDir(folder.Path)
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.startWatch()
 	a.startGit()
 	a.restoreSession()
-	if a.navigator == navProblems && !a.sidebarOff {
+	if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 		a.startProjectDiagnostics()
 	}
 	a.windowWidth, a.windowHeight = config.WorkspaceSize(a.cfg.Workspaces[workspaceID])
@@ -869,15 +896,17 @@ func (a *App) closeWorkspace() {
 	a.createEntry = nil
 	a.renameEntry = nil
 	a.cancelRename()
-	a.deleteConfirm = nil
+	a.deleteConfirm.Set(nil)
 	// Persist the session before throwing its documents away. In particular,
 	// a standalone window may own entries in the shared empty-root session.
 	a.saveConfig()
 	a.regexPlayground = nil
+	bumpGitView(a.regexToolRevision)
 	a.regexToolWindow.resetWorkspace()
 	a.inspector.stopFollowing()
 	a.inspector = quickHelpInspector{}
 	a.rightNavigator = navNone
+	bumpGitView(a.inspectorLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
 	}
@@ -891,7 +920,7 @@ func (a *App) closeWorkspace() {
 	a.endTabCycle()
 	a.stopGoTask()
 	a.task = nil
-	a.taskList = ui.ListState{}
+	a.taskList.Set(-1)
 	a.closeTerminals()
 	for _, g := range a.groups() {
 		for path := range g.videos {
@@ -900,6 +929,7 @@ func (a *App) closeWorkspace() {
 	}
 	a.stopLanguageServers()
 	a.root, a.realRoot, a.workspaceID = "", "", ""
+	a.workspace.Set("")
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
 	a.folderSettings = nil
@@ -907,13 +937,10 @@ func (a *App) closeWorkspace() {
 	a.watchCancels = nil
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
-	a.tree = ui.OutlineState[string]{}
+	a.treeOpen.Clear()
 	a.treeRow = -1
-	a.tree.List.Selected = &a.treeRow
 	a.callsStop()
-	a.calls.tree = ui.OutlineState[int]{}
-	a.calls.row = -1
-	a.calls.tree.List.Selected = &a.calls.row
+	a.callsInit()
 	a.reveal = ""
 	a.filter = treeFilter{}
 	a.docs = map[string]*doc{}
@@ -926,12 +953,16 @@ func (a *App) closeWorkspace() {
 	a.trustDismissed = false
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.watchErr, a.watching = nil, false
+	a.closeBranchPicker()
+	pickerVisible := a.git.picker.visible
 	a.git = gitState{}
+	a.git.picker.visible = pickerVisible
 	a.ignored = nil
-	a.feedback = feedbackState{}
+	a.feedback.events = nil
 	a.hover = hoverState{}
 	a.find.reset()
-	a.quick = quickOpen{}
+	a.quick.open.Set(false)
+	a.quick = quickOpen{open: a.quick.open, input: a.quick.input, revision: a.quick.revision}
 	a.problems = problemsState{}
 	a.bookmarksUI = bookmarksState{}
 	a.bookmarks = nav.Bookmarks{}
@@ -996,6 +1027,8 @@ func (a *App) loadDir(dir string) {
 				return
 			}
 			d.loading = false
+			defer a.filter.refreshView()
+			defer bumpGitView(a.dirsRevision)
 			if err != nil {
 				d.err = err
 				return
@@ -1030,7 +1063,7 @@ func (a *App) children(p string) []string {
 		return nil
 	}
 	d := a.dirs[p]
-	if !a.tree.Open.Has(p) {
+	if !a.treeOpen.Has(p) {
 		if d != nil && d.loaded {
 			return a.entryPaths(d)
 		}
@@ -1098,6 +1131,9 @@ func (a *App) computeNested(d *dirState, dir string) {
 	}
 	if a.nestExpands(expand) {
 		a.openNests(d)
+	}
+	if filepath.Dir(a.reveal) == dir {
+		a.expandRevealNest(a.reveal)
 	}
 }
 
@@ -1168,7 +1204,7 @@ func (a *App) openNests(d *dirState) {
 			continue
 		}
 		a.offeredNests[parent] = true
-		a.tree.Open.Add(parent)
+		a.treeOpen.Add(parent)
 	}
 }
 
@@ -1269,6 +1305,7 @@ func (a *App) retryDir(dir string) {
 		d.loading = false
 	}
 	a.loadDir(dir)
+	a.filter.refreshView()
 }
 
 // refreshDir reads a loaded directory again, as after a change on disk.
@@ -1303,11 +1340,27 @@ func (a *App) revealInTree(p string) {
 		return
 	}
 	root := a.workspaceRootForPath(p)
-	a.tree.Open.Add(root)
+	a.treeOpen.Add(root)
 	for dir := filepath.Dir(p); dir != root && workspace.Within(root, dir); dir = filepath.Dir(dir) {
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 	a.reveal = p
+	a.expandRevealNest(p)
+	a.filter.refreshView()
+}
+
+func (a *App) expandRevealNest(path string) {
+	if a.filtering() {
+		return
+	}
+	if d := a.dirs[filepath.Dir(path)]; d != nil {
+		for parent, children := range d.nested {
+			if slices.Contains(children, path) {
+				a.treeOpen.Add(parent)
+				return
+			}
+		}
+	}
 }
 
 // ----- Documents -----
@@ -1450,9 +1503,9 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	if a.root == "" && len(a.docs) == 0 {
 		a.host.SetWorkspaceSize(config.DefaultWindowWidth, config.DefaultWindowHeight)
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	path = a.docPath(path)
 	// However the path reached here — typed, dragged, restored or reported
 	// by a server — its identity is the disk's spelling, so that case and
@@ -1512,6 +1565,7 @@ func (a *App) showLoaded(g *group, d *doc) {
 	}
 	st := g.eds[d.path]
 	if st == nil {
+		defer g.touch()
 		st = a.newEditor(g, d)
 		g.eds[d.path] = st
 		if d.focusOnLoad {
@@ -1587,7 +1641,8 @@ func (a *App) loadDoc(d *doc) {
 				a.post.Post(func() {
 					if a.gen == gen && a.docs[d.path] == d && d.seq == seq {
 						a.finishDocLoading(d)
-						d.gone, d.err = false, nil
+						d.setDiskStatus(d.conflict, false)
+						d.err = nil
 					}
 				})
 				return
@@ -1654,13 +1709,12 @@ func (a *App) loadDoc(d *doc) {
 				a.loaded(d, f, buf, false, nil)
 				d.diskText, d.bom = recovery.Base, recovery.BOM
 				expectOnDisk(d)
-				d.conflict = err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM)
-				d.gone = errors.Is(err, fs.ErrNotExist)
+				d.setDiskStatus(err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM), errors.Is(err, fs.ErrNotExist))
 			} else {
 				a.loaded(d, f, buf, same, err)
 			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
-				d.hex = nil
+				a.resetHexView(d)
 				d.image = picture
 			}
 		})
@@ -1680,6 +1734,11 @@ func (a *App) scheduleLoadingIndicator(d *doc, seq int, delay time.Duration) {
 			}
 			d.loadingVisible = true
 			d.loadingTimer = nil
+			for _, g := range a.groups() {
+				if p := g.pendingPreview; p != nil && p.doc == d {
+					g.touch()
+				}
+			}
 		})
 	})
 }
@@ -1698,14 +1757,35 @@ func (a *App) finishDocLoading(d *doc) {
 	stopLoadingIndicator(d)
 }
 
+type documentDiskStatus struct {
+	conflict, gone bool
+}
+
+func (d *doc) diskStatusSignal() *ui.Signal[documentDiskStatus] {
+	if d.diskStatus == nil {
+		d.diskStatus = ui.NewSignal(documentDiskStatus{d.conflict, d.gone})
+	}
+	return d.diskStatus
+}
+
+func (d *doc) setDiskStatus(conflict, gone bool) {
+	d.conflict, d.gone = conflict, gone
+	if d.diskStatus != nil {
+		d.diskStatus.Set(documentDiskStatus{conflict, gone})
+	}
+}
+
 // loaded takes a document's file as read.
 func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, err error) {
+	if a.quick.filePath == d.path {
+		defer a.quick.refreshView()
+	}
 	requested := d.activityOnLoad
 	d.activityOnLoad = false
 	a.finishDocLoading(d)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && d.buf != nil {
-			d.gone = true // keep showing what it was
+			d.setDiskStatus(d.conflict, true) // keep showing what it was
 			a.failPendingPreview(d)
 			return
 		}
@@ -1715,11 +1795,12 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	}
 	if d.buf != nil && d.buf.Modified() {
 		if f.Kind != workspace.Text || f.Text != d.diskText || f.BOM != d.bom {
-			d.conflict = true
+			d.setDiskStatus(true, d.gone)
 		}
 		return
 	}
-	d.err, d.gone, d.conflict = nil, false, false
+	d.err = nil
+	d.setDiskStatus(false, false)
 	d.bom, d.diskText = f.BOM, f.Text
 	expectOnDisk(d)
 	d.kind, d.size, d.plain = f.Kind, f.Size, f.Plain
@@ -1834,8 +1915,8 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 	a.loadGitBase(d)
 	st.ContextMenu = func(menu *ui.Menu) { a.editorContextMenu(menu, g, d, st) }
 	st.OnHover = func(r editor.HoverRequest) { a.hoverAt(d, st, r) }
-	st.RenderHover = func(c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-		a.renderHover(st, c, panel, h)
+	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
+		a.renderHover(st, panel, h)
 	}
 	return st
 }
@@ -1990,9 +2071,9 @@ func (a *App) userActivateIn(g *group, path string) {
 	if p := g.pendingPreview; p != nil && p.doc.path == path && !g.has(path) {
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	if p := g.pendingPreview; p != nil {
 		if p.doc.path == path {
 			g.pendingPreview = nil
@@ -2199,7 +2280,7 @@ func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc stri
 			a.choices.title = navigationText(kind, "Results")
 			a.choices.navigation = kind
 		}
-		a.git.peek = nil
+		a.setGitPeek(nil)
 		a.loadRelatedPreviews(a.choices)
 	}
 }
@@ -2261,7 +2342,7 @@ func (a *App) trust() {
 		a.initLanguageServers()
 	}
 	a.openServerDocuments(nil)
-	if a.navigator == navProblems {
+	if a.navigator.Get() == navProblems {
 		a.startProjectDiagnostics()
 	}
 	if fn := a.afterTrust; fn != nil {
@@ -2433,28 +2514,28 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 	if d.wrappedLang == lang {
 		baseLang = d.baseLang
 	}
+	orig, parsed := baseLang.Tokenizer.(editor.HighlighterFunc)
 	sem, fold, inlays := false, false, false
 	if sc, ok := client.(semanticTokensClient); ok && sc.HasSemanticTokens() &&
-		baseLang.Tokenizer != nil && baseLang.Highlighter == nil {
+		baseLang.Tokenizer != nil && !parsed {
 		sem = true // the semantic layer needs a tokenizer to build on
 	}
 	// The fold layer goes on once ranges are in; until then the
 	// language's own highlighter keeps the gutter's indentation guess.
 	if fc, ok := client.(foldingRangeClient); ok && fc.HasFoldingRange() &&
-		d.foldRanges != nil && (baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		d.foldRanges != nil && baseLang.Tokenizer != nil {
 		fold = true
 	}
 	if ic, ok := client.(inlayHintClient); ok && ic.HasInlayHints() &&
-		(baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		baseLang.Tokenizer != nil {
 		inlays = true
 	}
 	if !sem && !fold && !inlays || d.wrappedLang == lang && (!fold || d.wrappedFold) && (!inlays || d.wrappedInlays) {
 		return // nothing to add, or already wrapped with all it gets
 	}
 	ctx, gen := a.wsCtx, a.gen
-	orig := baseLang.Highlighter
 	wrapped := *baseLang
-	wrapped.Highlighter = func(text editor.Snapshot, invalidate func()) editor.Highlighter {
+	wrapped.Tokenizer = editor.HighlighterFunc(func(text editor.Snapshot, invalidate func()) editor.Highlighter {
 		var base editor.Highlighter
 		if orig != nil {
 			base = orig(text, invalidate)
@@ -2489,7 +2570,7 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = trackInlayEdits(base, d)
 		}
 		return base
-	}
+	})
 	d.wrappedInlays = inlays
 	d.baseLang, d.wrappedLang, d.wrappedFold = baseLang, &wrapped, fold
 	d.buf.SetLanguage(&wrapped)
@@ -2540,7 +2621,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 		a.afterTrust = func() { a.findUsagesAt(callers, anchor, validAnchor) }
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()
@@ -2607,7 +2688,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				return
 			}
 			a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
-			a.git.peek = nil
+			a.setGitPeek(nil)
 			a.loadRelatedPreviews(a.choices)
 		})
 	}()

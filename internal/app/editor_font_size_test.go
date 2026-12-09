@@ -99,9 +99,9 @@ func TestEditorFontSizeKeys(t *testing.T) {
 			t.Fatalf("key %v/%v: config=%g editor=%g, want %g", tc.mods, tc.key, h.a.cfg.FontSize, h.a.activeEditor().Font.Size, tc.want)
 		}
 	}
-	before := h.a.sidebarOff
+	before := h.a.sidebarOff.Get()
 	h.tt.Key(ui.Cmd, ui.Key0)
-	if h.a.sidebarOff == before || h.a.cfg.FontSize != 14 {
+	if h.a.sidebarOff.Get() == before || h.a.cfg.FontSize != 14 {
 		t.Fatal("Cmd+0 must remain the navigator toggle")
 	}
 }

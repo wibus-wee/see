@@ -11,11 +11,13 @@ import (
 	"see/internal/nav"
 	"see/internal/workspace"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type renamePrompt struct {
 	path, name, err string
+	nameSig         *ui.Signal[string]
 	selected        bool
 }
 
@@ -23,12 +25,19 @@ func (a *App) beginRename(path string) {
 	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || isPlaceholder(path) {
 		return
 	}
-	a.renameEntry = &renamePrompt{path: path, name: filepath.Base(path)}
+	name := filepath.Base(path)
+	a.renameEntry = &renamePrompt{path: path, name: name, nameSig: ui.NewSignal(name)}
+	a.filter.refreshView()
 }
 
-func (a *App) renameField(c *ui.Context, q *renamePrompt) {
-	ui.Column(c).Grow(1).Children(func() {
-		field := ui.TextInput(c, &q.name).Label(locales.MsgRename()+filepath.Base(q.path)).Grow(1).Height(20).Padding(0, 4).FontSize(12).TextColor(colors(c).Text).AutoFocus()
+func (a *App) renameField(q *renamePrompt) {
+	ui.Effect(func() {
+		q.name = q.nameSig.Get()
+	})
+	ui.Column().Style(s.Grow(1)).Children(func() {
+		field := ui.TextInput(q.nameSig).OnSubmit(func() {
+			a.submitRename(q)
+		})
 		if !q.selected {
 			q.selected = true
 			stem := strings.TrimSuffix(q.name, filepath.Ext(q.name))
@@ -37,39 +46,38 @@ func (a *App) renameField(c *ui.Context, q *renamePrompt) {
 			}
 			field.SetTextSelection(0, utf8.RuneCountInString(stem))
 		}
-		if field.Submitted() {
-			a.submitRename(c, q)
-		}
-		if field.Shortcut(0, ui.KeyEscape) {
-			a.endRename(c)
-		}
+		field.Label(locales.MsgRename()+filepath.Base(q.path)).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(textColor)).AutoFocus().OnShortcut(0, ui.KeyEscape, func() {
+			a.endRename()
+		})
 		if q.err != "" {
-			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(11).Wrap()
+			ui.Text(q.err).Style(s.TextColor(errColor), s.FontSize(11))
 		}
 	})
 }
 
-func (a *App) endRename(c *ui.Context) {
+func (a *App) endRename() {
 	a.renameEntry = nil
-	a.tree.List.Handle.Focus(c)
+	a.filter.focusTree = true
+	a.filter.refreshView()
 }
 
-func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
+func (a *App) submitRename(q *renamePrompt) {
 	if a.renameEntry != q {
 		return
 	}
 	name := q.name
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 		q.err = "Enter a file name without path separators."
+		a.filter.refreshView()
 		return
 	}
 	dst := filepath.Join(filepath.Dir(q.path), name)
 	if dst == q.path {
-		a.endRename(c)
+		a.endRename()
 		return
 	}
 	gen := a.gen
-	a.endRename(c)
+	a.endRename()
 	go func() {
 		target, err := os.Lstat(dst)
 		if err == nil {
@@ -89,6 +97,7 @@ func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
 			if err != nil {
 				q.err = "Could not rename: " + err.Error()
 				a.renameEntry = q
+				a.filter.refreshView()
 				return
 			}
 			a.renamed(q.path, dst)
@@ -102,6 +111,7 @@ func (a *App) renamed(old, dst string) {
 			delete(a.problems.disk, path)
 		}
 	}
+	a.problems.refreshView()
 	for _, entries := range [][]nav.Entry{a.hist.Back, a.hist.Forward} {
 		for i := range entries {
 			if workspace.Within(old, entries[i].Path) {
@@ -129,9 +139,9 @@ func (a *App) renamed(old, dst string) {
 		mediaChanged := isVideoPath(path) != isVideoPath(next)
 		a.closeDocumentVideos(path)
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
-		d.gone = false
+		d.setDiskStatus(d.conflict, false)
 		d.markdownOptions = nil
-		d.hex = nil
+		a.resetHexView(d)
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
 		}

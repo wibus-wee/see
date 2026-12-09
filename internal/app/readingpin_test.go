@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func pinSymbol(name string, kind, depth, start, end int) lsp.DocumentSymbol {
@@ -125,6 +127,7 @@ func pinHarness(t *testing.T) (*harness, *fileSymbolClient) {
 	h.a.lsp = serverOf(h.a.root, client)
 	t.Cleanup(func() { h.a.lsp.StopWait(time.Second) })
 	h.open("a.go")
+	h.tt.Frame()
 	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) > 0 })
 	return h, client
 }
@@ -207,12 +210,13 @@ export class ProjectIndexer {
 	h.a.tsLSP = serverOf(h.a.root, client)
 	defer h.a.tsLSP.StopWait(time.Second)
 	h.open("indexer.ts")
+	h.tt.Frame()
 	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) == 2 })
 	st := h.a.activeEditor()
 	h.scrollTo(st, 15)
 	pin := func(name string) (float32, float32) {
 		t.Helper()
-		row, ok := h.tt.Access(name)
+		row, ok := h.tt.AccessNamed(name)
 		if !ok {
 			t.Fatalf("no %q sticky header: %q", name, h.tt.Texts())
 		}
@@ -226,12 +230,12 @@ export class ProjectIndexer {
 		t.Fatal("the function is not stacked under the type")
 	}
 	before := st.ScrollY()
-	h.tt.Wheel(x, y, 0, 20)
+	h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 20, false, 0)
 	h.tt.Frame()
 	if st.ScrollY() <= before {
 		t.Fatal("wheel scrolling stopped over the sticky header")
 	}
-	h.tt.ClickAt(x, y)
+	h.tt.ClickAt(ui.Point{X: x, Y: y})
 	h.tt.Frame()
 	if pos := st.CursorPos(); pos.Line != 2 {
 		t.Fatalf("click went to line %d, want 2", pos.Line)
@@ -240,7 +244,7 @@ export class ProjectIndexer {
 	// hides; scroll it away for the inner segment's click.
 	h.scrollTo(st, 15)
 	x, y = pin(inner)
-	h.tt.ClickAt(x, y)
+	h.tt.ClickAt(ui.Point{X: x, Y: y})
 	h.tt.Frame()
 	if pos := st.CursorPos(); pos.Line != 6 {
 		t.Fatalf("click went to line %d, want 6", pos.Line)

@@ -42,7 +42,7 @@ func TestCloseWithoutConfirmationDiscards(t *testing.T) {
 			}
 			h.a.closeDoc(d.path)
 			h.tt.Frame()
-			if h.a.confirm != nil || h.a.docs[d.path] != nil {
+			if h.a.confirm.Get() != nil || h.a.docs[d.path] != nil {
 				t.Fatal("dirty document was not closed")
 			}
 			if untitled {
@@ -65,19 +65,20 @@ func TestCloseWithoutConfirmationDiscards(t *testing.T) {
 }
 
 func TestCloneCompletionRedrawsWelcome(t *testing.T) {
-	a, w, mainWin, welcomeWin := newTestWindows(t)
-	a.showWelcome = true
-	a.clone = welcomeClone{open: true, cloning: true}
-	w.sync(nil)
-	before := welcomeWin.updates
-	a.clone.cloning, a.clone.err = false, "clone failed"
-	w.sync(mainWin)
-	if welcomeWin.updates != before+1 {
-		t.Fatal("background completion did not redraw welcome")
+	a, _, _, _ := newTestWindows(t)
+	a.showWelcome.Set(true)
+	a.clone.show()
+	a.clone.cloning.Set(true)
+	tt := ui.NewTester(a.welcomeView, harnessWidth, harnessHeight)
+	tt.Frame()
+	if tt.HasText("clone failed") {
+		t.Fatal("a pending clone showed an error")
 	}
-	w.sync(mainWin)
-	if welcomeWin.updates != before+1 {
-		t.Fatal("unchanged state kept redrawing")
+	a.clone.cloning.Set(false)
+	a.clone.err.Set("clone failed")
+	tt.Frame()
+	if !tt.HasText("clone failed") {
+		t.Fatal("background completion did not redraw welcome")
 	}
 }
 

@@ -49,7 +49,7 @@ func TestTypeHierarchyDirections(t *testing.T) {
 			if len(h.a.callsChildren(k)) == 0 {
 				t.Fatal("unfetched type has no expansion affordance")
 			}
-			h.a.calls.tree.Open.Add(k)
+			h.a.calls.expanded.Add(k)
 			h.tt.Frame()
 			h.settle(func() bool { return h.a.calls.nodes[k].fetched })
 		}
@@ -107,8 +107,9 @@ func TestTypeHierarchyAnchorAfterNavigationAndReinvocation(t *testing.T) {
 	label := hierarchyTypeName(root) + " · a.go"
 	h.a.switchCallDir(callsOutgoing)
 	callRootReady(t, h, "helper")
-	child := h.a.calls.nodes[1].item
-	h.a.openCallRow(1)
+	childIndex := h.a.calls.nodes[0].children[0]
+	child := h.a.calls.nodes[childIndex].item
+	h.a.openCallRow(childIndex)
 	h.settle(func() bool { return h.a.activePath() == filepath.Join(h.a.root, "b.go") && h.a.activeEditor() != nil })
 	if got := h.a.callAnchorLabel(); got != label || h.a.calls.items[0].URI != d.uri {
 		t.Fatalf("navigation changed root: label=%q items=%+v", got, h.a.calls.items)

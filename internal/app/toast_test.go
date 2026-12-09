@@ -40,17 +40,17 @@ func TestEveryWindowShowsTheAppsToasts(t *testing.T) {
 	h.a.settings.pane = "beta"
 	for _, w := range []struct {
 		name   string
-		view   func(*ui.Context)
+		view   func()
 		width  int
 		height int
 	}{
 		{"main", h.a.view, harnessWidth, harnessHeight},
 		{"welcome", h.a.welcomeView, welcomeWidth, welcomeHeight},
 		{"settings", h.a.settingsView, 900, 680},
-		{"font popover", func(c *ui.Context) { h.a.fontPopover(c, false) }, 300, 390},
+		{"font popover", func() { h.a.fontPopover(false) }, 300, 390},
 	} {
 		t.Run(w.name, func(t *testing.T) {
-			tt := ui.NewTester(w.view, w.width, w.height)
+			tt := ui.NewTester(w.view, float32(w.width), float32(w.height))
 			tt.Frame()
 			h.a.flash("an event")
 			tt.Frame()
@@ -157,7 +157,7 @@ func TestToastBadgeCutsItsGlyphOut(t *testing.T) {
 // than a toast grows at its widest.
 func TestToastFitsANarrowWindow(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
-	tt := ui.NewTester(func(c *ui.Context) { h.a.fontPopover(c, false) }, 300, 390)
+	tt := ui.NewTester(func() { h.a.fontPopover(false) }, 300, 390)
 	tt.Frame()
 	msg := strings.Repeat("a long message ", 20)
 	h.a.flash(msg)

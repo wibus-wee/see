@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -39,9 +40,10 @@ type renameState struct {
 	enc      string       // the encoding positions are in
 	rng      *lsp.Range   // what prepareRename validated; nil when unchecked
 	name     string       // the field's text
-	selected bool         // the field selected the seed once
-	seq      uint64       // request generation, for staleness
-	applying bool         // a rename request is on its way
+	nameSig  *ui.Signal[string]
+	selected bool   // the field selected the seed once
+	seq      uint64 // request generation, for staleness
+	applying bool   // a rename request is on its way
 }
 
 // renameDocument checks that g's d and st still show one editable text
@@ -195,7 +197,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 			a.renameCancel = nil
 			a.rename = &renameState{
 				doc: d, group: g, st: st, server: m, client: r,
-				pos: at, line: pos.Line, enc: c.Encoding(), rng: rng, name: name, seq: seq,
+				pos: at, line: pos.Line, enc: c.Encoding(), rng: rng, name: name, nameSig: ui.NewSignal(name), seq: seq,
 			}
 		})
 	}()
@@ -212,7 +214,8 @@ func (a *App) cancelRename() {
 
 // renameStrip draws the rename input under the symbol's line, borrowing
 // the signature strip's material: a footnote to the code, not a window.
-func (a *App) renameStrip(c *ui.Context, bounds ui.Rect, st *editor.State, d *doc, gutter float32) {
+func (a *App) renameStrip(bounds ui.Rect, st *editor.State, d *doc, gutter float32) {
+	c := ui.Current()
 	r := a.rename
 	if r == nil || r.st != st || r.doc != d || r.applying {
 		return
@@ -225,7 +228,7 @@ func (a *App) renameStrip(c *ui.Context, bounds ui.Rect, st *editor.State, d *do
 	if lineHeight <= 0 {
 		lineHeight = 1.5
 	}
-	pal := colors(c)
+	pal := colors()
 	snap := d.buf.Snapshot()
 	lineText := snap.Line(r.line)
 	// The box goes where the symbol is: the range prepareRename gave,
@@ -246,31 +249,32 @@ func (a *App) renameStrip(c *ui.Context, bounds ui.Rect, st *editor.State, d *do
 		}
 	}
 	prefix := strings.ReplaceAll(lineText[:min(startCol, len(lineText))], "\t", "    ")
-	prefixW, _ := c.MeasureText(0, ui.Span{Text: prefix, Font: st.Font.Family, Size: fontSize})
+	prefixW := ui.ShapeText(prefix, s.Of(s.Font(st.Font.Family), s.FontSize(fontSize)), 0).Width
 	left := bounds.X + gutter + 4 + prefixW
 	width := float32(220)
-	ui.Overlay(c, func() {
-		near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
-		if c.Theme().Dark {
-			near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+	ui.Effect(func() {
+		r.name = r.nameSig.Get()
+	})
+	ui.Overlay(func() {
+		near, far := s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.16)
+		if ui.Untrack(c.Theme).Dark {
+			near, far = s.RGBA(0, 0, 0, 0.28), s.RGBA(0, 0, 0, 0.42)
 		}
-		col := ui.Column(c).Absolute().Left(left).Top(top).Width(width).Height(stripH).
-			Padding(0, 8).Radius(8).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, near).Shadow(0, 8, 22, 0, far).Label(locales.RenameSymbol())
+		col := ui.Column().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(width), s.Height(stripH), s.Padding(0, 8), s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(pal.PopoverEdge), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: far})).Material(popoverGlass()).
+			Label(locales.RenameSymbol())
 		col.Children(func() {
-			row := ui.Row(c).FillWidth().Height(stripH).AlignItems(ui.Center)
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(stripH), s.Align(s.Center))
 			row.Children(func() {
-				in := ui.TextInput(c, &r.name).Label(locales.RenameSymbol()).Placeholder(locales.RenameSymbol()).FontSize(12).Grow(1).AutoFocus().Background(ui.Transparent).BorderWidth(0)
+				in := ui.TextInput(r.nameSig).Placeholder(locales.RenameSymbol()).OnSubmit(func() {
+					a.submitSymbolRename(r)
+				})
 				if !r.selected {
 					r.selected = true
 					in.SetTextSelection(0, utf8.RuneCountInString(r.name))
 				}
-				switch {
-				case in.Submitted():
-					a.submitSymbolRename(r)
-				case in.Shortcut(0, ui.KeyEscape):
+				in.Label(locales.RenameSymbol()).Style(s.FontSize(12), s.Grow(1), s.Background(s.Transparent), s.BorderWidth(0)).AutoFocus().OnShortcut(0, ui.KeyEscape, func() {
 					a.cancelRename()
-				}
+				})
 			})
 		})
 	})

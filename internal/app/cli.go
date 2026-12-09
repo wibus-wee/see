@@ -15,12 +15,12 @@ import (
 func (a *App) openCLIPath(path string) {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)}))
 		return
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)}))
 		return
 	}
 	if fi.IsDir() {
@@ -41,7 +41,7 @@ func (a *App) openCLIPath(path string) {
 // revealCLIPath brings what `see` named forward in a window that has its
 // folder open: a file opens in a tab, the folder itself only shows.
 func (a *App) revealCLIPath(path string) {
-	a.showWelcome = false
+	a.showWelcome.Set(false)
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 		a.recordSourceOpen(a.openFile(path, nil))
 	}

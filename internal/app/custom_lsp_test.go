@@ -152,9 +152,7 @@ func TestWorkspaceSymbolsQueryActiveCustomServerWithoutStartingSwift(t *testing.
 	if _, err := m.Get(h.a.wsCtx); err != nil {
 		t.Fatal(err)
 	}
-	h.a.quick.open = true
-	h.a.quick.query = "#needle"
-	h.a.rankQuick()
+	h.a.openQuickPanel("#needle")
 	h.settle(func() bool { return !h.a.quick.symbolLoading })
 	select {
 	case q := <-client.queried:

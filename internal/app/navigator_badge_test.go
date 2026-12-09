@@ -25,7 +25,6 @@ func TestGitNavigatorBadgesItsChangedFiles(t *testing.T) {
 	}
 }
 
-
 func accessNames(all []ui.AccessInfo) string {
 	var names strings.Builder
 	for _, access := range all {

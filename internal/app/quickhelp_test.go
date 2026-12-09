@@ -88,7 +88,7 @@ func TestQuickHelpAltClick(t *testing.T) {
 	if !caretOK {
 		t.Fatal("editor caret is not available")
 	}
-	h.tt.ClickAtWith(ui.Alt, caret.X, caret.Y+caret.H/2)
+	clickAtWith(h.tt, ui.Alt, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 	waitForQuickHelp(t, h, st, "Returns the result.")
 	if !h.tt.HasText("func helper() int") || !h.tt.HasText("Use it when needed.") || !h.tt.HasText("b.go:2") {
 		t.Fatalf("quick help content missing: %q", h.tt.Texts())
@@ -129,7 +129,7 @@ func TestQuickHelpAltClickUsesClickedSymbol(t *testing.T) {
 	}
 	st.GoTo(d.buf.Pos(callOffset + 2))
 	h.tt.Frame()
-	h.tt.ClickAtWith(ui.Alt, helperCaret.X, helperCaret.Y+helperCaret.H/2)
+	clickAtWith(h.tt, ui.Alt, ui.Point{X: helperCaret.X, Y: helperCaret.Y + helperCaret.H/2})
 	waitForQuickHelp(t, h, st, "Clicked helper.")
 	if h.tt.HasText("Original caret symbol.") {
 		t.Fatalf("Quick Help did not use the clicked symbol: %q", h.tt.Texts())
@@ -161,7 +161,7 @@ func TestQuickHelpAltClickWhitespaceDoesNothing(t *testing.T) {
 		t.Fatal("caret after whitespace is not available")
 	}
 	before := countCalls(h.fc.calls(), "hover")
-	h.tt.ClickAtWith(ui.Alt, (left.X+right.X)/2, left.Y+left.H/2)
+	clickAtWith(h.tt, ui.Alt, ui.Point{X: (left.X + right.X) / 2, Y: left.Y + left.H/2})
 	drainHarnessPosts(h)
 	h.tt.Frame()
 	if h.a.quickHelp != nil || h.a.quickHelpRequest != nil || countCalls(h.fc.calls(), "hover") != before {
@@ -179,7 +179,7 @@ func TestQuickHelpCombinedAltCommandClickIsNotQuickHelp(t *testing.T) {
 		t.Fatal("editor caret is not available")
 	}
 	before := countCalls(h.fc.calls(), "hover")
-	h.tt.ClickAtWith(ui.Alt|ui.Cmd, caret.X, caret.Y+caret.H/2)
+	clickAtWith(h.tt, ui.Alt|ui.Cmd, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 	drainHarnessPosts(h)
 	h.tt.Frame()
 	if h.a.quickHelp != nil || h.a.quickHelpRequest != nil || countCalls(h.fc.calls(), "hover") != before {
@@ -207,14 +207,14 @@ func TestQuickHelpMoveOutsideAllowsNormalHover(t *testing.T) {
 	h.a.showQuickHelpAtCaret()
 	waitForQuickHelp(t, h, st, "Returns the result.")
 
-	h.tt.Move(callCaret.X, callCaret.Y+callCaret.H/2)
+	h.tt.MoveTo(ui.Point{X: callCaret.X, Y: callCaret.Y + callCaret.H/2})
 	h.tt.Advance(350 * time.Millisecond)
 	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
 		t.Fatal("Quick Help state remained after MyGo hid its hover")
 	}
 
-	h.tt.Move(helperCaret.X, helperCaret.Y+helperCaret.H/2)
-	h.tt.Move(callCaret.X, callCaret.Y+callCaret.H/2)
+	h.tt.MoveTo(ui.Point{X: helperCaret.X, Y: helperCaret.Y + helperCaret.H/2})
+	h.tt.MoveTo(ui.Point{X: callCaret.X, Y: callCaret.Y + callCaret.H/2})
 	h.tt.Advance(650 * time.Millisecond)
 	waitForText(t, h, "Returns the result.")
 	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
@@ -233,7 +233,7 @@ func TestQuickHelpScrollClearsState(t *testing.T) {
 	}
 	h.a.showQuickHelpAtCaret()
 	waitForQuickHelp(t, h, st, "Returns the result.")
-	h.tt.Scroll(caret.X, caret.Y+caret.H/2, 0, 1)
+	h.tt.Scroll(ui.Point{X: caret.X, Y: caret.Y + caret.H/2}, 0, 1)
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
 		t.Fatal("Quick Help state remained after scrolling closed its hover")
@@ -249,29 +249,27 @@ func TestQuickHelpCommandPaletteAndDismissal(t *testing.T) {
 	if !ok {
 		t.Fatal("editor caret is not available")
 	}
-	h.a.openQuickPanel(">")
-	h.a.quick.query = ">Show Quick Help"
-	h.a.rankQuick()
+	h.a.openQuickPanel(">Show Quick Help")
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEnter)
 	waitForQuickHelp(t, h, st, "Returns the result.")
 	if os.Getenv("SEE_QUICKHELP_SCREENSHOTS") == "1" {
 		writeQuickHelpScreenshots(t, h)
 	}
-	h.tt.ClickAt(12, 12)
+	h.tt.ClickAt(ui.Point{X: 12, Y: 12})
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Quick Help"); ok {
 		t.Fatal("clicking elsewhere did not dismiss Quick Help")
 	}
 
 	st.GoTo(d.buf.Pos(offset + 2))
-	h.tt.ClickAt(caret.X, caret.Y+caret.H/2)
+	h.tt.ClickAt(ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 	h.tt.Frame()
 	quickHelpShortcut := jumpShortcut(t, "Show Quick Help")
 	h.tt.Key(quickHelpShortcut.shortcutMods, quickHelpShortcut.shortcutKey)
 	waitForQuickHelp(t, h, st, "Returns the result.")
 	before := d.buf.String()
-	h.tt.TypeKey(0, ui.KeyX, "x")
+	h.tt.Type("x")
 	h.tt.Frame()
 	if d.buf.String() == before {
 		t.Fatal("typing did not edit the focused document")
@@ -299,8 +297,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	h.tt.Frame()
 
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
-	h.a.quick.query = ">Show Quick Help"
-	h.a.rankQuick()
+	h.tt.Type("Show Quick Help")
 	h.tt.Frame()
 	waitForText(t, h, "Show Quick Help")
 	if err := h.tt.Click("Show Quick Help"); err != nil {
@@ -311,7 +308,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	if !ok || bounds.W <= 0 || bounds.H <= 0 {
 		t.Fatalf("Quick Help bounds = %+v, found=%v", bounds, ok)
 	}
-	h.tt.Move(bounds.X+bounds.W-1, bounds.Y+bounds.H/2)
+	h.tt.MoveTo(ui.Point{X: bounds.X + bounds.W - 1, Y: bounds.Y + bounds.H/2})
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
@@ -320,7 +317,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	}
 
 	before := d.buf.String()
-	h.tt.TypeKey(0, ui.KeyX, "x")
+	h.tt.Type("x")
 	h.tt.Frame()
 	if d.buf.String() == before {
 		t.Fatal("typing after palette selection did not reach the editor")
@@ -335,7 +332,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	if !ok || bounds.W <= 0 || bounds.H <= 0 {
 		t.Fatalf("shortcut Quick Help bounds = %+v, found=%v", bounds, ok)
 	}
-	h.tt.Move(bounds.X+bounds.W-1, bounds.Y+bounds.H/2)
+	h.tt.MoveTo(ui.Point{X: bounds.X + bounds.W - 1, Y: bounds.Y + bounds.H/2})
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
@@ -369,7 +366,7 @@ func TestQuickHelpWidthUsesNominalSizeAndFitsViewport(t *testing.T) {
 	}
 
 	const smallViewportWidth = 320
-	h.tt.SetSize(smallViewportWidth, 400)
+	h.tt.Resize(smallViewportWidth, 400)
 	narrow, ok := h.tt.Find("Quick Help")
 	if !ok || narrow.W <= 0 || narrow.W > smallViewportWidth {
 		t.Fatalf("Quick Help width in %d-DIP viewport = %g, found=%v", smallViewportWidth, narrow.W, ok)
@@ -419,14 +416,14 @@ func TestQuickHelpSourceJumpScratchReturnDoesNotResurrect(t *testing.T) {
 		if !ok {
 			t.Fatal("Greeting caret is not available")
 		}
-		h.tt.ClickAtWith(ui.Alt, caret.X, caret.Y+caret.H/2)
+		clickAtWith(h.tt, ui.Alt, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 		waitForQuickHelp(t, h, st, "Returns a friendly welcome.")
 	}
 	showQuickHelp()
 	if !h.tt.HasText("docs.go:7") {
 		t.Fatalf("Declared In link is missing: %q", h.tt.Texts())
 	}
-	h.a.services.WriteClipboard("func Greeting(name string) string")
+	h.a.copyText("func Greeting(name string) string")
 	if err := h.tt.Click("docs.go:7"); err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +479,7 @@ func TestQuickHelpTabHideReturnDoesNotResurrect(t *testing.T) {
 		if !ok {
 			t.Fatal("helper caret is not available")
 		}
-		h.tt.ClickAtWith(ui.Alt, caret.X, caret.Y+caret.H/2)
+		clickAtWith(h.tt, ui.Alt, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 		waitForQuickHelp(t, h, st, "Returns the result.")
 	}
 	showQuickHelp()
@@ -523,7 +520,7 @@ func TestQuickHelpNavigationToOpenDefinitionDoesNotResurrect(t *testing.T) {
 		if !ok {
 			t.Fatal("helper caret is not available")
 		}
-		h.tt.ClickAtWith(ui.Alt, caret.X, caret.Y+caret.H/2)
+		clickAtWith(h.tt, ui.Alt, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 		waitForQuickHelp(t, h, st, "b.go:2")
 	}
 	showQuickHelp()
@@ -684,7 +681,7 @@ func TestHoverCmdKeepsJSDocAndSkipsSelfLocation(t *testing.T) {
 	// external declaration link without Copy/language code-block chrome.
 	h.tt.HoldModifiers(ui.Cmd)
 	t.Cleanup(func() { h.tt.HoldModifiers(0) })
-	h.tt.Move(caret.X, caret.Y+caret.H/2)
+	h.tt.MoveTo(ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 	h.tt.Advance(650 * time.Millisecond)
 	waitForText(t, h, "Returns the result.")
 	if !h.tt.HasText("func helper() int") || !h.tt.HasText("b.go:2") {
@@ -704,8 +701,8 @@ func TestHoverCmdKeepsJSDocAndSkipsSelfLocation(t *testing.T) {
 	if !ok {
 		t.Fatal("declaration caret is not available")
 	}
-	h.tt.Move(1, 1)
-	h.tt.Move(declCaret.X, declCaret.Y+declCaret.H/2)
+	h.tt.MoveTo(ui.Point{X: 1, Y: 1})
+	h.tt.MoveTo(ui.Point{X: declCaret.X, Y: declCaret.Y + declCaret.H/2})
 	h.tt.Advance(650 * time.Millisecond)
 	waitForText(t, h, "Returns the result.")
 	if h.tt.HasText("b.go:2") {

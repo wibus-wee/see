@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,12 +30,12 @@ const (
 	// under the split's divider, and gitSidebarSectionListTop how far a
 	// section's first row starts under its head: the 40px rows of the
 	// history read cramped when they touch the head above them.
-	gitSidebarSectionTop        = 4
-	gitSidebarSectionListTop    = 2
-	gitSidebarComposerHeight    = 30
-	gitSidebarStashActionWidth  = 40
-	gitSidebarEmptyInset        = 6
-	gitSidebarStatusInset       = 6
+	gitSidebarSectionTop       = 4
+	gitSidebarSectionListTop   = 2
+	gitSidebarComposerHeight   = 30
+	gitSidebarStashActionWidth = 40
+	gitSidebarEmptyInset       = 6
+	gitSidebarStatusInset      = 6
 )
 
 // gitFoldInset is where a disclosure head one level deep starts, and
@@ -58,33 +59,29 @@ func gitLeafInset(level int) float32 {
 // gitInsetRow lays a sidebar row in from the edges: its background, hover
 // and selection start at inset and stop at the sidebar's inset, so a row
 // never looks wider than the fold that holds it.
-func gitInsetRow(c *ui.Context, inset float32, children func()) {
-	ui.Row(c).FillWidth().Shrink(0).PaddingStart(inset).PaddingEnd(sidebarInset).Children(children)
+func gitInsetRow(inset float32, children func()) {
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.PaddingStart(inset), s.PaddingEnd(sidebarInset)).Children(children)
 }
 
-func gitSidebarCount(c *ui.Context, count int) {
+func gitSidebarCount(count int) {
 	if count <= 0 {
 		return
 	}
-	ui.Box(c).Padding(1, 4).Radius(4).Background(colors(c).Pill).Children(func() {
-		ui.Text(c, fmt.Sprint(count)).FontSize(gitSidebarBadgeFontSize).FontFeatures("tnum").
-			TextColor(colors(c).Muted).SingleLine().Shrink(0)
+	ui.Box().Style(s.Padding(1, 4), s.Radius(4), s.Background(pillColor)).Children(func() {
+		ui.Text(fmt.Sprint(count)).Style(s.FontSize(gitSidebarBadgeFontSize), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 	})
 }
 
-func gitSidebarMainLabel(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(gitSidebarMainLabelSize).FontWeight(600).TextColor(colors(c).Muted).
-		SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+func gitSidebarMainLabel(title string) {
+	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(600), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }
 
-func gitSidebarGroupLabel(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(gitSidebarGroupLabelSize).FontWeight(400).TextColor(colors(c).Muted).
-		SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+func gitSidebarGroupLabel(title string) {
+	ui.Text(title).Style(s.FontSize(gitSidebarGroupLabelSize), s.FontWeight(400), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }
 
 // gitSidebarRepositoryLabel names a repository, one step under a view's
 // own header: stronger than a section's label, softer than the view's.
-func gitSidebarRepositoryLabel(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(gitSidebarMainLabelSize).FontWeight(500).TextColor(colors(c).Text).
-		SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+func gitSidebarRepositoryLabel(title string) {
+	ui.Text(title).Style(s.FontSize(gitSidebarMainLabelSize), s.FontWeight(500), s.TextColor(textColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 }

@@ -6,6 +6,8 @@ import (
 	"see/internal/reviewstate"
 	"see/locales"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestReviewDoesNotStartGitHubBeforeTrust(t *testing.T) {
@@ -77,7 +79,10 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	if v.anchor.Line != 1 || v.anchor.Side != "RIGHT" {
 		t.Fatalf("selected anchor: %+v", v.anchor)
 	}
-	v.note = "Please clarify"
+	if err := h.tt.Click(prText("prDraftHint")); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("Please clarify")
 	h.tt.Frame()
 	if err := h.tt.Click(prText("prSaveDraft")); err != nil {
 		t.Fatal(err)
@@ -118,7 +123,7 @@ func TestReviewFileFilterRevealsFoldedPathWithoutLosingFold(t *testing.T) {
 	if _, ok := h.tt.Find("worker.go"); ok {
 		t.Fatal("nonmatching file still in navigator")
 	}
-	v.fileFilter = ""
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if _, ok := h.tt.Find("worker_test.go"); ok {
 		t.Fatal("clearing filter lost directory fold")

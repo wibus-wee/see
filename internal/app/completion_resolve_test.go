@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -16,15 +17,16 @@ import (
 )
 
 func TestCompletionBadgeIsSquareAndUsesCompactGlyphs(t *testing.T) {
-	var bounds ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Width(30).Children(func() {
-			bounds = completionBadgeView(c, 16, editor.CompletionModule).Bounds()
-			ui.Text(c, "long label").Shrink(1)
+	var badge ui.Element
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(30)).Children(func() {
+			badge = completionBadgeView(16, editor.CompletionModule)
+			ui.Text("long label").Style(s.Shrink(1))
 		})
 	}, 80, 40)
 	tt.Frame()
 	tt.Frame()
+	bounds := badge.Bounds()
 	if bounds.W != 16 || bounds.H != 16 || bounds.W != bounds.H {
 		t.Fatalf("completion badge bounds = %+v, want fixed 16px square", bounds)
 	}
@@ -75,10 +77,11 @@ func TestCompletionPropertyDetailsFitMeasuredBounds(t *testing.T) {
 
 	fontSize := max(st.Font.Size-1, 1)
 	var measured [2]float32
-	measure := ui.NewTester(func(c *ui.Context) {
+	measure := ui.NewTester(func() {
+		c := ui.Current()
 		font := c.Theme().Font
 		for i, detail := range details {
-			measured[i], _ = c.MeasureText(0, ui.Span{Text: detail, Font: font, Size: fontSize})
+			measured[i] = ui.ShapeText(detail, s.Of(s.Font(font), s.FontSize(fontSize)), 0).Width
 		}
 	}, 1100, 300)
 	measure.Frame()

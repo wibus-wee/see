@@ -13,6 +13,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestInlineBlameAndStatus(t *testing.T) {
@@ -97,14 +99,14 @@ func TestRevealBlameBeyondFirstPage(t *testing.T) {
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	v := h.a.focus.diffs[gitLogTab].log
-	v.query = "obstructing filter"
+	v.query.Set("obstructing filter")
 	h.tt.Frame()
 	h.a.revealLogCommit(hash)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	h.settle(func() bool { return v.selected == hash && v.detail != nil && !v.detail.loading })
-	if v.query != "" || len(h.a.git.history.commits) <= historyPage || !h.tt.HasText("first") {
-		t.Fatalf("reveal: query=%q commits=%d texts=%q", v.query, len(h.a.git.history.commits), h.tt.Texts())
+	if v.query.Peek() != "" || len(h.a.git.history.commits) <= historyPage || !h.tt.HasText("first") {
+		t.Fatalf("reveal: query=%q commits=%d texts=%q", v.query.Peek(), len(h.a.git.history.commits), h.tt.Texts())
 	}
 }
 
@@ -144,7 +146,7 @@ func TestBlameHoverOnTrailingInlay(t *testing.T) {
 	if !ok {
 		t.Fatal("line end caret is not available")
 	}
-	h.tt.Move(caret.X+caret.H, caret.Y+caret.H/2)
+	h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
 	h.tt.Advance(1500 * time.Millisecond)
 	h.tt.Frame()
 	if !h.tt.HasText("first") {
@@ -156,10 +158,10 @@ func TestBlameHoverOnTrailingInlay(t *testing.T) {
 	if os.Getenv("SEE_BLAME_SCREENSHOTS") == "1" {
 		writeBlameHoverScreenshots(t, h)
 		d.blame[0].Subject = "feat: a rather long commit subject that should wrap across lines to test how the card handles it"
-		h.tt.Move(caret.X-caret.H, caret.Y+caret.H/2)
+		h.tt.MoveTo(ui.Point{X: caret.X - caret.H, Y: caret.Y + caret.H/2})
 		h.tt.Advance(1500 * time.Millisecond)
 		h.tt.Frame()
-		h.tt.Move(caret.X+caret.H, caret.Y+caret.H/2)
+		h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
 		h.tt.Advance(1500 * time.Millisecond)
 		h.tt.Frame()
 		writeBlameHoverScreenshot(t, h, false, "blame-hover-long.png")
@@ -183,14 +185,14 @@ func TestBlameHoverDismissedOffTrailing(t *testing.T) {
 	if !ok {
 		t.Fatal("line end caret is not available")
 	}
-	h.tt.Move(caret.X+caret.H, caret.Y+caret.H/2)
+	h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
 	h.tt.Advance(1500 * time.Millisecond)
 	h.tt.Frame()
 	if !h.tt.HasText("first") {
 		t.Fatalf("blame hover missing: %q", h.tt.Texts())
 	}
 	// Hovering the line's own text, past the hide grace, closes the card.
-	h.tt.Move(caret.X-caret.H, caret.Y+caret.H/2)
+	h.tt.MoveTo(ui.Point{X: caret.X - caret.H, Y: caret.Y + caret.H/2})
 	h.tt.Advance(1500 * time.Millisecond)
 	h.tt.Frame()
 	if h.tt.HasText("first") {
@@ -213,7 +215,7 @@ func TestBlameHoverUncommitted(t *testing.T) {
 	if !ok {
 		t.Fatal("line end caret is not available")
 	}
-	h.tt.Move(caret.X+caret.H, caret.Y+caret.H/2)
+	h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
 	h.tt.Advance(1500 * time.Millisecond)
 	h.tt.Frame()
 	if !h.tt.HasText(logText("blameUncommitted")) {

@@ -62,12 +62,13 @@ func (a *App) searchFileSymbols() {
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || q.gen != request || !q.open || q.query != query || q.filePath != path || !targeted && a.activePath() != path || a.docs[path] != d || d.buf.Version() != snap.Version() || a.serverFor(path) != m {
+			if a.gen != gen || q.gen != request || !q.open.Peek() || q.query != query || q.filePath != path || !targeted && a.activePath() != path || a.docs[path] != d || d.buf.Version() != snap.Version() || a.serverFor(path) != m {
 				return
 			}
 			q.symbolCancel, q.symbolLoading, q.symbolErr = nil, false, err
 			q.fileLoaded, q.fileSymbols = err == nil, symbols
 			a.filterFileSymbols()
+			q.refreshView()
 		})
 	}()
 }

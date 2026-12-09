@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -20,6 +21,7 @@ import (
 // reply or a parse failure all leave the strip hidden, because the
 // reader did not ask a question they can see.
 type signatureState struct {
+	revision  *ui.Signal[uint64]
 	seq       uint64
 	cancel    context.CancelFunc
 	timer     *time.Timer
@@ -234,6 +236,7 @@ func (a *App) askSignature(g *group, d *doc) {
 				return
 			}
 			s.help = help
+			defer bumpGitView(s.revision)
 			s.version = version
 			s.active = 0
 			if help.ActiveSignature != nil && *help.ActiveSignature >= 0 && *help.ActiveSignature < len(help.Signatures) {
@@ -304,6 +307,7 @@ func (a *App) dismissSignature() {
 	s.dismissed = true
 	s.help = nil
 	a.cancelSignature()
+	bumpGitView(s.revision)
 }
 
 // signatureInput is the editor's view of signature-help keys: Escape
@@ -327,9 +331,11 @@ func (a *App) signatureInput(g *group, st *editor.State, ev ui.InputEvent) bool 
 		switch ev.Key {
 		case ui.KeyUp:
 			s.active = (s.active + len(s.help.Signatures) - 1) % len(s.help.Signatures)
+			bumpGitView(s.revision)
 			return true
 		case ui.KeyDown:
 			s.active = (s.active + 1) % len(s.help.Signatures)
+			bumpGitView(s.revision)
 			return true
 		}
 	}
@@ -356,7 +362,8 @@ func (a *App) signatureHelp(g *group, d *doc) *lsp.SignatureHelp {
 // emphasised, a "1/2" of overloads, and the parameter's one line of
 // documentation below when the server sends it. It borrows the peek's
 // material — a footnote to the code, not a window.
-func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g *group, d *doc, gutter float32) {
+func (a *App) signatureStrip(bounds ui.Rect, st *editor.State, g *group, d *doc, gutter float32) {
+	c := ui.Current()
 	if g == a.focus {
 		a.signature.visible = false
 	}
@@ -374,7 +381,7 @@ func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g 
 	if lineHeight <= 0 {
 		lineHeight = 1.5
 	}
-	pal := colors(c)
+	pal := colors()
 	// The spans of the signature: plain before and after the active
 	// parameter's label, emphasised inside it.
 	var spans []ui.Span
@@ -394,8 +401,8 @@ func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g 
 	plain := pal.Text
 	muted := pal.Muted
 	strong := pal.Folder
-	mk := func(text string, weight int, color ui.Color, underline bool) ui.Span {
-		return ui.Span{Text: text, Font: font, Size: 12, Weight: weight, Color: color, Underline: underline}
+	mk := func(text string, weight int, color style.Color, underline bool) ui.Span {
+		return ui.Span{Text: text, Style: style.Of(style.Font(font), style.FontSize(12), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.Underline(underline))}
 	}
 	if low >= 0 {
 		if low > 0 {
@@ -422,14 +429,14 @@ func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g 
 	if doc != "" {
 		height += docH
 	}
-	labelWidth, _ := c.MeasureText(0, spans...)
+	labelWidth := ui.ShapeRichText(spans, style.Attr{}, 0).Width
 	contentWidth := labelWidth
 	if len(help.Signatures) > 1 {
-		counterWidth, _ := c.MeasureText(0, ui.Span{Text: fmt.Sprintf("%d/%d", s.active+1, len(help.Signatures)), Size: 11})
+		counterWidth := ui.ShapeText(fmt.Sprintf("%d/%d", s.active+1, len(help.Signatures)), style.FontSize(11), 0).Width
 		contentWidth += counterWidth + 8
 	}
 	if doc != "" {
-		docWidth, _ := c.MeasureText(0, ui.Span{Text: doc, Size: 11})
+		docWidth := ui.ShapeText(doc, style.FontSize(11), 0).Width
 		contentWidth = max(contentWidth, docWidth)
 	}
 	caretX := max(bounds.X+gutter, min(bounds.X+bounds.W-4, g.caretAnchor.X))
@@ -438,23 +445,30 @@ func (a *App) signatureStrip(c *ui.Context, bounds ui.Rect, st *editor.State, g 
 		return
 	}
 	s.visible = true
-	ui.Overlay(c, func() {
-		near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
-		if c.Theme().Dark {
-			near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+	ui.Overlay(func() {
+		near, far := style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.16)
+		if ui.Untrack(c.Theme).Dark {
+			near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 		}
-		col := ui.Column(c).Absolute().Left(strip.X).Top(strip.Y).Width(strip.W).Height(strip.H).
-			Padding(0, 10).Radius(8).Clip().Material(popoverGlass()).Border(1, pal.PopoverEdge).
-			Shadow(0, 1, 3, 0, near).Shadow(0, 8, 22, 0, far).Label(locales.SignatureHelp())
+		// TODO(mygo 1.0): .Left(strip.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(strip.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(strip.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(strip.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pal.PopoverEdge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		col := ui.Column().Style(style.Position(style.Absolute), style.Left(strip.X), style.Top(strip.Y), style.Width(strip.W), style.Height(strip.H), style.Padding(0, 10), style.Radius(8), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(pal.PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: far})).Material(popoverGlass()).
+			Label(locales.SignatureHelp())
 		col.Children(func() {
-			ui.Row(c).FillWidth().Height(stripH).AlignItems(ui.Center).Children(func() {
-				ui.RichText(c, spans...).SingleLine().Shrink(1)
+			ui.Row().Style(style.Width(style.Fill), style.Height(stripH), style.Align(style.Center)).Children(func() {
+				ui.Spans(spans).Style(style.SingleLine(true), style.Shrink(1))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(help.Signatures) > 1 {
-					ui.Text(c, fmt.Sprintf("%d/%d", s.active+1, len(help.Signatures))).FontSize(11).TextColor(muted).SingleLine().Padding(0, 0, 0, 8)
+					// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf("%d/%d", s.active+1, len(help.Signatures)).Style(style.FontSize(11), style.TextColor(muted), style.SingleLine(true), style.Padding(0, 0, 0, 8))
 				}
 			})
 			if doc != "" {
-				ui.Text(c, doc).FontSize(11).TextColor(muted).SingleLine().Shrink(1)
+				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(doc).Style(style.FontSize(11), style.TextColor(muted), style.SingleLine(true), style.Shrink(1))
 			}
 		})
 	})

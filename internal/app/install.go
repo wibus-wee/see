@@ -6,16 +6,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"see/internal/langserver"
 	"see/internal/languages"
 )
 
 // installManagedTypeScript installs tsrs into See's own data folder, as
 // any other tool: one job at a time, its error on the row that asked.
-func (a *App) installManagedTypeScript(services ui.Services) {
-	a.runInstallJob("typescript", services, func(ctx context.Context) error {
+func (a *App) installManagedTypeScript() {
+	a.runInstallJob("typescript", func(ctx context.Context) error {
 		return languages.InstallTypeScript(ctx, languages.ManagedTypeScriptDir())
 	}, func() {
 		if a.serverJobErr == "" {
@@ -26,11 +24,12 @@ func (a *App) installManagedTypeScript(services ui.Services) {
 
 // removeManagedTypeScript deletes See's installation, stopping the server
 // that runs from it first.
-func (a *App) removeManagedTypeScript(services ui.Services) {
+func (a *App) removeManagedTypeScript() {
 	if a.serverJob {
 		return
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, "typescript", ""
+	a.serverJobs.Set(a.serverJobs.Peek() + 1)
 	old := a.tsLSP
 	a.tsEpoch++
 	a.tsLSP = nil
@@ -55,7 +54,7 @@ func (a *App) removeManagedTypeScript(services ui.Services) {
 			if err != nil {
 				a.serverJobErr = err.Error()
 			}
-			services.Invalidate()
+			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
 	}()
 }

@@ -10,7 +10,7 @@ import (
 
 func TestInspectorFollowsCaret(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	// Move the caret onto "helper" and let the debounce fire.
@@ -40,7 +40,7 @@ func TestInspectorFollowsCaret(t *testing.T) {
 
 func TestInspectorPinHoldsSymbol(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -66,7 +66,7 @@ func TestInspectorPinHoldsSymbol(t *testing.T) {
 
 func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -112,19 +112,19 @@ func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
 	h.a.splitActive(sideRight)
 	findReferencesOf(t, h, d)
 	h.a.pinReferences(h.a.choices)
-	h.a.inspector.layout.Open = true
+	h.a.setInspectorOpen(true)
 
 	for _, beta := range []bool{false, true} {
 		h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, beta)
 		const wide = 1280
-		h.tt.SetSize(wide, 600)
+		h.tt.Resize(wide, 600)
 		wideTabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
 		if !ok || wideTabs.W <= 0 || wideTabs.X+wideTabs.W >= wide {
 			t.Fatalf("beta panel=%v: Inspector tabs must fit at full width: %+v (found=%v)", beta, wideTabs, ok)
 		}
 		inset := wide - wideTabs.X - wideTabs.W
 		for _, width := range []int{800, 680, 480} {
-			h.tt.SetSize(width, 600)
+			h.tt.Resize(float32(width), 600)
 			tabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
 			if !ok || tabs.W != wideTabs.W || tabs.X+tabs.W != float32(width)-inset {
 				t.Errorf("beta panel=%v, width=%d: Inspector tabs must retain their width at the right edge: %+v (found=%v)", beta, width, tabs, ok)

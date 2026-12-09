@@ -21,7 +21,8 @@ import (
 // only record, and drainFeedback converts the events to toasts in the
 // view pass, the pattern counterpartFeedback uses.
 type feedbackState struct {
-	events []feedbackEvent
+	events  []feedbackEvent
+	windows []*ui.Context
 }
 
 // feedbackKind is what an event reports: an outcome that went well, a
@@ -101,10 +102,22 @@ func (a *App) record(e feedbackEvent) {
 	if feedbackLog != nil {
 		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: e.msg, kind: e.kind})
 	}
+	if c := a.feedbackWindow(); c != nil && len(a.feedback.events) == 1 {
+		c.Post(func() { a.drainFeedback(c) })
+	}
 }
 
-// drainFeedback moves the events recorded since the last frame into
-// toasts. AddToast dedups on the event's ID, so repeating an action
+func (a *App) feedbackWindow() *ui.Context {
+	for i := len(a.feedback.windows) - 1; i >= 0; i-- {
+		c := a.feedback.windows[i]
+		if c.WindowActive().Get() && !c.WindowHidden().Get() {
+			return c
+		}
+	}
+	return a.ctx
+}
+
+// drainFeedback moves the events recorded into toasts of c's window. AddToast dedups on the event's ID, so repeating an action
 // refreshes one toast instead of stacking copies of it, while two
 // terminals saying the same thing keep their own toasts.
 func (a *App) drainFeedback(c *ui.Context) {

@@ -175,10 +175,12 @@ func (a *App) setGitChangeView(v *gitDiffTab, view gitChangeView, hunk int) {
 	}
 	v.patch, v.partial, v.untracked = view.file, view.partial, view.untracked
 	v.state.LineSelection = v.partial != nil
+	v.state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(v.partRevision) }
 	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
 	setPatch(v.state, v.patch)
 	a.applyDiffPrefs(v.state)
 	v.state.GoToHunk(max(0, min(hunk, len(v.state.Hunks())-1)))
+	bumpGitView(v.partRevision)
 }
 
 func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
@@ -196,12 +198,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 		return
 	}
 	if groupScoped {
-		workingCopy.busy = true
+		a.setGitWorkingCopyBusy(workingCopy, true)
 		if root == a.git.root {
-			a.git.busy = true
+			a.setGitBusy(true)
 		}
 	} else {
-		a.git.busy = true
+		a.setGitBusy(true)
 	}
 	if workingCopy != nil {
 		workingCopy.refreshSeq++
@@ -228,12 +230,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 				return
 			}
 			if groupScoped {
-				workingCopy.busy = false
+				a.setGitWorkingCopyBusy(workingCopy, false)
 				if root == a.git.root {
-					a.git.busy = false
+					a.setGitBusy(false)
 				}
 			} else {
-				a.git.busy = false
+				a.setGitBusy(false)
 			}
 			if err != nil {
 				a.fail(locales.MsgGit() + gitErrLine(err))

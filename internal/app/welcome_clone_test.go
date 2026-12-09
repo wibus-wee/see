@@ -10,7 +10,7 @@ import (
 
 func TestRecentContextMenuRemovesRow(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.a.cfg.Recent = []string{"/work/alpha", "/work/beta"}
 	h.tt.Frame()
 	if err := h.tt.RightClick("/work/beta"); err != nil {
@@ -27,7 +27,7 @@ func TestRecentContextMenuRemovesRow(t *testing.T) {
 
 func TestRecentContextMenuRevealsInFileManager(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.a.cfg.Recent = []string{"/work/alpha"}
 	h.tt.Frame()
 	if err := h.tt.RightClick("/work/alpha"); err != nil {
@@ -41,7 +41,7 @@ func TestRecentContextMenuRevealsInFileManager(t *testing.T) {
 
 func TestWelcomeCloneActionOpensDialog(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	h.tt.Frame()
 	if !h.tt.HasText(welcomeText("welcomeCloneRepository")) {
 		t.Fatal("welcome lacks the clone action")
@@ -59,16 +59,16 @@ func TestWelcomeCloneActionOpensDialog(t *testing.T) {
 
 func TestCloneRepositoryRequiresURL(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.clone = welcomeClone{open: true}
+	h.a.clone.show()
 	h.a.cloneRepository()
-	if h.a.clone.err != welcomeText("welcomeCloneEnterURL") || h.a.clone.cloning {
+	if h.a.clone.err.Peek() != welcomeText("welcomeCloneEnterURL") || h.a.clone.cloning.Peek() {
 		t.Fatalf("empty URL: err=%q cloning=%v", h.a.clone.err, h.a.clone.cloning)
 	}
 }
 
 func TestCloneRepositoryClonesAndOpens(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.showWelcome = true
+	h.a.showWelcome.Set(true)
 	var gotURL, gotTarget string
 	old := gitClone
 	gitClone = func(url, target string) error {
@@ -77,17 +77,19 @@ func TestCloneRepositoryClonesAndOpens(t *testing.T) {
 	}
 	t.Cleanup(func() { gitClone = old })
 	dir := t.TempDir()
-	h.a.clone = welcomeClone{open: true, url: "https://github.com/o/r.git", dir: dir}
+	h.a.clone.show()
+	h.a.clone.url.Set("https://github.com/o/r.git")
+	h.a.clone.dir.Set(dir)
 	h.a.cloneRepository()
 	target := filepath.Join(dir, "r")
-	h.settle(func() bool { return !h.a.clone.cloning && h.a.root == target })
+	h.settle(func() bool { return !h.a.clone.cloning.Peek() && h.a.root == target })
 	if gotURL != "https://github.com/o/r.git" || gotTarget != target {
 		t.Fatalf("clone called with %q -> %q", gotURL, gotTarget)
 	}
-	if h.a.clone.open || h.a.clone.err != "" {
+	if h.a.clone.open.Peek() || h.a.clone.err.Peek() != "" {
 		t.Fatalf("dialog did not close cleanly: %+v", h.a.clone)
 	}
-	if h.a.showWelcome {
+	if h.a.showWelcome.Get() {
 		t.Fatal("welcome stayed up over the cloned workspace")
 	}
 }
@@ -97,10 +99,12 @@ func TestCloneRepositoryReportsFailure(t *testing.T) {
 	old := gitClone
 	gitClone = func(url, target string) error { return errors.New("fatal: repository not found") }
 	t.Cleanup(func() { gitClone = old })
-	h.a.clone = welcomeClone{open: true, url: "https://github.com/o/r.git", dir: "/work"}
+	h.a.clone.show()
+	h.a.clone.url.Set("https://github.com/o/r.git")
+	h.a.clone.dir.Set("/work")
 	h.a.cloneRepository()
-	h.settle(func() bool { return !h.a.clone.cloning })
-	if !h.a.clone.open || h.a.clone.err == "" {
+	h.settle(func() bool { return !h.a.clone.cloning.Peek() })
+	if !h.a.clone.open.Peek() || h.a.clone.err.Peek() == "" {
 		t.Fatalf("failure closed or cleared the dialog: %+v", h.a.clone)
 	}
 	h.tt.Frame()

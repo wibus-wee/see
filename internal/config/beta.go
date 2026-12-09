@@ -69,9 +69,6 @@ const BetaMultiRootWorkspaces = "multi-root-workspaces"
 // split-pane cards. The legacy right-strip panel remains the default.
 const BetaTerminalPanel = "terminal-panel"
 
-// BetaMermaidPreview gates the native interactive preview of Mermaid diagrams.
-const BetaMermaidPreview = "mermaid-preview"
-
 // betaFeatures is the lifecycle registry. New beta features add their settings
 // schema here; callers gate hidden UI with BetaEnabled and read parameters with
 // the typed Beta accessors. A feature whose beta state has shipped must keep a
@@ -80,7 +77,7 @@ const BetaMermaidPreview = "mermaid-preview"
 var betaFeatures = map[string]betaFeatureSpec{
 	BetaMultiRootWorkspaces: {},
 	BetaTerminalPanel:       {},
-	BetaMermaidPreview:      {},
+	"mermaid-preview":       {retired: true},
 	BetaSidebarVibrancy: {settings: map[string]betaSettingSpec{
 		"material": {
 			kind:         BetaChoiceSetting,

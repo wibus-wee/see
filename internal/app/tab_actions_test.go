@@ -14,7 +14,7 @@ func TestTabContextCloseRightAndSaved(t *testing.T) {
 	b := h.open("b.txt")
 	h.open("c.txt")
 	g := h.a.focus
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.tt.Frame()
 	if err := h.tt.RightClick("Close b.txt"); err != nil {
 		t.Fatal(err)
@@ -32,8 +32,8 @@ func TestTabContextCloseRightAndSaved(t *testing.T) {
 	h.a.rankQuick()
 	h.a.chooseQuick(0)
 	h.tt.Frame()
-	if !slices.Equal(g.order, []string{b.path}) || h.a.confirm != nil {
-		t.Fatalf("saved action: tabs %v confirmation %v", g.order, h.a.confirm)
+	if !slices.Equal(g.order, []string{b.path}) || h.a.confirm.Get() != nil {
+		t.Fatalf("saved action: tabs %v confirmation %v", g.order, h.a.confirm.Get())
 	}
 }
 
@@ -47,13 +47,13 @@ func TestBulkCloseCancelKeepsEveryTab(t *testing.T) {
 	before := slices.Clone(g.order)
 	h.host.confirm = func(string) (int, error) { return 2, nil }
 	h.a.closeTabs(g, a.path, closeOtherTabs)
-	h.settle(func() bool { return h.a.confirm == nil })
+	h.settle(func() bool { return h.a.confirm.Get() == nil })
 	if !slices.Equal(g.order, before) || b.buf.String() != "edited" {
 		t.Fatalf("cancel removed tabs: %v", g.order)
 	}
 	h.host.confirm = func(string) (int, error) { return 1, nil }
 	h.a.closeTabs(g, a.path, closeOtherTabs)
-	h.settle(func() bool { return h.a.confirm == nil })
+	h.settle(func() bool { return h.a.confirm.Get() == nil })
 	if !slices.Equal(g.order, []string{a.path}) || h.a.docs[b.path] != nil || h.a.docs[c.path] != nil {
 		t.Fatalf("discard tabs: %v", g.order)
 	}
@@ -70,7 +70,7 @@ func TestBulkClosePreservesSharedDirtyBuffers(t *testing.T) {
 	a.buf.Set("# edited")
 	h.a.closeTabs(g, b.path, closeOtherTabs)
 	h.tt.Frame()
-	if h.a.confirm != nil || !other.has(a.path) || h.a.docs[a.path] == nil || a.buf.String() != "# edited" {
+	if h.a.confirm.Get() != nil || !other.has(a.path) || h.a.docs[a.path] == nil || a.buf.String() != "# edited" {
 		t.Fatal("shared buffer was discarded")
 	}
 	h.a.focus = other
@@ -78,7 +78,7 @@ func TestBulkClosePreservesSharedDirtyBuffers(t *testing.T) {
 	h.tt.Frame()
 	other.addTab(markdownTab(a.path), len(other.order))
 	h.a.closeTabs(other, a.path, closeOtherTabs)
-	if h.a.confirm != nil || !other.has(a.path) || other.has(markdownTab(a.path)) {
+	if h.a.confirm.Get() != nil || !other.has(a.path) || other.has(markdownTab(a.path)) {
 		t.Fatalf("preview close: %v", other.order)
 	}
 	if !g.has(filepath.Join(h.a.root, "b.txt")) {
@@ -97,7 +97,7 @@ func TestBulkCloseSavesUntitledCandidate(t *testing.T) {
 	h.host.confirm = func(string) (int, error) { return 0, nil }
 	g := h.a.focus
 	h.a.closeTabs(g, keep.path, closeOtherTabs)
-	h.settle(func() bool { return !draft.untitled && h.a.confirm == nil })
+	h.settle(func() bool { return !draft.untitled && h.a.confirm.Get() == nil })
 	if !slices.Equal(g.order, []string{keep.path}) || h.a.docs[destination] != nil {
 		t.Fatalf("saved candidate remains open: %v", g.order)
 	}
@@ -118,18 +118,18 @@ func TestBulkCloseReconfirmsEditsWhilePromptIsPending(t *testing.T) {
 			g := h.a.focus
 			original := slices.Clone(g.order)
 			h.a.closeTabs(g, keep.path, closeOtherTabs)
-			h.settle(func() bool { return h.a.confirm != nil && h.a.confirm.inWindow })
-			first := h.a.confirm
+			h.settle(func() bool { return h.a.confirm.Get() != nil && h.a.confirm.Get().inWindow })
+			first := h.a.confirm.Get()
 			changed := clean
 			if editOriginal {
 				changed = dirty
 			}
 			changed.buf.Set("unconfirmed edit")
 			first.actions[1].fn()
-			if h.a.confirm == nil || h.a.confirm == first || !slices.Equal(g.order, original) {
+			if h.a.confirm.Get() == nil || h.a.confirm.Get() == first || !slices.Equal(g.order, original) {
 				t.Fatalf("discard bypassed new edit confirmation: %v", g.order)
 			}
-			h.a.confirm.actions[2].fn()
+			h.a.confirm.Get().actions[2].fn()
 			if changed.buf.String() != "unconfirmed edit" || !slices.Equal(g.order, original) {
 				t.Fatal("Cancel discarded unconfirmed edits")
 			}
@@ -144,11 +144,11 @@ func TestBulkCloseKeepsTabsOpenedDuringPrompt(t *testing.T) {
 	dirty.buf.Set("approved edit")
 	g := h.a.focus
 	h.a.closeTabs(g, keep.path, closeOtherTabs)
-	h.settle(func() bool { return h.a.confirm != nil && h.a.confirm.inWindow })
+	h.settle(func() bool { return h.a.confirm.Get() != nil && h.a.confirm.Get().inWindow })
 	later := h.open("later.txt")
 	later.buf.Set("new unsaved tab")
-	h.a.confirm.actions[1].fn()
-	if h.a.confirm != nil || !slices.Equal(g.order, []string{keep.path, later.path}) || later.buf.String() != "new unsaved tab" {
+	h.a.confirm.Get().actions[1].fn()
+	if h.a.confirm.Get() != nil || !slices.Equal(g.order, []string{keep.path, later.path}) || later.buf.String() != "new unsaved tab" {
 		t.Fatalf("new tab was included in old close operation: %v", g.order)
 	}
 }

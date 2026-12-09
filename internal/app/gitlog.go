@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -22,14 +23,15 @@ import (
 const gitLogTab = diffTabPrefix + "log"
 
 type gitLogView struct {
-	pending    string
-	reading    bool
-	query      string
-	path       string // the file its history is of, or "" for the repository's
-	selected   string // the commit chosen, by hash
-	list       ui.ListState
-	horizontal ui.ScrollState
-	detail     *commitView
+	viewRevision *ui.Signal[uint64]
+	pending      string
+	reading      bool
+	query        *ui.Signal[string]
+	path         string // the file its history is of, or "" for the repository's
+	selected     string // the commit chosen, by hash
+	list         *ui.ListElement[int, string]
+	horizontal   *ui.ScrollState
+	detail       *commitView
 }
 
 // openGitLog shows the log in the focused group, where it is already
@@ -45,10 +47,10 @@ func (a *App) openGitLog() {
 	if g.diffs == nil {
 		g.diffs = map[string]*gitDiffTab{}
 	}
-	g.diffs[gitLogTab] = &gitDiffTab{name: locales.GitLogTitle(), log: &gitLogView{}}
+	g.diffs[gitLogTab] = &gitDiffTab{name: locales.GitLogTitle(), log: &gitLogView{viewRevision: ui.NewSignal(uint64(0)), query: ui.NewSignal("")}}
 	g.addTab(gitLogTab, len(g.order))
 	a.activateIn(g, gitLogTab)
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.syncHistory()
 }
 
@@ -65,6 +67,7 @@ func (a *App) openFileLog(rel string) {
 		return
 	}
 	v.path, v.pending, v.reading = rel, "", false
+	defer bumpGitView(v.viewRevision)
 	v.detail, v.selected = nil, ""
 	a.git.history.stale = true
 	a.syncHistory()
@@ -113,60 +116,79 @@ func (a *App) chooseLogCommit(v *gitLogView, cm git.Commit) {
 	lc := newCommitView(cm)
 	v.detail = lc
 	a.loadCommitViewWhen(lc, func() bool { return v.detail == lc })
+	bumpGitView(v.viewRevision)
 }
 
 // gitLogContent is the log's tab: a filter over the rows of the
 // commits, and the commit chosen under them. It reads the history of
 // the file it is scoped to when it is.
-func (a *App) gitLogContent(c *ui.Context, g *group, v *gitLogView) {
+func (a *App) gitLogContent(g *group, v *gitLogView) {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	if v.horizontal == nil {
+		v.horizontal = ui.NewScrollState()
+	}
+	h := &a.git.history
+	if h.viewRevision == nil {
+		h.viewRevision = ui.NewSignal(uint64(0))
+	}
+	type logState struct {
+		view, history uint64
+		query         string
+	}
+	ui.DynamicOn(func() logState {
+		return logState{v.viewRevision.Get(), h.viewRevision.Get(), v.query.Get()}
+	}, func(state logState) { a.gitLogTableContent(g, v, state.query) })
+}
+
+func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 	h := &a.git.history
 	if h.path != v.path && !h.loading {
 		h.path, h.stale = v.path, true
 	}
 	a.syncHistory()
-	a.resolveLogTarget(v)
 	var rows []int
 	for i, cm := range h.commits {
-		if logMatches(cm, v.query) {
+		if logMatches(cm, query) {
 			rows = append(rows, i)
 		}
 	}
 	if v.selected == "" && v.pending == "" && len(rows) > 0 {
 		a.chooseLogCommit(v, h.commits[rows[0]])
 	}
-	width := g.focusHandle.Bounds(c).W
+	width := g.focusHandle.Bounds().W
 	if width <= 0 {
 		width = 900
 	}
 	columns := logColumns(width, h.lanesW)
-	columns.refs = max(columns.refs, logRefsWidth(c, a.git.branch, h.commits, rows))
-	columns.author = max(logLabelWidth(c, "gitLogAuthor"), logAuthorWidth(c, h.commits, rows))
-	columns.date = max(logLabelWidth(c, "gitLogDate"), logDateWidth(c, h.commits, rows))
-	columns.hash = max(logLabelWidth(c, "gitLogHash"), logHashWidth(c, h.commits, rows))
-	graphVisible := strings.TrimSpace(v.query) == ""
-	ui.Column(c).Grow(1).FillWidth().Children(func() {
-		ui.Row(c).Shrink(0).FillWidth().Height(36).Padding(0, 12).Gap(8).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	columns.refs = max(columns.refs, logRefsWidth(a.git.branch, h.commits, rows))
+	columns.author = max(logLabelWidth("gitLogAuthor"), logAuthorWidth(h.commits, rows))
+	columns.date = max(logLabelWidth("gitLogDate"), logDateWidth(h.commits, rows))
+	columns.hash = max(logLabelWidth("gitLogHash"), logHashWidth(h.commits, rows))
+	graphVisible := strings.TrimSpace(query) == ""
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v.path != "" {
-				chip := ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(3, 4, 3, 7).Radius(5).Background(colors(c).Pill).Shrink(0).
+				chip := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(3, 4, 3, 7), s.Radius(5), s.Background(pillColor), s.NoShrink(true)).
 					Label(logText("gitLogFileScope") + " " + v.path)
 				chip.Children(func() {
-					fileIcon(c, filepath.Base(v.path), 13)
-					ui.Text(c, v.path).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1).MaxWidth(200)
-					cl := ui.ButtonBase(c).Label(locales.MsgShowTheWholeHistory()).Tooltip(locales.MsgShowTheWholeHistory()).Size(14, 14).Radius(3).Center()
-					if cl.Hovered() {
-						cl.Background(colors(c).Separator)
-					}
+					fileIcon(filepath.Base(v.path), 13)
+					ui.Text(v.path).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.MaxWidth(200)).TruncateMiddle()
+					cl := ui.ButtonBase().Label(locales.MsgShowTheWholeHistory()).Tooltip(locales.MsgShowTheWholeHistory()).Style(s.Width(14), s.Height(14), s.Radius(3), s.Align(s.Center), s.Justify(s.Center))
+					cl.Style(hoverBackground(separatorColor))
 					cl.OnClick(func() { a.openWholeLog() })
-					cl.Children(func() { symbolIcon(c, icons.Close, 9, colors(c).Muted) })
+					cl.Children(func() { symbolIcon(icons.Close, 9, colors().Muted) })
 				})
 			}
-			ui.TextInput(c, &v.query).Label(locales.MsgFilterCommits()).Placeholder(locales.MsgFilterBySubjectAuthorBranchOrHash()).
-				Grow(1).MaxWidth(420).Height(24).Padding(0, 8).FontSize(12)
+			filter := ui.TextInput(v.query)
+			filter.Placeholder(locales.MsgFilterBySubjectAuthorBranchOrHash()).Label(locales.MsgFilterCommits()).
+				Style(s.Grow(1), s.MaxWidth(420), s.Height(24), s.Padding(0, 8), s.FontSize(12))
 			count := locales.MsgDCommitS(len(rows))
 			if !h.done {
 				count = fmt.Sprintf(locales.MsgDOfTheFirstDCommits(), len(rows), len(h.commits))
-				if v.query == "" {
+				if query == "" {
 					count = fmt.Sprintf(locales.MsgDPlusCommits(), len(h.commits))
 					// rev-list counts the whole walk ahead: say how many
 					// there are, not how many are read so far.
@@ -175,91 +197,104 @@ func (a *App) gitLogContent(c *ui.Context, g *group, v *gitLogView) {
 					}
 				}
 			}
-			ui.Text(c, count).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-			ui.Box(c).Grow(1)
+			ui.Text(count).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+			ui.Box().Style(s.Grow(1))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if h.loading {
-				ui.Spinner(c).FontSize(10)
+				ui.Spinner().Style(s.FontSize(10))
 			}
 			tip := locales.MsgShowEveryBranch()
 			if h.all {
 				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
 			}
-			if glyphToggle(c, icons.Branches, locales.MsgAllBranches(), tip, h.all, false).Clicked() {
+			// TODO(mygo 1.0): this handler changes h.all, h.stale, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			glyphToggle(icons.Branches, locales.MsgAllBranches(), tip, h.all, false).OnClick(func() {
 				h.all, h.stale = !h.all, true
 				a.syncHistory()
-			}
-			jump := ui.ButtonBase(c.Key("log-jump")).Label(logText("gitLogJump")).Tooltip(logText("gitLogJump")).Padding(4, 6).Radius(5).KeepFocus()
-			if jump.Hovered() || jump.Pressed() {
-				jump.Background(colors(c).Pill)
-			}
+			})
+			jump := ui.ButtonBase().Key("log-jump").Label(logText("gitLogJump")).Tooltip(logText("gitLogJump")).Style(s.Padding(4, 6), s.Radius(5)).KeepFocus()
+			jump.Style(pressBackground(pillColor))
 			jump.Children(func() {
-				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icons.CommitArrow, 12, colors(c).Muted)
-					symbolIcon(c, icons.Chevron, 8, colors(c).Dim)
+				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+					symbolIcon(icons.CommitArrow, 12, colors().Muted)
+					symbolIcon(icons.Chevron, 8, colors().Dim)
 				})
 			})
 			jump.Menu(func(m *ui.Menu) {
-				if m.Item(logText("gitLogRevealHEAD")).Chosen() {
+				m.Item(logText("gitLogRevealHEAD")).OnClick(func() {
 					a.revealLogRef("HEAD")
-				}
-				if m.Item(logText("gitLogJumpToDate") + "…").Chosen() {
+				})
+				m.Item(logText("gitLogJumpToDate") + "…").OnClick(func() {
 					a.openJumpToDate()
-				}
+				})
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !graphVisible {
-			ui.Text(c, logText("gitLogFilteredGraph")).FontSize(11).TextColor(colors(c).Muted).Padding(4, 12).FillWidth()
+			ui.Text(logText("gitLogFilteredGraph")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, 12), s.Width(s.Fill))
 		}
 		if a.git.logSplit <= 0 {
 			a.git.logSplit = 40
 		}
 		// The commits over the one chosen, the bar between them dragged
 		// to share the height, as the Git navigator's sections.
-		ui.SplitVerticalPercent(c, &a.git.logSplit, func() {
-			ui.ScrollHorizontal(c).Fill().TrackScroll(&v.horizontal).Label(logText("gitLogTable")).Children(func() {
-				ui.Column(c).Width(max(width, columns.minimumWidth())).Shrink(0).FillHeight().Children(func() {
-					logTableHeader(c, columns)
+		split := ui.NewSignal(a.git.logSplit)
+		ui.Watch(split.Get, func(value, _ float32) { a.git.logSplit = value })
+		ui.SplitVerticalPercent(split, func() {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(v.horizontal).Label(logText("gitLogTable")).Children(func() {
+				ui.Column().Style(s.Width(max(width, columns.minimumWidth())), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
+					logTableHeader(columns)
+					// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					switch {
 					case h.err != "":
-						ui.Text(c, h.err).FontSize(12).TextColor(colors(c).Err).Padding(10, 14)
+						ui.Text(h.err).Style(s.FontSize(12), s.TextColor(errColor), s.Padding(10, 14))
 					case h.commits == nil && h.loading:
-						ui.Row(c).Padding(10, 14).Gap(8).Children(func() {
-							ui.Spinner(c)
-							ui.Text(c, locales.MsgReadingHistory()).FontSize(12).TextColor(colors(c).Muted)
+						ui.Row().Style(s.Padding(10, 14), s.Gap(8)).Children(func() {
+							ui.Spinner()
+							ui.Text(locales.MsgReadingHistory()).Style(s.FontSize(12), s.TextColor(mutedColor))
 						})
-					case len(rows) == 0 && v.query != "" && h.done:
-						ui.Text(c, locales.MsgNoCommitsMatch()+v.query+"”").FontSize(12).TextColor(colors(c).Muted).Padding(10, 14)
+					case len(rows) == 0 && query != "" && h.done:
+						ui.Text(locales.MsgNoCommitsMatch()+query+"”").Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 14))
 					case len(h.commits) == 0:
-						ui.Text(c, locales.MsgNoCommits()).FontSize(12).TextColor(colors(c).Muted).Padding(10, 14)
+						ui.Text(locales.MsgNoCommits()).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 14))
 					default:
-						ui.List(c, &v.list, len(rows)).ItemKey(func(i int) any { return h.commits[rows[i]].Hash }).Grow(1).FillWidth().Label(locales.MsgCommits()).Rows(func(item ui.ListRow) {
-							i := item.Index
+						commits := h.commits
+						v.list = ui.List(rows, func(i int) string { return commits[i].Hash }, func(index int, item ui.ListRow) {
+							i := item.Index()
 							if i == len(rows)-1 && !h.done && !h.loading {
 								a.loadHistory(false)
 							}
-							a.logRow(item.Context, v, h.commits[rows[i]], columns, graphVisible)
-						})
+							a.logRow(v, commits[index], columns, graphVisible)
+						}).RowHeight(logRowHeight).Style(s.Grow(1), s.Width(s.Fill))
+						v.list.Label(locales.MsgCommits())
 					}
+					a.resolveLogTarget(v)
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !h.done && !h.loading {
-						ui.Row(c).Shrink(0).FillWidth().Padding(6, 12).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Children(func() {
-							if ui.Button(c, logText("gitLogLoadMore")).FontSize(12).Clicked() {
+						ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 12), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+							ui.Button(logText("gitLogLoadMore")).Style(s.FontSize(12)).OnClick(func() {
 								a.loadHistory(false)
-							}
+							})
 						})
 					}
 				})
 			})
 		}, func() {
-			ui.Column(c).Fill().Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v.detail == nil {
-					ui.Column(c).Grow(1).FillWidth().Center().Children(func() {
-						ui.Text(c, locales.MsgNoCommitChosen()).FontSize(16).TextColor(colors(c).Dim)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text(locales.MsgNoCommitChosen()).Style(s.FontSize(16), s.TextColor(dimColor))
 					})
 					return
 				}
-				a.logCommitContent(c, g, v.detail)
+				detail := v.detail
+				if detail.viewRevision == nil {
+					detail.viewRevision = ui.NewSignal(uint64(0))
+				}
+				ui.DynamicOn(detail.viewRevision.Get, func(uint64) { a.logCommitContent(g, detail) })
 			})
-		}).Grow(1).FillWidth()
+		}).Style(s.Grow(1), s.Width(s.Fill))
 	})
 }
 
@@ -276,21 +311,20 @@ func logColumns(width float32, lanes int) logTableColumns {
 }
 
 // logTextWidth is the room text takes at size, with a pixel to spare.
-func logTextWidth(c *ui.Context, text string, size float32) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: size})
-	return w + 2
+func logTextWidth(text string, size float32) float32 {
+	return ui.ShapeText(text, s.FontSize(size), 0).Width + 2
 }
 
 // logLabelWidth is the room a column header needs at its size.
-func logLabelWidth(c *ui.Context, key string) float32 {
-	return logTextWidth(c, logText(key), 11)
+func logLabelWidth(key string) float32 {
+	return logTextWidth(logText(key), 11)
 }
 
 // logRefsWidth is the room the refs column needs to show the badges of
 // the rows whole: the widest set of branches and tags one commit has, at
 // the size and padding refBadge draws them. The column takes it as its
 // width, so a long branch name is not middle-truncated.
-func logRefsWidth(c *ui.Context, branch string, commits []git.Commit, rows []int) float32 {
+func logRefsWidth(branch string, commits []git.Commit, rows []int) float32 {
 	var width float32
 	for _, i := range rows {
 		cm := commits[i]
@@ -300,7 +334,7 @@ func logRefsWidth(c *ui.Context, branch string, commits []git.Commit, rows []int
 		shown, _ := visibleCommitRefs(cm, branch)
 		var w float32
 		for j, ref := range shown {
-			textW, _ := c.MeasureText(0, ui.Span{Text: ref, Size: 10, Weight: 700})
+			textW := ui.ShapeText(ref, s.Of(s.FontSize(10), s.FontWeight(700)), 0).Width
 			w += textW + 10 // the badge's padding, 5 each side
 			if j > 0 {
 				w += 4 // the gap between badges
@@ -313,10 +347,10 @@ func logRefsWidth(c *ui.Context, branch string, commits []git.Commit, rows []int
 
 // logAuthorWidth is the room the author column needs for the widest
 // byline of the rows, at the size logRow draws it.
-func logAuthorWidth(c *ui.Context, commits []git.Commit, rows []int) float32 {
+func logAuthorWidth(commits []git.Commit, rows []int) float32 {
 	var width float32
 	for _, i := range rows {
-		width = max(width, logTextWidth(c, authors(commits[i]), 12))
+		width = max(width, logTextWidth(authors(commits[i]), 12))
 	}
 	return width
 }
@@ -328,20 +362,20 @@ func logDate(t time.Time) string { return t.Format("2006-01-02 15:04:05") }
 // logDateWidth is the room the date column needs: a stand-in stamp of
 // the widest digits keeps the column steady as the clock ticks, and the
 // rows widen it when the font draws their own stamps wider.
-func logDateWidth(c *ui.Context, commits []git.Commit, rows []int) float32 {
-	width := logTextWidth(c, "8888-88-88 88:88:88", 11)
+func logDateWidth(commits []git.Commit, rows []int) float32 {
+	width := logTextWidth("8888-88-88 88:88:88", 11)
 	for _, i := range rows {
-		width = max(width, logTextWidth(c, logDate(commits[i].Date), 11))
+		width = max(width, logTextWidth(logDate(commits[i].Date), 11))
 	}
 	return width + 4
 }
 
 // logHashWidth is the room the hash column needs for a commit's short
 // hash.
-func logHashWidth(c *ui.Context, commits []git.Commit, rows []int) float32 {
+func logHashWidth(commits []git.Commit, rows []int) float32 {
 	var width float32
 	for _, i := range rows {
-		width = max(width, logTextWidth(c, commits[i].Short, 11))
+		width = max(width, logTextWidth(commits[i].Short, 11))
 	}
 	return width
 }
@@ -353,84 +387,85 @@ func (columns logTableColumns) minimumWidth() float32 {
 
 func logText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 
-func logTableHeader(c *ui.Context, columns logTableColumns) {
-	ui.Row(c).FillWidth().Height(26).Padding(0, 12).Gap(12).AlignItems(ui.Center).
-		Background(colors(c).TabBar).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+func logTableHeader(columns logTableColumns) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 12), s.Gap(12), s.Align(s.Center), s.Background(func() s.Color { return colors().TabBar }), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		label := func(key string, width float32) {
-			ui.Text(c, logText(key)).Width(width).Shrink(0).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+			ui.Text(logText(key)).Style(s.Width(width), s.NoShrink(true), s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		}
 		label("gitLogRefs", columns.refs)
 		label("gitLogGraph", columns.graph)
-		ui.Text(c, logText("gitLogMessage")).Grow(1).Basis(0).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		ui.Text(logText("gitLogMessage")).Style(s.Grow(1), s.Basis(0), s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		label("gitLogAuthor", columns.author)
 		label("gitLogDate", columns.date)
 		label("gitLogHash", columns.hash)
 	})
 }
 
-func (a *App) logRow(c *ui.Context, v *gitLogView, cm git.Commit, columns logTableColumns, graphVisible bool) {
+func (a *App) logRow(v *gitLogView, cm git.Commit, columns logTableColumns, graphVisible bool) {
+	c := ui.Current()
 	chosen := v.selected == cm.Hash
-	row := ui.Row(c.Key(cm.Hash)).FillWidth().Height(logRowHeight).Padding(0, 12).Gap(12).AlignItems(ui.Center).
+	row := ui.Row().Key(cm.Hash).Style(s.Width(s.Fill), s.Height(logRowHeight), s.Padding(0, 12), s.Gap(12), s.Align(s.Center)).
 		Label(cm.Subject)
 	if chosen {
-		row.Background(c.Theme().Accent.Alpha(0.18))
-	} else if row.Hovered() {
-		row.Background(colors(c).Pill)
+		row.Style(s.Background(s.Palette.Accent.Alpha(0.18)))
+	} else {
+		row.Style(hoverBackground(pillColor))
 	}
 	row.OnClick(func() { a.chooseLogCommit(v, cm) })
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.MsgOpenInTab()).Chosen() {
+		m.Item(locales.MsgOpenInTab()).OnClick(func() {
 			a.openCommit(cm)
-		}
+		})
 		m.Separator()
-		if m.Item(locales.MsgCopyCommitHash()).Chosen() {
-			c.Services().WriteClipboard(cm.Hash)
-		}
-		if m.Item(locales.MsgCopySubject()).Chosen() {
-			c.Services().WriteClipboard(cm.Subject)
-		}
-		a.commitRowItems(m, c, cm)
+		m.Item(locales.MsgCopyCommitHash()).OnClick(func() {
+			c.Clipboard().SetText(cm.Hash)
+		})
+		m.Item(locales.MsgCopySubject()).OnClick(func() {
+			c.Clipboard().SetText(cm.Subject)
+		})
+		a.commitRowItems(m, cm)
 	})
 
 	row.Children(func() {
-		ui.Row(c).Width(columns.refs).Shrink(0).Gap(4).AlignItems(ui.Center).Tooltip(strings.Join(cm.Refs, "\n")).Children(func() {
-			a.commitRefs(c, cm)
+		ui.Row().Style(s.Width(columns.refs), s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Tooltip(strings.Join(cm.Refs, "\n")).Children(func() {
+			a.commitRefs(cm)
 		})
-		graph := ui.Box(c).Size(columns.graph, logRowHeight).Shrink(0)
+		graph := ui.Box().Style(s.Width(columns.graph), s.Height(logRowHeight), s.NoShrink(true))
 		if graphVisible {
 			graph.Label(logText("gitLogGraph") + " " + cm.Short).Draw(func(p *ui.Painter, r ui.Rect) { drawGraphRowLanes(p, r, cm, max(a.git.history.lanesW, 1)) })
 			// Decorated tips carry author identity; ordinary commits keep compact dots.
 			if len(cm.Refs) > 0 {
 				graph.Children(func() {
-					ui.Box(c).Size(20, 20).Absolute().Left(graphX(cm.Lane)-10).Top((logRowHeight-20)/2).
-						Radius(10).Border(1.5, laneColor(cm.Lane)).Background(colors(c).Editor).Center().Children(func() { a.personAvatar(c, cm.Author, cm.Email, 16) })
+					ui.Box().Style(s.Width(20), s.Height(20), s.Position(s.Absolute), s.Left(graphX(cm.Lane)-10), s.Top((logRowHeight-20)/2), s.Radius(10), s.BorderWidth(1.5), s.BorderColor(laneColor(cm.Lane)), s.Background(func() s.Color { return colors().Editor }), s.Align(s.Center), s.Justify(s.Center)).Children(func() { a.personAvatar(cm.Author, cm.Email, 16) })
 				})
 			}
 		}
-		ui.Row(c).Grow(1).Shrink(1).Basis(0).Gap(5).AlignItems(ui.Center).Children(func() {
-			commitSubject(c, cm.Subject, commitSubjectRow)
+		ui.Row().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.Gap(5), s.Align(s.Center)).Children(func() {
+			commitSubject(cm.Subject, commitSubjectRow)
 			h := &a.git.history
 			mainline := h.mainline == nil || h.mainline[cm.Hash]
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if mainline && h.unpushed[cm.Hash] {
-				ui.Text(c, "↑").FontSize(11).Bold().TextColor(c.Theme().Accent).Shrink(0).Tooltip(locales.MsgNotPushedYet())
+				ui.Text("↑").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.NoShrink(true)).Tooltip(locales.MsgNotPushedYet())
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if mainline && h.incoming[cm.Hash] {
-				ui.Text(c, "↓").FontSize(11).Bold().TextColor(c.Theme().Accent).Shrink(0).Tooltip(logText("gitIncomingCommit"))
+				ui.Text("↓").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.NoShrink(true)).Tooltip(logText("gitIncomingCommit"))
 			}
 		})
-		ui.Text(c, authors(cm)).Width(columns.author).Shrink(0).FontSize(12).TextColor(colors(c).Muted).SingleLine()
-		ui.Text(c, logDate(cm.Date)).Width(columns.date).Shrink(0).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-		ui.Text(c, cm.Short).Width(columns.hash).Shrink(0).FontSize(11).TextColor(colors(c).Dim).SingleLine()
+		ui.Text(authors(cm)).Style(s.Width(columns.author), s.NoShrink(true), s.FontSize(12), s.TextColor(mutedColor), s.SingleLine(true))
+		ui.Text(logDate(cm.Date)).Style(s.Width(columns.date), s.NoShrink(true), s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+		ui.Text(cm.Short).Style(s.Width(columns.hash), s.NoShrink(true), s.FontSize(11), s.TextColor(dimColor), s.SingleLine(true))
 	})
 }
 
 // logCommitContent is the chosen commit: its message, who and when, and
 // its files' diffs one after another.
-func (a *App) logCommitContent(c *ui.Context, g *group, lc *commitView) {
+func (a *App) logCommitContent(g *group, lc *commitView) {
 	cm := lc.commit
-	ui.Scroll(c.Key(cm.Hash)).Grow(1).FillWidth().TrackScroll(&lc.scroll).Label(locales.MsgCommit()).Children(func() {
-		ui.Column(c).FillWidth().Padding(16, 20).Gap(12).Children(func() {
-			a.commitDetailContent(c, g, lc, true)
+	ui.ScrollView().Key(cm.Hash).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&lc.scroll).Label(locales.MsgCommit()).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 20), s.Gap(12)).Children(func() {
+			a.commitDetailContent(g, lc, true)
 		})
 	})
 }

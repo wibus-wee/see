@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,14 +14,13 @@ func terminalKeyTester(t *testing.T, focused bool) (*harness, *ui.Tester, *[]ui.
 	t.Helper()
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.a.term = termPanel{open: true, view: panelTerminal, focused: focused}
+	h.a.choices = &defChoices{}
 	var got []ui.Key
-	tt := ui.NewTester(func(c *ui.Context) {
-		h.a.shortcuts(c)
-		ui.Box(c).Fill().Focusable().AutoFocus().HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputKeyDown {
-				got = append(got, ev.Key)
-			}
-			return true
+	tt := ui.NewTester(func() {
+		h.a.shortcuts()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().AutoFocus().OnKey(func(ev ui.KeyEvent) bool {
+			got = append(got, ev.Key)
+			return focused
 		})
 	}, 400, 200)
 	tt.Frame()
@@ -50,12 +50,12 @@ func TestTerminalKeysReachTheProgram(t *testing.T) {
 	}
 }
 
-// Escape stays the app's while the keyboard is elsewhere: a window
-// shortcut takes it before the focus sees it.
+// Escape closes the app's choices when the focused control leaves it
+// to MyGo's window shortcut.
 func TestEscapeIsTheAppsOutsideATerminal(t *testing.T) {
-	_, tt, got := terminalKeyTester(t, false)
+	h, tt, _ := terminalKeyTester(t, false)
 	tt.Key(0, ui.KeyEscape)
-	if slices.Contains(*got, ui.KeyEscape) {
-		t.Fatalf("Escape reached the focus with no terminal focused: %v", *got)
+	if h.a.choices != nil {
+		t.Fatal("Escape did not dismiss the app's choices")
 	}
 }

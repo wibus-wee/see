@@ -1,48 +1,47 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"see/locales"
-	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // tabFileMenu adds to a file tab's context menu the items the
 // navigator's rows offer for a file. Diff, log and other tabs without a
 // file on disk get none of them.
-func (a *App) tabFileMenu(c *ui.Context, m *ui.Menu, tab string, d *doc, diff *gitDiffTab) {
+func (a *App) tabFileMenu(m *ui.Menu, tab string, d *doc, diff *gitDiffTab) {
 	if diff != nil || isDiffTab(tab) || d.untitled {
 		return
 	}
 	path := tabPath(tab)
-	services := c.Services()
-	if m.Item(commandLabel("navigator.reveal")).Disabled(!a.canRevealInProjectNavigator(path)).Chosen() {
+	m.Item(commandLabel("navigator.reveal")).Disabled(!a.canRevealInProjectNavigator(path)).OnClick(func() {
 		a.revealInProjectNavigator(path)
-	}
-	if m.Item(commandLabel("history.file")).Disabled(a.git.root == "").Chosen() {
+	})
+	m.Item(commandLabel("history.file")).Disabled(a.git.root == "").OnClick(func() {
 		a.showFileHistory(path)
+	})
+	m.Item(locales.MsgCopyPath()).OnClick(func() {
+		a.copyText(path)
+	})
+	if runtime.GOOS == "darwin" {
+		m.Item(locales.QuickLook()).OnClick(func() {
+			if err := a.host.PreviewItem(path); err != nil {
+				a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
+			}
+		})
 	}
-	if m.Item(locales.MsgCopyPath()).Chosen() {
-		services.WriteClipboard(path)
-	}
-	if runtime.GOOS == "darwin" && m.Item(locales.QuickLook()).Chosen() {
-		if err := a.host.PreviewItem(path); err != nil {
-			a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
-		}
-	}
-	if m.Item(showInFolderLabel()).Chosen() {
+	m.Item(showInFolderLabel()).OnClick(func() {
 		mygo.Shell.ShowItemInFolder(path)
-	}
+	})
 	m.Separator()
 }
 
-func (a *App) tabBar(c *ui.Context, g *group) {
+func (a *App) tabBar(g *group) {
 	// Names shown by more than one tab get their folder too.
 	type tabNameParent struct {
 		name   string
@@ -64,12 +63,14 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 			seen[path] = true
 		}
 	}
-	g.tabSel = slices.Index(g.order, g.active)
-	tabs := ui.TabsBase(c, &g.tabSel, len(g.order))
-	tabs.List.Background(colors(c).TabBar).FillWidth().Height(30).AlignItems(ui.Stretch).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline).Label(locales.MsgOpenFiles())
-	if v, ok := ui.Drop[*tabDrag](tabs.List); ok {
-		a.queueTabDrop(v, g, sideNone, len(g.order))
-	}
+	tabs := ui.TabsBase(g.tabSel)
+	tabs.List.Style(s.Background(func() s.Color { return colors().TabBar }), s.Width(s.Fill), s.Height(30), s.Align(s.Stretch), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor)).Label(locales.MsgOpenFiles())
+	tabs.List.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, len(g.order)) })
+	tabs.List.OnChange(func() {
+		if i := g.tabSel.Peek(); i >= 0 && i < len(g.order) {
+			a.userActivateIn(g, g.order[i])
+		}
+	})
 	tabs.List.Children(func() {
 		for i, p := range g.order {
 			path := tabPath(p)
@@ -96,48 +97,51 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				continue
 			}
 			active := p == g.active
-			tab := tabs.Tab(i).Grow(1).Basis(0).MaxWidth(260).MinWidth(90).Padding(0, 8).Gap(6).
-				AlignItems(ui.Center).Justify(ui.Center).BorderWidth(0, 1, 0, 0).BorderColor(colors(c).Hairline)
-			if tab.Clicked() && p == g.active {
-				a.userActivateIn(g, p)
-			}
-			if tab.DoubleClicked() && g.preview == p {
-				a.pinPreview(g, p)
-			}
-			tab.ContextMenu(func(m *ui.Menu) {
-				a.tabFileMenu(c, m, p, d, diff)
-				if m.Item(commandLabel("tab.close")).Chosen() {
-					a.closeTab(g, p)
-				}
-				if g.preview == p && m.Item(commandLabel("tab.keepPreview")).Chosen() {
-					a.pinPreview(g, p)
-				}
-				if m.Item(commandLabel("tab.closeOthers")).Chosen() {
-					a.closeTabs(g, p, closeOtherTabs)
-				}
-				if m.Item(commandLabel("tab.closeRight")).Chosen() {
-					a.closeTabs(g, p, closeRightTabs)
-				}
-				if m.Item(commandLabel("tab.closeSaved")).Chosen() {
-					a.closeTabs(g, p, closeSavedTabs)
+			tab := tabs.Tab().Style(s.Grow(1), s.Basis(0), s.MaxWidth(260), s.MinWidth(90), s.Padding(0, 8), s.Gap(6),
+				s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(0, 1, 0, 0), s.BorderColor(hairlineColor))
+			tab.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerRelease && ev.Button == 0 {
+					if g.active == p && g.pendingPreview != nil {
+						a.userActivateIn(g, p)
+					}
+					if ev.Clicks > 1 && g.preview == p {
+						a.pinPreview(g, p)
+					}
 				}
 			})
-			tab.Drag(&tabDrag{from: g, path: p})
-			if v, over := ui.DragOver[*tabDrag](tab); over && v.path != p {
-				tab.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, c.Theme().Accent, 0)
+			tab.ContextMenu(func(m *ui.Menu) {
+				a.tabFileMenu(m, p, d, diff)
+				m.Item(commandLabel("tab.close")).OnClick(func() {
+					a.closeTab(g, p)
 				})
-			}
-			if v, ok := ui.Drop[*tabDrag](tab); ok {
-				a.queueTabDrop(v, g, sideNone, i)
-			}
-			hovered := tab.Hovered()
-			switch {
-			case active:
-				tab.Background(colors(c).TabActive)
-			case hovered:
-				tab.Background(colors(c).TabHover)
-			}
+				if g.preview == p {
+					m.Item(commandLabel("tab.keepPreview")).OnClick(func() { a.pinPreview(g, p) })
+				}
+				m.Item(commandLabel("tab.closeOthers")).OnClick(func() {
+					a.closeTabs(g, p, closeOtherTabs)
+				})
+				m.Item(commandLabel("tab.closeRight")).OnClick(func() {
+					a.closeTabs(g, p, closeRightTabs)
+				})
+				m.Item(commandLabel("tab.closeSaved")).OnClick(func() {
+					a.closeTabs(g, p, closeSavedTabs)
+				})
+			})
+			tab.Drag(&tabDrag{from: g, path: p})
+			dropBefore := ui.NewSignal(false)
+			tab.OnDragOver(func(v *tabDrag, over bool) {
+				dropBefore.Set(over && v.path != p)
+				tab.Repaint()
+			})
+			tab.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, i) })
+			tab.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				if dropBefore.Peek() {
+					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, s.Palette.Accent, 0)
+				}
+			})
+			hovered := ui.NewSignal(false)
+			tab.OnHover(hovered.Set).Style(hoverBackground(func() s.Color { return colors().TabHover }),
+				s.Dynamic(func() s.Attr { return s.Checked(s.Background(colors().TabActive)) }))
 			if diff != nil && (diff.branch != nil || diff.search != nil) {
 				tab.Tooltip(diff.name)
 			} else if d.untitled {
@@ -155,207 +159,214 @@ func (a *App) tabBar(c *ui.Context, g *group) {
 				if diff != nil && !diff.page() && diff.revision == nil {
 					nameLabel += " (" + diff.label() + ")"
 				}
+				tab.Label(nameLabel)
 				isModified := d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty()
-				cl := ui.ButtonBase(c).Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Size(16, 16).Radius(4).Center().KeepFocus()
-				if hovered {
-					cl.Children(func() { symbolIcon(c, icons.Close, 10, colors(c).Muted) })
-					if cl.Hovered() {
-						cl.Background(colors(c).Pill)
-					}
-				} else if isModified {
-					cl.Children(func() { ui.Text(c, "●").FontSize(9).TextColor(c.Theme().Accent) })
-				}
+				cl := ui.ButtonBase().Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
+				cl.Style(hoverBackground(pillColor)).Children(func() {
+					ui.Show(hovered, func() { symbolIcon(icons.Close, 10, colors().Muted) }, func() {
+						if isModified {
+							ui.Text("●").Style(s.FontSize(9), s.TextColor(s.Palette.Accent))
+						}
+					})
+				})
 				cl.OnClick(func() { a.closeTab(g, p) })
 				if diff != nil && diff.search != nil {
-					symbolIcon(c, icons.Search, 13, colors(c).Muted)
+					symbolIcon(icons.Search, 13, colors().Muted)
 				} else if diff != nil && diff.page() {
-					symbolIcon(c, icons.Git, 13, colors(c).Muted)
+					symbolIcon(icons.Git, 13, colors().Muted)
 				} else {
-					fileIcon(c, d.name, 13)
+					fileIcon(d.name, 13)
 				}
-				name := ui.Text(c, nameLabel).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+				name := ui.Text(nameLabel).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 				if g.preview == p {
-					name.Italic()
+					name.Style(s.Italic(true))
 				}
 				switch {
 				case d.gone:
-					name.Strikethrough().TextColor(colors(c).Muted)
+					name.Style(s.Strikethrough(true), s.TextColor(mutedColor))
 				case !active:
-					name.TextColor(colors(c).Muted)
+					name.Style(s.TextColor(mutedColor))
 				}
 				if count[d.name] > 1 {
 					parent := filepath.Base(filepath.Dir(path))
 					if parentCount[tabNameParent{name: filepath.Base(path), parent: parent}] > 1 {
 						parent = a.workspacePath(filepath.Dir(path))
 					}
-					ui.Text(c, parent).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
+					ui.Text(parent).Style(s.FontSize(11), s.TextColor(colors().Dim), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
 				}
 				if d.loadingVisible {
-					ui.Spinner(c).FontSize(10)
+					ui.Spinner().Style(s.FontSize(10))
 				}
-				ui.Box(c).Size(16, 16).Shrink(0) // balances the close button
+				ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true)) // balances the close button
 			})
 		}
 		if a.maximized == g {
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 			label := locales.Catalog.Format(i18n.Locale(), "restoreEditorLayout", nil)
-			button := ui.ButtonBase(c).Size(28, 28).Shrink(0).Radius(4).Center().KeepFocus().Label(label).Tooltip(label)
-			if button.Hovered() {
-				button.Background(colors(c).Pill)
-			}
-			button.Children(func() { symbolIcon(c, icons.SplitH, 14, colors(c).Muted) })
-			button.OnClick(func() { a.maximized = nil })
+			button := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Label(label).Tooltip(label)
+			button.Style(hoverBackground(pillColor))
+			button.Children(func() { symbolIcon(icons.SplitH, 14, colors().Muted) })
+			button.OnClick(func() { a.maximized = nil; a.layout.touch() })
 		}
 	})
-	if tabs.List.Changed() && g.tabSel >= 0 && g.tabSel < len(g.order) {
-		a.userActivateIn(g, g.order[g.tabSel])
-	}
 }
 
-func (a *App) diffJumpBar(c *ui.Context, g *group) {
+func (a *App) diffJumpBar(g *group) {
 	v := g.diffs[g.active]
 	if v == nil || v.review != nil {
 		return
 	}
-	ui.Row(c).FillWidth().Height(26).Padding(0, 6).Gap(5).AlignItems(ui.Center).Background(colors(c).Editor).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		if len(a.workspaceFolders) > 1 || len(a.git.repositories) > 1 {
 			repositoryLabel := a.workspaceTitle()
 			if a.git.root != "" {
 				repositoryLabel = a.gitRepositoryLabel(a.git.root)
 			}
-			ui.Text(c, repositoryLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine()
-			symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+			ui.Text(repositoryLabel).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+			symbolIcon(icons.Chevron, 9, colors().Dim)
 		}
 		label := v.label()
 		if v.search != nil {
-			symbolIcon(c, icons.Search, 12, colors(c).Muted)
-			ui.Text(c, "“"+v.search.opts.Query+"”").FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			ui.Text(c, v.search.summary()).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+			symbolIcon(icons.Search, 12, colors().Muted)
+			ui.Text("“"+v.search.opts.Query+"”").Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			ui.Text(v.search.summary()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
 			label = ""
 		} else if v.branch != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, branchDiffText("gitSince")+" "+v.branch.baseName).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(branchDiffText("gitSince")+" "+v.branch.baseName).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			label = ""
 		} else if v.log != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			label = ""
 		} else if v.commit != nil {
-			symbolIcon(c, icons.Git, 12, colors(c).Muted)
-			ui.Text(c, v.rev).FontSize(12).SingleLine()
-			ui.Text(c, v.name).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(v.rev).Style(s.FontSize(12), s.SingleLine(true))
+			ui.Text(v.name).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			label = ""
 		} else {
-			fileIcon(c, filepath.Base(v.name), 12)
-			ui.Text(c, v.name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			fileIcon(filepath.Base(v.name), 12)
+			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 		}
 		if label != "" {
-			ui.Text(c, label).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if v.commit == nil || len(v.commit.files) > 0 {
 			label, tip := diffWhitespaceText("msgWhitespaceChanges"), diffWhitespaceText("msgHideWhitespaceChanges")
 			if a.cfg.HideWhitespaceChanges {
 				tip = diffWhitespaceText("msgShowWhitespaceChanges")
 			}
-			if glyphToggle(c.Key("diff-whitespace"), icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).Clicked() {
+			glyphToggle(icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).OnClick(func() {
 				a.toggleDiffWhitespace()
-			}
+			})
 		}
 		if v.state != nil {
 			unchangedTip := locales.MsgShowUnchangedDiffLines()
 			if a.cfg.DiffShowUnchanged {
 				unchangedTip = locales.MsgCollapseUnchangedDiffLines()
 			}
-			if glyphToggle(c.Key("diff-unchanged"), icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).Clicked() {
+			glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
 				a.toggleDiffUnchanged()
+			})
+			if v.partRevision == nil {
+				v.partRevision = ui.NewSignal(uint64(0))
 			}
-			hunks := v.state.Hunks()
-			if v.partial != nil && len(hunks) > 0 {
-				i, _ := v.state.CurrentHunk()
-				ui.Text(c, fmt.Sprintf("%d / %d", max(0, i)+1, len(hunks))).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-			}
-			if glyphButton(c, icons.ChangeUp, "Previous Change", "Previous Change", false, len(hunks) == 0).Clicked() {
+			ui.Dynamic(func() {
+				v.partRevision.Get()
+				if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
+					i, _ := v.state.CurrentHunk()
+					ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+				}
+			})
+			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(-1)
-			}
-			if glyphButton(c, icons.ChangeDown, "Next Change", "Next Change", false, len(hunks) == 0).Clicked() {
+			})
+			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(1)
-			}
-			if v.partial != nil && len(hunks) > 0 {
-				a.gitDiffPartButton(c, v, hunks)
-			}
+			})
+			ui.Dynamic(func() {
+				v.partRevision.Get()
+				a.gitViewRevision().Get()
+				if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
+					a.gitDiffPartButton(v)
+				}
+			})
 			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
 			if a.cfg.DiffUnified {
 				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
 			}
-			if glyphButton(c, icon, label, tip, false, false).Clicked() {
+			glyphButton(icon, label, tip, false, false).OnClick(func() {
 				a.toggleDiffLayout()
-			}
+			})
 		}
 		if !a.showsTabBar(g) {
 			label := locales.MsgClose() + filepath.Base(v.name) + " (" + v.label() + ")"
 			if v.branch != nil {
 				label = locales.MsgClose() + v.name
 			}
-			if glyphButton(c, icons.Close, label, locales.MsgCloseDiff(), false, false).Clicked() {
+			glyphButton(icons.Close, label, locales.MsgCloseDiff(), false, false).OnClick(func() {
 				a.closeTab(g, g.active)
-			}
+			})
 		}
 	})
 }
 
-func (a *App) gitDiffPartButton(c *ui.Context, v *gitDiffTab, hunks []editor.DiffHunk) {
-	part, canStageLines := gitSelectedPart(v.state, hunks)
+func (a *App) gitDiffPartButton(v *gitDiffTab) {
+	_, canStageLines := gitSelectedPart(v.state, v.state.Hunks())
 	_, selected := v.state.SelectedLines()
 	label := gitPartialText("gitStageSelectedLines")
 	if v.staged {
 		label = gitPartialText("gitUnstageSelectedLines")
 	}
 	if !selected {
-		i, _ := v.state.CurrentHunk()
-		part.hunk = hunks[max(0, i)]
 		label = gitPartialText("gitStageHunk")
 		if v.staged {
 			label = gitPartialText("gitUnstageHunk")
 		}
 	}
-	button := ui.Button(c.Key("git-diff-part"), label).FontSize(11).Height(20).Padding(0, 7).Shrink(0).KeepFocus().
+	button := ui.Button(label).Key("git-diff-part").Style(s.FontSize(11), s.Height(20), s.Padding(0, 7), s.NoShrink(true)).KeepFocus().
 		Disabled(a.git.busy || selected && !canStageLines).Tooltip(gitPartialText("gitPartialSelectionHint"))
 	if selected {
-		button.TextColor(c.Theme().Accent)
+		button.Style(s.TextColor(s.Palette.Accent))
 	}
-	button.OnClick(func() { a.applyGitDiffPart(v, part) })
+	button.OnClick(func() {
+		hunks := v.state.Hunks()
+		if len(hunks) == 0 {
+			return
+		}
+		part, ok := gitSelectedPart(v.state, hunks)
+		if _, selected := v.state.SelectedLines(); selected {
+			if !ok {
+				return
+			}
+		} else {
+			i, _ := v.state.CurrentHunk()
+			part.hunk = hunks[max(0, i)]
+		}
+		a.applyGitDiffPart(v, part)
+	})
 }
 
-func (a *App) jumpBar(c *ui.Context, g *group) {
+func (a *App) jumpBar(g *group, paneWidth float32) {
+	c := ui.Current()
 	tab := g.active
 	p := tabPath(tab)
 	if p == "" {
 		return
 	}
-	if g == a.focus {
-		a.refreshOutline()
-	}
 	d := a.docs[p]
 	modified := d != nil && d.buf != nil && d.buf.Modified()
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
-	showPreview := a.hasRenderedPreview(p)
-	if g.jumpBarTab != tab {
-		if g.jumpBarTab != "" {
-			g.jumpFiles, g.jumpFilesDirect = false, false
-			g.jumpPathMenu, g.jumpSymbolPath = false, nil
-			a.closeJumpSymbolPicker(g, false)
-		}
-		g.jumpBarTab = tab
-	}
+	showPreview := isMarkdown(p)
 	segments := a.jumpBarSegments(g, p)
-	pane := g.focusHandle.Bounds(c)
-	windowWidth, _ := c.Size()
-	paneWidth := min(pane.W, windowWidth-pane.X)
+	windowWidth := c.Size().Get().Width
+	if pane := g.focusHandle.Bounds(); pane.W > 0 {
+		paneWidth = min(paneWidth, windowWidth-pane.X)
+	}
 	if paneWidth <= 0 {
 		paneWidth = min(windowWidth, 640)
 	}
@@ -365,40 +376,49 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 			bodyWidth -= 19 + 2
 		}
 	}
-	layout := jumpBarInlineLayout(c, bodyWidth, segments, modified, g.preview == p)
-	ui.Row(c).FillWidth().MinWidth(0).Height(26).Padding(0, 6).Gap(2).AlignItems(ui.Center).Background(colors(c).Editor).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-		g.relatedBounds = g.relatedHandle.Bounds(c)
-		related := ui.ButtonBase(c.Key("related-items")).Label(locales.MsgRelatedItems()).Tooltip(locales.MsgRelatedItems()).Size(22, 22).Radius(4).Center().Bind(&g.relatedHandle)
-		if related.Hovered() || related.Pressed() || g.relatedOpen {
-			related.Background(colors(c).Pill)
+	layout := jumpBarInlineLayout(bodyWidth, segments, modified, g.preview == p)
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(26), s.Padding(0, 6), s.Gap(2), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		related := ui.ButtonBase().Key("related-items").Label(locales.MsgRelatedItems()).Tooltip(locales.MsgRelatedItems()).Style(s.Width(22), s.Height(22), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).Ref(&g.relatedHandle)
+		if g.relatedOpen == nil {
+			g.relatedOpen = ui.NewSignal(false)
 		}
-		related.Children(func() { symbolIcon(c, icons.Related, 14, colors(c).Muted) })
+		related.Style(pressBackground(pillColor), s.Dynamic(func() s.Attr {
+			if g.relatedOpen.Get() {
+				return s.Background(pillColor)
+			}
+			return s.Of()
+		}))
+		related.Children(func() { symbolIcon(icons.Related, 14, colors().Muted) })
 		related.PopoverMenuButton(func(menu *ui.Menu) {
+			g.relatedBounds = related.Bounds()
 			a.addCounterpartsMenu(menu, g)
 			menu.Separator()
-			if menu.Item(locales.InspectorCallers()).Chosen() {
+			menu.Item(locales.InspectorCallers()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.findUsagesAt(true, ui.Point{X: g.relatedBounds.X, Y: g.relatedBounds.Y + g.relatedBounds.H}, true)
-			}
-			if menu.Item(locales.MsgReferences()).Chosen() {
+			})
+			menu.Item(locales.MsgReferences()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.findUsagesAt(false, ui.Point{X: g.relatedBounds.X, Y: g.relatedBounds.Y + g.relatedBounds.H}, true)
-			}
-			if menu.Item(locales.CallHierarchy()).Chosen() {
+			})
+			menu.Item(locales.CallHierarchy()).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.showCallHierarchyAt(g)
+			})
+			if a.navigationEnabled(g.active, "typeHierarchy") {
+				menu.Item(navigationText("typeHierarchy", "")).OnClick(func() {
+					a.setFocusedGroup(g)
+					a.showTypeHierarchyAt(g)
+				})
 			}
-			if a.navigationEnabled(g.active, "typeHierarchy") && menu.Item(navigationText("typeHierarchy", "")).Chosen() {
-				a.setFocusedGroup(g)
-				a.showTypeHierarchyAt(g)
+		}, ui.PopoverMenuButtonOptions{Open: g.relatedOpen, Panel: popoverMenuPanel()})
+		ui.Watch(g.relatedOpen.Get, func(open, _ bool) {
+			if !open {
+				g.counterpartMenu = nil
 			}
-		}, ui.PopoverMenuButtonOptions{Open: &g.relatedOpen, Panel: popoverMenuPanel})
-		if !g.relatedOpen {
-			g.counterpartMenu = nil
-		}
-		a.jumpBarPath(c, g, segments, layout, tab, modified)
-		ui.Box(c.Key("jumpbar-spacer")).Grow(1).MinWidth(0)
+		})
+		a.jumpBarPath(g, segments, layout, tab, modified)
+		ui.Box().Key("jumpbar-spacer").Style(s.Grow(1), s.MinWidth(0))
 		if showClose {
 			name := filepath.Base(p)
 			if d := a.docs[p]; d != nil {
@@ -407,34 +427,29 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 			if isMarkdownTab(tab) {
 				name += " " + locales.MsgPreview()
 			}
-			if glyphButton(c, icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).Clicked() {
+			glyphButton(icons.Close, locales.MsgClose()+name, locales.MsgCloseFile(), false, false).OnClick(func() {
 				a.closeTab(g, tab)
-			}
+			})
 		}
 		if showBytes {
 			label, tip := locales.MsgFileBytes(), locales.MsgShowFileBytes()
 			if g.hexPreview[p] {
 				label, tip = locales.MsgFileText(), locales.MsgShowFile()
 			}
-			if glyphToggle(c, icons.Hex, label, tip, g.hexPreview[p], false).Clicked() {
+			glyphToggle(icons.Hex, label, tip, g.hexPreview[p], false).OnClick(func() {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
 				g.hexPreview[p] = !g.hexPreview[p]
-			}
+				g.touch()
+			})
 		}
 		if showPreview {
 			label, tip := locales.MsgMarkdownPreview(), commandLabel("markdown.preview")
-			if isMermaid(p) {
-				label = locales.MsgMermaidPreview()
-			}
 			if g.markdownPreview[p] || isMarkdownTab(tab) {
 				label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
-				if isMermaid(p) {
-					label, tip = locales.MsgMermaidSource(), locales.MsgShowMermaidSource()
-				}
 			}
-			if glyphToggle(c, icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).Clicked() {
+			glyphToggle(icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).OnClick(func() {
 				a.setFocusedGroup(g)
 				if isMarkdownTab(tab) || g.markdownPreview[p] {
 					delete(g.markdownPreview, p)
@@ -442,7 +457,7 @@ func (a *App) jumpBar(c *ui.Context, g *group) {
 				} else {
 					a.openMarkdownTab(g)
 				}
-			}
+			})
 		}
 	})
 }

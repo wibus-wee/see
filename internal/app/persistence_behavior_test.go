@@ -217,7 +217,7 @@ func TestTextAndPreviewSessionRestoresSplitPositions(t *testing.T) {
 	right.eds[d.path].GoTo(editor.Pos{Line: 2, Col: 2})
 	markdown := h.open("readme.md")
 	h.a.openMarkdownTab(right)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.a.captureSession()
 	next := newHarness(t, "")
 	next.a.cfg = h.a.cfg
@@ -231,7 +231,7 @@ func TestTextAndPreviewSessionRestoresSplitPositions(t *testing.T) {
 		return len(next.a.groups()) == 2
 	})
 	groups := next.a.groups()
-	if !next.a.layout.vertical || next.a.focus != groups[1] || !next.a.sidebarOff {
+	if !next.a.layout.vertical || next.a.focus != groups[1] || !next.a.sidebarOff.Peek() {
 		t.Fatal("session lost split, focused group or sidebar preference")
 	}
 	if !slices.Equal(groups[0].order, left.order) || !slices.Equal(groups[1].order, right.order) || groups[1].active != markdownTab(markdown.path) {

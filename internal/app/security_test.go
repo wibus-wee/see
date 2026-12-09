@@ -192,7 +192,7 @@ func TestQuickOpenRetriesAfterAScanError(t *testing.T) {
 
 	// Opening the panel again is the retry: the same broken scanner
 	// runs once more and reports the same error.
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	h.a.openQuickly()
 	h.settle(func() bool { return !h.a.quick.listing })
 	if scans() == before {
@@ -207,7 +207,7 @@ func TestQuickOpenRetriesAfterAScanError(t *testing.T) {
 	if err := os.WriteFile(state, []byte("ok"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	h.a.openQuickly()
 	h.settle(func() bool { return !h.a.quick.listing })
 	if h.a.quick.err != nil {

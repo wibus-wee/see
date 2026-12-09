@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/proc"
@@ -24,26 +25,33 @@ import (
 // welcomeClone is the Clone Repository dialog of the welcome window: the
 // address and the folder to clone into, and while git runs its error.
 type welcomeClone struct {
-	open          bool
-	url, dir, err string
-	cloning       bool
+	open, cloning *ui.Signal[bool]
+	url, dir, err *ui.Signal[string]
+}
+
+func newWelcomeClone() welcomeClone {
+	return welcomeClone{open: ui.NewSignal(false), cloning: ui.NewSignal(false), url: ui.NewSignal(""), dir: ui.NewSignal(""), err: ui.NewSignal("")}
+}
+
+// show opens the dialog empty.
+func (q *welcomeClone) show() {
+	q.url.Set("")
+	q.dir.Set("")
+	q.err.Set("")
+	q.cloning.Set(false)
+	q.open.Set(true)
 }
 
 // welcomeWindow fills the welcome window (welcomeWindowSize), its title
 // bar hidden behind the left side, as Xcode's.
-func (a *App) welcomeWindow(c *ui.Context) {
-	ui.Column(c).Fill().DragWindow().Children(func() {
-		// The window drains feedback too (windows.go): the toasts of the
-		// welcome window's own actions, as a folder that does not open,
-		// must not wait for a workspace to appear under.
-		ui.Row(c).Grow(1).FillWidth().Children(func() {
-			a.welcomeIntro(c)
-			a.welcomeRecent(c)
+func (a *App) welcomeWindow() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).DragWindow().Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			a.welcomeIntro()
+			a.welcomeRecent()
 		})
 	})
-	if a.clone.open {
-		a.clonePanel(c)
-	}
+	ui.Show(a.clone.open, a.clonePanel)
 }
 
 // welcomeText gets welcome-window copy from the catalog without requiring the
@@ -68,38 +76,37 @@ const welcomeWidth, welcomeHeight = 740, 480
 
 // welcomeIntro is the left side: the icon, the name, the version and what
 // to do.
-func (a *App) welcomeIntro(c *ui.Context) {
-	ui.Column(c).Grow(1).Shrink(1).FillHeight().Background(colors(c).WelcomeLeft).Padding(16, 28, 18, 28).Children(func() {
-		ui.Box(c).Height(26) // under the window's buttons
+func (a *App) welcomeIntro() {
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.Height(s.Fill), s.Background(func() s.Color { return colors().WelcomeLeft }), s.Padding(16, 28, 18, 28)).Children(func() {
+		ui.Box().Style(s.Height(26)) // under the window's buttons
 		// The center scrolls rather than run into the checkbox below when the
 		// actions and the note outgrow the window.
-		ui.Scroll(c).Grow(1).Shrink(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Image(c, appIcon()).Size(96, 96)
-				ui.Text(c, appName()).FontSize(28).Bold().TextColor(colors(c).Text).TextAlign(ui.Center)
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Image(appIcon()).Style(s.Width(96), s.Height(96))
+				ui.Text(appName()).Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(textColor), s.TextAlign(s.Center))
 				if a.version != "" {
-					ui.Text(c, locales.MsgVersion()+a.version).FontSize(13).TextColor(colors(c).Muted)
+					ui.Text(locales.MsgVersion()+a.version).Style(s.FontSize(13), s.TextColor(mutedColor))
 				}
-				ui.Box(c).Height(6)
-				ui.Column(c).Gap(2).Width(300).Children(func() {
-					a.welcomeAction(c, icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
-					a.welcomeAction(c, icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
-					a.welcomeAction(c, icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), false, a.openFolderDialog)
-					a.welcomeAction(c, icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", false, func() {
-						a.clone = welcomeClone{open: true}
+				ui.Box().Style(s.Height(6))
+				ui.Column().Style(s.Gap(2), s.Width(300)).Children(func() {
+					a.welcomeAction(icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
+					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
+					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), false, a.openFolderDialog)
+					a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", false, a.clone.show)
+					ui.DynamicOn(func() string { a.workspace.Get(); return a.lastFolder() }, func(last string) {
+						if last != "" {
+							a.welcomeAction(icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", false, func() { a.openRecent(last) })
+						}
 					})
-					if last := a.lastFolder(); last != "" {
-						a.welcomeAction(c, icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", false, func() { a.openRecent(last) })
-					}
 				})
-				if a.welcomeNote != "" {
-					ui.Text(c, a.welcomeNote).FontSize(12).TextColor(colors(c).Err).MaxWidth(380).TextAlign(ui.Center).Padding(8, 0, 0, 0)
-				}
+				ui.Text(a.welcomeNote).Hidden(func() bool { return a.welcomeNote.Get() == "" }).
+					Style(s.FontSize(12), s.TextColor(errColor), s.MaxWidth(380), s.TextAlign(s.Center), s.Padding(8, 0, 0, 0))
 			})
 		})
-		showWelcome := !a.cfg.ReopenLast
-		ui.Checkbox(c, &showWelcome, welcomeText("welcomeShowOnLaunch")).FontSize(12).TextColor(colors(c).Muted).OnClick(func() {
-			a.cfg.ReopenLast = !showWelcome
+		showOnLaunch := ui.NewSignal(!a.cfg.ReopenLast)
+		ui.Checkbox(showOnLaunch, welcomeText("welcomeShowOnLaunch")).Style(s.FontSize(12), s.TextColor(mutedColor)).OnChange(func() {
+			a.cfg.ReopenLast = !showOnLaunch.Peek()
 			a.saveConfig()
 		})
 	})
@@ -113,158 +120,141 @@ func (a *App) lastFolder() string {
 	return a.cfg.Recent[0]
 }
 
-func (a *App) welcomeAction(c *ui.Context, icon *ui.SVG, title, detail, shortcut string, autofocus bool, fn func()) {
-	row := ui.ButtonBase(c).FillWidth().Padding(6, 8).Gap(10).AlignItems(ui.Center).Radius(8).Label(title)
+func (a *App) welcomeAction(icon *ui.SVG, title, detail, shortcut string, autofocus bool, fn func()) {
+	row := ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center), s.Radius(8), hoverBackground(func() s.Color { return colors().WelcomeHover })).Label(title)
 	if autofocus {
 		row.AutoFocus()
-	}
-	if row.Hovered() {
-		row.Background(colors(c).WelcomeHover)
 	}
 	if shortcut != "" {
 		row.Tooltip(shortcut)
 	}
 	row.OnClick(fn).Children(func() {
-		ui.Box(c).Size(30, 30).Shrink(0).Radius(7).Background(colors(c).WelcomeTile).Center().Children(func() {
-			symbolIcon(c, icon, 16, colors(c).Text)
+		ui.Box().Style(s.Width(30), s.Height(30), s.NoShrink(true), s.Radius(7), s.Background(func() s.Color { return colors().WelcomeTile }), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			symbolIcon(icon, 16, colors().Text)
 		})
-		ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-			ui.Text(c, title).FontSize(13).Bold().TextColor(colors(c).Text).SingleLine()
-			ui.Text(c, detail).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(1)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(textColor), s.SingleLine(true))
+			ui.Text(detail).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		})
 		if shortcut != "" {
-			ui.Text(c, shortcut).FontSize(11).TextColor(colors(c).Dim).Shrink(0)
+			ui.Text(shortcut).Style(s.FontSize(11), s.TextColor(dimColor), s.NoShrink(true))
 		}
 	})
 }
 
 // welcomeRecent is the right side: the folders opened lately, newest
-// first.
-func (a *App) welcomeRecent(c *ui.Context) {
-	ui.Column(c).Width(280).Shrink(0).FillHeight().Background(colors(c).WelcomeRight).
-		BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator).Padding(10, 8).Children(func() {
+// first. The list is built again as the folder open changes, and as one
+// is removed from it.
+func (a *App) welcomeRecent() {
+	bar := ui.Current().TitleBar()
+	edited := ui.NewSignal(0) // bumped as the list is edited here
+	ui.Column().Style(s.Width(280), s.NoShrink(true), s.Height(s.Fill), s.Background(func() s.Color { return colors().WelcomeRight }), s.BorderColor(separatorColor), s.Padding(10, 8), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		// The window's buttons sit over the top-right on Linux and
 		// Windows; keep the first row clear of them.
-		if bar := c.TitleBar(); bar.Right > 0 {
-			ui.Box(c).Height(max(bar.Bottom-10, 0))
-		}
-		recent := a.cfg.Recent
-		if len(recent) == 0 {
-			ui.Column(c).Grow(1).FillWidth().Center().Gap(4).Children(func() {
-				ui.Text(c, locales.MsgNoRecentFolders()).FontSize(13).TextColor(colors(c).Dim)
-				ui.Text(c, welcomeText("welcomeNoRecentFoldersDetail")).FontSize(11).TextColor(colors(c).Muted)
-			})
-			return
-		}
-		var forget string
-		clear := false
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				for _, p := range recent {
-					a.recentRow(c.Key(p), p, &forget, &clear)
-				}
+		ui.Box().Style(s.Height(func() float32 { return max(bar.Get().Bottom-10, 0) })).Hidden(func() bool { return bar.Get().Right <= 0 })
+		ui.Dynamic(func() {
+			a.workspace.Get()
+			edited.Get()
+			recent := a.cfg.Recent
+			if len(recent) == 0 {
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(4)).Children(func() {
+					ui.Text(locales.MsgNoRecentFolders()).Style(s.FontSize(13), s.TextColor(dimColor))
+					ui.Text(welcomeText("welcomeNoRecentFoldersDetail")).Style(s.FontSize(11), s.TextColor(mutedColor))
+				})
+				return
+			}
+			edit := func(fn func()) {
+				fn()
+				edited.Set(edited.Peek() + 1)
+			}
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					for _, p := range recent {
+						a.recentRow(p, edit)
+					}
+				})
 			})
 		})
-		switch {
-		case clear:
-			a.cfg.ClearRecent()
-		case forget != "":
-			a.cfg.RemoveRecent(forget)
-			a.saveConfig()
-		}
 	})
 }
 
-func (a *App) recentRow(c *ui.Context, p string, forget *string, clear *bool) {
-	current := p == a.root
-	row := ui.Row(c).FillWidth().Padding(7, 10).Gap(10).AlignItems(ui.Center).Radius(7).Cursor(ui.CursorPointer).Label(p).Tooltip(p)
-	switch {
-	case current:
-		row.Background(a.theme.Selection)
-	case row.Hovered():
-		row.Background(colors(c).WelcomeHover)
+func (a *App) recentRow(p string, edit func(func())) {
+	row := ui.Row().Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(10), s.Align(s.Center), s.Radius(7), s.Cursor(s.CursorPointer)).Label(p).Tooltip(p)
+	if p == a.root {
+		row.Style(s.Background(func() s.Color { return ui.Current().Theme().Selection }))
+	} else {
+		row.Style(hoverBackground(func() s.Color { return colors().WelcomeHover }))
 	}
 	row.OnClick(func() { a.openRecent(p) })
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.MsgOpen()).Chosen() {
+		m.Item(locales.MsgOpen()).OnClick(func() {
 			a.openRecent(p)
-		}
-		if m.Item(showInFolderLabel()).Chosen() {
+		})
+		m.Item(showInFolderLabel()).OnClick(func() {
 			mygo.Shell.ShowItemInFolder(p)
-		}
+		})
 		m.Separator()
-		if m.Item(welcomeText("welcomeRemoveFromRecents")).Chosen() {
-			*forget = p
-		}
-		if m.Item(locales.MsgClearRecents()).Chosen() {
-			*clear = true
-		}
+		m.Item(welcomeText("welcomeRemoveFromRecents")).OnClick(func() {
+			edit(func() {
+				a.cfg.RemoveRecent(p)
+				a.saveConfig()
+			})
+		})
+		m.Item(locales.MsgClearRecents()).OnClick(func() {
+			edit(a.cfg.ClearRecent)
+		})
 	})
 	row.Children(func() {
-		symbolIcon(c, icons.WelcomeFolder, 22, colors(c).Folder)
-		ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-			ui.Text(c, filepath.Base(p)).FontSize(13).Bold().TextColor(colors(c).Text).SingleLine().Ellipsis("…").TruncateMiddle()
-			ui.Text(c, tildePath(filepath.Dir(p))).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle()
+		symbolIcon(icons.WelcomeFolder, 22, colors().Folder)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(1)).Children(func() {
+			ui.Text(filepath.Base(p)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(textColor), s.SingleLine(true), s.Ellipsis("…")).TruncateMiddle()
+			ui.Text(tildePath(filepath.Dir(p))).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…")).TruncateMiddle()
 		})
 	})
 }
 
 // clonePanel is the Clone Repository dialog: an address to clone and the
 // folder to put it in, over the welcome window as the quick-open panel is
-// over the editor.
-func (a *App) clonePanel(c *ui.Context) {
+// over the editor. Escape and a click outside close it unless git runs.
+func (a *App) clonePanel() {
 	q := &a.clone
-	if c.Shortcut(0, ui.KeyEscape) && !q.cloning {
-		q.open = false
-		return
+	dismiss := func() {
+		if !q.cloning.Peek() {
+			q.open.Set(false)
+		}
 	}
-	ui.Overlay(c, func() {
-		backdrop := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(0, 0, 0, 0.18))
-		backdrop.OnClick(func() {
-			if !q.cloning {
-				q.open = false
-			}
-		})
+	ui.Overlay(func() {
+		backdrop := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(0, 0, 0, 0.18)))
+		backdrop.OverlayShortcut(0, ui.KeyEscape, dismiss)
+		backdrop.OnClick(dismiss)
 		backdrop.Children(func() {
-			panel := ui.Column(c).Width(420).Radius(12).Padding(14).Gap(8).
-				Background(colors(c).Popover).Border(1, colors(c).PopoverEdge).Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.5))
+			panel := ui.Column().Style(s.Width(420), s.Radius(12), s.Padding(14), s.Gap(8), s.Background(func() s.Color { return colors().Popover }), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge }), s.Shadow(s.BoxShadow{Y: 18, Blur: 48, Color: s.RGBA(0, 0, 0, 0.5)}))
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.Children(func() {
-				ui.Text(c, welcomeText("welcomeCloneRepository")).FontSize(14).Bold().TextColor(colors(c).Text)
-				ui.Text(c, welcomeText("welcomeCloneURL")).FontSize(11).TextColor(colors(c).Muted)
-				urlField := ui.TextInput(c, &q.url).Label(welcomeText("welcomeCloneURL")).Placeholder("https://github.com/owner/repo.git").
-					FontSize(13).FillWidth().Height(28).Padding(0, 8).AutoFocus()
-				if urlField.Submitted() {
-					a.cloneRepository()
-				}
-				ui.Text(c, welcomeText("welcomeCloneLocation")).FontSize(11).TextColor(colors(c).Muted).Padding(4, 0, 0, 0)
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					dirField := ui.TextInput(c, &q.dir).Label(welcomeText("welcomeCloneLocation")).Placeholder(tildePath(cloneDirSuggestion(q.url))).
-						FontSize(13).Grow(1).Height(28).Padding(0, 8)
-					if dirField.Submitted() {
-						a.cloneRepository()
-					}
-					if ui.Button(c, welcomeText("welcomeCloneChoose")).Label(welcomeText("welcomeCloneChoose")).Height(28).Disabled(q.cloning).Clicked() {
-						a.pickCloneDir()
-					}
+				ui.Text(welcomeText("welcomeCloneRepository")).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(textColor))
+				ui.Text(welcomeText("welcomeCloneURL")).Style(s.FontSize(11), s.TextColor(mutedColor))
+				ui.TextInput(q.url).Placeholder("https://github.com/owner/repo.git").OnSubmit(a.cloneRepository).Label(welcomeText("welcomeCloneURL")).
+					Style(s.FontSize(13), s.Width(s.Fill), s.Height(28), s.Padding(0, 8)).AutoFocus()
+				ui.Text(welcomeText("welcomeCloneLocation")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, 0, 0, 0))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.TextInput(q.dir).Placeholder(func() string { return tildePath(cloneDirSuggestion(q.url.Get())) }).OnSubmit(a.cloneRepository).Label(welcomeText("welcomeCloneLocation")).
+						Style(s.FontSize(13), s.Grow(1), s.Height(28), s.Padding(0, 8))
+					ui.Button(welcomeText("welcomeCloneChoose")).Label(welcomeText("welcomeCloneChoose")).Style(s.Height(28)).Disabled(q.cloning).OnClick(a.pickCloneDir)
 				})
-				switch {
-				case q.cloning:
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Spinner(c)
-						ui.Text(c, fmt.Sprintf(welcomeText("welcomeCloning"), q.url)).FontSize(12).TextColor(colors(c).Muted)
+				ui.Show(q.cloning, func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Spinner()
+						ui.Text(func() string { return fmt.Sprintf(welcomeText("welcomeCloning"), q.url.Get()) }).Style(s.FontSize(12), s.TextColor(mutedColor))
 					})
-				case q.err != "":
-					ui.Text(c, q.err).FontSize(12).TextColor(colors(c).Err).Wrap()
-				}
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1)
-					if ui.Button(c, locales.Cancel()).Label(locales.Cancel()).Height(26).Disabled(q.cloning).Clicked() {
-						q.open = false
-					}
-					if ui.Button(c, welcomeText("welcomeCloneButton")).Label(welcomeText("welcomeCloneButton")).Height(26).Disabled(q.cloning).Clicked() {
-						a.cloneRepository()
-					}
+				}, func() {
+					ui.Text(q.err).Hidden(func() bool { return q.err.Get() == "" }).Style(s.FontSize(12), s.TextColor(errColor))
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Grow(1))
+					ui.Button(locales.Cancel()).Label(locales.Cancel()).Style(s.Height(26)).Disabled(q.cloning).OnClick(func() {
+						q.open.Set(false)
+					})
+					ui.Button(welcomeText("welcomeCloneButton")).Label(welcomeText("welcomeCloneButton")).Style(s.Height(26)).Disabled(q.cloning).OnClick(a.cloneRepository)
 				})
 			})
 		})
@@ -279,9 +269,9 @@ func (a *App) pickCloneDir() {
 		a.post.Post(func() {
 			switch {
 			case err != nil:
-				a.clone.err = locales.MsgCouldNotShowTheFolderDialog() + err.Error()
+				a.clone.err.Set(locales.MsgCouldNotShowTheFolderDialog() + err.Error())
 			case p != "":
-				a.clone.dir = p
+				a.clone.dir.Set(p)
 			}
 		})
 	}()
@@ -314,32 +304,33 @@ func cloneRepoName(url string) string {
 // stay quiet; a failure leaves the dialog open with git's message.
 func (a *App) cloneRepository() {
 	q := &a.clone
-	if q.cloning {
+	if q.cloning.Peek() {
 		return
 	}
-	url := strings.TrimSpace(q.url)
-	dir := strings.TrimSpace(q.dir)
+	url := strings.TrimSpace(q.url.Peek())
+	dir := strings.TrimSpace(q.dir.Peek())
 	switch {
 	case url == "":
-		q.err = welcomeText("welcomeCloneEnterURL")
+		q.err.Set(welcomeText("welcomeCloneEnterURL"))
 		return
 	case dir == "":
 		dir = cloneDirSuggestion(url)
 	case strings.HasPrefix(dir, "~"):
 		dir = expandTilde(dir)
 	}
-	q.cloning, q.err = true, ""
+	q.cloning.Set(true)
+	q.err.Set("")
 	post := a.post.Post
 	go func() {
 		target := filepath.Join(dir, cloneRepoName(url))
 		err := gitClone(url, target)
 		post(func() {
-			q.cloning = false
+			q.cloning.Set(false)
 			if err != nil {
-				q.err = welcomeText("welcomeCloneFailed") + gitErrLine(err)
+				q.err.Set(welcomeText("welcomeCloneFailed") + gitErrLine(err))
 				return
 			}
-			q.open = false
+			q.open.Set(false)
 			a.openProject(target)
 		})
 	}()
@@ -379,7 +370,7 @@ func expandTilde(p string) string {
 // openRecent opens a recent folder, or goes back to it when it is open.
 func (a *App) openRecent(p string) {
 	if p == a.root {
-		a.showWelcome = false
+		a.showWelcome.Set(false)
 		return
 	}
 	a.openProject(p)

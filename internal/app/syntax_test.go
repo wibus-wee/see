@@ -7,6 +7,7 @@ import (
 	"see/internal/workspace"
 	"see/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -109,13 +110,13 @@ func TestDocumentLanguageMenuSwitchesUntitledDocument(t *testing.T) {
 	d := &doc{name: "Untitled", untitled: true, buf: editor.NewBuffer("")}
 	st := &editor.State{Buffer: d.buf}
 	a.layout = &layout{g: &group{eds: map[string]*editor.State{d.name: st}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.documentLanguageMenu(c, d) }, 500, 100)
+	tt := ui.NewTester(func() { a.documentLanguageMenu(d) }, 500, 700)
 	label := locales.Language() + ": " + locales.InspectorTypeText()
 	st.SoftWrap = false
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Markdown"); err != nil {
+	if err := tt.Click("Markdown"); err != nil {
 		t.Fatal(err)
 	}
 	if lang := d.buf.Language(); lang == nil || lang.Name != "Markdown" {
@@ -128,7 +129,7 @@ func TestDocumentLanguageMenuSwitchesUntitledDocument(t *testing.T) {
 	if err := tt.Click(locales.Language() + ": Markdown"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(locales.InspectorTypeText()); err != nil {
+	if err := tt.Click(locales.InspectorTypeText()); err != nil {
 		t.Fatal(err)
 	}
 	d.buf.Set("package main\n")
@@ -148,11 +149,11 @@ func TestDocumentLanguageMenuTopRowIsClickableWhenAnchoredAtBottom(t *testing.T)
 	a.layout = &layout{g: &group{eds: map[string]*editor.State{d.name: st}}}
 	a.selectDocumentLanguage(d, editor.LanguageNamed("Markdown"))
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Box(c).Grow(1)
-			ui.Row(c).FillWidth().Height(24).Children(func() {
-				a.documentLanguageMenu(c, d)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Box().Style(s.Grow(1))
+			ui.Row().Style(s.Width(s.Fill), s.Height(24)).Children(func() {
+				a.documentLanguageMenu(d)
 			})
 		})
 	}, 500, 928)

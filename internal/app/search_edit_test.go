@@ -112,6 +112,7 @@ func TestSearchResultsEditInPlaceAndSaveEachFile(t *testing.T) {
 	if !h.a.focus.has(searchEditTab) {
 		t.Fatal("closing discarded unsaved edits")
 	}
+	h.tt.Frame()
 	clickFindControl(t, h, "Revert")
 	h.a.closeTab(h.a.focus, searchEditTab)
 	if h.a.focus.has(searchEditTab) {

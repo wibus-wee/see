@@ -5,49 +5,59 @@ import (
 	"os"
 	"path/filepath"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/search"
 	"see/locales"
 )
 
-func (a *App) findReplaceControls(c *ui.Context) {
+func (a *App) findReplaceControls() {
 	f := &a.find
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		if ui.TextInput(c, &f.replacement).Placeholder(locales.MsgReplaceWith()).Label(locales.MsgReplaceWith()).
-			Tooltip(locales.MsgReplaceLiteralHint()).Grow(1).Shrink(1).Disabled(f.replacing).Changed() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.TextInput(f.replaceText).OnChange(func() {
+			f.replacement = f.replaceText.Peek()
 			f.confirm = false
 			f.replaceNote = ""
-		}
-		ui.Button(c, locales.WorkspaceReplaceAll()+"…").Shrink(0).
-			Disabled(!f.canReplace() || f.stats.Truncated || f.confirm).
+			f.refreshView()
+		}).Placeholder(locales.MsgReplaceWith()).Label(locales.MsgReplaceWith()).
+			Tooltip(locales.MsgReplaceLiteralHint()).Style(s.Grow(1), s.Shrink(1)).Disabled(func() bool {
+			f.revision.Get()
+			return f.replacing
+		})
+		ui.Button(locales.WorkspaceReplaceAll() + "…").Style(s.NoShrink(true)).
+			Disabled(func() bool { f.revision.Get(); return !f.canReplace() || f.stats.Truncated || f.confirm }).
 			Tooltip(locales.MsgReviewWorkspaceReplacement()).OnClick(func() {
 			if f.canReplace() && !f.stats.Truncated {
 				f.confirm = true
+				f.refreshView()
 			}
 		})
 	})
-	switch {
-	case f.confirm && f.canReplace():
-		ui.Column(c).FillWidth().Gap(6).Padding(8).Radius(6).Background(colors(c).WarnBg).Children(func() {
-			ui.Text(c, locales.MsgConfirmWorkspaceReplace(f.stats.Matches, f.stats.Files)).FontSize(12).Bold().Wrap()
-			ui.Text(c, locales.MsgWorkspaceReplaceDiskHint()).FontSize(11).Wrap()
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Button(c, locales.Cancel()).OnClick(func() { f.confirm = false })
-				ui.PrimaryButton(c, locales.WorkspaceReplaceAll()).OnClick(func() { a.replaceFind(nil) })
+	ui.Dynamic(func() {
+		f.revision.Get()
+		switch {
+		case f.confirm && f.canReplace():
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(6), s.Background(colors().WarnBg)).Children(func() {
+				ui.Text(locales.MsgConfirmWorkspaceReplace(f.stats.Matches, f.stats.Files)).Style(s.FontSize(12), s.FontWeight(s.Bold))
+				ui.Text(locales.MsgWorkspaceReplaceDiskHint()).Style(s.FontSize(11))
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button(locales.Cancel()).OnClick(func() { f.confirm = false; f.refreshView() })
+					ui.PrimaryButton(locales.WorkspaceReplaceAll()).OnClick(func() { a.replaceFind(nil) })
+				})
 			})
-		})
-	case f.replacing:
-		ui.Text(c, locales.MsgWorkspaceReplacing()).FontSize(11).TextColor(colors(c).Muted).Role(ui.RoleStatus)
-	case f.replaceNote != "":
-		color := colors(c).Muted
-		if f.replaceErr {
-			color = colors(c).Err
+		case f.replacing:
+			ui.Text(locales.MsgWorkspaceReplacing()).Style(s.FontSize(11), s.TextColor(mutedColor)).Role(ui.RoleStatus)
+		case f.replaceNote != "":
+			color := colors().Muted
+			if f.replaceErr {
+				color = colors().Err
+			}
+			ui.Text(f.replaceNote).Style(s.FontSize(11), s.TextColor(color)).Role(ui.RoleStatus)
+		case f.stats.Truncated && f.canReplace():
+			ui.Text(locales.MsgReplaceSearchLimit()).Style(s.FontSize(11), s.TextColor(mutedColor))
 		}
-		ui.Text(c, f.replaceNote).FontSize(11).Wrap().TextColor(color).Role(ui.RoleStatus)
-	case f.stats.Truncated && f.canReplace():
-		ui.Text(c, locales.MsgReplaceSearchLimit()).FontSize(11).Wrap().TextColor(colors(c).Muted)
-	}
+	})
 }
 
 func (f *findState) canReplace() bool {
@@ -88,6 +98,7 @@ func (a *App) replaceProtected(path string) bool {
 // replaceFind writes only the matches from the displayed search, not a new search.
 func (a *App) replaceFind(one *findKey) {
 	f := &a.find
+	defer f.refreshView()
 	if !f.canReplace() || one == nil && (!f.confirm || f.stats.Truncated) {
 		return
 	}
@@ -174,6 +185,7 @@ func (a *App) replaceFind(one *findKey) {
 				return
 			}
 			f.replacing = false
+			defer f.refreshView()
 			f.replaceErr = skipped > 0
 			f.replaceNote = locales.MsgWorkspaceReplaced(count)
 			if skipped > 0 {

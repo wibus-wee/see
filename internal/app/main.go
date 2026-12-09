@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/platform"
@@ -59,7 +58,7 @@ func Main() {
 		}
 	}
 	shellpath.Start()
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 	cfg := config.Load(config.Path())
 	applyIconThemes(cfg)
 	a := newApp(cfg)
@@ -70,7 +69,7 @@ func Main() {
 		for _, issue := range cfg.Issues() {
 			log.Printf("see: settings: %s", issue.Error())
 		}
-		a.welcomeNote = note
+		a.welcomeNote.Set(note)
 	}
 	a.hasWelcome = true
 	var (
@@ -165,7 +164,7 @@ func Main() {
 			// one; the configured material is applied before the window shows.
 			Vibrancy: mygo.VibrancySidebar,
 			Hidden:   true, // until a folder opens (windows.sync)
-			Content:  ui.View(func(c *ui.Context) { a.view(c); wins.sync(win) }),
+			Content:  ui.View(func() { a.view(); ui.Effect(wins.sync) }),
 		})
 		win.SetVibrancy(projectWindowVibrancy(cfg))
 		configureProjectWindowTabs(win)
@@ -180,12 +179,12 @@ func Main() {
 			DisableMaximize: true,
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
 			Hidden:          true,
-			Content: ui.View(func(c *ui.Context) {
-				if c.Shortcut(ui.Cmd, ui.KeyW) {
+			Content: ui.View(func() {
+				ui.Shortcut(ui.Cmd, ui.KeyW, func() {
 					welcome.Close() // as its close button
-				}
-				a.welcomeView(c)
-				wins.sync(welcome)
+				})
+				a.welcomeView()
+				ui.Effect(wins.sync)
 			}),
 		})
 		wins.main, wins.welcome = win, welcome
@@ -234,8 +233,8 @@ func Main() {
 		welcome.OnFocus(func() { activate(primary); a.clearNotifyIncoming() })
 		createProject = func(path string) { openProject(path) }
 		openProject = func(path string) *projectWindow {
-			a.showWelcome = false
-			wins.sync(nil)
+			a.showWelcome.Set(false)
+			wins.sync()
 			if path != "" && !forceNewWindow {
 				if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
 					if identity, err := filepath.Abs(path); err == nil {
@@ -266,7 +265,7 @@ func Main() {
 			child.ownsStandaloneSession = false
 			child.version = a.version
 			child.hasWelcome = true
-			child.showWelcome = path == ""
+			child.showWelcome.Set(path == "")
 			width, height := config.DefaultWindowWidth, config.DefaultWindowHeight
 			if path == "" {
 				width, height = welcomeWidth, welcomeHeight
@@ -357,7 +356,7 @@ func Main() {
 		openPath := func(path string) {
 			if p := projectHolding(projects, path); p != nil {
 				p.app.revealCLIPath(path)
-				wins.sync(nil)
+				wins.sync()
 				p.win.Show()
 				p.win.Focus()
 				p.win.Update(func() {}) // draws the file
@@ -366,7 +365,7 @@ func Main() {
 			if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
 				if a.root == "" {
 					a.openWorkspace(path)
-					wins.sync(nil)
+					wins.sync()
 					win.Focus()
 				} else {
 					openProject(path)
@@ -376,7 +375,7 @@ func Main() {
 			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 				if a.root == "" {
 					a.openWorkspace(path)
-					wins.sync(nil)
+					wins.sync()
 					win.Focus()
 					return
 				}
@@ -385,9 +384,9 @@ func Main() {
 			}
 			// A file, in the first window: folderless while it has no
 			// folder, a tab of its own otherwise.
-			a.showWelcome = false
+			a.showWelcome.Set(false)
 			a.openFile(path, nil)
-			wins.sync(nil)
+			wins.sync()
 			win.Show()
 			win.Focus()
 			win.Update(func() {})
@@ -400,7 +399,7 @@ func Main() {
 		}
 		pendingOpen = nil
 
-		a.post.set(platform.SchedulerFunc(func(fn func()) { win.Update(func() { fn(); wins.sync(nil) }) }))
+		a.post.set(platform.SchedulerFunc(func(fn func()) { win.Update(func() { fn(); wins.sync() }) }))
 		if ready := shellpath.Ready(); ready != nil {
 			go func() {
 				<-ready
@@ -441,8 +440,8 @@ func Main() {
 							return
 						}
 						a.closeWorkspace()
-						a.showWelcome = false
-						wins.sync(nil)
+						a.showWelcome.Set(false)
+						wins.sync()
 						if varSetMenu != nil {
 							varSetMenu()
 						}
@@ -480,7 +479,7 @@ func Main() {
 						p = openProject("")
 					}
 					p.app.revealRequest(req)
-					wins.sync(nil)
+					wins.sync()
 					p.win.Show()
 					p.win.Focus()
 					p.win.Update(func() {})
@@ -491,14 +490,14 @@ func Main() {
 					forceNewWindow = req.NewWindow
 					p := openProject(path)
 					forceNewWindow = false
-					wins.sync(nil)
+					wins.sync()
 					p.win.Show()
 					p.win.Focus()
 					return
 				}
 				if p := projectHolding(projects, path); p != nil && !req.NewWindow {
 					p.app.revealCLIPath(path)
-					wins.sync(nil)
+					wins.sync()
 					p.win.Show()
 					p.win.Focus()
 					p.win.Update(func() {}) // draws the file
@@ -506,7 +505,7 @@ func Main() {
 				}
 				if a.root == "" && !req.NewWindow {
 					a.openCLIPath(path)
-					wins.sync(nil)
+					wins.sync()
 					win.Focus()
 					return
 				}
@@ -568,8 +567,8 @@ func Main() {
 				win.Update(func() {
 					if _, err := workspace.CanonicalRoot(path); err != nil {
 						a.openWorkspace(path)
-						a.showWelcome = true
-						wins.sync(nil)
+						a.showWelcome.Set(true)
+						wins.sync()
 						welcome.Focus()
 						return
 					}
@@ -590,8 +589,8 @@ func Main() {
 		setMenu()
 		// A folder on the command line, else the welcome window, or the
 		// last folder when the user asked for it at launch.
-		a.showWelcome = true // until a folder opens
-		defer wins.sync(nil)
+		a.showWelcome.Set(true) // until a folder opens
+		defer wins.sync()
 		req, fromCLI := cli.OpenRequest(os.Args[1:], "")
 		switch {
 		case fromCLI && req.Diff[0] != "", fromCLI && req.Stdin:
@@ -604,10 +603,10 @@ func Main() {
 			a.openCLIPath(req.Path)
 		case cfg.LastWorkspace != "" && cfg.ReopenLast:
 			if _, err := os.Stat(cfg.LastWorkspace); err != nil {
-				a.welcomeNote = "The last folder, " + cfg.LastWorkspace + ", is no longer there."
+				a.welcomeNote.Set("The last folder, " + cfg.LastWorkspace + ", is no longer there.")
 				a.restoreSession()
 				if len(a.docs) != 0 {
-					a.showWelcome = false
+					a.showWelcome.Set(false)
 				}
 			} else {
 				a.openWorkspace(cfg.LastWorkspace)
@@ -615,7 +614,7 @@ func Main() {
 		default:
 			a.restoreSession()
 			if len(a.docs) != 0 {
-				a.showWelcome = false
+				a.showWelcome.Set(false)
 			}
 		}
 	})

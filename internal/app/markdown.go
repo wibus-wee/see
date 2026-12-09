@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -89,7 +90,7 @@ func standaloneHTMLImage(source string) (src, alt string, ok bool) {
 
 func markdownOptions(dir string) *markdown.Options {
 	o := &markdown.Options{LoadImage: markdownImages(dir)}
-	o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+	o.Block = func(d *parser.Document, i int) bool {
 		kind := d.Block(i).Kind
 		if kind != parser.HTMLBlock && kind != parser.Paragraph {
 			return false
@@ -101,7 +102,7 @@ func markdownOptions(dir string) *markdown.Options {
 		// Angle destinations keep parentheses and spaces from changing the syntax.
 		src = strings.NewReplacer("\\", "%5C", "<", "%3C", ">", "%3E", " ", "%20", "\n", "%0A").Replace(src)
 		alt = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]").Replace(alt)
-		markdown.View(c, "!["+alt+"](<"+src+">)", o).FillWidth()
+		markdown.View("!["+alt+"](<"+src+">)", o).Style(s.Width(s.Fill))
 		return true
 	}
 	return o
@@ -117,7 +118,7 @@ func (a *App) openMarkdownTab(g *group) {
 		return
 	}
 	path := tabPath(g.active)
-	if !a.hasRenderedPreview(path) || a.docs[path] == nil {
+	if !isMarkdown(path) || a.docs[path] == nil {
 		return
 	}
 	key := markdownTab(path)
@@ -137,43 +138,37 @@ func (a *App) openMarkdownTab(g *group) {
 	a.showLoaded(g, a.docs[path])
 }
 
-// openMarkdownLink answers a click on a link in d's preview. As every
-// link reaches OnLink once it is set, #a-heading must be answered here
-// too: the view scrolls to o.Anchor itself in the same pass OnLink
-// returned from, which AnchorVersion asks again for a heading already
-// there. Everything else opens as a document link's target does.
-func (a *App) openMarkdownLink(d *doc, o *markdown.Options, dest string) {
-	if fragment, ok := strings.CutPrefix(dest, "#"); ok && fileLinkAnchor(fragment).pos == nil {
-		o.Anchor = dest
-		o.AnchorVersion++
-		return
-	}
-	a.followDocLink(d, dest)
-}
-
-func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
-	if d.markdownOptions == nil {
-		d.markdownOptions = markdownOptions(filepath.Dir(d.path))
-	}
-	// OnLink is wired here, not in markdownOptions, as it needs the app
-	// and the document; it runs inside the build pass, as an OnClick.
-	d.markdownOptions.OnLink = func(dest string) {
-		a.openMarkdownLink(d, d.markdownOptions, dest)
+func (a *App) markdownView(g *group, d *doc) {
+	options := markdownOptions(filepath.Dir(d.path))
+	var preview *markdown.ViewElement
+	options.OnLink = func(dest string) {
+		a.openMarkdownLink(d, preview.ScrollToAnchor, dest)
 	}
 	if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
 		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
 	}
-	scroll := ui.Scroll(c.Key(d.path)).Grow(1).FillWidth().Focusable()
+	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()
 	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
-		scroll.Focus()
+		scroll.AutoFocus()
 		a.focusPreview = ""
 	}
-	if a.focusGroupTarget == nil && scroll.FocusWithin() && a.focus != g {
-		a.observeFocusedGroup(g)
-	}
+	scroll.OnFocus(func(focused bool) {
+		if focused && a.focusGroupTarget == nil {
+			a.observeFocusedGroup(g)
+		}
+	})
 	a.activityRegion(scroll, d.path, false).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(32, 40, 64, 40).Children(func() {
-			markdown.View(c, d.markdownText, d.markdownOptions).FillWidth().MaxWidth(850)
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
+			preview = markdown.View(d.markdownText, options)
+			preview.Style(s.Width(s.Fill), s.MaxWidth(850))
 		})
 	})
+}
+
+func (a *App) openMarkdownLink(d *doc, scroll func(string) bool, dest string) {
+	if fragment, ok := strings.CutPrefix(dest, "#"); ok && fileLinkAnchor(fragment).pos == nil {
+		scroll(fragment)
+		return
+	}
+	a.followDocLink(d, dest)
 }

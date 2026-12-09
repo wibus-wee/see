@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"see/internal/config"
 	"see/internal/lsp"
@@ -155,11 +154,11 @@ func TestMarkdownLinkLineRange(t *testing.T) {
 		checkRange()
 	}
 	for _, dest := range []string{uri.FromPath(path) + ":2-3", uri.FromPath(path) + "#L2-L3"} {
-		h.a.openMarkdownLink(d, &markdown.Options{}, dest)
+		h.a.openMarkdownLink(d, nil, dest)
 		checkRange()
 	}
 
-	h.a.openMarkdownLink(d, &markdown.Options{}, "#L1-L2")
+	h.a.openMarkdownLink(d, nil, "#L1-L2")
 	if got := h.a.focus.eds[d.path].SelectedText(); got != "[colon range](guide.md:2-3)\n[hash range](guide.md#L2-L3)" {
 		t.Fatalf("same-document selection = %q", got)
 	}
@@ -202,7 +201,12 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 		"docs/guide.md": "# Guide\n",
 	})
 	o := markdownOptions(filepath.Dir(d.path))
-	o.OnLink = func(dest string) { h.a.openMarkdownLink(d, o, dest) }
+	var anchors []string
+	scroll := func(anchor string) bool {
+		anchors = append(anchors, anchor)
+		return true
+	}
+	o.OnLink = func(dest string) { h.a.openMarkdownLink(d, scroll, dest) }
 
 	o.OnLink("docs/guide.md")
 	h.settle(func() bool {
@@ -217,21 +221,20 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 
 	// A same-page anchor scrolls the view it came from, never a file.
 	o.OnLink("#local")
-	if o.Anchor != "#local" || o.AnchorVersion != 1 {
-		t.Fatalf("anchor %+v", o)
+	if !slices.Equal(anchors, []string{"local"}) {
+		t.Fatalf("anchors = %q", anchors)
 	}
 	o.OnLink("#local")
-	if o.AnchorVersion != 2 {
-		t.Fatal("asking the same anchor again did not bump AnchorVersion")
+	if !slices.Equal(anchors, []string{"local", "local"}) {
+		t.Fatalf("asking for the same anchor twice scrolled to %q", anchors)
 	}
 }
 
 func TestMarkdownPreviewOnLinkRejectsUnsafe(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{"README.md": "x\n"})
-	o := &markdown.Options{}
 	for _, dest := range []string{"javascript:alert(1)", "a\\b.md"} {
 		before := len(h.a.docs)
-		h.a.openMarkdownLink(d, o, dest)
+		h.a.openMarkdownLink(d, nil, dest)
 		if len(h.a.docs) != before {
 			t.Fatalf("%q opened a document", dest)
 		}
@@ -246,7 +249,7 @@ func TestMarkdownPreviewOnLinkRemoteFileURI(t *testing.T) {
 	// A file URI of another host is a UNC path on Windows, which
 	// uri.ToPath resolves to a local path and opens as a document; on
 	// other platforms it is a remote file and goes to the system.
-	h.a.openMarkdownLink(d, &markdown.Options{}, "file://host/share/x")
+	h.a.openMarkdownLink(d, nil, "file://host/share/x")
 	if runtime.GOOS == "windows" {
 		h.settle(func() bool {
 			return h.a.docs[`\\host\share\x`] != nil
@@ -266,7 +269,7 @@ func TestMarkdownPreviewOnLinkDriveLetter(t *testing.T) {
 		"README.md": "x\n",
 		"c:/x.md":   "y\n",
 	})
-	h.a.openMarkdownLink(d, &markdown.Options{}, "c:/x.md")
+	h.a.openMarkdownLink(d, nil, "c:/x.md")
 	target := filepath.Join(filepath.Dir(d.path), "c:", "x.md")
 	h.settle(func() bool { return h.a.docs[target] != nil })
 }

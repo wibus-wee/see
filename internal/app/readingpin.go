@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/langserver"
@@ -157,14 +158,38 @@ func (p *readingPin) cancelRequest() {
 	}
 }
 
-func (a *App) stickyScopeHeaders(c *ui.Context, g *group, d *doc, st *editor.State) {
-	if a.cfg.HideReadingPin || st.ViewportHeight() == 0 {
-		return
+func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
+	type pinFrame struct {
+		headers [maxStickyHeaders]lsp.Position
+		count   int
+		version uint64
+	}
+	current := ui.NewSignal(pinFrame{})
+	ui.OnFrame(func(ui.Frame) bool {
+		headers := a.stickyHeaderPositions(g, d, st)
+		current.Set(pinFrame{headers: headers.items, count: headers.count, version: d.buf.Version()})
+		return true
+	})
+	ui.DynamicOn(current.Get, func(frame pinFrame) {
+		if frame.count > 0 {
+			a.renderStickyHeaders(g, st, frame.headers[:frame.count])
+		}
+	})
+}
+
+type stickyHeaderPositions struct {
+	items [maxStickyHeaders]lsp.Position
+	count int
+}
+
+func (a *App) stickyHeaderPositions(g *group, d *doc, st *editor.State) (positions stickyHeaderPositions) {
+	if a.cfg.HideReadingPin {
+		return positions
 	}
 	a.refreshPin(g, d)
 	p := &g.pin
-	if p.loading || len(p.symbols) == 0 || st.ScrollY() <= 0 {
-		return
+	if p.loading || len(p.symbols) == 0 || st.ViewportHeight() == 0 || st.ScrollY() <= 0 {
+		return positions
 	}
 	font := st.Font
 	if font.Family == "" {
@@ -181,18 +206,36 @@ func (a *App) stickyScopeHeaders(c *ui.Context, g *group, d *doc, st *editor.Sta
 	count := st.Buffer.LineCount()
 	slots := min(maxStickyHeaders, int(st.ViewportHeight()/float64(height))-1)
 	if slots < 1 {
-		return
+		return positions
 	}
 	var lines [maxStickyHeaders + 1]int
 	for i := 0; i <= slots; i++ {
 		y := st.ScrollY() + float64(float32(i)*height)
 		lines[i] = sort.Search(count, func(line int) bool { return st.LineTop(line+1) > y })
 	}
-	headers := stickyScopes(p.symbols, lines[:slots+1])
-	if len(headers) == 0 {
-		return
+	for _, header := range stickyScopes(p.symbols, lines[:slots+1]) {
+		positions.items[positions.count] = header.Position
+		positions.count++
 	}
-	charWidth, _ := c.MeasureText(0, ui.Span{Text: "0", Font: font.Family, Size: font.Size, Weight: font.Weight})
+	return positions
+}
+
+func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Position) {
+	c := ui.Current()
+	font := st.Font
+	if font.Family == "" {
+		font.Family = "monospace"
+	}
+	if font.Size <= 0 {
+		font.Size = 13
+	}
+	lineHeight := st.LineHeight
+	if lineHeight <= 0 {
+		lineHeight = 1.5
+	}
+	height := font.Size * lineHeight
+	count := st.Buffer.LineCount()
+	charWidth := c.ShapeText("0", style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight))), 0).Width
 	numberWidth := float32(0)
 	if st.LineNumbers != editor.LineNumbersOff {
 		numberWidth = float32(max(3, len(fmt.Sprint(count)))) * charWidth
@@ -214,16 +257,16 @@ func (a *App) stickyScopeHeaders(c *ui.Context, g *group, d *doc, st *editor.Sta
 	if !st.NoScrollbars {
 		right = st.Scrollbar.TrackWidth
 		if right == 0 {
-			right = c.Theme().ScrollbarStyle.TrackWidth
+			right = ui.Untrack(c.Theme).ScrollbarStyle.TrackWidth
 		}
 		if right == 0 {
 			right = 10
 		}
 	}
-	palette := colors(c)
+	palette := colors()
 	edTheme := st.Theme
 	if edTheme == nil {
-		edTheme = editor.DefaultTheme(c.Theme())
+		edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
 	}
 	background := edTheme.Background.Mix(palette.TabBar, 0.45)
 	lang := st.Buffer.Language()
@@ -234,29 +277,28 @@ func (a *App) stickyScopeHeaders(c *ui.Context, g *group, d *doc, st *editor.Sta
 	if tabSize <= 0 {
 		tabSize = 4
 	}
-	ui.Column(c.Key("sticky scopes")).Absolute().Top(0).Left(0).Right(right).ZIndex(-1).
-		// Keep pointer presses on the buttons; wheel events still bubble to the editor.
-		HandleInput(func(ui.InputEvent) bool { return false }).
+	ui.Column().Key("sticky scopes").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(right)).
 		Label(locales.ReadingPositionPin()).Children(func() {
-		for _, s := range headers {
-			line := s.Position.Line
+		for _, pos := range headers {
+			line := pos.Line
 			source := stickySource(st.Buffer.Line(line), tabSize)
-			b := ui.ButtonBase(c.Key(line)).Row().FillWidth().Height(height).Shrink(0).
-				Justify(ui.Start).AlignItems(ui.Center).Clip().Cursor(ui.CursorPointer).Label(strings.TrimSpace(source)).
-				Background(background).BorderWidth(0, 0, 1, 0).BorderColor(palette.Separator)
-			if b.Hovered() || b.Pressed() {
-				b.Background(background.Mix(palette.Text, 0.07))
-			}
+			b := ui.ButtonBase().Key(line).Style(style.Direction(style.Horizontal), style.Width(style.Fill), style.Height(height), style.NoShrink(true), style.Justify(style.Start), style.Align(style.Center), style.Overflow(style.Clip), style.Cursor(style.CursorPointer), style.Background(background), style.BorderColor(palette.Separator), style.BorderWidth(0, 0, 1, 0)).Label(strings.TrimSpace(source))
+
+			b.Style(pressBackground(func() style.Color { return background.Mix(palette.Text, 0.07) }))
 			b.Children(func() {
 				if numberRight > 0 {
-					ui.Text(c, fmt.Sprint(line+1)).Font(font.Family).FontSize(font.Size).FontWeight(font.Weight).
-						TextColor(edTheme.LineNumber).Width(numberRight).TextAlign(ui.End).SingleLine().Shrink(0)
+					ui.Text(fmt.Sprint(line+1)).Style(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight)), style.TextColor(edTheme.LineNumber), style.Width(numberRight), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
 				}
-				ui.Box(c).Width(textX - numberRight).Shrink(0)
-				ui.RichText(c, stickySpans(source, lang, edTheme)...).Font(font.Family).FontSize(font.Size).
-					FontWeight(font.Weight).FontFeatures(font.Features).SingleLine().Ellipsis("…").Shrink(1)
+				ui.Box().Style(style.Width(textX-numberRight), style.NoShrink(true))
+				ui.Spans(stickySpans(source, lang, edTheme)).Style(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(
+					font.Weight)), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.FontFeatures(font.Features))
 			})
-			b.OnClick(func() { a.openPinSymbol(g, s.Position) })
+			b.OnClick(func() { a.openPinSymbol(g, pos) })
+			b.OnScroll(func(ev ui.ScrollEvent) bool {
+				_, dy := ev.Distance()
+				st.SetScrollY(st.ScrollY() + float64(dy))
+				return dy != 0
+			})
 		}
 	})
 }
@@ -288,13 +330,13 @@ func stickySpans(source string, lang *editor.Language, theme *editor.Theme) []ui
 		for _, token := range tokens {
 			end := min(token.End, len(source))
 			if end > start {
-				spans = append(spans, ui.Span{Text: source[start:end], Color: theme.TokenColor(token.Kind)})
+				spans = append(spans, ui.Span{Text: source[start:end], Style: style.TextColor(theme.TokenColor(token.Kind))})
 				start = end
 			}
 		}
 	}
 	if start < len(source) {
-		spans = append(spans, ui.Span{Text: source[start:], Color: theme.Text})
+		spans = append(spans, ui.Span{Text: source[start:], Style: style.TextColor(theme.Text)})
 	}
 	return spans
 }

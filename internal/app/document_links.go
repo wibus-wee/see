@@ -149,6 +149,7 @@ func (a *App) fetchDocumentLinks(ctx context.Context, d *doc, m *langserver.Serv
 		if d.linkVersion != snap.Version() {
 			d.linkVersion = 0 // stale for the new text: ask again next frame
 		}
+		bumpGitView(d.linkRevision)
 	})
 }
 
@@ -316,13 +317,13 @@ func (a *App) followDocLink(d *doc, target string) {
 	}
 	switch u.Scheme {
 	case "http", "https":
-		a.services.OpenURL(target)
+		a.ctx.OpenURL(target)
 	case "file", "":
 		var path string
 		if u.Scheme == "file" {
 			p, err := uri.ToPath(target)
 			if err != nil {
-				a.services.OpenURL(target) // a host of its own, as a remote file
+				a.ctx.OpenURL(target) // a host of its own, as a remote file
 				return
 			}
 			path = p
@@ -355,7 +356,7 @@ func (a *App) followDocLink(d *doc, target string) {
 		// mailto goes to the system; anything else, as javascript:, does
 		// not, the schemes SafeToOpen allows.
 		if ui.SafeToOpen(target) {
-			a.services.OpenURL(target)
+			a.ctx.OpenURL(target)
 		}
 	}
 }
@@ -395,4 +396,5 @@ func (a *App) clearDocumentLinks(d *doc) {
 		d.linkCancel = nil
 	}
 	d.docLinks, d.linkVersion, d.linkBufVer, d.linkLocal = nil, 0, 0, false
+	bumpGitView(d.linkRevision)
 }

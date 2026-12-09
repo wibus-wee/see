@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -14,6 +15,7 @@ import (
 )
 
 type repositoryNavigator struct {
+	tagView                                               *ui.Signal[*gitTagDialog]
 	open                                                  bool
 	historyWasOpen                                        bool
 	rootClosed, branchesClosed, tagsClosed, remotesClosed bool
@@ -29,9 +31,10 @@ type gitTagDialog struct {
 
 // gitRepositoriesHeader folds the repository tree, as Changes and
 // History fold theirs.
-func (a *App) gitRepositoriesHeader(c *ui.Context) {
+func (a *App) gitRepositoriesHeader() {
 	v := &a.git.repositoryView
-	a.gitFoldRow(c.Key(locales.GitRepositories()), gitFoldRowOptions{
+	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
+	a.gitFoldRow(gitFoldRowOptions{
 		level: 0, title: locales.GitRepositories(), count: -1, closed: !v.open, main: true,
 		toggle: func() {
 			v.open = !v.open
@@ -52,94 +55,103 @@ func (a *App) gitRepositoriesHeader(c *ui.Context) {
 	})
 }
 
-func (a *App) gitRepositoriesSection(c *ui.Context) {
-	a.gitRepositoriesHeader(c)
+func (a *App) gitRepositoriesSection() {
+	a.gitRepositoriesHeader()
 	if !a.git.repositoryView.open {
 		return
 	}
-	a.gitRepositories(c)
+	a.gitRepositories()
 }
 
-func (a *App) gitRepositories(c *ui.Context) {
+func (a *App) gitRepositories() {
 	v, repo := &a.git.repositoryView, a.git.repository
-	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 0, 6, 0).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, 6, 0)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.gitRepositorySelectionEnabled() {
 				if !a.git.repositoriesLoaded {
-					ui.Text(c, locales.GitScanningRepositories()).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset+8, 0, sidebarInset)
+					ui.Text(locales.GitScanningRepositories()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				} else if len(a.git.repositories) == 0 {
-					ui.Text(c, locales.GitNoRepositoriesFound()).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset+8, 0, sidebarInset)
+					ui.Text(locales.GitNoRepositoriesFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				} else {
 					for _, root := range a.git.repositories {
-						a.gitRepositoryChoice(c, root)
+						a.gitRepositoryChoice(root)
 					}
 				}
 				if a.git.root == "" {
 					if len(a.git.repositories) > 0 {
-						ui.Text(c, locales.GitSelectRepositoryToSeeChanges()).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset+8, 0, sidebarInset)
+						ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 					}
 					return
 				}
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.git.root == "" {
-				ui.Text(c, locales.GitNoRepositoryFound()).FontSize(11).TextColor(colors(c).Muted).Padding(4, sidebarInset+8, 0, sidebarInset)
+				ui.Text(locales.GitNoRepositoryFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				return
 			}
-			a.repoDisclosure(c.Key("root"), 0, a.gitRepositoryLabel(a.git.root), icons.Git, v.rootClosed,
+			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+			a.repoDisclosure(0, a.gitRepositoryLabel(a.git.root), icons.Git, v.rootClosed,
 				func() { v.rootClosed = !v.rootClosed }, nil)
 			if v.rootClosed {
 				return
 			}
-			a.repoDisclosure(c.Key("branches"), 1, locales.GitRepositoryBranches(), icons.Branches, v.branchesClosed,
+			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+			a.repoDisclosure(1, locales.GitRepositoryBranches(), icons.Branches, v.branchesClosed,
 				func() { v.branchesClosed = !v.branchesClosed }, nil)
 			if !v.branchesClosed {
 				for _, ref := range repo.Branches {
 					current := ref.Name == repo.Current
-					a.repositoryRef(c, 1, ref, icons.Branches, current, func(m *ui.Menu) {
-						if m.Item(locales.GitSwitchToBranch()).Disabled(current || a.git.busy).Chosen() {
+					a.repositoryRef(1, ref, icons.Branches, current, func(m *ui.Menu) {
+						m.Item(locales.GitSwitchToBranch()).Disabled(current || a.git.busy).OnClick(func() {
 							ctx, root := a.wsCtx, a.git.root
 							a.runBranchJob(locales.GitSwitchedToBranch(ref.Name), func() error {
 								return git.Switch(ctx, root, git.Branch{Name: ref.Name}, nil)
 							})
-						}
+						})
 						m.Separator()
-						if m.Item(locales.GitDeleteBranchAction()).Disabled(current || a.git.busy).Chosen() {
+						m.Item(locales.GitDeleteBranchAction()).Disabled(current || a.git.busy).OnClick(func() {
 							a.confirmDelete(locales.GitDeleteBranchAction(), locales.GitDeleteBranchQuestion(ref.Name), locales.GitDeletedBranch(ref.Name),
 								func(ctx context.Context, root string) error { return git.DeleteBranch(ctx, root, ref.Name) })
-						}
+						})
 					})
 				}
 				if len(repo.Branches) == 0 {
-					repoEmpty(c.Key("no-branches"), 1, locales.GitNoBranches())
+					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+					repoEmpty(1, locales.GitNoBranches())
 				}
 			}
-			a.repoDisclosure(c.Key("tags"), 1, locales.GitRepositoryTags(), icons.GitTag, v.tagsClosed,
+			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+			a.repoDisclosure(1, locales.GitRepositoryTags(), icons.GitTag, v.tagsClosed,
 				func() { v.tagsClosed = !v.tagsClosed }, func() {
 					label := locales.GitCreateTagAction()
-					if glyphButton(c, icons.Add, label, label, false, a.git.busy || a.git.head == "").Clicked() {
+					glyphButton(icons.Add, label, label, false, a.git.busy || a.git.head == "").OnClick(func() {
 						a.openCreateTag(a.git.head, a.git.branch)
-					}
+					})
 				})
 			if !v.tagsClosed {
 				for _, ref := range repo.Tags {
-					a.repositoryRef(c, 1, ref, icons.GitTag, false, func(m *ui.Menu) {
-						if m.Item(locales.GitDeleteTagAction()).Disabled(a.git.busy).Chosen() {
+					a.repositoryRef(1, ref, icons.GitTag, false, func(m *ui.Menu) {
+						m.Item(locales.GitDeleteTagAction()).Disabled(a.git.busy).OnClick(func() {
 							a.confirmDelete(locales.GitDeleteTagAction(), locales.GitDeleteTagQuestion(ref.Name), locales.GitDeletedTag(ref.Name),
 								func(ctx context.Context, root string) error { return git.DeleteTag(ctx, root, ref.Name) })
-						}
+						})
 					})
 				}
 				if len(repo.Tags) == 0 {
-					repoEmpty(c.Key("no-tags"), 1, locales.GitNoTags())
+					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+					repoEmpty(1, locales.GitNoTags())
 				}
 			}
-			a.gitWorktreesNavigator(c)
-			a.repoDisclosure(c.Key("remotes"), 1, locales.GitRepositoryRemotes(), icons.GitRemote, v.remotesClosed,
+			a.gitWorktreesNavigator()
+			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+			a.repoDisclosure(1, locales.GitRepositoryRemotes(), icons.GitRemote, v.remotesClosed,
 				func() { v.remotesClosed = !v.remotesClosed }, nil)
 			if !v.remotesClosed {
 				for _, remote := range repo.Remotes {
 					closed := v.closedRemotes[remote.Name]
-					a.repoDisclosure(c.Key("remote:"+remote.Name), 2, remote.Name, icons.GitRemote, closed, func() {
+					// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+					a.repoDisclosure(2, remote.Name, icons.GitRemote, closed, func() {
 						if v.closedRemotes == nil {
 							v.closedRemotes = make(map[string]bool)
 						}
@@ -147,45 +159,46 @@ func (a *App) gitRepositories(c *ui.Context) {
 					}, nil)
 					if !closed {
 						for _, ref := range remote.Branches {
-							a.repositoryRef(c, 2, ref, icons.Branches, false, func(m *ui.Menu) {
-								if m.Item(locales.GitDeleteRemoteBranchAction()).Disabled(a.git.busy).Chosen() {
+							a.repositoryRef(2, ref, icons.Branches, false, func(m *ui.Menu) {
+								m.Item(locales.GitDeleteRemoteBranchAction()).Disabled(a.git.busy).OnClick(func() {
 									remoteName, branch := remote.Name, ref.Name
 									a.confirmDelete(locales.GitDeleteRemoteBranchAction(), locales.GitDeleteRemoteBranchQuestion(branch, remoteName), locales.GitDeletedRemoteBranch(branch, remoteName),
 										func(ctx context.Context, root string) error {
 											return git.DeleteRemoteBranch(ctx, root, remoteName, branch)
 										})
-								}
+								})
 							})
 						}
 						if len(remote.Branches) == 0 {
-							repoEmpty(c.Key("empty:"+remote.Name), 2, locales.GitNoRemoteBranches())
+							// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+							repoEmpty(2, locales.GitNoRemoteBranches())
 						}
 					}
 				}
 				if len(repo.Remotes) == 0 {
-					repoEmpty(c.Key("no-remotes"), 1, locales.GitNoRemotes())
+					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+					repoEmpty(1, locales.GitNoRemotes())
 				}
 			}
 		})
 	})
 }
 
-func (a *App) gitRepositoryChoice(c *ui.Context, root string) {
+func (a *App) gitRepositoryChoice(root string) {
 	label := a.gitRepositoryLabel(root)
 	selected := root == a.git.root
-	gitInsetRow(c, sidebarInset, func() {
-		row := ui.ButtonBase(c.Key("repository:"+root)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
-			Label(label).Tooltip(root).Gap(5).Radius(5).Padding(0, 6).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
+	gitInsetRow(sidebarInset, func() {
+		row := ui.ButtonBase().Key("repository:"+root).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6)).Label(label).Tooltip(root).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
 		if selected {
-			row.Background(c.Theme().Accent.Alpha(0.12))
-		} else if row.Hovered() {
-			row.Background(colors(c).Pill)
+			row.Style(s.Background(s.Palette.Accent.Alpha(0.12)))
+		} else {
+			row.Style(hoverBackground(pillColor))
 		}
 		row.Children(func() {
-			symbolIcon(c, icons.Git, 13, colors(c).Muted)
-			ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
+			symbolIcon(icons.Git, 13, colors().Muted)
+			ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"))
 			if selected {
-				symbolIcon(c, icons.GitCurrent, 13, c.Theme().Accent)
+				symbolIcon(icons.GitCurrent, 13, s.Palette.Accent)
 			}
 		})
 	})
@@ -207,26 +220,26 @@ func (a *App) gitRepositoryLabel(root string) string {
 // confirmDelete asks before deleting a Git ref, then deletes it in the
 // repository the question was asked about.
 func (a *App) confirmDelete(label, message, done string, remove func(context.Context, string) error) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil || a.wsCtx == nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil || a.wsCtx == nil {
 		return
 	}
 	ctx, root := a.wsCtx, a.git.root
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{label, func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.runBranchJob(done, func() error { return remove(ctx, root) })
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (a *App) selectGitRepository(root string) {
@@ -252,9 +265,14 @@ func (a *App) selectGitRepository(root string) {
 	a.git.scopeSeq++
 	a.git.refreshSeq++
 	a.git.diffSeq++
-	a.git.loading, a.git.pending, a.git.busy = false, false, false
+	a.git.loading, a.git.pending = false, false
+	a.setGitBusy(false)
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
-	a.git.resolvingPath, a.jumpDate = "", jumpToDate{}
+	if a.jumpDate.visible != nil {
+		a.jumpDate.visible.Set(false)
+	}
+	a.git.resolvingPath = ""
+	a.jumpDate = jumpToDate{visible: a.jumpDate.visible}
 	a.git.root = root
 	a.resetGitWorktrees()
 	for _, d := range a.docs {
@@ -266,6 +284,7 @@ func (a *App) selectGitRepository(root string) {
 	a.git.repository = git.RepositoryRefs{}
 	a.git.changes, a.git.stashes, a.git.remotes = nil, nil, nil
 	a.git.selected, a.git.decor = nil, nil
+	a.filter.refreshView()
 	a.git.selectionAnchor = ""
 	a.git.err, a.git.web, a.git.upstream = "", "", ""
 	a.git.conflictedClosed, a.git.stagedClosed, a.git.unstagedClosed = false, false, false
@@ -274,11 +293,12 @@ func (a *App) selectGitRepository(root string) {
 	a.git.branchFingerprint = ""
 	a.git.lastFetch = time.Time{}
 	a.git.counts = [2]map[string]git.FileStat{}
-	a.git.peek, a.git.branchPanel = nil, nil
+	a.setGitPeek(nil)
+	a.git.branchPanel = nil
 	a.git.stashMessage = ""
-	a.git.repositoryView.tag = nil
-	a.deleteConfirm = nil
-	a.git.history = gitHistory{all: history.all, seq: history.seq + 1, list: history.list, stale: true}
+	a.setGitTagDialog(nil)
+	a.deleteConfirm.Set(nil)
+	a.git.history = gitHistory{viewRevision: history.viewRevision, all: history.all, seq: history.seq + 1, stale: true}
 	a.reconcileGitWorkingCopies()
 	if root != "" {
 		a.refreshSelectedGit()
@@ -302,43 +322,43 @@ func (a *App) closeGitRepositoryTabs() {
 // repoDisclosure is a repository, or a group of its refs, as a head of
 // the Repositories section: one level deeper than its container, so it
 // folds inside it.
-func (a *App) repoDisclosure(c *ui.Context, level int, title string, icon *ui.SVG, closed bool, toggle func(), actions func()) {
-	a.gitFoldRow(c, gitFoldRowOptions{
+func (a *App) repoDisclosure(level int, title string, icon *ui.SVG, closed bool, toggle func(), actions func()) {
+	a.gitFoldRow(gitFoldRowOptions{
 		level: level, title: title, count: -1, icon: icon, closed: closed, actions: actions, toggle: toggle,
 	})
 }
 
-func repoEmpty(c *ui.Context, level int, label string) {
-	ui.Text(c, label).Height(gitSidebarRowHeight).FontSize(12).TextColor(colors(c).Muted).
-		Padding(2, sidebarInset+8, 0, gitLeafInset(level)).SingleLine()
+func repoEmpty(level int, label string) {
+	ui.Text(label).Style(s.Height(gitSidebarRowHeight), s.FontSize(12), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
 }
 
-func (a *App) repositoryRef(c *ui.Context, level int, ref git.Ref, icon *ui.SVG, current bool, menu func(*ui.Menu)) {
-	color := c.Theme().Accent
+func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, menu func(*ui.Menu)) {
+	color := s.Palette.Accent
 	label := ref.Name
 	if current {
 		label = locales.GitCurrentBranch(ref.Name)
 	}
-	gitInsetRow(c, gitFoldRowInset(level), func() {
-		row := ui.ButtonBase(c.Key(ref.FullName)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).AlignItems(ui.Center).
-			Label(label).Tooltip(label).Gap(5).Radius(5).Padding(0, 6, 0, 5).KeepFocus().
+	gitInsetRow(gitFoldRowInset(level), func() {
+		row := ui.ButtonBase().Key(ref.FullName).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(label).KeepFocus().
 			OnClick(func() {
 				if h := &a.git.history; !current && !h.all {
 					h.all, h.stale = true, true
 				}
 				a.revealLogRef(ref.FullName + "^{commit}")
 			})
-		if current || row.Hovered() {
-			row.Background(color.Alpha(0.12))
+		if current {
+			row.Style(s.Background(color.Alpha(0.12)))
+		} else {
+			row.Style(s.Hover(s.Background(color.Alpha(0.12))))
 		}
 		if menu != nil {
 			row.ContextMenu(menu)
 		}
 		row.Children(func() {
-			symbolIcon(c, icon, 13, color)
-			ui.Text(c, ref.Name).Grow(1).MinWidth(0).FontSize(12).SingleLine().Ellipsis("…")
+			symbolIcon(icon, 13, color)
+			ui.Text(ref.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"))
 			if current {
-				symbolIcon(c, icons.GitCurrent, 13, color)
+				symbolIcon(icons.GitCurrent, 13, color)
 			}
 		})
 	})
@@ -346,54 +366,74 @@ func (a *App) repositoryRef(c *ui.Context, level int, ref git.Ref, icon *ui.SVG,
 
 func (a *App) openCreateTag(hash, target string) {
 	if !a.git.busy && hash != "" {
-		a.git.repositoryView.tag = &gitTagDialog{hash: hash, target: target}
+		a.setGitTagDialog(&gitTagDialog{hash: hash, target: target})
 	}
 }
 
-func (a *App) createTagDialog(c *ui.Context) {
-	q := a.git.repositoryView.tag
-	closeDialog := func() {
-		if !q.saving {
-			a.git.repositoryView.tag = nil
-		}
+func (a *App) gitTagView() *ui.Signal[*gitTagDialog] {
+	v := &a.git.repositoryView
+	if v.tagView == nil {
+		v.tagView = ui.NewSignal(v.tag)
 	}
-	if c.Shortcut(0, ui.KeyEscape) && !q.saving {
-		closeDialog()
+	return v.tagView
+}
+
+func (a *App) setGitTagDialog(q *gitTagDialog) {
+	a.git.repositoryView.tag = q
+	a.gitTagView().Set(q)
+}
+
+func (a *App) createTagDialog() {
+	ui.DynamicOn(func() *gitTagDialog { return a.gitTagView().Get() }, a.gitTagOverlay)
+}
+
+func (a *App) gitTagOverlay(q *gitTagDialog) {
+	if q == nil {
 		return
 	}
-	ui.Overlay(c, func() {
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(12).
-			Background(ui.RGBA(0, 0, 0, 0.18)).OnClick(closeDialog).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(380).Radius(12).Padding(14).Gap(6).
-				Background(colors(c).Popover).Border(1, colors(c).PopoverEdge).
-				Shadow(0, 18, 48, 0, ui.RGBA(0, 0, 0, 0.5)).OnClick(func() {}).Children(func() {
-				ui.Text(c, locales.GitCreateTag()).FontSize(15).Bold()
-				ui.Text(c, q.target).FontSize(12).TextColor(colors(c).Muted).SingleLine()
+	closeDialog := func() {
+		if !q.saving {
+			a.setGitTagDialog(nil)
+		}
+	}
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if !q.saving {
+			closeDialog()
+		}
+	})
+	ui.Overlay(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(12), s.Background(s.RGBA(0, 0, 0, 0.18))).OnClick(closeDialog).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(380), s.Radius(12), s.Padding(14), s.Gap(6), s.Background(func() s.Color { return colors().Popover }), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge }), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 48, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)})).OnClick(func() {}).Children(func() {
+				ui.Text(locales.GitCreateTag()).Style(s.FontSize(15), s.FontWeight(s.Bold))
+				ui.Text(q.target).Style(s.FontSize(12), s.TextColor(mutedColor), s.SingleLine(true))
 				name := locales.GitTagName()
-				ui.Text(c, name).FontSize(12).Padding(4, 0, 0, 0)
-				in := ui.TextInput(c, &q.name).Label(name).Placeholder("v1.0.0").FillWidth().
-					Height(28).FontSize(13).Padding(0, 8).ReadOnly(q.saving).AutoFocus()
-				if in.Submitted() {
+				ui.Text(name).Style(s.FontSize(12), s.Padding(4, 0, 0, 0))
+				nameValue := ui.NewSignal(q.name)
+				in := ui.TextInput(nameValue).OnChange(func() { q.name = nameValue.Get() }).Placeholder("v1.0.0").ReadOnly(q.saving)
+				in.Label(name).Style(s.Width(s.Fill), s.Height(28), s.FontSize(13), s.Padding(0, 8)).AutoFocus()
+				in.OnSubmit(func() {
 					a.submitTag(q)
-				}
+				})
 				message := locales.GitTagMessage()
-				ui.Text(c, message).FontSize(12).Padding(4, 0, 0, 0)
-				ui.TextArea(c, &q.message).Label(message).FillWidth().Height(68).
-					FontSize(13).Padding(5, 8).ReadOnly(q.saving)
+				ui.Text(message).Style(s.FontSize(12), s.Padding(4, 0, 0, 0))
+				messageValue := ui.NewSignal(q.message)
+				ui.TextArea(messageValue).OnChange(func() { q.message = messageValue.Get() }).Label(message).Style(s.Width(s.Fill), s.Height(68), s.FontSize(13), s.Padding(5, 8)).ReadOnly(q.saving)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if q.err != "" {
-					ui.Text(c, q.err).FontSize(12).TextColor(colors(c).Err).Wrap()
+					ui.Text(q.err).Style(s.FontSize(12), s.TextColor(errColor))
 				}
-				ui.Row(c).FillWidth().Gap(6).Padding(4, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(4, 0, 0, 0), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if q.saving {
-						ui.Spinner(c).FontSize(12)
+						ui.Spinner().Style(s.FontSize(12))
 					}
-					ui.Box(c).Grow(1)
-					if ui.Button(c, locales.Cancel()).Height(26).Disabled(q.saving).Clicked() {
+					ui.Box().Style(s.Grow(1))
+					ui.Button(locales.Cancel()).Style(s.Height(26)).Disabled(q.saving).OnClick(func() {
 						closeDialog()
-					}
-					if ui.Button(c, locales.GitCreateTag()).Height(26).Disabled(a.git.busy || strings.TrimSpace(q.name) == "").Clicked() {
+					})
+					ui.Button(locales.GitCreateTag()).Style(s.Height(26)).Disabled(func() bool { return a.git.busy || strings.TrimSpace(nameValue.Get()) == "" }).OnClick(func() {
 						a.submitTag(q)
-					}
+					})
 				})
 			})
 		})
@@ -405,7 +445,8 @@ func (a *App) submitTag(q *gitTagDialog) {
 	if name == "" || q.saving || a.git.busy {
 		return
 	}
-	q.saving, q.err, a.git.busy = true, "", true
+	q.saving, q.err = true, ""
+	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq, hash, message := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, q.hash, q.message
 	go func() {
 		err := git.CreateTag(ctx, root, name, message, hash)
@@ -413,11 +454,12 @@ func (a *App) submitTag(q *gitTagDialog) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			q.saving, a.git.busy = false, false
+			q.saving = false
+			a.setGitBusy(false)
 			if err != nil {
 				q.err = gitErrLine(err)
 			} else {
-				a.git.repositoryView.tag = nil
+				a.setGitTagDialog(nil)
 				a.flash(locales.GitTagCreated(name))
 			}
 			a.refreshGit()
@@ -428,13 +470,13 @@ func (a *App) submitTag(q *gitTagDialog) {
 // gitNavigatorEmpty is the Git navigator before a repository is known:
 // what it is doing, and, once looking found none, the offer to make the
 // workspace's folder one.
-func (a *App) gitNavigatorEmpty(c *ui.Context, msg string) {
-	ui.Column(c).Padding(12, 10).Gap(8).Children(func() {
-		ui.Text(c, msg).TextColor(colors(c).Muted).FontSize(12).Tooltip(a.git.err)
+func (a *App) gitNavigatorEmpty(msg string) {
+	ui.Column().Style(s.Padding(12, 10), s.Gap(8)).Children(func() {
+		ui.Text(msg).Style(s.TextColor(mutedColor), s.FontSize(12)).Tooltip(a.git.err)
 		if !a.gitRepositoryMissing() {
 			return
 		}
-		ui.Button(c, locales.GitInitializeRepository()).FontSize(12).Height(26).Padding(2, 10).
+		ui.Button(locales.GitInitializeRepository()).Style(s.FontSize(12), s.Height(26), s.Padding(2, 10)).
 			Tooltip(a.root).Disabled(a.git.initializing).OnClick(a.initGitRepository)
 	})
 }
@@ -483,7 +525,7 @@ func (a *App) cherryPick(cm git.Commit) {
 	if a.git.busy || a.git.root == "" {
 		return
 	}
-	a.git.busy = true
+	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
 	go func() {
 		err := git.CherryPick(ctx, root, cm.Hash)
@@ -497,7 +539,7 @@ func (a *App) cherryPick(cm git.Commit) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				msg := gitErrLine(err)
 				if paused {

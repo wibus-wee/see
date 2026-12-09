@@ -58,7 +58,7 @@ func TestNavigatorViewsStartTheirContentOnOneLine(t *testing.T) {
 	}
 	first := float32(-1)
 	for _, view := range views {
-		h.a.navigator = view.nav
+		h.a.navigator.Set(view.nav)
 		h.tt.Frame()
 		y := view.top()
 		if first < 0 {
@@ -77,7 +77,7 @@ func TestOutlineOptionsShareTheFilterRow(t *testing.T) {
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
 	h.open("a.go")
-	h.a.navigator = navOutline
+	h.a.navigator.Set(navOutline)
 	h.tt.Frame()
 
 	options, ok := h.tt.AccessByRole(ui.RoleMenuButton, outlineText("outlineOptions"))

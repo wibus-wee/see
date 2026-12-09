@@ -7,10 +7,10 @@ import (
 	"see/locales"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
-	"see/internal/theme"
 )
 
 // serverLog is a logger for a language server: it keeps the line in the
@@ -43,27 +43,30 @@ func (a *App) serverStateLog(source string, state langserver.State, err error) {
 }
 
 // logView draws the output panel.
-func (a *App) logView(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(6, 12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1)
-			if ui.Button(c, locales.MsgClear()).Label(locales.MsgClearOutput()).Clicked() {
+func (a *App) logView() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Grow(1))
+			ui.Button(locales.MsgClear()).Label(locales.MsgClearOutput()).OnClick(func() {
 				a.logs.Clear()
-			}
+			})
 		})
 		entries := a.logs.Snapshot()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(entries) == 0 {
-			ui.Text(c, locales.MsgNoOutputYet()).TextColor(theme.Of(c).Muted).Padding(12)
+			ui.Text(locales.MsgNoOutputYet()).Style(s.TextColor(colors().Muted), s.Padding(12))
 			return
 		}
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(2, 12, 12, 12).Gap(3).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(2, 12, 12, 12), s.Gap(3)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, e := range entries {
-					color := theme.Of(c).Muted
+					color := colors().Muted
 					if e.Level >= slog.LevelError {
-						color = theme.Of(c).Err
+						color = colors().Err
 					}
-					ui.Text(c.Key(i), e.At.Format("15:04:05")+"  "+strings.ToUpper(e.Level.String())+"  "+e.Source+"  "+e.Message).FontSize(12).TextColor(color)
+					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(e.At.Format("15:04:05")+"  "+strings.ToUpper(e.Level.String())+"  "+e.Source+"  "+e.Message).Key(i).Style(s.FontSize(12), s.TextColor(color))
 				}
 			})
 		})

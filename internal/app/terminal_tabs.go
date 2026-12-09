@@ -1,35 +1,36 @@
 package app
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/locales"
 )
 
 // termTabsBar is the row under the panel's views: a tab for every
 // terminal, as Rex lists them, and the split and new-terminal actions.
-func (a *App) termTabsBar(c *ui.Context) {
+func (a *App) termTabsBar() {
 	tp := &a.term
-	bar := ui.Row(c).FillWidth().Height(termBarH).Shrink(0).Padding(0, 6).Gap(2).AlignItems(ui.Center).
-		Background(colors(c).TabBar)
+	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	bar := ui.Row().Style(style.Width(style.Fill), style.Height(termBarH), style.NoShrink(true), style.Padding(0, 6), style.Gap(2), style.Align(style.Center), style.Background(colors().TabBar))
 	bar.Children(func() {
-		ui.ScrollHorizontal(c.Key("terminal-tabs")).Grow(1).MinWidth(0).FillHeight().Scrollbars(false).Children(func() {
-			ui.Row(c).FillHeight().Gap(3).AlignItems(ui.Center).Children(func() {
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Key("terminal-tabs").Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Height(style.Fill), style.Gap(3), style.Align(style.Center)).Children(func() {
 				for _, tab := range tp.tabs {
-					a.termTabItem(c, tab)
+					a.termTabItem(tab)
 				}
 			})
 		})
 		if tp.active != nil {
-			if termIconButton(c, icons.SplitH, commandLabel("terminal.splitRight"), 24, 14).Clicked() {
+			termIconButton(icons.SplitH, commandLabel("terminal.splitRight"), 24, 14).OnClick(func() {
 				a.splitTerminal(false)
-			}
-			if termIconButton(c, icons.SplitV, commandLabel("terminal.splitDown"), 24, 14).Clicked() {
+			})
+			termIconButton(icons.SplitV, commandLabel("terminal.splitDown"), 24, 14).OnClick(func() {
 				a.splitTerminal(true)
-			}
+			})
 		}
-		if termIconButton(c, icons.Plus, commandLabel("terminal.new"), 24, 14).Clicked() {
+		termIconButton(icons.Plus, commandLabel("terminal.new"), 24, 14).OnClick(func() {
 			a.newTerminalTab()
-		}
+		})
 	})
 }
 
@@ -38,33 +39,38 @@ type termTabDrag struct{ tab *termTab }
 
 // termTabItem draws a terminal tab: the tiles of its panes' programs,
 // its name and directory, and its close button or its dot.
-func (a *App) termTabItem(c *ui.Context, tab *termTab) {
+func (a *App) termTabItem(tab *termTab) {
 	tp := &a.term
-	pal := colors(c)
+	pal := colors()
 	active := tp.active == tab
 	name, detail := a.termTabLabel(tab)
-	e := ui.Row(c.Key(tab)).Height(termTabH).Padding(0, 9, 0, 6).Gap(7).Radius(6).Shrink(0).
-		MinWidth(104).MaxWidth(250).AlignItems(ui.Center).Label(name + " " + detail)
-	switch {
-	case active:
-		e.Background(pal.TabActive)
-	case e.Hovered():
-		e.Background(pal.TabHover)
+	e := ui.Row().Key(tab).Style(style.Height(termTabH), style.Padding(0, 9, 0, 6), style.Gap(7), style.Radius(6), style.NoShrink(true), style.MinWidth(104), style.MaxWidth(250), style.Align(style.Center)).Label(name + " " + detail)
+	if active {
+		e.Style(style.Background(func() style.Color { return colors().TabActive }))
+	} else {
+		e.Style(hoverBackground(func() style.Color { return colors().TabHover }))
 	}
 	e.Drag(&termTabDrag{tab: tab})
-	if v, over := ui.DragOver[*termTabDrag](e); over && v.tab != tab {
-		e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, c.Theme().Accent, 1)
-		})
-	}
-	if v, ok := ui.Drop[*termTabDrag](e); ok && v.tab != tab {
-		a.queueDropAction(func() {
-			if a.termTabIndex(v.tab) >= 0 && a.termTabIndex(tab) >= 0 {
-				a.moveTermTab(v.tab, a.termTabIndex(tab))
-			}
-		})
-	}
-	if e.Clicked() {
+	dragOver := ui.NewSignal(false)
+	e.OnDragOver(func(v *termTabDrag, over bool) {
+		dragOver.Set(over && v != nil && v.tab != tab)
+		e.Repaint()
+	})
+	e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		if dragOver.Peek() {
+			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, style.Palette.Accent, 1)
+		}
+	})
+	e.OnDrop(func(v *termTabDrag, _ ui.Point) {
+		if v != nil && v.tab != tab {
+			a.queueDropAction(func() {
+				if a.termTabIndex(v.tab) >= 0 && a.termTabIndex(tab) >= 0 {
+					a.moveTermTab(v.tab, a.termTabIndex(tab))
+				}
+			})
+		}
+	})
+	e.OnClick(func() {
 		if active {
 			tp.focusReq = tab.active
 			if tab.zoom != nil {
@@ -73,48 +79,54 @@ func (a *App) termTabItem(c *ui.Context, tab *termTab) {
 		} else {
 			a.selectTermTab(tab)
 		}
-	}
-	if e.DoubleClicked() {
-		a.selectTermTab(tab)
-		a.startTermRename(tab)
-	}
+	})
+	e.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
+			a.selectTermTab(tab)
+			a.startTermRename(tab)
+		}
+	})
 	e.ContextMenu(func(m *ui.Menu) { a.termTabMenu(m, tab) })
-	hovered := e.Hovered()
+	hovered := ui.NewSignal(false)
+	e.OnHover(func(in bool) { hovered.Set(in) })
 	e.Children(func() {
-		a.termTabTiles(c, tab)
+		a.termTabTiles(tab)
 		if tp.renaming == tab {
-			a.termRenameField(c, tab)
+			a.termRenameField(tab)
 			return
 		}
 		color := pal.Text
 		if !active {
 			color = pal.Muted
 		}
-		label := ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center)
+		label := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center))
 		label.Children(func() {
-			ui.Text(c, name).FontSize(12).FontWeight(500).TextColor(color).SingleLine().Ellipsis("…").Shrink(0)
+			ui.Text(name).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
 			if detail != "" {
-				ui.Text(c, detail).FontSize(11).TextColor(pal.Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				ui.Text(detail).Style(style.FontSize(11), style.TextColor(pal.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			}
 		})
 		closeButton := func() {
-			b := ui.ButtonBase(c).Label(locales.MsgCloseTab()).Size(16, 16).Radius(3).Shrink(0).Center().KeepFocus()
-			b.Children(func() { symbolIcon(c, icons.Close, 10, pal.Muted) })
+			b := ui.ButtonBase().Label(locales.MsgCloseTab()).Style(style.Width(16), style.Height(16), style.Radius(3), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).KeepFocus()
+			b.Children(func() { symbolIcon(icons.Close, 10, pal.Muted) })
 			b.OnClick(func() { a.closeTermTab(tab) })
 		}
-		switch {
-		case termTabAttention(tab):
-			// The dot survives the hover: a program waiting for the user
-			// must not look quiet just because the pointer is over its tab.
-			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
-			if hovered {
+		ui.Dynamic(func() {
+			over := hovered.Get()
+			switch {
+			case termTabAttention(tab):
+				// The dot survives the hover: a program waiting for the user
+				// must not look quiet just because the pointer is over its tab.
+				ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(4), style.Background(termAttentionColor()))
+				if over {
+					closeButton()
+				}
+			case over:
 				closeButton()
+			case a.termTabBusy(tab):
+				ui.Box().Style(style.Width(6), style.Height(6), style.NoShrink(true), style.Radius(3), style.Background(termBusyColor()))
 			}
-		case hovered:
-			closeButton()
-		case a.termTabBusy(c, tab):
-			ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(termBusyColor(c))
-		}
+		})
 	})
 }
 
@@ -146,10 +158,10 @@ func termTabAttention(tab *termTab) bool {
 }
 
 // termTabBusy tells whether any program of the tab is printing.
-func (a *App) termTabBusy(c *ui.Context, tab *termTab) bool {
+func (a *App) termTabBusy(tab *termTab) bool {
 	for _, p := range tab.panes() {
-		a.sampleTermPane(c, p)
-		if a.termPaneStatus(c, p, termProgramFor(p.title, a.shellTitle())) == termBusy {
+		a.sampleTermPane(p)
+		if a.termPaneStatus(p, termProgramFor(p.title, a.shellTitle())) == termBusy {
 			return true
 		}
 	}
@@ -158,7 +170,7 @@ func (a *App) termTabBusy(c *ui.Context, tab *termTab) bool {
 
 // termTabTiles draws the tiles of a tab's programs: its focused pane's
 // in front, the others peeking out behind it.
-func (a *App) termTabTiles(c *ui.Context, tab *termTab) {
+func (a *App) termTabTiles(tab *termTab) {
 	panes := tab.panes()
 	front := tab.active
 	if tab.zoom != nil {
@@ -175,8 +187,10 @@ func (a *App) termTabTiles(c *ui.Context, tab *termTab) {
 	}
 	const tileW, tileH, step = 18, 14, 4
 	w := float32(tileW + step*len(back) + 2)
-	ui.Box(c).Size(w, tileH+4).Shrink(0).Children(func() {
-		ui.Box(c).Size(w, tileH+4).Draw(func(pt *ui.Painter, r ui.Rect) {
+	// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(w), style.Height(tileH+4), style.NoShrink(true)).Children(func() {
+		// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(w), style.Height(tileH+4)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			y := r.Y + 2
 			for i := len(back) - 1; i >= 0; i-- {
 				x := r.X + 1 + float32(step*(i+1))
@@ -196,7 +210,7 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 	prog := termProgramFor(p.title, a.shellTitle())
 	pt.Fill(r, prog.TileBg, 3.5)
 	if prog.TileBorder {
-		pt.Stroke(r, ui.RGBA(0, 0, 0, 0.12), 3.5, 0.5)
+		pt.Border(r, style.RGBA(0, 0, 0, 0.12), 0.5, 3.5)
 	}
 	if !glyph || prog.Glyph == glyphNone {
 		return
@@ -214,48 +228,56 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 // termRenameField edits a tab's name in place: Enter or moving the focus
 // away keeps it, Escape goes back, and an empty name follows the panes
 // again.
-func (a *App) termRenameField(c *ui.Context, tab *termTab) {
+func (a *App) termRenameField(tab *termTab) {
 	tp := &a.term
-	in := ui.TextInput(c.Key("terminal-rename"), &tp.rename).Placeholder(tab.name).Grow(1).MinWidth(0).
-		Height(20).FontSize(12).AutoFocus()
-	switch {
-	case in.Shortcut(0, ui.KeyEscape):
+	ui.Effect(func() {
+		tp.rename = tp.renameSig.Get()
+	})
+	in := ui.TextInput(tp.renameSig).Placeholder(tab.name).OnSubmit(func() {
+		a.finishTermRename(true)
+	})
+	el := in.Key("terminal-rename").Style(style.Grow(1), style.MinWidth(0), style.Height(20), style.FontSize(12)).AutoFocus()
+	el.OnShortcut(0, ui.KeyEscape, func() {
 		a.finishTermRename(false)
-	case in.Submitted():
-		a.finishTermRename(true)
-	case in.Focused():
-		tp.renameOff = true
-	case tp.renameOff:
-		a.finishTermRename(true)
-	}
+	})
+	el.OnFocus(func(focused bool) {
+		if focused {
+			tp.renameOff = true
+		} else if tp.renameOff {
+			a.finishTermRename(true)
+		}
+	})
 }
 
 // termTabMenu is a tab's context menu.
 func (a *App) termTabMenu(m *ui.Menu, tab *termTab) {
-	if m.Item(locales.MsgRenameEllipsis()).Chosen() {
+	m.Item(locales.MsgRenameEllipsis()).OnClick(func() {
 		a.selectTermTab(tab)
 		a.startTermRename(tab)
-	}
-	if tab.name != "" && m.Item(locales.MsgResetName()).Chosen() {
-		tab.name = ""
-		a.saveConfigSoon()
+	})
+	if tab.name != "" {
+		m.Item(locales.MsgResetName()).OnClick(func() {
+			tab.name = ""
+			a.term.refreshContent()
+			a.saveConfigSoon()
+		})
 	}
 	m.Separator()
 	i := a.termTabIndex(tab)
-	if m.Item(locales.MsgMoveLeft()).Disabled(i <= 0).Chosen() {
+	m.Item(locales.MsgMoveLeft()).Disabled(i <= 0).OnClick(func() {
 		a.moveTermTab(tab, i-1)
-	}
-	if m.Item(locales.MsgMoveRight()).Disabled(i < 0 || i >= len(a.term.tabs)-1).Chosen() {
+	})
+	m.Item(locales.MsgMoveRight()).Disabled(i < 0 || i >= len(a.term.tabs)-1).OnClick(func() {
 		a.moveTermTab(tab, i+1)
-	}
+	})
 	m.Separator()
-	if m.Item(commandLabel("terminal.new")).Chosen() {
+	m.Item(commandLabel("terminal.new")).OnClick(func() {
 		a.newTerminalTab()
-	}
-	if m.Item(locales.MsgCloseTab()).Chosen() {
+	})
+	m.Item(locales.MsgCloseTab()).OnClick(func() {
 		a.closeTermTab(tab)
-	}
-	if m.Item(locales.MsgCloseOtherTabs()).Disabled(len(a.term.tabs) < 2).Chosen() {
+	})
+	m.Item(locales.MsgCloseOtherTabs()).Disabled(len(a.term.tabs) < 2).OnClick(func() {
 		a.closeOtherTermTabs(tab)
-	}
+	})
 }

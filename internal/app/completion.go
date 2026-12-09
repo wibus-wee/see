@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -40,6 +41,7 @@ type completionState struct {
 	originals          map[editor.Completion]lsp.CompletionItem
 	ambiguous          map[editor.Completion]bool
 	resolved           map[editor.Completion]completionMetadata
+	metadataRevision   *ui.Signal[uint64]
 	resolveAttempted   map[editor.Completion]bool
 	resolveSeq         uint64
 	resolveCancel      context.CancelFunc
@@ -357,20 +359,36 @@ func completionItemsWithSources(items []lsp.CompletionItem, buf *editor.Buffer, 
 	return out, originals, ambiguous
 }
 
-func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.CompletionMenu, g *group, st *editor.State) {
+func (a *App) renderCompletions(panel ui.Element, menu *editor.CompletionMenu, g *group, st *editor.State) {
+	c := ui.Current()
 	cs := a.completionFor(g)
 	items := menu.Items()
 	selected := menu.Selected()
-	canResolve := a.completionResolveCurrent(g, cs, st) && selected >= 0 && selected < len(items)
-	var selectedItem editor.Completion
-	if canResolve {
-		selectedItem = items[selected]
-		a.setCompletionResolveSelection(cs, selectedItem, true)
-		a.startCompletionResolve(g, cs, selectedItem)
-	} else {
-		a.setCompletionResolveSelection(cs, editor.Completion{}, false)
+	canResolve := a.completionResolveCurrent(g, cs, st)
+	if cs.metadataRevision == nil {
+		cs.metadataRevision = ui.NewSignal(uint64(0))
 	}
+	ui.Effect(func() {
+		idx := selected.Get()
+		if canResolve && idx >= 0 && idx < len(items) {
+			item := items[idx]
+			a.setCompletionResolveSelection(cs, item, true)
+			a.startCompletionResolve(g, cs, item)
+		} else {
+			a.setCompletionResolveSelection(cs, editor.Completion{}, false)
+		}
+	})
 
+	panel.Children(func() {
+		ui.Dynamic(func() {
+			cs.metadataRevision.Get()
+			a.completionMenuContent(c, panel, menu, cs, items, selected, canResolve)
+		})
+	})
+}
+
+func (a *App) completionMenuContent(c *ui.Context, panel ui.Element, menu *editor.CompletionMenu, cs *completionState, items []editor.Completion, selected *ui.Signal[int], canResolve bool) {
+	selIdx := selected.Get()
 	t := c.Theme()
 	ct := menu.Theme()
 	font := menu.Font()
@@ -389,7 +407,7 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 	for i := 0; i < rows; i++ {
 		item := items[i]
 		details[i] = item.Detail
-		if i == selected && canResolve {
+		if i == selIdx && canResolve {
 			if original, exists := cs.originals[item]; exists && original.Detail == "" {
 				if resolved, ok := cs.resolved[item]; ok {
 					if resolved.detail != "" {
@@ -400,17 +418,18 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 				}
 			}
 		}
-		labelWidths[i], _ = c.MeasureText(0, ui.Span{Text: item.Label, Font: font.Family, Size: font.Size})
+		labelWidths[i] = ui.ShapeText(item.Label, s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 		gaps := rowGap
 		if details[i] != "" {
-			detailWidths[i], _ = c.MeasureText(0, ui.Span{Text: details[i], Font: t.Font, Size: max(font.Size-1, 1)})
+			detailWidths[i] = ui.ShapeText(details[i], s.Of(s.Font(t.Font), s.FontSize(max(font.Size-1, 1))), 0).Width
 			detailWidths[i] += t.Space(0.5)
 			gaps += rowGap
 		}
 		contentWidth = max(contentWidth, rowPadding+badgeSize+gaps+labelWidths[i]+detailWidths[i])
 	}
-	windowWidth, _ := c.Size()
-	_, safeRight, _, safeLeft := c.SafeArea()
+	windowWidth := c.Size().Peek().Width
+	safe := c.SafeArea().Peek()
+	safeRight, safeLeft := safe.Right, safe.Left
 	maxPopupWidth := min(float32(600), max(float32(1), windowWidth-safeLeft-safeRight-t.Space(4)))
 	minPopupWidth := min(t.Space(60), maxPopupWidth)
 	popupWidth := min(max(minPopupWidth, contentWidth+panelPadding), maxPopupWidth)
@@ -418,53 +437,68 @@ func (a *App) renderCompletions(c *ui.Context, panel ui.Element, menu *editor.Co
 		maxDetailWidth := popupWidth - panelPadding - rowPadding - badgeSize - 2*rowGap - min(labelWidths[i], t.Space(20))
 		detailWidths[i] = min(detailWidths[i], max(float32(0), maxDetailWidth))
 	}
-	near, far := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.16)
+	near, far := s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.16)
 	if t.Dark {
-		near, far = ui.RGBA(0, 0, 0, 0.28), ui.RGBA(0, 0, 0, 0.42)
+		near, far = s.RGBA(0, 0, 0, 0.28), s.RGBA(0, 0, 0, 0.42)
 	}
-	panel.Material(popoverGlass()).Border(1, colors(c).PopoverEdge).Radius(10).
-		Shadow(0, 1, 3, 0, near).Shadow(0, 10, 28, 0, far).Padding(t.Space(1.5)).
-		Width(popupWidth).MinWidth(minPopupWidth).MaxWidth(maxPopupWidth).MaxHeight(lh*13 + t.Space(4))
-	panel.Children(func() {
-		ui.Scroll(c.Key("rows")).MaxHeight(lh * 9).Children(func() {
+	panel.Material(popoverGlass()).Style(
+		s.BorderWidth(1),
+		s.BorderColor(colors().PopoverEdge),
+		s.Radius(10),
+		s.Shadow(
+			s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near},
+			s.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: far},
+		),
+		s.Padding(t.Space(1.5)),
+		s.Width(popupWidth),
+		s.MinWidth(minPopupWidth),
+		s.MaxWidth(maxPopupWidth),
+		s.MaxHeight(lh*13+t.Space(4)),
+	)
+	func() {
+		ui.ScrollView().Key("rows").Style(s.MaxHeight(lh * 9)).Children(func() {
 			for i, item := range items {
 				if i >= rows {
 					break
 				}
-				row := menu.Item(i).Row().FillWidth().Justify(ui.Start).Gap(t.Space(2)).
-					AlignItems(ui.Center).Padding(t.Space(0.5), t.Space(1.5)).
-					Radius(6).Height(lh + 2)
-				if i == selected {
-					row.Background(t.Accent.Alpha(0.18))
-				}
+				row := menu.Item(i).Style(
+					s.Direction(s.Horizontal),
+					s.Width(s.Fill),
+					s.Justify(s.Start),
+					s.Gap(t.Space(2)),
+					s.Align(s.Center),
+					s.Padding(t.Space(0.5), t.Space(1.5)),
+					s.Radius(6),
+					s.Height(lh+2),
+					s.Checked(s.Background(s.Palette.Accent.Alpha(0.18))),
+				)
 				row.Children(func() {
-					completionBadgeView(c, badgeSize, item.Kind)
-					ui.Text(c, item.Label).Font(font.Family).FontSize(font.Size).
-						TextColor(ct.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Grow(1)
+					completionBadgeView(badgeSize, item.Kind)
+					ui.Text(item.Label).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(ct.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0), s.Grow(1))
 					detail := details[i]
 					if detail != "" {
-						ui.Text(c, detail).Font(t.Font).FontSize(max(font.Size-1, 1)).
-							TextColor(t.TextMuted).SingleLine().Ellipsis("…").
-							Width(detailWidths[i]).Shrink(0).TextAlign(ui.End)
+						ui.Text(detail).Style(s.Font(t.Font), s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Width(detailWidths[i]), s.NoShrink(true), s.TextAlign(s.End))
 					}
 				})
 			}
 		})
-		if selected >= 0 && selected < len(items) {
-			documentation := items[selected].Documentation
-			if canResolve {
-				if resolved, ok := cs.resolved[selectedItem]; ok && documentation == "" {
-					documentation = resolved.documentation
+		ui.Dynamic(func() {
+			idx := selected.Get()
+			if idx >= 0 && idx < len(items) {
+				selectedItem := items[idx]
+				documentation := selectedItem.Documentation
+				if canResolve {
+					if resolved, ok := cs.resolved[selectedItem]; ok && documentation == "" {
+						documentation = resolved.documentation
+					}
+				}
+				if documentation != "" {
+					ui.Box().Style(s.Height(1), s.Background(s.Palette.Border), s.Margin(t.Space(1), 0))
+					ui.Text(documentation).Style(s.FontSize(max(font.Size-1, 1)), s.TextColor(s.Palette.TextMuted), s.MaxWidth(t.Space(130)), s.MaxHeight(lh*3), s.Padding(t.Space(0.5), t.Space(1.5)))
 				}
 			}
-			if documentation != "" {
-				ui.Box(c).Height(1).Background(t.Border).Margin(t.Space(1), 0)
-				ui.Text(c, documentation).FontSize(max(font.Size-1, 1)).
-					TextColor(t.TextMuted).MaxWidth(t.Space(130)).
-					MaxHeight(lh*3).Padding(t.Space(0.5), t.Space(1.5))
-			}
-		}
-	})
+		})
+	}()
 }
 
 func (a *App) completionResolveCurrent(g *group, cs *completionState, st *editor.State) bool {
@@ -547,13 +581,14 @@ func (a *App) finishCompletionResolve(groupID int, path string, generation int, 
 			detail: resolved.Detail, fallbackDetail: resolved.DisplayDetail(),
 			documentation: resolved.Documentation,
 		}
+		bumpGitView(cs.metadataRevision)
 	}
 }
 
-func completionBadge(kind editor.CompletionKind) (string, ui.Color) {
-	purple, blue, orange, green, teal := ui.RGB(0xb0, 0x7c, 0xf0),
-		ui.RGB(0x4a, 0x9e, 0xf5), ui.RGB(0xf0, 0x9a, 0x3e),
-		ui.RGB(0x4c, 0xbf, 0x7a), ui.RGB(0x2f, 0xb8, 0xc0)
+func completionBadge(kind editor.CompletionKind) (string, s.Color) {
+	purple, blue, orange, green, teal := s.RGB(0xb0, 0x7c, 0xf0),
+		s.RGB(0x4a, 0x9e, 0xf5), s.RGB(0xf0, 0x9a, 0x3e),
+		s.RGB(0x4c, 0xbf, 0x7a), s.RGB(0x2f, 0xb8, 0xc0)
 	switch kind {
 	case editor.CompletionKeyword:
 		return "K", green
@@ -568,22 +603,22 @@ func completionBadge(kind editor.CompletionKind) (string, ui.Color) {
 	case editor.CompletionType:
 		return "T", blue
 	case editor.CompletionModule:
-		return "M", ui.RGB(0x8a, 0x8d, 0x98)
+		return "M", s.RGB(0x8a, 0x8d, 0x98)
 	case editor.CompletionConstant:
 		return "K", green
 	case editor.CompletionSnippet:
 		return "S", orange
 	default:
-		return "•", ui.RGB(0x8a, 0x8d, 0x98)
+		return "•", s.RGB(0x8a, 0x8d, 0x98)
 	}
 }
 
-func completionBadgeView(c *ui.Context, size float32, kind editor.CompletionKind) ui.Element {
+func completionBadgeView(size float32, kind editor.CompletionKind) ui.Element {
 	glyph, color := completionBadge(kind)
-	return ui.Box(c).Size(size, size).Shrink(0).Background(color.Alpha(0.16)).
-		Radius(4).Center().Children(func() {
-		ui.Text(c, glyph).FontSize(max(size-3, 9)).
-			Bold().TextColor(color).SingleLine()
+	// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(glyph).Style(s.FontSize(max(size-3, 9)), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 	})
 }
 

@@ -12,7 +12,7 @@ import (
 
 func clickAccess(t *testing.T, tt *ui.Tester, access ui.AccessInfo) {
 	t.Helper()
-	tt.ClickAt(access.Bounds.X+access.Bounds.W/2, access.Bounds.Y+access.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: access.Bounds.X + access.Bounds.W/2, Y: access.Bounds.Y + access.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -57,30 +57,6 @@ func TestBetaSettingsPaneControlsVibrancyFeature(t *testing.T) {
 	loaded := config.Load(path)
 	if !loaded.BetaEnabled(config.BetaSidebarVibrancy) || loaded.BetaString(config.BetaSidebarVibrancy, "material") != "glass" {
 		t.Fatalf("beta settings did not persist: %+v", loaded.Beta)
-	}
-}
-
-func TestBetaSettingsPaneControlsMermaidPreviewFeature(t *testing.T) {
-	h := newHarness(t, t.TempDir())
-	path := filepath.Join(t.TempDir(), "config.json")
-	h.a.cfg = config.Load(path)
-	h.a.settings.pane = "beta"
-	settings := ui.NewTester(h.a.settingsView, 900, 680)
-	settings.Frame()
-
-	if !settings.HasText(locales.BetaMermaidPreview()) || !settings.HasText(locales.BetaMermaidPreviewDescription()) {
-		t.Fatalf("beta pane missing mermaid preview copy: %v", settings.AccessAll())
-	}
-	control, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaMermaidPreview())
-	if !ok {
-		t.Fatalf("no mermaid preview switch: %v", settings.AccessAll())
-	}
-	clickAccess(t, settings, control)
-	if !h.a.cfg.BetaEnabled(config.BetaMermaidPreview) {
-		t.Fatalf("mermaid preview beta did not opt in: %+v", h.a.cfg.Beta)
-	}
-	if loaded := config.Load(path); !loaded.BetaEnabled(config.BetaMermaidPreview) {
-		t.Fatalf("mermaid preview beta did not persist: %+v", loaded.Beta)
 	}
 }
 

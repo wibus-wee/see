@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/locales"
 )
@@ -10,182 +11,189 @@ import (
 // terminalPanelLegacy is the bottom panel as it was before the terminal
 // tabs experiment: the content flush on the left, and the panel's views
 // and terminals in a narrow strip on the right.
-func (a *App) terminalPanelLegacy(c *ui.Context) {
+func (a *App) terminalPanelLegacy() {
 	tp := &a.term
-	panel := ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline).Bind(&tp.panelOf)
+	panel := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
 	panel.Children(func() {
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
+		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case tp.view == panelTasks:
-				a.taskView(c)
+				a.taskView()
 			case tp.view == panelReferences:
-				a.referencesView(c)
+				a.referencesView()
 			case tp.view == panelOutput:
-				a.logView(c)
+				a.logView()
 			case tp.view == panelCalls:
-				a.callsPanel(c)
+				a.callsPanel()
 			case tp.loadErr != nil:
-				a.message(c, locales.TerminalUnavailable(), tp.loadErr.Error(), "", nil)
+				a.message(locales.TerminalUnavailable(), tp.loadErr.Error(), "", nil)
 			case tp.loading:
-				ui.Row(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, locales.MsgLoadingTheTerminal()).TextColor(colors(c).Muted)
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+					ui.Spinner()
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.MsgLoadingTheTerminal()).Style(s.TextColor(colors().Muted))
 				})
 			case tp.active != nil:
 				if tp.active.zoom != nil {
-					a.legacyTermPaneView(c, tp.active, tp.active.zoom)
+					a.legacyTermPaneView(tp.active, tp.active.zoom)
 				} else {
-					a.legacyTermNodeView(c, tp.active, tp.active.root)
+					a.legacyTermNodeView(tp.active, tp.active.root)
 				}
 			}
 		})
-		a.legacyTermList(c)
+		a.legacyTermList()
 	})
 	tp.focused = tp.view == panelTerminal && panel.FocusWithin()
 }
 
 // legacyTermNodeView lays out the current split tree without the
 // experiment's pane cards and headers.
-func (a *App) legacyTermNodeView(c *ui.Context, tab *termTab, n *termNode) {
+func (a *App) legacyTermNodeView(tab *termTab, n *termNode) {
 	if n == nil {
 		return
 	}
 	if n.pane != nil {
-		a.legacyTermPaneView(c, tab, n.pane)
+		a.legacyTermPaneView(tab, n.pane)
 		return
 	}
 	var box ui.Element
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if n.vertical {
-		box = ui.Column(c)
+		box = ui.Column()
 	} else {
-		box = ui.Row(c)
+		box = ui.Row()
 	}
-	box.Grow(1).FillWidth().FillHeight().AlignItems(ui.Stretch)
+	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	bounds := box.Bounds()
 	box.Children(func() {
 		share := min(max(n.ratio, 10), 90) / 100
-		first := ui.Box(c).Grow(share).Basis(0).MinWidth(0).MinHeight(0)
-		first.Children(func() { a.legacyTermNodeView(c, tab, n.first) })
-		a.termDivider(c, n, bounds)
-		second := ui.Box(c).Grow(1 - share).Basis(0).MinWidth(0).MinHeight(0)
-		second.Children(func() { a.legacyTermNodeView(c, tab, n.second) })
+		// TODO(mygo 1.0): .Grow(share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		first := ui.Box().Style(s.Grow(share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+		first.Children(func() { a.legacyTermNodeView(tab, n.first) })
+		a.termDivider(n, bounds)
+		// TODO(mygo 1.0): .Grow(1 - share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		second := ui.Box().Style(s.Grow(1-share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+		second.Children(func() { a.legacyTermNodeView(tab, n.second) })
 	})
 }
 
-func (a *App) legacyTermPaneView(c *ui.Context, tab *termTab, p *termPane) {
-	box := ui.Column(c.Key(p)).Grow(1).Fill()
+func (a *App) legacyTermPaneView(tab *termTab, p *termPane) {
+	box := ui.Column().Key(p).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 	if len(tab.panes()) > 1 && tab.active == p {
 		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, c.Theme().Accent, 0)
+			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, s.Palette.Accent, 0)
 		})
 	}
-	box.Children(func() { a.termTerminalView(c, tab, p) })
+	box.Children(func() { a.termTerminalView(tab, p) })
 	p.bounds = box.Bounds()
 }
 
 // legacyTermList is the strip down the panel's right side: actions, the
 // panel's other views, then each terminal pane.
-func (a *App) legacyTermList(c *ui.Context) {
+func (a *App) legacyTermList() {
 	tp := &a.term
-	ui.Column(c).Width(168).Shrink(0).FillHeight().Background(colors(c).TabBar).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Hairline).Children(func() {
-		ui.Row(c).FillWidth().Height(26).Padding(0, 4).Gap(0).AlignItems(ui.Center).Children(func() {
-			small := func(icon *ui.SVG, label, tip string) bool {
-				return iconButton(c, icon, label, tip, false).Padding(3).Clicked()
+	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Background(colors().TabBar), s.BorderColor(colors().Hairline), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 4), s.Gap(0), s.Align(s.Center)).Children(func() {
+			small := func(icon *ui.SVG, label, tip string, fn func()) {
+				iconButton(icon, label, tip, false).Style(s.Padding(3)).OnClick(fn)
 			}
-			if small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")") {
+			small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")", func() {
 				a.newTerminalTab()
-			}
-			if small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")") {
+			})
+			small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")", func() {
 				a.splitTerminal(false)
+			})
+			if tab := tp.active; tab != nil {
+				small(icons.Trash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal(), func() {
+					a.closePane(tab.active)
+				})
 			}
-			if tab := tp.active; tab != nil && small(icons.Trash, locales.MsgKillTerminal(), locales.MsgKillTheTerminal()) {
-				a.closePane(tab.active)
-			}
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 			maxIcon, maxTip := icons.Maximize, locales.MsgMaximizeThePanel()
 			if tp.maximized {
 				maxIcon, maxTip = icons.Restore, locales.MsgRestoreThePanel()
 			}
-			compact := func(icon *ui.SVG, label, tip string) bool {
-				b := ui.ButtonBase(c).Label(label).Tooltip(tip).Size(22, 22).Radius(6).Shrink(0).KeepFocus().Center()
-				if b.Hovered() || b.Pressed() {
-					b.Background(colors(c).Pill)
-				}
-				b.Children(func() { symbolIcon(c, icon, 12, colors(c).Muted) })
-				return b.Clicked()
+			compact := func(icon *ui.SVG, label, tip string, fn func()) {
+				b := ui.ButtonBase().Label(label).Tooltip(tip).Style(s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), pressBackground(pillColor)).KeepFocus()
+				b.Children(func() { symbolIcon(icon, 12, colors().Muted) })
+				b.OnClick(fn)
 			}
-			if compact(maxIcon, maxTip, maxTip) {
-				tp.maximized = !tp.maximized
+			compact(maxIcon, maxTip, maxTip, func() {
+				tp.setLayout(tp.open, !tp.maximized, tp.view)
 				if tp.view == panelTerminal && tp.active != nil {
 					tp.focusReq = tp.active.active
 					if tp.active.zoom != nil {
 						tp.focusReq = tp.active.zoom
 					}
 				}
-			}
-			if compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")") {
-				tp.open, tp.maximized = false, false
-			}
+			})
+			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() {
+				tp.setLayout(false, false, tp.view)
+			})
 		})
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(0, 4, 4, 4).Gap(1).Children(func() {
-				a.legacyPanelRow(c, "output", panelOutput, locales.MsgOutput(), icons.Output)
-				a.legacyPanelRow(c, "tasks", panelTasks, taskMessage("tasksTitle"), icons.Tasks)
-				a.legacyPanelRow(c, "references", panelReferences, locales.MsgReferences(), icons.References)
-				a.legacyPanelRow(c, "calls", panelCalls, a.hierarchyText(""), icons.Hierarchy)
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 4, 4), s.Gap(1)).Children(func() {
+				a.legacyPanelRow("output", panelOutput, locales.MsgOutput(), icons.Output)
+				a.legacyPanelRow("tasks", panelTasks, taskMessage("tasksTitle"), icons.Tasks)
+				a.legacyPanelRow("references", panelReferences, locales.MsgReferences(), icons.References)
+				a.legacyPanelRow("calls", panelCalls, a.hierarchyText(""), icons.Hierarchy)
 				for i, tab := range tp.tabs {
-					a.legacyTermTabRows(c, i, tab)
+					a.legacyTermTabRows(i, tab)
 				}
 			})
 		})
 	})
 }
 
-func (a *App) legacyPanelRow(c *ui.Context, key string, view panelView, label string, icon *ui.SVG) {
+func (a *App) legacyPanelRow(key string, view panelView, label string, icon *ui.SVG) {
 	tp := &a.term
-	row := ui.Row(c.Key(key)).FillWidth().Height(24).Padding(0, 6).Gap(6).Radius(5).AlignItems(ui.Center).Label(label)
+	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 6), s.Gap(6), s.Radius(5), s.Align(s.Center)).Label(label)
 	if tp.view == view {
-		row.Background(colors(c).SelectedRow)
+		row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 	}
 	row.OnClick(func() {
 		if view == panelTasks {
 			a.showTasks()
 			return
 		}
-		tp.view, tp.focus = view, nil
+		tp.focus = nil
+		tp.setLayout(tp.open, tp.maximized, view)
 	})
 	row.Children(func() {
 		if icon != nil {
-			symbolIcon(c, icon, 16, colors(c).Muted)
+			symbolIcon(icon, 16, colors().Muted)
 		}
-		ui.Text(c, label).FontSize(12)
+		ui.Text(label).Style(s.FontSize(12))
 	})
 }
 
-func (a *App) legacyTermTabRows(c *ui.Context, i int, tab *termTab) {
+func (a *App) legacyTermTabRows(i int, tab *termTab) {
 	panes := tab.panes()
 	for j, p := range panes {
-		a.legacyTermPaneRow(c, i, j, tab, p, len(panes) > 1)
+		a.legacyTermPaneRow(i, j, tab, p, len(panes) > 1)
 	}
 }
 
-func (a *App) legacyTermPaneRow(c *ui.Context, i, j int, tab *termTab, p *termPane, nested bool) {
+func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool) {
 	tp := &a.term
 	panes := tab.panes()
 	active := tp.active == tab && tab.active == p && tp.view == panelTerminal
-	row := ui.Row(c.Key(p)).Label(fmt.Sprintf(locales.MsgTerminalDD(), i+1, j+1)).FillWidth().Height(24).Padding(0, 4, 0, 6).Gap(6).Radius(5).AlignItems(ui.Center)
-	hovered := row.Hovered()
-	switch {
-	case active:
-		row.Background(colors(c).SelectedRow)
-	case hovered:
-		row.Background(colors(c).Pill)
+	row := ui.Row().Key(p).Label(fmt.Sprintf(locales.MsgTerminalDD(), i+1, j+1)).Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 4, 0, 6), s.Gap(6), s.Radius(5), s.Align(s.Center))
+	hovered := ui.NewSignal(false)
+	row.OnHover(func(in bool) { hovered.Set(in) })
+	if active {
+		row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+	} else {
+		row.Style(hoverBackground(pillColor))
 	}
 	row.OnClick(func() {
 		tp.active = tab
 		tab.active = p
 		tab.zoom = nil
-		tp.view = panelTerminal
+		tp.setLayout(tp.open, tp.maximized, panelTerminal)
 		tp.focus, tp.focusReq = p, p
 	})
 	row.Children(func() {
@@ -196,31 +204,31 @@ func (a *App) legacyTermPaneRow(c *ui.Context, i, j int, tab *termTab, p *termPa
 			} else if j == len(panes)-1 {
 				branch = "└"
 			}
-			ui.Text(c, branch).FontSize(16).TextColor(colors(c).Muted)
+			ui.Text(branch).Style(s.FontSize(16), s.TextColor(mutedColor))
 		}
-		symbolIcon(c, icons.Prompt, 16, colors(c).Muted)
+		symbolIcon(icons.Prompt, 16, colors().Muted)
 		if p.attention {
-			ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
+			ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termAttentionColor()))
 		}
 		title := p.title
 		if title == "" {
 			title = a.shellTitle()
 		}
-		t := ui.Text(c, title).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1)
+		t := ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1), s.Shrink(1))
 		if !active {
-			t.TextColor(colors(c).Muted)
+			t.Style(s.TextColor(mutedColor))
 		}
-		if hovered {
-			split := ui.ButtonBase(c).Label(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Size(20, 20).Radius(3).Center().KeepFocus()
-			split.Children(func() { symbolIcon(c, icons.SplitH, 16, colors(c).Muted) })
+		ui.Show(hovered, func() {
+			split := ui.ButtonBase().Label(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgSplitTerminalDD(), i+1, j+1)).Style(s.Width(20), s.Height(20), s.Radius(3), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
+			split.Children(func() { symbolIcon(icons.SplitH, 16, colors().Muted) })
 			split.OnClick(func() {
 				tp.active, tab.active = tab, p
-				tp.view = panelTerminal
+				tp.setLayout(tp.open, tp.maximized, panelTerminal)
 				a.splitTerminal(false)
 			})
-			cl := ui.ButtonBase(c).Label(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Size(20, 20).Radius(3).Center().KeepFocus()
-			cl.Children(func() { symbolIcon(c, icons.Trash, 16, colors(c).Muted) })
+			cl := ui.ButtonBase().Label(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Style(s.Width(20), s.Height(20), s.Radius(3), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
+			cl.Children(func() { symbolIcon(icons.Trash, 16, colors().Muted) })
 			cl.OnClick(func() { a.closePane(p) })
-		}
+		})
 	})
 }

@@ -14,16 +14,42 @@ import (
 // in, open. It filters the workspace's file list, so it finds files in
 // folders the tree has not opened yet.
 type treeFilter struct {
-	query     string              // what the field holds
+	query     string // what the field holds
+	input     *ui.Signal[string]
+	selected  *ui.Signal[string]
+	list      *ui.TreeElement[string, string]
+	revision  *ui.Signal[int]
+	rows      []string
 	tree      map[string][]string // a folder's matching entries, by path
 	roots     []string            // the root's entries
 	forQuery  string              // the query tree is built for
 	matches   int                 // the files that match, not counting their folders
-	field     ui.Handle           // the field, which Filter Files focuses
+	field     ui.Element          // the field, which Filter Files focuses
 	focus     bool                // the field is to take the keys
-	toList    bool                // the tree is to take the keys, as Down in the field asks
+	focusTree bool
 	savedOpen []string            // the folders open before filtering began
 	saved     bool
+}
+
+func (f *treeFilter) initView() {
+	if f.input == nil {
+		f.input = ui.NewSignal(f.query)
+		f.selected = ui.NewSignal("")
+		f.revision = ui.NewSignal(0)
+	}
+}
+
+func (f *treeFilter) refreshView() {
+	if f.revision != nil {
+		f.revision.Set(f.revision.Peek() + 1)
+	}
+}
+
+func (f *treeFilter) clearQuery() {
+	f.query = ""
+	if f.input != nil {
+		f.input.Set("")
+	}
 }
 
 // filtering reports whether the tree shows a filter's matches.
@@ -37,9 +63,9 @@ func (a *App) syncFilter() {
 	q := strings.TrimSpace(f.query)
 	if q == "" {
 		if f.saved {
-			a.tree.Open.Clear()
+			a.treeOpen.Clear()
 			for _, dir := range f.savedOpen {
-				a.tree.Open.Add(dir)
+				a.treeOpen.Add(dir)
 			}
 			f.saved = false
 		}
@@ -63,16 +89,13 @@ func (a *App) syncFilter() {
 	}
 	if !f.saved {
 		f.saved = true
-		f.savedOpen = slices.Collect(a.tree.Open.All())
+		f.savedOpen = a.treeOpen.PeekKeys()
 	}
 	// Every folder a match is in opens, as a filter's outline shows its
 	// matches at once; clearing the filter puts back the folders that
 	// were open before.
-	a.tree.Open.Clear()
+	a.treeOpen.Clear()
 	for dir := range f.tree {
-		a.tree.Open.Add(dir)
-	}
-	if a.treeRow >= a.tree.Rows() {
-		a.treeRow = -1
+		a.treeOpen.Add(dir)
 	}
 }

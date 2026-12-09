@@ -69,7 +69,7 @@ func TestGitChangesFilesStepInFromTheirSection(t *testing.T) {
 	writeFile(t, root, "a.txt", "changed\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 
@@ -159,7 +159,7 @@ func center(info ui.AccessInfo) float32 {
 func TestGitHistoryBreathesUnderTheDivider(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 

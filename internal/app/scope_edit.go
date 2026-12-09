@@ -100,6 +100,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.scopeCancel = cancel
 	a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = st, g, path
+	bumpGitView(a.scopeRevision)
 	go func() {
 		defer cancel()
 		client, err := m.Get(ctx)
@@ -123,6 +124,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 			}
 			a.scopeCancel = nil
 			a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = nil, nil, ""
+			defer bumpGitView(a.scopeRevision)
 			if a.gen != gen || a.root != root || a.layout == nil || a.layout.find(g) == nil ||
 				g.active != active || g.eds[path] != st || a.docs[path] != d || d.path != path ||
 				d.uri != docURI || st.Buffer != d.buf ||
@@ -156,6 +158,7 @@ func (a *App) cancelScopeEditRequest() {
 	a.scopeCancel()
 	a.scopeCancel = nil
 	a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = nil, nil, ""
+	bumpGitView(a.scopeRevision)
 }
 
 func (a *App) scopeEditStatus(st *editor.State) string {

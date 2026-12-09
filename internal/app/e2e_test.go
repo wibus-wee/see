@@ -89,7 +89,7 @@ func TestUnsavedChangesHoldTheQuit(t *testing.T) {
 	h.host.confirm = func(string) (int, error) { return 2, nil }
 	quit := false
 	h.a.guardDirty(h.a.dirtyDocs(), func() { quit = true })
-	h.settle(func() bool { return h.a.confirm == nil })
+	h.settle(func() bool { return h.a.confirm.Get() == nil })
 	if quit {
 		t.Fatal("cancel did not hold the quit")
 	}

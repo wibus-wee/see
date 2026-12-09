@@ -30,9 +30,9 @@ func TestXcodeFileIconsFallBackToPierre(t *testing.T) {
 	old := xcodeFileIcons
 	t.Cleanup(func() { xcodeFileIcons = old })
 	xcodeFileIcons = false
-	view := ui.NewTester(func(c *ui.Context) {
-		folderGlyph(c, true, 16)
-		fileIcon(c, "main.go", 16)
+	view := ui.NewTester(func() {
+		folderGlyph(true, 16)
+		fileIcon("main.go", 16)
 	}, 40, 40)
 	want := bytes.Clone(view.Image().Pix)
 	menu := fileMenuIcon("lang-go", false)

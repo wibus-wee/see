@@ -47,7 +47,7 @@ func TestQuickFileSymbolStatesAndCache(t *testing.T) {
 				t.Fatal("empty symbol query did not list symbols")
 			}
 			for _, query := range []string{"util@heL", "util@missing", "util@"} {
-				h.a.quick.query = query
+				h.a.quick.input.Set(query)
 				h.tt.Frame()
 				if !h.a.quick.fileLoaded || calls.Load() != 1 {
 					t.Fatal("symbol query refetched cached symbols")
@@ -98,7 +98,7 @@ func TestFileSymbolsFilterAndNavigate(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if h.a.quick.open || st.CursorPos().Line != 1 || st.CursorPos().Col != 10 {
+	if h.a.quick.open.Peek() || st.CursorPos().Line != 1 || st.CursorPos().Col != 10 {
 		t.Fatalf("UTF-16 jump: %+v", st.CursorPos())
 	}
 	h.a.goBack()

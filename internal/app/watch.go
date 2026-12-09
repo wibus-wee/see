@@ -320,7 +320,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 	if len(evs) > 0 {
 		a.quick.files, a.quick.err = nil, nil // Open Quickly lists them again when next opened
 		a.quick.scanGen++
-		if q := &a.quick; q.open && !strings.HasPrefix(q.query, ">") &&
+		if q := &a.quick; q.open.Peek() && !strings.HasPrefix(q.query, ">") &&
 			!strings.HasPrefix(q.query, "#") && !strings.HasPrefix(q.query, "@") {
 			// An open panel consuming the file list re-ranks — and with the
 			// list gone, re-scans — on its next frame: the invalidation is
@@ -328,8 +328,10 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 			// file list that no longer matches the disk. Command and symbol
 			// queries do not consume the list and keep their results.
 			q.ranked = "\x00"
+			q.refreshView()
 		}
 		a.filter.forQuery = ""
+		a.filter.refreshView()
 	}
 }
 
@@ -344,7 +346,7 @@ func (a *App) removed(p string) {
 	for _, d := range a.docs {
 		if workspace.Within(p, d.path) {
 			if d.buf != nil {
-				d.gone = true
+				d.setDiskStatus(d.conflict, true)
 			} else {
 				a.reloadDoc(d) // shows why it cannot be read
 			}

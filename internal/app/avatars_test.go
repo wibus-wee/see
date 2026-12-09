@@ -7,8 +7,50 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/avatar"
 )
+
+func TestAvatarInitialsFitTheirCircles(t *testing.T) {
+	a := &App{}
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(10), s.Gap(8), s.Background(s.RGB(0, 0, 0))).Children(func() {
+			a.personAvatar("Wibus", "", 24)
+			a.personAvatar("Devin AI", "", 14.4)
+		})
+	}, 80, 80)
+	defer tt.Close()
+	tt.SetScale(2)
+	img := tt.Image()
+	for _, name := range []string{"Wibus", "Devin AI"} {
+		v, ok := tt.AccessByRole(ui.RoleImage, name)
+		if !ok || v.Bounds.W == 0 {
+			t.Fatalf("avatar %q is missing", name)
+		}
+		b := ui.Rect{X: v.Bounds.X * 2, Y: v.Bounds.Y * 2, W: v.Bounds.W * 2, H: v.Bounds.H * 2}
+		cx, cy := b.X+b.W/2, b.Y+b.H/2
+		for _, pt := range []ui.Point{{X: cx, Y: b.Y + 3}, {X: cx, Y: b.Y + b.H - 3}, {X: b.X + 3, Y: cy}, {X: b.X + b.W - 3, Y: cy}} {
+			p := img.RGBAAt(int(pt.X), int(pt.Y))
+			if p.R < 32 && p.G < 32 && p.B < 32 {
+				t.Errorf("avatar %q is clipped at %+v in %+v", name, pt, b)
+			}
+		}
+		ink := 0
+		for y := int(cy - b.H/4); y < int(cy+b.H/4); y++ {
+			for x := int(cx - b.W/3); x < int(cx+b.W/3); x++ {
+				p := img.RGBAAt(x, y)
+				if p.R >= 225 && p.G >= 225 && p.B >= 225 {
+					ink++
+				}
+			}
+		}
+		if ink < 3 {
+			t.Errorf("avatar %q has %d initial pixels near its center", name, ink)
+		}
+	}
+}
 
 // avatarHarness swaps the network for a fetch the test drives, and
 // answers the app with it and the fetch count.
@@ -87,7 +129,7 @@ func TestAvatarKeepsANoneForADay(t *testing.T) {
 	if *calls != 1 {
 		t.Fatalf("a certain none was asked again at once: %d fetches", *calls)
 	}
-	if a.avatars[key].bitmap != nil {
+	if a.avatars[key].bitmap.Peek() != nil {
 		t.Fatal("a bitmap for an address with none")
 	}
 }

@@ -1,39 +1,42 @@
 package app
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/locales"
 )
 
 // terminalPanelBeta is the experimental bottom panel: its views across
 // the top, terminal tabs under them, and terminals as split panes.
-func (a *App) terminalPanelBeta(c *ui.Context) {
+func (a *App) terminalPanelBeta() {
 	tp := &a.term
-	panel := ui.Column(c).Fill().Background(colors(c).Editor).BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Hairline).Bind(&tp.panelOf)
+	panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
 	panel.Children(func() {
-		a.termViewBar(c)
+		a.termViewBar()
 		if tp.view == panelTerminal {
-			a.termTabsBar(c)
+			a.termTabsBar()
 		}
-		ui.Column(c).Grow(1).FillWidth().Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case tp.view == panelTasks:
-				a.taskView(c)
+				a.taskView()
 			case tp.view == panelReferences:
-				a.referencesView(c)
+				a.referencesView()
 			case tp.view == panelOutput:
-				a.logView(c)
+				a.logView()
 			case tp.view == panelCalls:
-				a.callsPanel(c)
+				a.callsPanel()
 			case tp.loadErr != nil:
-				a.message(c, locales.TerminalUnavailable(), tp.loadErr.Error(), "", nil)
+				a.message(locales.TerminalUnavailable(), tp.loadErr.Error(), "", nil)
 			case tp.loading:
-				ui.Row(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, locales.MsgLoadingTheTerminal()).TextColor(colors(c).Muted)
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+					ui.Spinner()
+					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(locales.MsgLoadingTheTerminal()).Style(s.TextColor(colors().Muted))
 				})
 			default:
-				a.termPanes(c)
+				a.termPanes()
 			}
 		})
 	})

@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -22,11 +23,11 @@ import (
 
 // navigatorPane is the primary sidebar, over the window's material where
 // there is one: the navigator selector bar, then the navigator chosen.
-func (a *App) navigatorPane(c *ui.Context, vibrant bool) {
-	pane := ui.Column(c).Fill().Background(sidebarColor(c, vibrant))
+func (a *App) navigatorPane(vibrant ui.Reader[bool]) {
+	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return sidebarColor(vibrant.Get()) }))
 	pane.Children(func() {
-		a.navigatorBar(c)
-		a.navigatorContent(c, a.navigator)
+		a.navigatorBar()
+		ui.DynamicOn(a.navigator.Get, a.navigatorContent)
 	})
 }
 
@@ -60,45 +61,48 @@ const navigatorContentTop float32 = 8
 
 // navigatorContent draws one navigator without its selector bar. The right
 // sidebar uses the same views after a user moves one there.
-func (a *App) navigatorContent(c *ui.Context, navigator int) {
+func (a *App) navigatorContent(navigator int) {
 	switch navigator {
 	case navGit:
 		// Every navigator starts its content the same distance under the
 		// selector bar, so switching views never jumps the content.
-		ui.Column(c).Grow(1).FillWidth().Padding(navigatorContentTop, 0, 0, 0).Children(func() {
-			a.gitNavigator(c)
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(navigatorContentTop, 0, 0, 0)).Children(func() {
+			a.gitNavigator()
 		})
 	case navProblems:
-		a.problemsNavigator(c)
+		ui.DynamicOn(a.workspace.Get, func(string) { a.problemsNavigator() })
 	case navOutline:
-		a.outlineNavigator(c)
+		a.outlineNavigator()
 	case navBookmarks:
-		a.bookmarksNavigator(c)
+		ui.DynamicOn(a.workspace.Get, func(string) { a.bookmarksNavigator() })
 	case navFind:
-		a.findNavigator(c)
+		a.findNavigator()
 	default:
-		a.projectNavigator(c)
+		ui.DynamicOn(a.workspace.Get, func(string) { a.projectNavigator() })
 	}
 }
 
-func sidebarColor(c *ui.Context, vibrant bool) ui.Color {
+func sidebarColor(vibrant bool) style.Color {
+	return sidebarBackground(colors().Sidebar, vibrant)
+}
+
+func sidebarBackground(color style.Color, vibrant bool) style.Color {
 	if vibrant {
-		return colors(c).Sidebar.Alpha(0.78)
+		return color.Alpha(0.78)
 	}
-	return colors(c).Sidebar
+	return color
 }
 
 // navigatorCountBadge is the count at a segment's lower corner, as the
 // source control count of VS Code's activity bar: what the Git
 // navigator holds while it is out of sight.
-func navigatorCountBadge(c *ui.Context, count int) {
+func navigatorCountBadge(count int) {
 	text := fmt.Sprint(count)
 	if count > 99 {
 		text = "99+"
 	}
-	ui.Box(c).Height(11).MinWidth(11).Radius(6).Center().Padding(0, 3).Background(c.Theme().Accent).
-		Absolute().Right(3).Bottom(0).PassThrough().Children(func() {
-		ui.Text(c, text).FontSize(8).Bold().TextColor(c.Theme().AccentText).PassThrough()
+	ui.Box().Style(style.Height(11), style.MinWidth(11), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 3), style.Background(style.Palette.Accent), style.Position(style.Absolute), style.Right(3), style.Bottom(0)).PassThrough(true).Children(func() {
+		ui.Text(text).Style(style.FontSize(8), style.FontWeight(style.Bold), style.TextColor(style.Palette.AccentText)).PassThrough(true)
 	})
 }
 
@@ -117,12 +121,13 @@ func (a *App) moveNavigatorRight(navigator int) {
 		return
 	}
 	a.rightNavigator = navigator
+	bumpGitView(a.inspectorLayoutRev)
 	a.setInspectorOpen(true)
 	a.setInspectorTab(inspectorNavigatorTab)
-	if a.navigator == navigator {
+	if a.navigator.Get() == navigator {
 		for next := navFiles; next <= navBookmarks; next++ {
 			if next != a.rightNavigator {
-				a.navigator = next
+				a.navigator.Set(next)
 				break
 			}
 		}
@@ -134,129 +139,162 @@ func (a *App) moveNavigatorRight(navigator int) {
 var thumbSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.2}}
 
 // navigatorBar switches between sidebar navigators.
-func (a *App) navigatorBar(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(0, 10, 10, 10).Children(func() {
+func (a *App) navigatorBar() {
+	c := ui.Current()
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 10, 10, 10)).Children(func() {
 		const segW, segGap = 38, 2
 		segments := make([]navigatorSegment, 0, navBookmarks+1)
 		for navigator := navFiles; navigator <= navBookmarks; navigator++ {
 			icon, label := navigatorViewSpec(navigator)
 			segments = append(segments, navigatorSegment{icon: icon, label: label})
 		}
-		pill := ui.Row(c).FillWidth().Height(30).Radius(15).Clip().Background(t.Text.Alpha(0.06))
-		if c.Preferences().HighContrast {
-			pill.Border(1, t.Border)
-		}
+
+		pill := ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Radius(15), style.Overflow(style.Clip), style.Background(style.Palette.Text.Alpha(0.06)))
+		pill.Style(style.Dynamic(func() style.Attr {
+			if c.Preferences().HighContrast {
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
+			}
+			return style.Of()
+		}))
 		pill.Children(func() {
-			ui.ScrollHorizontal(c.Key("navigator-scroll")).Fill().Scrollbars(false).Children(func() {
-				parts := ui.SegmentedBase(c.Key("navigator"), &a.navigator, len(segments))
-				parts.Track.Height(30).Padding(3).Gap(segGap).Label(locales.MsgNavigator())
-				at := parts.Track.AnimateTo("thumb", float32(a.navigator), thumbSpring)
-				parts.Track.Children(func() {
-					ui.Box(c.Key("navigator-thumb")).Absolute().Start(3 + at*(segW+segGap)).Top(3).Width(segW).Height(24).
-						Radius(12).Material(glass.Glass{Interactive: true}).PassThrough().ZIndex(-1)
+			scroll := ui.NewScrollState()
+			view := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill)).Key("navigator-scroll").Scrollbars(false).TrackScroll(scroll)
+			size := view.Size()
+			type selectionLayout struct {
+				index int
+				width float32
+			}
+			ui.Watch(func() selectionLayout {
+				return selectionLayout{a.navigator.Get(), size.Get().Width}
+			}, func(current, _ selectionLayout) {
+				if current.width <= 0 {
+					return
+				}
+				start := 3 + float32(current.index)*(segW+segGap)
+				x := scroll.X()
+				if start < x {
+					scroll.ScrollTo(start, 0)
+				} else if end := start + segW; end > x+current.width {
+					scroll.ScrollTo(end-current.width, 0)
+				}
+			})
+			view.Children(func() {
+				parts := ui.SegmentedBase(a.navigator)
+
+				parts.Group.Key("navigator").Style(style.Height(30), style.Padding(3), style.Gap(segGap)).Label(locales.MsgNavigator())
+
+				at := ui.AnimateTo(func() float32 { return float32(a.navigator.Get()) }, thumbSpring)
+				parts.Group.Children(func() {
+					ui.Box().Key("navigator-thumb").Style(style.Position(style.Absolute), style.InsetStart(func() float32 { return 3 + at.Get()*(segW+segGap) }), style.Top(3), style.Width(segW), style.Height(24), style.Radius(12), style.ZIndex(-1)).Material(glass.Glass{Interactive: true}).PassThrough(true)
 					counts := make([]int, len(segments))
 					counts[navGit] = a.gitUncommittedCount()
 					for i, s := range segments {
 						i, s := i, s
-						seg := parts.Segment(i).Width(segW).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
-						seg.Drag(&navigatorDrag{navigator: i})
-						if seg.Dragging() {
-							a.navigatorDragging = true
-						}
+
+						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12), style.Justify(style.Center)).Label(s.label).Tooltip(s.label)
+						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) {
+							a.navigatorDragging = dragging
+							bumpGitView(a.inspectorLayoutRev)
+						})
 						seg.Children(func() {
-							color := colors(c).Muted
-							if i == a.navigator {
-								color = colors(c).Text
-							}
-							symbolIcon(c, s.icon, 14, color)
-							if i == navGit && counts[i] > 0 {
-								navigatorCountBadge(c, counts[i])
-							}
+							ui.Dynamic(func() {
+								color := colors().Muted
+								if i == a.navigator.Get() {
+									color = colors().Text
+								}
+								symbolIcon(s.icon, 14, color)
+								if i == navGit && counts[i] > 0 {
+									navigatorCountBadge(counts[i])
+								}
+							})
 						})
 					}
 				})
-				if parts.Track.Changed() {
-					if a.navigator == a.rightNavigator {
+
+				parts.Group.OnChange(func() {
+					if a.navigator.Get() == a.rightNavigator {
 						a.rightNavigator = navNone
+						bumpGitView(a.inspectorLayoutRev)
 						if a.inspector.layout.Tab == inspectorNavigatorTab {
 							a.setInspectorTab("quickhelp")
 						}
 					}
-					switch a.navigator {
+					switch a.navigator.Get() {
 					case navGit:
 						a.refreshGitForUser()
 					case navProblems:
 						a.startProjectDiagnostics()
 					}
-				}
+				})
 			})
 		})
 	})
 }
 
-func (a *App) projectNavigator(c *ui.Context) {
+func (a *App) projectNavigator() {
 	// The tree's folder rows take drops before this root target.
-	container := ui.Column(c).Grow(1).FillWidth()
-	if paths := container.DroppedFiles(); paths != nil {
-		a.copyInto(a.root, paths)
-	}
-	if v, ok := ui.Drop[*tabDrag](container); ok && v.from == nil && v.change == nil {
-		a.copyInto(a.root, []string{v.path})
-	}
-	container.Children(func() { a.projectNavigatorContent(c) })
+	container := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
+
+	container.OnFileDrop(func(paths []string) { a.copyInto(a.root, paths) })
+	container.OnDrop(func(v *tabDrag, _ ui.Point) {
+		if v.from == nil && v.change == nil {
+			a.copyInto(a.root, []string{v.path})
+		}
+	})
+	container.Children(func() {
+		a.filter.initView()
+		ui.Dynamic(func() {
+			a.filter.input.Get()
+			a.filter.revision.Get()
+			a.projectNavigatorContent()
+		})
+		a.filterBar()
+	})
 }
 
-func (a *App) projectNavigatorContent(c *ui.Context) {
+func (a *App) projectNavigatorContent() {
 	a.syncFilter()
-	a.treeHeading(c)
+	a.treeHeading()
 	switch {
 	case a.filtering():
 		switch {
 		case a.quick.err != nil:
-			ui.Column(c).Grow(1).Padding(8, 12).Gap(6).Children(func() {
-				ui.Text(c, locales.MsgCouldNotListTheFiles()+describeErr(a.quick.err)).TextColor(colors(c).Err).FontSize(12)
-				if ui.Button(c, locales.Retry()).Clicked() {
+			ui.Column().Style(style.Grow(1), style.Padding(8, 12), style.Gap(6)).Children(func() {
+				ui.Text(locales.MsgCouldNotListTheFiles()+describeErr(a.quick.err)).Style(style.TextColor(errColor), style.FontSize(12))
+				ui.Button(locales.Retry()).OnClick(func() {
 					a.retryFiles()
-				}
+				})
 			})
 		case a.quick.files == nil:
-			ui.Row(c).Padding(8, 12).Gap(8).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, locales.MsgListingFiles()).TextColor(colors(c).Muted)
+			ui.Row().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
+				ui.Spinner()
+				ui.Text(locales.MsgListingFiles()).Style(style.TextColor(mutedColor))
 			})
 		case a.filter.matches == 0:
-			ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, locales.MsgNoResults()).TextColor(colors(c).Muted)
+			ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(locales.MsgNoResults()).Style(style.TextColor(mutedColor))
 			})
 		default:
-			a.fileTree(c, a.filter.roots)
+			a.fileTree(a.filter.roots)
 		}
 	case len(a.workspaceFolders) > 1 || a.isCodeWorkspace():
-		a.fileTree(c, a.workspaceFolderPaths())
+		a.fileTree(a.workspaceFolderPaths())
 	default:
 		rootDir := a.dirs[a.root]
 		switch {
 		case rootDir == nil || (!rootDir.loaded && rootDir.loading):
-			ui.Row(c).Padding(8, 12).Gap(8).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, locales.MsgLoading()).TextColor(colors(c).Muted)
+			ui.Row().Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
+				ui.Spinner()
+				ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor))
 			})
 		case !rootDir.loaded:
-			a.dirError(c, a.root, rootDir.err)
+			a.dirError(a.root, rootDir.err)
 		case len(a.entryPaths(rootDir)) == 0 && a.createEntry == nil:
-			ui.Text(c, locales.MsgThisFolderIsEmpty()).TextColor(colors(c).Muted).Padding(8, 12)
+			ui.Text(locales.MsgThisFolderIsEmpty()).Style(style.TextColor(mutedColor), style.Padding(8, 12))
 		default:
-			a.fileTree(c, a.withEntryPrompt(a.root, a.entryPaths(rootDir)))
+			a.fileTree(a.withEntryPrompt(a.root, a.entryPaths(rootDir)))
 		}
 	}
-	if a.filter.toList {
-		a.filter.toList = false
-		if a.tree.Rows() > 0 {
-			a.tree.List.Handle.Focus(c)
-		}
-	}
-	a.filterBar(c)
 }
 
 // treeHeading is the navigator's title, as a source list's section: small
@@ -267,89 +305,94 @@ const (
 	workspaceTreeRowHeight float32 = 26
 )
 
-func (a *App) treeHeading(c *ui.Context) {
-	ui.Row(c).FillWidth().Padding(navigatorContentTop, 12, 4, sidebarInset+6).Gap(6).AlignItems(ui.Center).Children(func() {
+func (a *App) treeHeading() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 12, 4, sidebarInset+6), style.Gap(6), style.Align(style.Center)).Children(func() {
 		if a.isCodeWorkspace() || len(a.workspaceFolders) > 1 {
-			symbolIcon(c, icons.Layers, 15, colors(c).Muted)
+			symbolIcon(icons.Layers, 15, colors().Muted)
 		} else {
-			folderGlyph(c, true, 15)
+			folderGlyph(true, 15)
 		}
-		ui.Text(c, a.workspaceTitle()).FontSize(workspaceTreeFontSize).FontWeight(500).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(a.workspaceTitle()).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		if a.filtering() {
 			detail := fmt.Sprintf("%d of %d", a.filter.matches, len(a.quick.files))
 			if a.quick.files == nil {
 				detail = locales.MsgFiltering()
 			}
-			ui.Text(c, detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
-		ui.Box(c).Grow(1)
-		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() && glyphButton(c, icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).Clicked() {
-			a.addWorkspaceFolderDialog()
+		ui.Box().Style(style.Grow(1))
+		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() {
+			glyphButton(icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).OnClick(a.addWorkspaceFolderDialog)
 		}
-		if glyphButton(c, icons.Add, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).Clicked() {
+		glyphButton(icons.Add, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), false)
-		}
-		if glyphButton(c, icons.NewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).Clicked() {
+		})
+		glyphButton(icons.NewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), true)
-		}
-		if glyphButton(c, icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).Clicked() {
-			a.tree.Open.Clear()
+		})
+
+		glyphButton(icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).OnClick(func() {
+			a.treeOpen.Clear()
+			a.filter.selected.Set("")
 			a.reveal = ""
 			a.treeRow = -1
-		}
-		if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgReadTheFoldersAgain(), false, false).Clicked() {
+		})
+		glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgReadTheFoldersAgain(), false, false).OnClick(func() {
 			a.refreshAll()
-		}
+		})
 	})
 }
 
 // glyphButton is an icon button of a heading: smaller than the toolbar's,
 // as the actions beside a source list's title.
-func glyphButton(c *ui.Context, icon *ui.SVG, label, tip string, on, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(tip).Padding(3).Radius(4).Shrink(0).KeepFocus().Disabled(disabled)
-	color := colors(c).Muted
+func glyphButton(icon *ui.SVG, label, tip string, on, disabled bool) ui.Element {
+	b := ui.ButtonBase().Label(label).Tooltip(tip).Style(style.Padding(3), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(disabled)
+	color := colors().Muted
 	if on {
-		color = c.Theme().Accent
+		color = style.Palette.Accent
 	}
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
-	b.Children(func() { symbolIcon(c, icon, 13, color) })
+	b.Children(func() { symbolIcon(icon, 13, color) })
 	return b
 }
 
 // glyphToggle is glyphButton for a control that stays on or off, which
 // assistive technology sees as a toggle button pressed while on.
-func glyphToggle(c *ui.Context, icon *ui.SVG, label, tip string, on, disabled bool) ui.Element {
-	b := ui.ToggleBase(c, &on).Label(label).Tooltip(tip).Padding(3).Radius(4).Shrink(0).KeepFocus().Disabled(disabled)
-	color := colors(c).Muted
+func glyphToggle(icon *ui.SVG, label, tip string, on, disabled bool) ui.Element {
+	b := ui.ToggleBase(ui.NewSignal(on)).Label(label).Tooltip(tip).Style(style.Padding(3), style.Radius(4), style.NoShrink(true)).KeepFocus().Disabled(disabled)
+	color := colors().Muted
 	if on {
-		color = c.Theme().Accent
+		color = style.Palette.Accent
 	}
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
-	b.Children(func() { symbolIcon(c, icon, 13, color) })
+	b.Children(func() { symbolIcon(icon, 13, color) })
 	return b
 }
 
 // filterBar is the field at the bottom of the navigator, as Xcode's and
 // Peek's: it filters the tree, Down moves into it, and Escape clears it.
-func (a *App) filterBar(c *ui.Context) {
-	ui.Row(c).Shrink(0).FillWidth().Padding(6, sidebarInset, 10, sidebarInset).Children(func() {
+func (a *App) filterBar() {
+	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Padding(6, sidebarInset, 10, sidebarInset)).Children(func() {
 		// A capsule filled with the label color, borderless, as macOS
 		// 27's search fields in a sidebar.
-		field := ui.SearchField(c, &a.filter.query).FillWidth().Height(28).Radius(14).Background(colors(c).Pill).BorderWidth(0).
-			Label(commandLabel("files.filter")).Bind(&a.filter.field)
-		if a.filter.focus {
-			a.filter.focus = false
-			a.filter.field.Focus(c)
-		}
-		if field.Changed() {
-			a.filter.forQuery, a.filter.tree, a.filter.roots = "", nil, nil
-		}
-		if field.Shortcut(0, ui.KeyDown) {
-			a.filter.toList = true
+
+		f := &a.filter
+		ui.SearchField(f.input).OnChange(func() {
+			f.query = f.input.Peek()
+			f.forQuery, f.tree, f.roots = "", nil, nil
+		}).Style(style.Width(style.Fill), style.Height(28), style.Radius(14), style.Background(pillColor), style.BorderWidth(0)).
+			Label(commandLabel("files.filter")).Ref(&f.field).OnShortcut(0, ui.KeyDown, func() {
+			if len(f.rows) > 0 {
+				f.list.Focus()
+			}
+		})
+		if f.focus {
+			f.focus = false
+			f.field.Focus()
 		}
 	})
 }
@@ -359,6 +402,7 @@ func (a *App) retryFiles() {
 	a.quick.files, a.quick.err, a.quick.listing = nil, nil, false
 	a.filter.forQuery = ""
 	a.ensureFiles()
+	a.filter.refreshView()
 }
 
 // sidebarInset is how far a source list's rows, and their selection,
@@ -384,56 +428,67 @@ func (a *App) revealInProjectNavigator(path string) {
 	if !a.canRevealInProjectNavigator(path) {
 		return
 	}
-	a.sidebarOff, a.navigator = false, navFiles
-	a.filter.query, a.filter.focus, a.filter.toList = "", false, false
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navFiles)
+	a.filter.clearQuery()
+	a.filter.focus = false
 	a.syncFilter()
 	a.revealInTree(path)
+	a.filter.refreshView()
 }
 
-func (a *App) fileTree(c *ui.Context, roots []string) {
-	if a.reveal != "" && !a.filtering() {
-		if d := a.dirs[filepath.Dir(a.reveal)]; d != nil {
-			for parent, children := range d.nested {
-				if slices.Contains(children, a.reveal) {
-					a.tree.Open.Add(parent)
-					break
-				}
-			}
-		}
+func (a *App) fileTree(roots []string) {
+	f := &a.filter
+	items := func() []string {
+		f.revision.Get()
+		return roots
 	}
-	a.tree.Indent = treeRowStep
-	a.tree.Prefix = outlinePrefix(c, treeRowStep)
-	tree := ui.Outline(c, &a.tree, roots, a.children, func(p string) { a.treeItem(c, p) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.Files())
-	a.tree.List.Handle.OnShortcut(c, ui.Cmd, ui.KeyC, func() {
-		if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-			p := a.tree.Item(a.treeRow)
-			if !strings.HasSuffix(p, entrySuffix) && !strings.HasSuffix(p, loadingSuffix) && !strings.HasSuffix(p, errorSuffix) {
-				a.copyFile(p)
-			}
-		}
-	})
-	// Choose the row of the active document once it shows.
-	if a.reveal != "" {
-		for i := range a.tree.Rows() {
-			if a.tree.Item(i) == a.reveal {
-				a.tree.List.Choose(i)
-				a.tree.List.ScrollIntoView(i)
-				a.reveal = ""
-				break
-			}
-		}
+	children := func(p string) []string {
+		f.revision.Get()
+		return a.children(p)
 	}
-	// Enter renames the selected item on macOS; elsewhere it opens it.
-	if tree.Submitted() && a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-		p := a.tree.Item(a.treeRow)
-		if runtime.GOOS == "darwin" && !a.isWorkspaceFolder(p) {
+	tree := ui.Tree(items, treeKey[string], children, func(p string, _ ui.TreeRow) { a.treeItem(p) }).
+		Expanded(a.treeOpen).Prefix(outlinePrefix(treeRowStep)).Select(f.selected).
+		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.Files())
+	f.list = tree
+	if f.focusTree {
+		f.focusTree = false
+		tree.Focus()
+	}
+	tree.Element.OnShortcut(ui.Cmd, ui.KeyC, func() {
+		if p := f.selected.Peek(); p != "" && !isPlaceholder(p) {
+			a.copyFile(p)
+		}
+	}).OnKey(func(ev ui.KeyEvent) bool {
+		p := f.selected.Peek()
+		if ev.Key == ui.KeyEnter && ev.Mods == 0 && runtime.GOOS == "darwin" && p != "" && !isPlaceholder(p) && !a.isWorkspaceFolder(p) {
 			a.beginRename(p)
-		} else if a.isTreeDir(p) {
+			return true
+		}
+		return false
+	})
+	tree.OnActivate(func(p string) {
+		if isPlaceholder(p) {
+			return
+		}
+		if a.isTreeDir(p) {
 			a.toggleDir(p)
 		} else {
 			a.openFromTree(p, false)
 		}
-	}
+	})
+	ui.WatchFunc(func() []string {
+		return selectedTreeRows(items(), children, a.treeOpen)
+	}, func(rows, _ []string) {
+		f.rows = rows
+		if i := slices.Index(f.rows, a.reveal); i >= 0 && a.reveal != "" {
+			f.selected.Set(a.reveal)
+			tree.ScrollTo(i, style.Center)
+			a.reveal = ""
+		}
+		a.treeRow = slices.Index(f.rows, f.selected.Peek())
+	}, nil)
+	ui.Effect(func() { a.treeRow = slices.Index(f.rows, f.selected.Get()) })
 }
 
 // The chosen row is already visible, so opening it need not reposition the tree.
@@ -444,11 +499,8 @@ func (a *App) openFromTree(path string, preview bool) {
 	} else {
 		a.userOpen(path)
 	}
-	for i := range a.tree.Rows() {
-		if a.tree.Item(i) == path {
-			a.treeRow = i
-			break
-		}
+	if a.filter.selected != nil {
+		a.filter.selected.Set(path)
 	}
 	a.reveal = ""
 }
@@ -467,10 +519,10 @@ func (a *App) isTreeDir(p string) bool {
 }
 
 func (a *App) toggleDir(p string) {
-	if a.tree.Open.Has(p) {
-		a.tree.Open.Remove(p)
+	if a.treeOpen.Has(p) {
+		a.treeOpen.Delete(p)
 	} else {
-		a.tree.Open.Add(p)
+		a.treeOpen.Add(p)
 	}
 }
 
@@ -488,15 +540,15 @@ func (a *App) nestedStatus(p string) byte {
 	return worst
 }
 
-func (a *App) treeItem(c *ui.Context, p string) {
+func (a *App) treeItem(p string) {
 	switch {
 	case strings.HasSuffix(p, entrySuffix):
 		if a.createEntry != nil && p == a.createEntry.dir+entrySuffix {
-			a.entryPanel(c)
+			a.entryPanel()
 		}
 		return
 	case strings.HasSuffix(p, loadingSuffix):
-		ui.Text(c, locales.MsgLoading()).TextColor(colors(c).Muted).FontSize(12)
+		ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor), style.FontSize(12))
 		return
 	case strings.HasSuffix(p, errorSuffix):
 		dir := strings.TrimSuffix(p, errorSuffix)
@@ -504,11 +556,11 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		if d := a.dirs[dir]; d != nil && d.err != nil {
 			msg += ": " + describeErr(d.err)
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, msg).TextColor(colors(c).Err).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			if ui.Button(c, locales.Retry()).Padding(0, 6).Clicked() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(msg).Style(style.TextColor(errColor), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Button(locales.Retry()).Style(style.Padding(0, 6)).OnClick(func() {
 				a.retryDir(dir)
-			}
+			})
 		})
 		return
 	}
@@ -529,25 +581,31 @@ func (a *App) treeItem(c *ui.Context, p string) {
 		name = filepath.Base(p)
 	}
 	dim := a.gitIgnores(p)
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6).Padding(3, 0)
+	row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(3, 0))
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
-			treeIcon(c, name, e.Dir, a.tree.Open.Has(p), 16)
-			a.renameField(c, a.renameEntry)
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
+			a.renameField(a.renameEntry)
 			return
 		}
-		t := treeLabel(c, treeLabelOptions{
-			Name: name, Dir: e.Dir, Open: a.tree.Open.Has(p), IconSize: 16, FontSize: workspaceTreeFontSize, Dim: dim, Project: isWorkspaceRoot,
-		})
 		if isWorkspaceRoot {
-			t.FontWeight(500)
+			symbolIcon(icons.Related, 16, colors().Muted)
+		} else {
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
+		}
+		t := ui.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.FontSize(workspaceTreeFontSize)).TruncateMiddle()
+		if dim {
+			t.Style(style.TextColor(dimColor))
+		}
+		if isWorkspaceRoot {
+			t.Style(style.FontWeight(500))
 		}
 		if e.Link {
-			t.Italic()
-			symbolIcon(c, icons.Link, 11, colors(c).Dim)
+			t.Style(style.Italic(true))
+			symbolIcon(icons.Link, 11, colors().Dim)
 		}
 		if d := a.docs[p]; d != nil && d.gone {
-			t.Strikethrough()
+			t.Style(style.Strikethrough(true))
 		}
 		if rel, err := filepath.Rel(a.git.root, p); err == nil && a.git.root != "" && !isWorkspaceRoot {
 			status := a.git.decor[filepath.Join(a.git.root, rel)]
@@ -558,199 +616,207 @@ func (a *App) treeItem(c *ui.Context, p string) {
 				hidden = a.nestedStatus(p)
 			}
 			if status != 0 || hidden != 0 {
-				ui.Box(c).Grow(1)
-				ui.Row(c).PaddingEnd(6).Shrink(0).Children(func() {
+				ui.Box().Style(style.Grow(1))
+				ui.Row().Style(style.NoShrink(true)).Children(func() {
 					switch {
 					case e.Dir:
-						ui.Box(c).Size(5, 5).Radius(3).Background(a.gitStatusColor(status))
+						ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(a.gitStatusColor(status)))
 					case status != 0:
-						ui.Text(c, string(status)).FontSize(11).TextColor(a.gitStatusColor(status))
+						ui.Text(string(status)).Style(style.FontSize(11), style.TextColor(a.gitStatusColor(status)))
 					default:
-						ui.Box(c).Size(5, 5).Radius(3).Background(a.gitStatusColor(hidden))
+						ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(a.gitStatusColor(hidden)))
 					}
 				})
 			}
 		}
 	})
-	services := c.Services()
+
 	row.ContextMenu(func(m *ui.Menu) {
 		if isWorkspaceRoot && a.multiRootWorkspacesEnabled() {
-			if m.Item(workspaceAddFolderLabel()).Disabled(a.find.replacing).Chosen() {
+			m.Item(workspaceAddFolderLabel()).Disabled(a.find.replacing).OnClick(func() {
 				a.addWorkspaceFolderDialog()
-			}
-			if m.Item(workspaceRemoveFolderLabel()).Disabled(len(a.workspaceFolders) <= 1 || a.find.replacing).Chosen() {
+			})
+			m.Item(workspaceRemoveFolderLabel()).Disabled(len(a.workspaceFolders) <= 1 || a.find.replacing).OnClick(func() {
 				a.removeWorkspaceFolder(p)
-			}
+			})
 			m.Separator()
 		}
 		dir := p
 		if !e.Dir {
 			dir = filepath.Dir(p)
 		}
-		if m.Item(locales.MsgNewFile()).Chosen() {
+		m.Item(locales.MsgNewFile()).OnClick(func() {
 			a.beginEntry(dir, false)
-		}
-		if m.Item(locales.MsgNewFolderEllipsis()).Chosen() {
+		})
+		m.Item(locales.MsgNewFolderEllipsis()).OnClick(func() {
 			a.beginEntry(dir, true)
-		}
+		})
 		m.Separator()
-		if !isWorkspaceRoot && m.Item(locales.MsgRenameEllipsis()).Chosen() {
-			a.beginRename(p)
+		if !isWorkspaceRoot {
+			m.Item(locales.MsgRenameEllipsis()).OnClick(func() {
+				a.beginRename(p)
+			})
 		}
-		if m.Item(locales.Copy()).Chosen() {
+		m.Item(locales.Copy()).OnClick(func() {
 			a.copyFile(p)
+		})
+		m.Item(locales.MsgCopyPath()).OnClick(func() {
+			a.copyText(p)
+		})
+		if runtime.GOOS == "darwin" && !isWorkspaceRoot && !e.Dir {
+			m.Item(locales.QuickLook()).OnClick(func() {
+				if err := a.host.PreviewItem(p); err != nil {
+					a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
+				}
+			})
 		}
-		if m.Item(locales.MsgCopyPath()).Chosen() {
-			services.WriteClipboard(p)
-		}
-		if runtime.GOOS == "darwin" && !isWorkspaceRoot && !e.Dir && m.Item(locales.QuickLook()).Chosen() {
-			if err := a.host.PreviewItem(p); err != nil {
-				a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
-			}
-		}
-		if m.Item(showInFolderLabel()).Chosen() {
+		m.Item(showInFolderLabel()).OnClick(func() {
 			mygo.Shell.ShowItemInFolder(p)
-		}
-		if !e.Dir && m.Item(locales.MsgOpenWithExternalEditor()).Chosen() {
-			if err := mygo.Shell.OpenPath(p); err != nil {
-				a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
-			}
+		})
+		if !e.Dir {
+			m.Item(locales.MsgOpenWithExternalEditor()).OnClick(func() {
+				if err := mygo.Shell.OpenPath(p); err != nil {
+					a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
+				}
+			})
 		}
 		if !e.Dir {
-			if m.Item(commandLabel("history.file")).Chosen() {
+			m.Item(commandLabel("history.file")).OnClick(func() {
 				a.showFileHistory(p)
-			}
+			})
 			m.Separator()
-			if m.Item(locales.MsgOpen()).Chosen() {
+			m.Item(locales.MsgOpen()).OnClick(func() {
 				a.openFromTree(p, false)
-			}
+			})
 		}
 		if e.Dir {
 			m.Separator()
-			if m.Item(locales.MsgNewTerminalHere()).Chosen() {
+			m.Item(locales.MsgNewTerminalHere()).OnClick(func() {
 				a.newTerminalTabAt(p)
-			}
-			if m.Item(locales.MsgOpenInExternalTerminalHere()).Disabled(!a.terminalDirOK(p)).Chosen() {
+			})
+			m.Item(locales.MsgOpenInExternalTerminalHere()).Disabled(!a.terminalDirOK(p)).OnClick(func() {
 				a.openExternalTerminalAt(p)
-			}
+			})
 		}
 		m.Separator()
-		if !isWorkspaceRoot && m.Item(locales.MoveToTrash()).Chosen() {
-			a.requestTrash(p)
+		if !isWorkspaceRoot {
+			m.Item(locales.MoveToTrash()).OnClick(func() {
+				a.requestTrash(p)
+			})
 		}
 	})
 	if e.Dir {
-		if paths := row.DroppedFiles(); paths != nil {
-			a.copyInto(p, paths)
-		}
-		if v, ok := ui.Drop[*tabDrag](row); ok && v.from == nil && v.change == nil {
-			a.copyInto(p, []string{v.path})
-		}
-		_, treeOver := ui.DragOver[*tabDrag](row)
-		if row.FileDragOver() || treeOver {
-			row.Background(colors(c).DropZone)
-		}
-		row.OnClick(func() {
-			for i := range a.tree.Rows() {
-				if a.tree.Item(i) == p {
-					a.treeRow = i
-					break
-				}
+		nativeOver, localOver := ui.NewSignal(false), ui.NewSignal(false)
+		row.OnFileDrop(func(paths []string) { a.copyInto(p, paths) })
+		row.OnDrop(func(v *tabDrag, _ ui.Point) {
+			if v.from == nil && v.change == nil {
+				a.copyInto(p, []string{v.path})
 			}
+		})
+		row.OnDragOver(func(v *tabDrag, over bool) { localOver.Set(over && v.from == nil && v.change == nil) })
+		row.OnFileDragOver(nativeOver.Set)
+		row.Style(style.Dynamic(func() style.Attr {
+			if nativeOver.Get() || localOver.Get() {
+				return style.Background(colors().DropZone)
+			}
+			return style.Of()
+		}))
+		row.OnClick(func() {
+			a.filter.selected.Set(p)
 			a.toggleDir(p)
 		})
 	} else {
 		row.OnClick(func() { a.openFromTree(p, true) })
-		if row.DoubleClicked() {
-			a.openFromTree(p, true)
-			a.focus.preview = ""
-		}
+		row.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks == 2 {
+				a.openFromTree(p, true)
+				a.focus.preview = ""
+			}
+		})
 	}
 	row.Drag(&tabDrag{path: p})
 }
 
-func (a *App) dirError(c *ui.Context, dir string, err error) {
-	ui.Column(c).Padding(8, 12).Gap(6).Children(func() {
-		ui.Text(c, locales.MsgCouldNotReadThisFolder()+describeErr(err)).TextColor(colors(c).Err)
-		if ui.Button(c, locales.Retry()).Clicked() {
+func (a *App) dirError(dir string, err error) {
+	ui.Column().Style(style.Padding(8, 12), style.Gap(6)).Children(func() {
+		ui.Text(locales.MsgCouldNotReadThisFolder() + describeErr(err)).Style(style.TextColor(errColor))
+		ui.Button(locales.Retry()).OnClick(func() {
 			a.retryDir(dir)
-		}
+		})
 	})
 }
 
 // findNavigator is Xcode's Find navigator: the query, its options, and
 // the matches by file, found with ripgrep.
-func (a *App) findNavigator(c *ui.Context) {
+func (a *App) findNavigator() {
 	f := &a.find
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-			a.findQueryField(c)
-			a.savedFindMenu(c)
+	toggle := func(signal *ui.Signal[bool], option *bool, label, name, tip string) {
+		ui.Toggle(signal, label).OnChange(func() {
+			*option = signal.Peek()
+			a.runFind()
+		}).Label(name).Tooltip(tip).KeepFocus()
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+			a.findQueryField()
+			a.savedFindMenu()
 		})
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Children(func() {
-			changed := false
-			changed = ui.Toggle(c, &f.opts.CaseSensitive, "Aa").Label(locales.MsgMatchCase()).Tooltip(locales.MsgMatchCase()).KeepFocus().Changed() || changed
-			changed = ui.Toggle(c, &f.opts.WholeWord, "W").Label(locales.MsgWholeWords()).Tooltip(locales.MsgMatchWholeWords()).KeepFocus().Changed() || changed
-			changed = ui.Toggle(c, &f.opts.Regexp, ".*").Label(locales.MsgRegularExpression()).Tooltip(locales.MsgRegularExpression()).KeepFocus().Changed() || changed
-			ui.Box(c).Grow(1)
-			if ui.Toggle(c, &f.showReplace, locales.WorkspaceReplace()).KeepFocus().Changed() {
-				f.confirm = false
-			}
-			ui.Toggle(c, &f.showFilters, locales.MsgFilters()).Tooltip(locales.MsgFilesToIncludeAndExclude()).KeepFocus()
-			if changed {
-				a.runFind()
-			}
+		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			toggle(f.caseSensitive, &f.opts.CaseSensitive, "Aa", locales.MsgMatchCase(), locales.MsgMatchCase())
+			toggle(f.wholeWord, &f.opts.WholeWord, "W", locales.MsgWholeWords(), locales.MsgMatchWholeWords())
+			toggle(f.regexp, &f.opts.Regexp, ".*", locales.MsgRegularExpression(), locales.MsgRegularExpression())
+			ui.Box().Style(style.Grow(1))
+			ui.Toggle(f.replace, locales.WorkspaceReplace()).OnChange(func() {
+				f.showReplace, f.confirm = f.replace.Peek(), false
+				f.refreshView()
+			}).KeepFocus()
+			ui.Toggle(f.filters, locales.MsgFilters()).OnChange(func() {
+				f.showFilters = f.filters.Peek()
+			}).Tooltip(locales.MsgFilesToIncludeAndExclude()).KeepFocus()
 		})
-		if f.showFilters {
+		ui.Show(f.filters, func() {
 			include, exclude := locales.MsgIncludeGoCmd(), locales.MsgExcludeTestGo()
-			if ui.TextInput(c, &f.opts.Include).Label(include).Placeholder(include).FillWidth().Changed() {
-				a.findSoon()
-			}
-			if ui.TextInput(c, &f.opts.Exclude).Label(exclude).Placeholder(exclude).FillWidth().Changed() {
-				a.findSoon()
-			}
-		}
-		if f.showReplace {
-			a.findReplaceControls(c)
-		}
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			a.findSummary(c)
-			ui.Box(c).Grow(1)
-			if len(f.results) > 0 {
-				open := 0
-				for _, r := range f.results {
-					if f.tree.Open.Has(findKey{path: r.Path, match: -1}) {
-						open++
-					}
+			ui.TextInput(f.include).OnChange(func() { f.opts.Include = f.include.Peek(); a.findSoon() }).
+				Placeholder(include).Label(include).Style(style.Width(style.Fill))
+			ui.TextInput(f.exclude).OnChange(func() { f.opts.Exclude = f.exclude.Peek(); a.findSoon() }).
+				Placeholder(exclude).Label(exclude).Style(style.Width(style.Fill))
+		})
+		ui.Show(f.replace, a.findReplaceControls)
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Dynamic(func() { f.revision.Get(); a.findSummary() })
+			ui.Box().Style(style.Grow(1))
+			ui.Dynamic(func() {
+				f.revision.Get()
+				if len(f.results) == 0 {
+					return
 				}
-				// One control in one place: it folds everything while any file
-				// is open, and opens everything once all are folded.
-				if open > 0 {
-					if glyphButton(c, icons.Collapse, locales.MsgCollapseAllResults(), locales.MsgCollapseAllResults(), false, false).Clicked() {
-						f.collapseAll()
-					}
-				} else if glyphButton(c, icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).Clicked() {
-					f.expandAll()
+				if f.expanded.Len() > 0 {
+					glyphButton(icons.Collapse, locales.MsgCollapseAllResults(), locales.MsgCollapseAllResults(), false, false).OnClick(f.collapseAll)
+				} else {
+					glyphButton(icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).OnClick(f.expandAll)
 				}
-				b := ui.Button(c, searchEditText("searchEditOpen")).FontSize(11).Height(20).Padding(1, 7).Shrink(0).KeepFocus().
-					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint"))
-				b.OnClick(func() { a.openSearchEdit() })
-			}
+				ui.Button(searchEditText("searchEditOpen")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7), style.NoShrink(true)).KeepFocus().
+					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint")).OnClick(a.openSearchEdit)
+			})
 		})
 	})
-	if len(f.results) == 0 {
-		return
-	}
-	roots := make([]findKey, len(f.results))
-	for i, r := range f.results {
-		roots[i] = findKey{path: r.Path, match: -1}
-	}
-	f.tree.Indent = 6
-	f.tree.Prefix = outlinePrefix(c, 6)
-	list := ui.Outline(c, &f.tree, roots, a.findChildren, func(k findKey) { a.findRow(c, k) }).Grow(1).FillWidth().Padding(0, sidebarInset).Label(locales.MsgFindResults())
-	if list.Submitted() && f.row >= 0 && f.row < f.tree.Rows() {
-		a.activateFindRow(f.tree.Item(f.row))
-	}
+	ui.Tree(func() []findKey {
+		f.revision.Get()
+		roots := make([]findKey, len(f.results))
+		for i, r := range f.results {
+			roots[i] = findKey{path: r.Path, match: -1}
+		}
+		return roots
+	}, treeKey[findKey], func(k findKey) []findKey {
+		f.revision.Get()
+		return a.findChildren(k)
+	}, func(k findKey, _ ui.TreeRow) {
+		ui.Dynamic(func() {
+			f.revision.Get()
+			a.findRow(k)
+		})
+	}).Expanded(f.expanded).Prefix(outlinePrefix(6)).Select(f.selected).OnActivate(a.activateFindRow).
+		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.MsgFindResults())
 }
 
 // findQueryField is the query input of the Find navigator: a magnifying
@@ -759,70 +825,73 @@ func (a *App) findNavigator(c *ui.Context) {
 // whose input keeps a minimum width of its own that leaves a narrow
 // sidebar no room to shrink into: this one's input gives up all of its
 // width, and the row wraps nothing out of view.
-func (a *App) findQueryField(c *ui.Context) {
+func (a *App) findQueryField() {
 	f := &a.find
-	t := c.Theme()
-	row := ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Padding(4.5, 10).Radius(t.Radius).
-		Background(t.Surface).Border(1, t.Border).Cursor(ui.CursorText).Label(locales.MsgFindInWorkspace())
-	row.Children(func() {
-		symbolIcon(c, icons.Search, 15, colors(c).Muted)
-		input := ui.TextInputBase(c, &f.opts.Query).Grow(1).MinWidth(0).Label(locales.MsgFindInWorkspace()).
-			Placeholder(locales.MsgFindInWorkspace()).Bind(&f.field)
-		if f.focus {
-			f.focus = false
-			// Selecting the query as a find box opened again does, typing
-			// replaces it — the seeded selection most of all.
-			f.field.SelectAll(c)
-		}
-		if input.Changed() {
-			a.findSoon()
-		}
-		if input.Submitted() {
-			a.runFind()
-		}
-		if input.Shortcut(0, ui.KeyEscape) && f.opts.Query != "" {
-			f.opts.Query = ""
-			input.SetTextSelection(0, 0)
-			a.findSoon()
-		}
-		if input.Focused() {
-			row.BorderColor(t.Accent)
-		} else if row.Hovered() {
-			row.BorderColor(t.Border.Mix(t.Text, 0.25))
-		}
-		if f.opts.Query != "" {
-			clear := ui.ButtonBase(c).Label(locales.MsgClear()).Tooltip(locales.MsgClear()).Padding(2).Radius(3).Shrink(0).KeepFocus()
-			if clear.Hovered() || clear.Pressed() {
-				clear.Background(colors(c).Pill)
+	c := ui.Current()
+	focused := ui.NewSignal(false)
+	row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6), style.Padding(4.5, 10), style.Radius(func() float32 { return c.Theme().Radius }),
+		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Cursor(style.CursorText),
+		style.Dynamic(func() style.Attr {
+			if focused.Get() {
+				return style.BorderColor(style.Palette.Accent)
 			}
-			clear.Children(func() { symbolIcon(c, icons.Close, 11, colors(c).Muted) })
+			t := c.Theme()
+			return style.Hover(style.BorderColor(t.Border.Mix(t.Text, 0.25)))
+		})).Label(locales.MsgFindInWorkspace())
+	row.Children(func() {
+		symbolIcon(icons.Search, 15, colors().Muted)
+		input := ui.TextInputBase(f.query).OnChange(func() {
+			f.opts.Query = f.query.Peek()
+			a.findSoon()
+		}).OnSubmit(a.runFind)
+		f.field = input
+		input.Placeholder(locales.MsgFindInWorkspace()).Style(style.Grow(1), style.MinWidth(0)).Label(locales.MsgFindInWorkspace()).
+			OnFocus(focused.Set).OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key != ui.KeyEscape || f.query.Peek() == "" {
+				return false
+			}
+			f.opts.Query = ""
+			f.query.Set("")
+			a.findSoon()
+			return true
+		})
+		if f.focus {
+			f.focusField()
+		}
+		ui.Show(func() bool { return f.query.Get() != "" }, func() {
+			clear := ui.ButtonBase().Label(locales.MsgClear()).Tooltip(locales.MsgClear()).
+				Style(style.Padding(2), style.Radius(3), style.NoShrink(true), pressBackground(pillColor)).KeepFocus()
+			clear.Children(func() { symbolIcon(icons.Close, 11, colors().Muted) })
 			clear.OnClick(func() {
 				f.opts.Query = ""
+				f.query.Set("")
 				a.findSoon()
-				f.field.Focus(c)
+				input.Focus()
 			})
-		}
+		})
 	})
-	row.OnClick(func() { f.field.Focus(c) })
+	row.OnClick(func() { f.field.Focus() })
 }
 
-func (a *App) savedFindMenu(c *ui.Context) {
+func (a *App) savedFindMenu() {
 	f := &a.find
 	current := f.currentQuery()
 	queries := a.cfg.SavedFindQueries[a.workspaceID]
 	saved := slices.Contains(queries, current)
 	label := locales.MsgSavedFindQueries()
-	glyphButton(c.Key("saved-find-queries"), icons.Bookmark, label, label, saved, a.workspaceID == "" || f.replacing).
-		Size(24, 24).Center().PopoverMenuButton(func(m *ui.Menu) {
+
+	glyphButton(icons.Bookmark, label, label, saved, a.workspaceID == "" || f.replacing).
+		Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).PopoverMenuButton(func(m *ui.Menu) {
+		current := f.currentQuery()
+		queries := a.cfg.SavedFindQueries[a.workspaceID]
+		saved := slices.Contains(queries, current)
 		m.MaxWidth(320)
 		action := locales.MsgSaveFindQuery()
 		if saved {
 			action = locales.MsgRemoveSavedFindQuery()
 		}
-		if m.Item(action).Disabled(strings.TrimSpace(current.Query) == "").Chosen() {
-			a.setSavedFindQuery(current, !saved)
-			return
-		}
+
+		m.Item(action).Disabled(strings.TrimSpace(current.Query) == "").OnClick(func() { a.setSavedFindQuery(current, !saved) })
 		m.Separator()
 		if len(queries) == 0 {
 			m.Item(locales.MsgNoSavedFindQueries()).Disabled(true)
@@ -848,24 +917,22 @@ func (a *App) savedFindMenu(c *ui.Context) {
 			if len(details) > 0 {
 				item.Subtitle(strings.Join(details, " · "))
 			}
-			if item.Chosen() {
-				a.rerunSavedFindQuery(query)
-			}
+			item.OnClick(func() { a.rerunSavedFindQuery(query) })
 		}
-	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel()})
 }
 
-func (a *App) findSummary(c *ui.Context) {
+func (a *App) findSummary() {
 	f := &a.find
 	var msg string
-	color := colors(c).Muted
+	color := colors().Muted
 	switch {
 	case f.err != nil && f.err == search.ErrNoRipgrep:
-		msg, color = "Finding needs ripgrep: install it in Settings, or "+search.InstallHint()+".", colors(c).Err
+		msg, color = "Finding needs ripgrep: install it in Settings, or "+search.InstallHint()+".", colors().Err
 	case f.err != nil && errors.Is(f.err, proc.ErrUntrustedExecutable):
-		msg, color = "Finding is off: executables inside this workspace are never run. Install ripgrep in Settings, or "+search.InstallHint()+".", colors(c).Err
+		msg, color = "Finding is off: executables inside this workspace are never run. Install ripgrep in Settings, or "+search.InstallHint()+".", colors().Err
 	case f.err != nil:
-		msg, color = f.err.Error(), colors(c).Err
+		msg, color = f.err.Error(), colors().Err
 	case f.running && f.stats.Matches == 0:
 		msg = "Searching…"
 	case strings.TrimSpace(f.ran.Query) == "":
@@ -878,33 +945,31 @@ func (a *App) findSummary(c *ui.Context) {
 			msg += " (stopped at the limit)"
 		}
 	}
-	ui.Text(c, msg).FontSize(11).TextColor(color)
+	ui.Text(msg).Style(style.FontSize(11), style.TextColor(color))
 }
 
-func (a *App) findRow(c *ui.Context, k findKey) {
+func (a *App) findRow(k findKey) {
 	file := a.findFile(k.path)
-	if file == nil {
+	if file == nil || k.match >= len(file.Matches) {
 		return
 	}
 	if k.match < 0 {
-		row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).Gap(6).AlignItems(ui.Center)
+		row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Gap(6), style.Align(style.Center))
 		row.Children(func() {
-			fileIcon(c, filepath.Base(k.path), 14)
-			ui.Text(c, filepath.Base(k.path)).FontSize(workspaceTreeFontSize).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+			fileIcon(filepath.Base(k.path), 14)
+			ui.Text(filepath.Base(k.path)).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true)).TruncateMiddle()
 			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
-				ui.Text(c, dir).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+				ui.Text(dir).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 			}
-			ui.Box(c).Grow(1)
-			ui.Text(c, fmt.Sprint(len(file.Matches))).FontSize(11).TextColor(colors(c).Muted).Padding(0, 6).Radius(8).Background(colors(c).Pill)
+			ui.Box().Style(style.Grow(1))
+			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(11), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
 		})
-		if row.RowClicked() {
-			a.find.toggleFile(k.path)
-		}
+		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFile(k.path) })
 		return
 	}
 	m := file.Matches[k.match]
-	ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).Gap(3).AlignItems(ui.Center).Children(func() {
-		a.findMatchText(c, k, m)
+	ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Gap(3), style.Align(style.Center)).Children(func() {
+		a.findMatchText(k, m)
 		if a.find.showReplace {
 			label := locales.MsgReplaceThisMatch()
 			tip := label
@@ -912,18 +977,16 @@ func (a *App) findRow(c *ui.Context, k findKey) {
 			if protected {
 				tip = locales.MsgReplaceProtected(filepath.Base(k.path))
 			}
-			b := ui.ButtonBase(c).Label(label).Tooltip(tip).Size(23, 22).Radius(4).Center().Shrink(0).
+			b := ui.ButtonBase().Label(label).Tooltip(tip).Style(style.Width(23), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Disabled(!a.find.canReplace() || a.find.confirm || protected).OnClick(func() { a.replaceFind(&k) })
-			if b.Hovered() {
-				b.Background(colors(c).Pill)
-			}
-			b.Children(func() { symbolIcon(c, icons.ReplaceMatch, 14, colors(c).Muted) })
+			b.Style(hoverBackground(pillColor))
+			b.Children(func() { symbolIcon(icons.ReplaceMatch, 14, colors().Muted) })
 		}
 	})
 }
 
-func (a *App) findMatchText(c *ui.Context, k findKey, m search.Match) {
-	row := ui.Row(c).Grow(1).Shrink(1).Gap(0).AlignItems(ui.Center)
+func (a *App) findMatchText(k findKey, m search.Match) {
+	row := ui.Row().Style(style.Grow(1), style.Shrink(1), style.Gap(0), style.Align(style.Center))
 	before := m.Preview[m.PreStart:m.PreEnd]
 	replacing := a.find.showReplace && a.find.ran == a.find.opts
 	replacement := a.find.replacement
@@ -931,26 +994,27 @@ func (a *App) findMatchText(c *ui.Context, k findKey, m search.Match) {
 		// A text drops the spaces at its ends: the joins get them as room.
 		gap := func(n int) {
 			if n > 0 {
-				ui.Box(c).Width(float32(n) * 3.5).Shrink(0)
+				ui.Box().Style(style.Width(float32(n)*3.5), style.NoShrink(true))
 			}
 		}
 		pre, post := m.Preview[:m.PreStart], m.Preview[m.PreEnd:]
 		trimmed := strings.TrimRight(pre, " \t")
-		ui.Text(c, trimmed).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		gap(len(pre) - len(trimmed))
-		match := ui.Text(c, before).FontSize(workspaceTreeFontSize).Bold().Background(colors(c).Match).Radius(3).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+
+		match := ui.Text(before).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(style.Bold), style.Background(colors().Match), style.Radius(3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		if replacing && before != replacement {
-			match.Strikethrough()
-			ui.Text(c, " → ").FontSize(11).Padding(0, 3).Shrink(0)
+			match.Style(style.Strikethrough(true))
+			ui.Text(" → ").Style(style.FontSize(11), style.Padding(0, 3), style.NoShrink(true))
 			label := replacement
 			if label == "" {
 				label = locales.MsgReplaceDeleteMatch()
 			}
-			ui.Text(c, label).FontSize(workspaceTreeFontSize).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Text(label).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
 		trimmed = strings.TrimLeft(post, " \t")
 		gap(len(post) - len(trimmed))
-		ui.Text(c, trimmed).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 	})
 	tip := fmt.Sprintf(locales.MsgLineD(), m.Line+1)
 	if replacing {
@@ -958,12 +1022,7 @@ func (a *App) findMatchText(c *ui.Context, k findKey, m search.Match) {
 	}
 	row.Tooltip(tip)
 	row.OnClick(func() {
-		for i := 0; i < a.find.tree.Rows(); i++ {
-			if a.find.tree.Item(i) == k {
-				a.find.row = i
-				break
-			}
-		}
+		a.find.selected.Set(k)
 		a.openMatch(k)
 	})
 }

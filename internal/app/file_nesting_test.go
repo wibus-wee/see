@@ -166,7 +166,7 @@ func TestNestingExpandsNewNests(t *testing.T) {
 		"index.test.tsx": "b\n",
 	}))
 	a := h.a
-	if parent := filepath.Join(a.root, "index.tsx"); !a.tree.Open.Has(parent) {
+	if parent := filepath.Join(a.root, "index.tsx"); !a.treeOpen.Has(parent) {
 		t.Fatalf("%s stayed closed with expand on", parent)
 	}
 }
@@ -180,9 +180,9 @@ func TestNestingKeepsAClosedNestClosed(t *testing.T) {
 	}))
 	a := h.a
 	parent := filepath.Join(a.root, "index.tsx")
-	a.tree.Open.Remove(parent)
+	a.treeOpen.Delete(parent)
 	a.computeNested(a.dirs[a.root], a.root)
-	if a.tree.Open.Has(parent) {
+	if a.treeOpen.Has(parent) {
 		t.Fatalf("%s opened again after the user closed it", parent)
 	}
 }
@@ -210,7 +210,7 @@ func TestNestingLeavesNestsClosed(t *testing.T) {
 			}
 			h := newHarnessWithConfig(t, writeTree(t, files), tc.cfg)
 			a := h.a
-			if parent := filepath.Join(a.root, "index.tsx"); a.tree.Open.Has(parent) {
+			if parent := filepath.Join(a.root, "index.tsx"); a.treeOpen.Has(parent) {
 				t.Fatalf("%s opened although nests are told to stay closed", parent)
 			}
 		})

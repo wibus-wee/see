@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/workspace"
@@ -28,18 +29,19 @@ func treeInset(base float32, depth int) float32 {
 // content when open, in the muted colour the app's other folds use: Dim is
 // what ignored files read in, and a control that hides files must not look
 // like one of them.
-func treeChevron(c *ui.Context, open bool) {
+func treeChevron(open bool) {
 	turn := float32(0)
 	if open {
 		turn = 90
 	}
-	symbolIcon(c, icons.Chevron, treeArrowSize, colors(c).Muted).Rotate(turn)
+
+	symbolIcon(icons.Chevron, treeArrowSize, colors().Muted).Style(s.Rotate(turn))
 }
 
 // treeArrowSpace keeps a leaf's arrow column empty, so that files and
 // folders share the same icon and name columns.
-func treeArrowSpace(c *ui.Context) {
-	ui.Box(c).Size(treeArrowSize, treeArrowSize).Shrink(0)
+func treeArrowSpace() {
+	ui.Box().Style(s.Width(treeArrowSize), s.Height(treeArrowSize), s.NoShrink(true))
 }
 
 // treeLabelOptions are what treeLabel draws: a workspace member's project
@@ -55,28 +57,28 @@ type treeLabelOptions struct {
 }
 
 // treeIcon draws a folder's open or closed icon, or a file's icon.
-func treeIcon(c *ui.Context, name string, dir, open bool, size float32) {
+func treeIcon(name string, dir, open bool, size float32) {
 	if dir {
-		folderGlyph(c, open, size)
+		folderGlyph(open, size)
 	} else {
-		fileIcon(c, name, size)
+		fileIcon(name, size)
 	}
 }
 
 // treeLabel draws a row of a file tree and returns its name's text, for
 // callers to decorate as their tree needs.
-func treeLabel(c *ui.Context, o treeLabelOptions) ui.Element {
+func treeLabel(o treeLabelOptions) ui.Element {
 	if o.Project {
-		symbolIcon(c, icons.Related, o.IconSize, colors(c).Muted)
+		symbolIcon(icons.Related, o.IconSize, colors().Muted)
 	} else {
-		treeIcon(c, o.Name, o.Dir, o.Open, o.IconSize)
+		treeIcon(o.Name, o.Dir, o.Open, o.IconSize)
 	}
-	t := ui.Text(c, o.Name).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+	t := ui.Text(o.Name).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 	if o.FontSize > 0 {
-		t.FontSize(o.FontSize)
+		t.Style(s.FontSize(o.FontSize))
 	}
 	if o.Dim {
-		t.TextColor(colors(c).Dim)
+		t.Style(s.TextColor(dimColor))
 	}
 	return t
 }
@@ -169,14 +171,30 @@ func walkPathTree[T any](nodes []*pathTreeNode[T], closed func(path string) bool
 // outlinePrefix draws a tree row's indentation and disclosure arrow from
 // the app icon set, so file, find, outline and call trees share the
 // sidebar's fold chevron.
-func outlinePrefix(c *ui.Context, indent float32) func(ui.OutlineRow) {
-	return func(r ui.OutlineRow) {
-		if r.Depth > 0 {
-			ui.Box(c).Width(float32(r.Depth) * indent).Shrink(0)
-		}
-		arrow := r.Arrow().Size(c.Theme().Space(4), c.Theme().Space(4)).Shrink(0)
-		if r.Branch {
-			arrow.Children(func() { treeChevron(c, r.Open) })
+func outlinePrefix(indent float32) func(ui.TreeRow) {
+	return func(r ui.TreeRow) {
+		ui.Box().Style(s.Width(func() float32 { return float32(r.Depth()) * indent }), s.NoShrink(true))
+		r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+			ui.Show(r.HasChildren, func() {
+				ui.DynamicOn(r.Expanded, treeChevron)
+			})
+		})
+	}
+}
+
+func treeKey[T comparable](item T) T { return item }
+
+func selectedTreeRows[T comparable](roots []T, children func(T) []T, expanded *ui.Set[T]) []T {
+	var rows []T
+	var visit func([]T)
+	visit = func(items []T) {
+		for _, item := range items {
+			rows = append(rows, item)
+			if expanded.Has(item) {
+				visit(children(item))
+			}
 		}
 	}
+	visit(roots)
+	return rows
 }

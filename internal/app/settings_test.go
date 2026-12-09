@@ -42,7 +42,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 			}
 			h := newHarness(t, root)
 			h.a.cfg = config.Load(path)
-			h.a.showWelcome = root == ""
+			h.a.showWelcome.Set(root == "")
 			host := &settingsTestHost{fakeHost: h.host}
 			h.a.host = host
 			t.Cleanup(func() {
@@ -59,7 +59,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 				if err := tt.Click(locales.MsgOpen()); err != nil {
 					t.Fatal(err)
 				}
-				if h.a.showWelcome || !host.workspaceFocused || h.a.root != root {
+				if h.a.showWelcome.Get() || !host.workspaceFocused || h.a.root != root {
 					t.Fatal("Open did not bring the editor forward in the same workspace")
 				}
 				if got := h.a.focus.order; len(got) != 1 || got[0] != h.a.focus.active {
@@ -80,7 +80,7 @@ func TestAdvancedSettingsOpenConfigInEditor(t *testing.T) {
 			if !h.tt.HasText("config.json") {
 				t.Fatal("the single-file jump bar did not show the config filename")
 			}
-			if _, shown := h.tt.Access(locales.MsgSwitchProject()); shown != (root != "") {
+			if _, shown := h.tt.AccessNamed(locales.MsgSwitchProject()); shown != (root != "") {
 				t.Fatalf("project control shown = %v, want %v", shown, root != "")
 			}
 		})
@@ -97,7 +97,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if icons.SystemSymbols || xcodeFileIcons {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, "darwin") }, 600, 250)
+	tt := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 600, 250)
 	checkPreview := func(label string, selected bool) {
 		t.Helper()
 		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
@@ -119,7 +119,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if !foundXcode || !foundPierre {
 		t.Fatal("the icon theme choices are not visible")
 	}
-	tt.ClickAt(xcode.X+xcode.W/2, pierre.Y+pierre.H/2)
+	tt.ClickAt(ui.Point{X: xcode.X + xcode.W/2, Y: pierre.Y + pierre.H/2})
 	if !icons.SystemSymbols || !xcodeFileIcons {
 		t.Fatal("switching the file theme did not apply")
 	}
@@ -155,7 +155,7 @@ func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing
 			if icons.SystemSymbols != wantThemes || xcodeFileIcons != wantThemes {
 				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", icons.SystemSymbols, xcodeFileIcons, wantThemes)
 			}
-			tt := ui.NewTester(func(c *ui.Context) { h.a.appearancePaneForPlatform(c, platform) }, 600, 250)
+			tt := ui.NewTester(func() { h.a.appearancePaneForPlatform(platform) }, 600, 250)
 			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
 				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint"), "Xcode"} {
 					if _, found := tt.Find(label); found != wantThemes {
@@ -187,7 +187,7 @@ func TestSourceControlAutoFetchSwitchPersistsBothChoices(t *testing.T) {
 			t.Fatal("the Git auto-fetch switch is not visible")
 		}
 		b := toggle.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		if got := config.Load(path).GitAutoFetchEnabled(); got != want {
 			t.Fatalf("reloaded Git auto-fetch = %v, want %v", got, want)
 		}

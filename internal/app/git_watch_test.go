@@ -58,8 +58,8 @@ func TestGitMetadataEventRefreshesRepository(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool {
-		return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil
 	})
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
@@ -79,7 +79,7 @@ func TestGitMetadataWorktreeEventReloadsWorktrees(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	h.settleFrames(func() bool { return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil })
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
 		t.Fatal("no metadata watch")
@@ -213,7 +213,7 @@ func TestGitFetchReliesOnMetadataEventsForStatusRefresh(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	h.settleFrames(func() bool { return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil })
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
 		t.Fatal("no metadata watch")

@@ -27,7 +27,7 @@ func focusEditorForContextMenu(h *harness) {
 	if !ok {
 		h.t.Fatal("editor is not accessible")
 	}
-	h.tt.ClickAt(field.Bounds.X+139, field.Bounds.Y+5)
+	h.tt.ClickAt(ui.Point{X: field.Bounds.X + 139, Y: field.Bounds.Y + 5})
 	h.tt.Frame()
 }
 

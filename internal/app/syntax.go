@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
-	limuMermaid "github.com/firede/limu/limumygo/mermaid"
 )
 
 var cmakeLanguage = &editor.Language{
@@ -30,9 +29,6 @@ func languageFor(name, text string) *editor.Language {
 	}
 	if filepath.Base(name) == "CMakeLists.txt" || strings.EqualFold(filepath.Ext(name), ".cmake") {
 		return cmakeLanguage
-	}
-	if isMermaid(name) {
-		return limuMermaid.Language
 	}
 	if lang := editor.LanguageForText(name, text); lang != nil {
 		return lang
@@ -117,10 +113,8 @@ func languageFromContent(text string) *editor.Language {
 
 func documentLanguages() []*editor.Language {
 	languages := slices.Clone(editor.Languages())
-	for _, lang := range []*editor.Language{cmakeLanguage, limuMermaid.Language} {
-		if !slices.Contains(languages, lang) {
-			languages = append(languages, lang)
-		}
+	if !slices.Contains(languages, cmakeLanguage) {
+		languages = append(languages, cmakeLanguage)
 	}
 	slices.SortFunc(languages, func(a, b *editor.Language) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
@@ -163,6 +157,7 @@ func (a *App) setDocumentLanguage(d *doc) {
 	d.detectedVersion, d.detectedName, d.languageChecked = d.buf.Version(), d.name, true
 	if oldLanguage != lang {
 		a.applyEditorPrefsAll()
+		bumpGitView(d.languageRevision)
 	}
 }
 

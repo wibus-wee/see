@@ -111,6 +111,7 @@ func TestReaderModeEditorRevealAndToggle(t *testing.T) {
 		t.Fatalf("moving out did not render: %+v", got)
 	}
 	h.a.cfg.HideDocComments = true
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if got := st.Replacements(); len(got) != 0 {
 		t.Fatalf("toggle did not reveal source: %+v", got)
@@ -179,6 +180,7 @@ func TestReaderDelimiterRowsCollapse(t *testing.T) {
 			source := d.buf.String()
 			st := h.a.activeEditor()
 			st.Select(len(source)-2, len(source)-2)
+			st.Refresh()
 			h.tt.Frame()
 			for _, line := range test.hidden {
 				if height := st.LineTop(line+1) - st.LineTop(line); height != 0 {
@@ -209,6 +211,7 @@ func TestReaderDelimiterRowsCollapse(t *testing.T) {
 			for _, line := range test.hidden {
 				offset := d.buf.Snapshot().LineStart(line)
 				st.Select(offset, offset)
+				st.Refresh()
 				h.tt.Frame()
 				if len(st.Replacements()) != 0 || st.LineTop(line+1) <= st.LineTop(line) {
 					t.Fatalf("caret on hidden delimiter line %d did not restore source", line+1)

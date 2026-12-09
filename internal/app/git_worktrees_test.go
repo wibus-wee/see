@@ -29,7 +29,7 @@ func worktreeRepo(t *testing.T) (root, linked, detached string) {
 
 func (h *harness) showRepositories() {
 	h.t.Helper()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.repositoryView.open = true
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
@@ -168,7 +168,7 @@ func worktreeChangesHarness(t *testing.T) (h *harness, root, linked string) {
 	writeFile(t, linked, "a.txt", "worktree change\n")
 	h = newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	// The Changes view reads the checkouts itself; its first frame starts
 	// that read.
 	h.tt.Frame()
@@ -249,10 +249,10 @@ func TestGitWorktreeRemoveAsksAndRemoves(t *testing.T) {
 	h.a.markGitWorktreesStale()
 	worktreeMenu(t, h, linked)
 
-	if want := locales.GitWorktreeRemoveQuestion(filepath.Base(linked) + " topic"); h.a.deleteConfirm == nil || h.a.deleteConfirm.message != want {
-		t.Fatalf("removing a worktree did not ask plainly: %+v", h.a.deleteConfirm)
+	if want := locales.GitWorktreeRemoveQuestion(filepath.Base(linked) + " topic"); h.a.deleteConfirm.Get() == nil || h.a.deleteConfirm.Get().message != want {
+		t.Fatalf("removing a worktree did not ask plainly: %+v", h.a.deleteConfirm.Get())
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy })
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
 	if _, err := os.Stat(linked); !os.IsNotExist(err) {
@@ -272,13 +272,13 @@ func TestGitWorktreeRemoveDirtyAsksAgain(t *testing.T) {
 	h, root, linked := worktreeChangesHarness(t)
 	worktreeMenu(t, h, linked)
 
-	h.a.deleteConfirm.actions[0].fn()
-	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm != nil })
+	h.a.deleteConfirm.Get().actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm.Get() != nil })
 	want := locales.GitWorktreeRemoveDirtyQuestion(filepath.Base(linked) + " topic")
-	if h.a.deleteConfirm.message != want {
-		t.Fatalf("a dirty worktree asked %q, want %q", h.a.deleteConfirm.message, want)
+	if h.a.deleteConfirm.Get().message != want {
+		t.Fatalf("a dirty worktree asked %q, want %q", h.a.deleteConfirm.Get().message, want)
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy })
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
 	if _, err := os.Stat(linked); !os.IsNotExist(err) {
@@ -299,13 +299,13 @@ func TestGitWorktreeRemoveLockedAsksAgain(t *testing.T) {
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
 	worktreeMenu(t, h, linked)
 
-	h.a.deleteConfirm.actions[0].fn()
-	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm != nil })
+	h.a.deleteConfirm.Get().actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm.Get() != nil })
 	want := locales.GitWorktreeRemoveLockedQuestion(filepath.Base(linked) + " topic")
-	if h.a.deleteConfirm.message != want {
-		t.Fatalf("a locked worktree asked %q, want %q", h.a.deleteConfirm.message, want)
+	if h.a.deleteConfirm.Get().message != want {
+		t.Fatalf("a locked worktree asked %q, want %q", h.a.deleteConfirm.Get().message, want)
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy })
 	h.settle(func() bool { return !h.a.git.worktrees.loading })
 	if _, err := os.Stat(linked); !os.IsNotExist(err) {
@@ -319,20 +319,21 @@ func TestGitWorktreeRemoveSkipsTheMainCheckout(t *testing.T) {
 	h := newHarness(t, root)
 	h.readGit()
 	h.showRepositories()
-	if h.a.deleteConfirm != nil {
+	if h.a.deleteConfirm.Get() != nil {
 		t.Fatal("asking to remove the repository's own checkout")
 	}
 	h.a.confirmRemoveGitWorktree(git.Worktree{Path: root, Main: true})
-	if h.a.deleteConfirm != nil {
+	if h.a.deleteConfirm.Get() != nil {
 		t.Fatal("removing the repository's own checkout asked instead of refusing")
 	}
 }
 
 func (a *App) showWorktreesForTest() {
-	a.navigator = navGit
+	a.navigator.Set(navGit)
 	a.git.repositoryView.open = true
 	// Fold Changes so a checkout's name names only its Worktrees row.
 	a.git.changesClosed = true
+	bumpGitView(a.git.viewRevision)
 }
 
 // The same relative path changed in two checkouts is two diffs: each tab

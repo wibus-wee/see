@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"see/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -65,7 +66,7 @@ func (a *App) peekFound(g *group, from nav.Entry, targets []target, enc string, 
 		// A symbol with several definitions gets the choice list, as Go
 		// to Definition gives it.
 		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
-		a.git.peek = nil
+		a.setGitPeek(nil)
 		a.loadRelatedPreviews(a.choices)
 	}
 }
@@ -91,7 +92,7 @@ func (a *App) peekDefinitionFound(g *group, from nav.Entry, t target, enc string
 		}
 	}
 	a.choices = nil
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	a.peek = p
 }
 
@@ -131,12 +132,12 @@ func peekContentHeight(st *editor.State, p *peekState) float32 {
 
 // peekView is the body of a definition peek: the definition's code at
 // its line, with navigation actions living in the peek header.
-func (a *App) peekView(c *ui.Context, p *peekState) {
-	ui.Column(c).Grow(1).FillWidth().Children(func() {
+func (a *App) peekView(p *peekState) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		if p.preview == nil {
-			ui.Text(c, locales.PeekDefinitionUnavailable()).FontSize(12).TextColor(colors(c).Muted).Padding(12)
+			ui.Text(locales.PeekDefinitionUnavailable()).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
 		} else {
-			editor.View(c.Key("definition-peek"), p.preview).Grow(1).FillWidth()
+			editor.View(p.preview).Key("definition-peek").Style(s.Grow(1), s.Width(s.Fill))
 		}
 	})
 }

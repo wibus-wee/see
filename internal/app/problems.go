@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/git"
@@ -21,8 +22,10 @@ import (
 
 type problemsState struct {
 	query    string
-	tree     ui.OutlineState[problemKey]
-	row      int
+	expanded *ui.Set[problemKey]
+	choice   *ui.Signal[problemKey]
+	input    *ui.Signal[string]
+	revision *ui.Signal[int]
 	seen     map[string]bool
 	disk     map[string]*diskProblems
 	started  bool
@@ -55,9 +58,24 @@ func problemIdentityOf(p problemLocation) problemIdentity {
 }
 
 func (p *problemsState) init() {
-	p.row = -1
-	p.tree.List.Selected = &p.row
+	p.expanded = ui.NewSet[problemKey]()
+	p.choice = ui.NewSignal(problemKey{})
+	p.input = ui.NewSignal(p.query)
+	p.revision = ui.NewSignal(0)
 	p.initialized = true
+}
+
+func (p *problemsState) refreshView() {
+	if p.revision != nil {
+		p.revision.Set(p.revision.Peek() + 1)
+	}
+}
+
+func (p *problemsState) setQuery(query string) {
+	p.query = query
+	if p.input != nil {
+		p.input.Set(query)
+	}
 }
 
 type diskProblems struct {
@@ -236,7 +254,8 @@ func (a *App) previewProblem(p problemLocation) {
 }
 
 func (a *App) showProblems() {
-	a.sidebarOff, a.navigator = false, navProblems
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navProblems)
 	a.startProjectDiagnostics()
 }
 
@@ -246,6 +265,7 @@ func (a *App) startProjectDiagnostics() {
 	}
 	a.problems.started = true
 	a.problems.starting++
+	a.problems.refreshView()
 	gen, ctx := a.gen, a.wsCtx
 	folders := slices.Clone(a.workspaceFolders)
 	type scanRoot struct {
@@ -320,6 +340,7 @@ func (a *App) startProjectDiagnostics() {
 				return
 			}
 			a.problems.starting--
+			defer a.problems.refreshView()
 			if scanErr != nil {
 				a.logf("project diagnostics: %v", scanErr)
 			}
@@ -343,11 +364,13 @@ func (a *App) startProblemServer(path string) {
 	}
 	ctx, gen := a.wsCtx, a.gen
 	a.problems.starting++
+	a.problems.refreshView()
 	go func() {
 		_, _ = m.Get(ctx)
 		a.post.Post(func() {
 			if gen == a.gen {
 				a.problems.starting--
+				a.problems.refreshView()
 			}
 		})
 	}()
@@ -356,10 +379,10 @@ func (a *App) startProblemServer(path string) {
 // problemSeverityColor is a diagnostic's color: the editor theme's, so the
 // navigator, the underlines and the inline messages tell severities in the
 // same colors.
-func (a *App) problemSeverityColor(severity editor.Severity) ui.Color {
+func (a *App) problemSeverityColor(severity editor.Severity) s.Color {
 	t := a.edTheme
 	if t == nil {
-		return ui.Color{}
+		return s.Color{}
 	}
 	switch severity {
 	case editor.SeverityWarning:
@@ -412,20 +435,46 @@ func (a *App) problemChildren(k problemKey) []problemKey {
 	return out
 }
 
-func (a *App) problemsNavigator(c *ui.Context) {
+func (a *App) problemsNavigator() {
 	if !a.problems.initialized {
 		a.problems.init()
 	}
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.SearchField(c, &a.problems.query).Label(problemText("filterProblems")).Placeholder(problemText("filterProblems")).FillWidth()
-		ui.Text(c, problemText("problemsProject")).FontSize(11).TextColor(colors(c).Muted).FillWidth()
+	var visible []problemLocation
+	ui.Column().Style(s.Width(s.Fill), s.Padding(navigatorContentTop, 10), s.Gap(6)).Children(func() {
+		ui.SearchField(a.problems.input).OnChange(func() { a.problems.setQuery(a.problems.input.Peek()) }).Placeholder(problemText("filterProblems")).Label(problemText("filterProblems")).Style(s.Width(s.Fill))
+		ui.Text(problemText("problemsProject")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Width(s.Fill))
 	})
+	ui.Dynamic(func() {
+		a.problems.input.Get()
+		a.problems.revision.Get()
+		a.problemResults()
+	})
+	ui.OnFrame(func(ui.Frame) bool {
+		next := a.problemLocations()
+		if !slices.Equal(visible, next) {
+			visible = next
+			if a.problems.seen == nil {
+				a.problems.seen = map[string]bool{}
+			}
+			for _, row := range next {
+				if !a.problems.seen[row.path] {
+					a.problems.seen[row.path] = true
+					a.problems.expanded.Add(problemKey{path: row.path, item: -1})
+				}
+			}
+			a.problems.refreshView()
+		}
+		return true
+	})
+}
+
+func (a *App) problemResults() {
 	a.problemGroups = problemGroupsByFile(a.problemLocations())
 	if len(a.problemGroups.files) == 0 {
 		if a.root != "" && !a.workspaceTrusted() {
-			ui.Column(c).Padding(6, 10).Gap(6).Children(func() {
-				ui.Text(c, a.trustProblemDetail()).TextColor(colors(c).Muted).FillWidth()
-				ui.Button(c, a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
+			ui.Column().Style(s.Padding(6, 10), s.Gap(6)).Children(func() {
+				ui.Text(a.trustProblemDetail()).Style(s.TextColor(mutedColor), s.Width(s.Fill))
+				ui.Button(a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
 			})
 			return
 		}
@@ -436,32 +485,29 @@ func (a *App) problemsNavigator(c *ui.Context) {
 		case a.problems.starting > 0:
 			text = "problemsStarting"
 		}
-		ui.Text(c, problemText(text)).TextColor(colors(c).Muted).Padding(6, 10).FillWidth()
+		ui.Text(problemText(text)).Style(s.TextColor(mutedColor), s.Padding(6, 10), s.Width(s.Fill))
 		return
-	}
-	// Files open as they first report problems; the arrows and clicks fold
-	// them, and the choice stays over restarts of the diagnostics.
-	if a.problems.seen == nil {
-		a.problems.seen = map[string]bool{}
-	}
-	for _, file := range a.problemGroups.files {
-		if !a.problems.seen[file] {
-			a.problems.seen[file] = true
-			a.problems.tree.Open.Add(problemKey{path: file, item: -1})
-		}
 	}
 	roots := make([]problemKey, len(a.problemGroups.files))
 	for i, file := range a.problemGroups.files {
 		roots[i] = problemKey{path: file, item: -1}
 	}
-	a.problems.tree.Indent = treeRowStep
-	a.problems.tree.Prefix = outlinePrefix(c, treeRowStep)
-	tree := ui.Outline(c, &a.problems.tree, roots, a.problemChildren, func(k problemKey) { a.problemRow(c, k) }).
-		Grow(1).FillWidth().Padding(0, sidebarInset).Label(problemText("problemsList"))
-	a.reconcileProblemSelection()
-	if tree.Submitted() && a.problems.row >= 0 && a.problems.row < a.problems.tree.Rows() {
-		a.activateProblemRow(a.problems.tree.Item(a.problems.row))
-	}
+	var tree *ui.TreeElement[problemKey, problemKey]
+	tree = ui.Tree(roots, treeKey[problemKey], a.problemChildren, func(k problemKey, _ ui.TreeRow) {
+		a.problemRow(k, func() {
+			a.problems.choice.Set(k)
+			tree.Focus()
+		})
+	}).
+		Expanded(a.problems.expanded).Prefix(outlinePrefix(treeRowStep)).Select(a.problems.choice).OnActivate(a.activateProblemRow).
+		Style(s.Grow(1), s.Width(s.Fill), s.Padding(0, sidebarInset)).Label(problemText("problemsList"))
+	ui.WatchFunc(func() problemKey {
+		k := a.problems.choice.Get()
+		if k.item >= 0 {
+			a.problems.expanded.Has(problemKey{path: k.path, item: -1})
+		}
+		return k
+	}, func(k, _ problemKey) { a.reconcileProblemSelection(k) }, nil)
 }
 
 // reconcileProblemSelection keeps the selection's identity honest after
@@ -472,16 +518,15 @@ func (a *App) problemsNavigator(c *ui.Context) {
 // the row of the diagnostic still naming it takes the choice back, or
 // it is gone and the choice clears. A row of another key is one the
 // keys or a click chose, which becomes the choice.
-func (a *App) reconcileProblemSelection() {
+func (a *App) reconcileProblemSelection(k problemKey) {
 	p := &a.problems
-	if p.row < 0 || p.row >= p.tree.Rows() {
+	if k.path == "" || (k.item >= 0 && !p.expanded.Has(problemKey{path: k.path, item: -1})) {
 		// The choice may already be gone with its rows, as a filter
 		// hiding its key; Choose(-1) here would be the app clearing a
 		// choice the user just made again.
 		p.selected, p.selOK = problemIdentity{}, false
 		return
 	}
-	k := p.tree.Item(p.row)
 	if k.item < 0 {
 		p.selected, p.selOK = problemIdentity{}, false
 		return
@@ -497,14 +542,14 @@ func (a *App) reconcileProblemSelection() {
 	if p.selected.path == k.path {
 		for i, row := range rows {
 			if problemIdentityOf(row) == p.selected {
-				p.tree.List.Choose(p.row + i - k.item)
 				p.selKey = problemKey{path: k.path, item: i}
+				p.choice.Set(p.selKey)
 				return
 			}
 		}
 	}
 	p.selected, p.selOK = problemIdentity{}, false
-	p.tree.List.Choose(-1)
+	p.choice.Set(problemKey{})
 }
 
 // activateProblemRow opens a diagnostic, or folds and unfolds its file.
@@ -514,10 +559,10 @@ func (a *App) reconcileProblemSelection() {
 func (a *App) activateProblemRow(k problemKey) {
 	if k.item < 0 {
 		key := problemKey{path: k.path, item: -1}
-		if a.problems.tree.Open.Has(key) {
-			a.problems.tree.Open.Remove(key)
+		if a.problems.expanded.Has(key) {
+			a.problems.expanded.Delete(key)
 		} else {
-			a.problems.tree.Open.Add(key)
+			a.problems.expanded.Add(key)
 		}
 		return
 	}
@@ -531,33 +576,33 @@ func (a *App) activateProblemRow(k problemKey) {
 	a.openProblem(rows[k.item])
 }
 
-func (a *App) problemRow(c *ui.Context, k problemKey) {
+func (a *App) problemRow(k problemKey, choose func()) {
 	if k.item < 0 {
-		a.problemFileRow(c, k.path)
+		a.problemFileRow(k.path)
 		return
 	}
 	rows := a.problemGroups.items[k.path]
 	if k.item >= len(rows) {
 		return
 	}
-	a.problemDiagnosticRow(c, rows[k.item], k)
+	a.problemDiagnosticRow(rows[k.item], k, choose)
 }
 
 // problemFileRow is a file's row: its icon, name and folder, with the
 // count of its diagnostics at the end, as Xcode's group rows; a click
 // folds it, as a folder's row in the project navigator.
-func (a *App) problemFileRow(c *ui.Context, path string) {
+func (a *App) problemFileRow(path string) {
 	rel := a.workspacePath(path)
 	name := filepath.Base(rel)
 	dir := filepath.Dir(rel)
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
+	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		fileIcon(c, name, 15)
-		ui.Text(c, name).FontSize(13).FontWeight(500).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(0)
+		fileIcon(name, 15)
+		ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.NoShrink(true)).TruncateMiddle()
 		if dir != "." {
-			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(11), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		// Errors, warnings and lesser diagnostics count apart, each in its
 		// severity's color, as the Problems panel's badges do in VSCode.
 		bySeverity := map[editor.Severity]int{}
@@ -573,11 +618,11 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 		for i, severity := range []editor.Severity{editor.SeverityError, editor.SeverityWarning, editor.SeverityInfo} {
 			if n := bySeverity[severity]; n > 0 {
 				if i > 0 {
-					ui.Box(c).Width(2).Shrink(0)
+					ui.Box().Style(s.Width(2), s.NoShrink(true))
 				}
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-					symbolIcon(c, problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
-					ui.Text(c, fmt.Sprint(n)).FontSize(11).FontFeatures("tnum").TextColor(colors(c).Muted).SingleLine().Shrink(0)
+				ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					symbolIcon(problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
+					ui.Text(fmt.Sprint(n)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 				})
 			}
 		}
@@ -587,40 +632,41 @@ func (a *App) problemFileRow(c *ui.Context, path string) {
 		label += " — " + filepath.ToSlash(dir)
 	}
 	row.Label(label).Tooltip(rel)
-	if row.RowClicked() {
+	row.OnClick(func() {
 		a.activateProblemRow(problemKey{path: path, item: -1})
-	}
+	})
 }
 
 // problemDiagnosticRow is a diagnostic's row: its severity's glyph and
 // color, the message over the position and source in smaller, quieter
 // text. A click goes to the diagnostic.
-func (a *App) problemDiagnosticRow(c *ui.Context, p problemLocation, key problemKey) {
+func (a *App) problemDiagnosticRow(p problemLocation, key problemKey, choose func()) {
 	severity := problemSeverityGlyph(p.diagnostic.Severity)
 	color := a.problemSeverityColor(p.diagnostic.Severity)
 	position := fmt.Sprintf("%d:%d", p.pos.Line+1, p.pos.Col+1)
 	location := fmt.Sprintf("%s:%d:%d", a.workspacePath(p.path), p.pos.Line+1, p.pos.Col+1)
 	label := problemSeverityLabel(p.diagnostic.Severity) + ": " + p.diagnostic.Message + " — " + location
-	row := ui.Row(c).Grow(1).AlignItems(ui.Start).Gap(6).Padding(4, 0)
+	row := ui.Row().Style(s.Grow(1), s.Align(s.Start), s.Gap(6), s.Padding(4, 0))
 	row.Children(func() {
-		ui.Row(c).Height(15).AlignItems(ui.Center).Shrink(0).Children(func() {
-			symbolIcon(c, severity, 12, color)
+		ui.Row().Style(s.Height(15), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			symbolIcon(severity, 12, color)
 		})
-		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, p.diagnostic.Message).FontSize(13).FillWidth().Ellipsis("…").MinWidth(0)
-			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, position).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(p.diagnostic.Message).Style(s.FontSize(13), s.Width(s.Fill), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(position).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 				if p.diagnostic.Source != "" {
-					ui.Text(c, p.diagnostic.Source).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					ui.Text(p.diagnostic.Source).Style(s.FontSize(11), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				}
 			})
 		})
 	})
 	row.Label(label).Tooltip(label)
-	if row.RowClicked() {
+	row.OnClick(func() {
 		rows := a.problemGroups.items[key.path]
 		if key.item < len(rows) {
 			a.previewProblem(rows[key.item])
+			choose()
 		}
-	}
+	})
 }

@@ -32,8 +32,9 @@ func (a *App) moveTabToNextEditor() {
 }
 
 func (a *App) requestGroupFocus(g *group) {
-	if a.maximized != g {
+	if a.maximized != nil && a.maximized != g {
 		a.maximized = nil
+		a.layout.touch()
 	}
 	changed := a.focus != g
 	a.setFocusedGroup(g)
@@ -46,6 +47,11 @@ func (a *App) requestGroupFocus(g *group) {
 	if isImagePath(g.active) {
 		a.focusPreview = g.active
 	}
+	if !a.groupHasFocusTarget(g) && !isMarkdownTab(g.active) {
+		g.focusHandle.Focus()
+	} else {
+		g.touch()
+	}
 }
 
 func (a *App) toggleMaximizeEditor() {
@@ -53,7 +59,10 @@ func (a *App) toggleMaximizeEditor() {
 		a.maximized = nil
 	} else if len(a.groups()) > 1 && a.focus != nil && a.layout.find(a.focus) != nil {
 		a.maximized = a.focus
+	} else {
+		return
 	}
+	a.layout.touch()
 }
 
 func (a *App) groupHasFocusTarget(g *group) bool {

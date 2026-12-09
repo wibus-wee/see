@@ -8,37 +8,32 @@ import (
 
 func (a *App) activityEnabled() bool { return a.wakaTime != nil && a.wakaTime.tracker != nil }
 
-// ObserveInput sees keyboard and pointer presses, but MyGo routes wheel input
-// separately through HandleInput. Never consume it: the enclosing scroll view
-// still needs the event.
+// ObserveInput sees keyboard and pointer presses, while OnScroll handles
+// wheel input without consuming it.
 func (a *App) activityRegion(el ui.Element, path string, review bool) ui.Element {
 	if !a.activityEnabled() || path == "" {
 		return el
 	}
-	observe := func(ev ui.InputEvent) { a.fileActivityInput(path, review, ev) }
-	return el.ObserveInput(observe).HandleInput(func(ev ui.InputEvent) bool {
-		a.activityScroll(path, review, ev)
-		return false
-	})
+	return el.ObserveInput(func(ev ui.InputEvent) { a.fileActivityInput(path, review, ev) }).
+		OnScroll(func(ev ui.ScrollEvent) bool {
+			a.activityScroll(path, review, ev)
+			return false
+		})
 }
 
-func (a *App) activityScroll(path string, review bool, ev ui.InputEvent) {
-	if a.activityEnabled() && path != "" && ev.Kind == ui.InputScroll {
-		a.fileActivityInput(path, review, ev)
+// activityScroll counts a scroll the user made, not its momentum, as
+// activity on path.
+func (a *App) activityScroll(path string, review bool, ev ui.ScrollEvent) {
+	if a.activityEnabled() && path != "" && (ev.DX != 0 || ev.DY != 0) && !ev.Momentum {
+		a.recordWakaTime(path, review, false)
 	}
 }
 
 func (a *App) fileActivityInput(path string, review bool, ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown, ui.InputKeyDown, ui.InputText, ui.InputCommand:
-	case ui.InputScroll:
-		if ev.DX == 0 && ev.DY == 0 || ev.Momentum {
-			return
-		}
-	default:
-		return
+		a.recordWakaTime(path, review, false)
 	}
-	a.recordWakaTime(path, review, false)
 }
 
 // A read started by navigation may finish after a different tab has won.
@@ -64,30 +59,10 @@ func (a *App) reviewActivityPath(v *pullRequestReview, rel string) string {
 	return p
 }
 
-func (a *App) diffActivity(view ui.Element, state *editor.DiffState, path string) {
-	if !a.activityEnabled() || path == "" {
-		return
-	}
-	view.ObserveInput(func(ev ui.InputEvent) { a.fileActivityInput(path, true, ev) })
-	// DiffView's inner editor consumes wheel events before outer handlers.
-	// Compare the same viewer's position while the pointer is over it.
-	y := state.ScrollY()
-	type position struct {
-		state                  *editor.DiffState
-		y, viewport            float64
-		oldVersion, newVersion uint64
-		old, new               *editor.Buffer
-		width                  float32
-		comparing              bool
-	}
-	previous := ui.Local(view, "diff-activity", func() position { return position{} })
-	next := position{state, y, state.ViewportHeight(), state.Old.Version(), state.New.Version(), state.Old, state.New, view.Bounds().W, state.Comparing()}
-	moved := previous.y != y
-	previous.y = y
-	if moved && *previous == next && !next.comparing && view.Hovered() {
-		a.recordWakaTime(path, true, false)
-	}
-	*previous = next
+// diffActivity counts the input and the scrolls of a diff view as review
+// activity on path.
+func (a *App) diffActivity(view ui.Element, path string) {
+	a.activityRegion(view, path, true)
 }
 
 // Snapshot before editor dispatch and inspect after it. Rebuilds, background
@@ -99,15 +74,16 @@ type editorActivity struct {
 	y                 float64
 }
 
-func (p *editorActivity) before(st *editor.State, ev ui.InputEvent) {
+func (p *editorActivity) before(st *editor.State, ev editor.InputEvent) {
 	switch ev.Kind {
-	case ui.InputKeyDown, ui.InputText, ui.InputCommand, ui.InputCompose, ui.InputScroll:
-	case ui.InputPointerDown:
+	case editor.InputKeyDown, editor.InputText, editor.InputCommand:
+	case editor.InputPointerDown:
+		// A press arms the measurement until its release, so a drag
+		// extending the selection counts.
 		p.dragging = ev.Button == 0
-	case ui.InputPointerUp:
+	case editor.InputPointerUp:
 		p.dragging = false
-	case ui.InputPointerMove:
-		// A drag extends the selection between the press and its release.
+	case editor.InputPointerMove:
 		if !p.dragging {
 			return
 		}

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -31,10 +32,11 @@ const (
 // direction it grows, and the requests whose answers fill it.
 type calls struct {
 	types      bool
-	tree       ui.OutlineState[int]
-	row        int
-	sel        int // direction the segmented control shows
-	split      float32
+	expanded   *ui.Set[int]
+	selected   *ui.Signal[int]
+	sel        *ui.Signal[int]
+	split      *ui.Signal[float32]
+	revision   *ui.Signal[int]
 	dir        callDir
 	items      []lsp.CallItem // items prepared at the anchor
 	roots      []int
@@ -91,9 +93,11 @@ var callNodeID atomic.Int64
 
 func (a *App) callsInit() {
 	cs := &a.calls
-	cs.row = -1
-	cs.split = 40
-	cs.tree.List.Selected = &cs.row
+	cs.expanded = ui.NewSet[int]()
+	cs.selected = ui.NewSignal(-1)
+	cs.sel = ui.NewSignal(0)
+	cs.split = ui.NewSignal[float32](40)
+	cs.revision = ui.NewSignal(0)
 }
 
 // showCallHierarchy opens the panel's Calls view on the symbol under
@@ -129,11 +133,10 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 		return
 	}
 	cs := &a.calls
+	defer cs.refreshView()
 	a.cancelCalls()
 	cs.types = types
-	a.term.maximized = false
-	a.term.open = true
-	a.term.view = panelCalls
+	a.term.setLayout(true, false, panelCalls)
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()
 	anchor := callAnchor{path: d.path, uri: d.uri}
@@ -143,14 +146,16 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 	cs.server = m
 	cs.anchor = anchor
 	cs.gen = a.gen
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.nodes = nil
 	cs.roots = nil
 	cs.items = nil
 	cs.preview = nil
 	cs.buffers = nil
 	cs.docVersion = 0
-	cs.dir = callDir(cs.sel)
+	cs.dir = callDir(cs.sel.Peek())
 	a.finding = true
 	a.findingLabel = a.hierarchyText("Preparing")
 	seq, gen := cs.seq, a.gen
@@ -194,6 +199,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 // first level, so a hierarchy opens showing calls, not a bare symbol.
 func (a *App) callsBuilt(items []lsp.CallItem) {
 	cs := &a.calls
+	defer cs.refreshView()
 	cs.items = items
 	var root callNode
 	if len(items) == 1 {
@@ -211,6 +217,7 @@ func (a *App) callsBuilt(items []lsp.CallItem) {
 // item at the anchor, a failed prepare, or no call hierarchy support.
 func (a *App) callsMessage(err error) {
 	cs := &a.calls
+	defer cs.refreshView()
 	n := callNode{parent: -1, status: -1, fetched: true, empty: true, err: err, unsupported: errors.Is(err, errCallsUnsupported)}
 	cs.nodes = nil
 	cs.roots = []int{a.addCallNode(n)}
@@ -241,7 +248,8 @@ func (a *App) expandCall(k int) {
 		return
 	}
 	n.pending = true
-	cs.tree.Open.Add(k)
+	cs.refreshView()
+	cs.expanded.Add(k)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	seq, gen := cs.seq, a.gen
 	dir := cs.dir
@@ -284,6 +292,7 @@ func (a *App) expandCall(k int) {
 				return
 			}
 			n := &cs.nodes[k]
+			defer cs.refreshView()
 			n.pending = false
 			switch {
 			case err != nil:
@@ -360,12 +369,15 @@ const statusRow = "\x00status"
 // answers it, so only the expansions start over.
 func (a *App) switchCallDir(dir callDir) {
 	cs := &a.calls
+	defer cs.refreshView()
 	if cs.dir == dir {
 		return
 	}
 	a.cancelCalls()
 	cs.dir = dir
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.preview = nil
 	if len(cs.items) > 0 {
 		items := cs.items
@@ -391,67 +403,85 @@ func (a *App) cancelCalls() {
 
 // callsPanel is the panel's Calls view: the segmented direction switch
 // over a tree of calls beside a code preview of the selected row.
-func (a *App) callsPanel(c *ui.Context) {
-	cs := &a.calls
-	ui.Row(c).FillWidth().Padding(6, 10, 4, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-		seg := ui.SegmentedBase(c, &cs.sel, 2)
-		seg.Track.Children(func() {
-			a.callSegment(c, seg.Segment(0), a.hierarchyText("Incoming"), cs.sel == 0)
-			a.callSegment(c, seg.Segment(1), a.hierarchyText("Outgoing"), cs.sel == 1)
-		})
-		if cs.sel != int(cs.dir) {
-			a.switchCallDir(callDir(cs.sel))
-		}
-		if a.finding && a.findingLabel != "" {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, a.findingLabel).FontSize(11).TextColor(colors(c).Muted)
-			})
-		}
-		ui.Box(c).Grow(1)
-		ui.Text(c, a.callAnchorLabel()).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
-	})
-	if len(cs.roots) == 0 {
-		return
+func (cs *calls) refreshView() {
+	if cs.revision != nil {
+		cs.revision.Set(cs.revision.Peek() + 1)
 	}
-	cs.tree.Indent = 12
-	cs.tree.Prefix = outlinePrefix(c, 12)
-	ui.SplitPercent(c.Key("call-hierarchy-panes"), &cs.split, func() {
-		ui.Column(c).FillHeight().Clip().Children(func() {
-			if cs.preview != nil {
-				editor.View(c.Key("call-code"), cs.preview).Grow(1).FillWidth()
-			} else {
-				ui.Column(c).Grow(1).FillWidth().Center().Children(func() {
-					ui.Text(c, a.hierarchyText("SelectToPreview")).FontSize(12).TextColor(colors(c).Muted)
-				})
-			}
+}
+
+func (a *App) callsPanel() {
+	cs := &a.calls
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 10, 4, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
+		seg := ui.SegmentedBase(cs.sel)
+		seg.Group.Label(a.hierarchyText("")).OnChange(func() { a.switchCallDir(callDir(cs.sel.Peek())) }).Children(func() {
+			a.callSegment(seg.Segment(), a.hierarchyText("Incoming"), func() bool { return cs.sel.Get() == 0 })
+
+			a.callSegment(seg.Segment(), a.hierarchyText("Outgoing"), func() bool { return cs.sel.Get() == 1 })
 		})
-	}, func() {
-		ui.Column(c).FillHeight().BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator).Children(func() {
-			outline := ui.Outline(c, &cs.tree, cs.roots, a.callsChildren, func(k int) { a.callRow(c, k) }).Grow(1).FillWidth().Label(a.hierarchyText(""))
-			if outline.Submitted() && cs.row >= 0 && cs.row < cs.tree.Rows() {
-				a.openCallRow(cs.tree.Item(cs.row))
-			}
-			if cs.types {
-				for k := 0; k < len(cs.nodes); k++ {
-					if cs.tree.Open.Has(k) {
-						a.expandCall(k)
+		ui.Show(func() bool {
+			cs.revision.Get()
+			return a.finding && a.findingLabel != ""
+		}, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text(a.findingLabel).Style(s.FontSize(11), s.TextColor(mutedColor))
+			})
+		})
+		ui.Box().Style(s.Grow(1))
+		ui.Text(func() string {
+			cs.revision.Get()
+			return a.callAnchorLabel()
+		}).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
+	})
+	ui.Show(func() bool { cs.revision.Get(); return len(cs.roots) > 0 }, func() {
+		ui.SplitPercent(cs.split, func() {
+			ui.Column().Style(s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+				ui.DynamicOn(func() *editor.State { cs.revision.Get(); return cs.preview }, func(preview *editor.State) {
+					if preview != nil {
+						editor.View(preview).Key("call-code").Style(s.Grow(1), s.Width(s.Fill))
+					} else {
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Text(a.hierarchyText("SelectToPreview")).Style(s.FontSize(12), s.TextColor(mutedColor))
+						})
 					}
-				}
+				})
+			})
+		}, func() {
+			ui.Column().Style(s.Height(s.Fill), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+				ui.Tree(func() []int { cs.revision.Get(); return cs.roots }, treeKey[int], func(k int) []int {
+					cs.revision.Get()
+					return a.callsChildren(k)
+				}, func(k int, _ ui.TreeRow) {
+					ui.Dynamic(func() { cs.revision.Get(); a.callRow(k) })
+				}).Expanded(cs.expanded).Prefix(outlinePrefix(12)).Select(cs.selected).OnActivate(a.openCallRow).
+					Style(s.Grow(1), s.Width(s.Fill)).Label(a.hierarchyText(""))
+			})
+		}).Key("call-hierarchy-panes").
+			Style(s.Grow(1), s.Height(s.Fill))
+	})
+	ui.Effect(func() {
+		cs.revision.Get()
+		a.callSelection()
+	})
+	ui.Effect(func() {
+		if cs.types {
+			for _, k := range cs.expanded.Keys() {
+				a.expandCall(k)
 			}
-		})
-	}).Grow(1).FillHeight()
-	a.callSelection()
+		}
+	})
 }
 
 // callSegment is one direction's label in the switch.
-func (a *App) callSegment(c *ui.Context, seg ui.Element, label string, on bool) {
-	seg.Padding(2, 10).Radius(4)
-	if on {
-		seg.Background(colors(c).SelectedRow)
-	}
+func (a *App) callSegment(seg ui.Element, label string, on func() bool) {
+	seg.Style(s.Padding(2, 10), s.Radius(4), s.Dynamic(func() s.Attr {
+		if on() {
+			return s.Background(colors().SelectedRow)
+		}
+		return s.Of()
+	}))
 	seg.Children(func() {
-		ui.Text(c, label).FontSize(12)
+		ui.Text(label).Style(s.FontSize(12))
 	})
 }
 
@@ -480,10 +510,7 @@ func (a *App) callAnchorLabel() string {
 // previews a reference: the file's buffer with the call line lit.
 func (a *App) callSelection() {
 	cs := &a.calls
-	if cs.row < 0 || cs.row >= cs.tree.Rows() {
-		return
-	}
-	k := cs.tree.Item(cs.row)
+	k := cs.selected.Get()
 	if k == cs.previewFor && cs.preview != nil {
 		return
 	}
@@ -498,12 +525,16 @@ func (a *App) callSelection() {
 	if err != nil {
 		return
 	}
-	cs.previewFor = k
 	buf := cs.buffers[p]
 	if buf == nil {
 		a.loadCallBuffer(p)
-		return
+		buf = cs.buffers[p]
+		if buf == nil {
+			return
+		}
 	}
+	defer cs.refreshView()
+	cs.previewFor = k
 	if cs.preview == nil || cs.preview.Buffer != buf {
 		cs.preview = &editor.State{Buffer: buf, ReadOnly: true, Label: a.hierarchyText("Preview"), Theme: a.edTheme}
 		a.applyEditorPrefs(cs.preview)
@@ -554,69 +585,63 @@ func (a *App) loadCallBuffer(path string) {
 			buf := editor.NewBuffer(f.Text)
 			buf.SetLanguage(languageFor(path, f.Text))
 			cs.buffers[path] = buf
+			cs.refreshView()
 		})
 	}()
 }
 
 // callRow draws one tree row: a kind glyph, the item's name, its file
 // and line muted at the right, or a status line under the parent.
-func (a *App) callRow(c *ui.Context, k int) {
+func (a *App) callRow(k int) {
 	cs := &a.calls
 	if k < 0 || k >= len(cs.nodes) {
 		return
 	}
 	n := &cs.nodes[k]
 	if n.item.Name == statusRow {
-		a.callStatusRow(c, k)
+		a.callStatusRow(k)
 		return
 	}
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
+	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		a.callItemRow(c, n)
+		a.callItemRow(n)
 	})
 	if cs.types {
 		row.OnClick(func() {
-			for i := 0; i < cs.tree.Rows(); i++ {
-				if cs.tree.Item(i) == k {
-					cs.row = i
-					break
-				}
-			}
+			cs.selected.Set(k)
 			a.openCallRow(k)
 		})
 	}
-	if row.RowDoubleClicked() {
-		a.openCallRow(k)
-	}
+
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(a.hierarchyText("MakeRoot")).Chosen() {
+		m.Item(a.hierarchyText("MakeRoot")).OnClick(func() {
 			a.makeCallRoot(k)
-		}
-		if m.Item(a.hierarchyText("CopyLocation")).Chosen() {
+		})
+		m.Item(a.hierarchyText("CopyLocation")).OnClick(func() {
 			a.copyCallLocation(k)
-		}
+		})
 	})
 }
 
 // callStatusRow is the one child of a loading, failed or empty node:
 // a spinner, the error with Retry, or a muted no-calls line.
-func (a *App) callStatusRow(c *ui.Context, k int) {
+func (a *App) callStatusRow(k int) {
 	cs := &a.calls
 	parent := &cs.nodes[cs.nodes[k].parent]
-	row := ui.Row(c).Grow(1).Height(workspaceTreeRowHeight).AlignItems(ui.Center).Gap(6)
+	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
 		switch {
 		case parent.pending:
-			ui.Spinner(c)
-			ui.Text(c, a.hierarchyText("Loading")).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Shrink(1)
+			ui.Spinner()
+			ui.Text(a.hierarchyText("Loading")).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		case parent.err != nil:
-			ui.Text(c, a.callErrorText(parent)).FontSize(workspaceTreeFontSize).TextColor(colors(c).Err).SingleLine().Shrink(1)
-			if ui.Button(c, locales.Retry()).Padding(0, 6).Clicked() {
+			ui.Text(a.callErrorText(parent)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(errColor), s.SingleLine(true), s.Shrink(1))
+			ui.Button(locales.Retry()).Style(s.Padding(0, 6)).OnClick(func() {
 				parent.err = nil
 				a.expandCall(cs.nodes[k].parent)
-			}
+			})
 		default:
-			ui.Text(c, a.callEmptyText(cs.dir)).FontSize(workspaceTreeFontSize).TextColor(colors(c).Muted).SingleLine().Shrink(1)
+			ui.Text(a.callEmptyText(cs.dir)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		}
 	})
 }
@@ -646,18 +671,18 @@ func (a *App) callEmptyText(dir callDir) string {
 
 // callItemRow is a row's kind glyph, name and muted file:line; the
 // root reads as one more row, as the spec asks.
-func (a *App) callItemRow(c *ui.Context, n *callNode) {
-	kind, color := symbolKind(c, n.item.Kind)
-	ui.Box(c).Width(16).Height(16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).Center().Children(func() {
-		ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
+func (a *App) callItemRow(n *callNode) {
+	kind, color := symbolKind(n.item.Kind)
+	ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text(kind).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 	})
 	name := n.item.Name
 	if a.calls.types {
 		name = hierarchyTypeName(n.item)
 	}
-	ui.Text(c, name).FontSize(workspaceTreeFontSize).SingleLine().Shrink(0)
+	ui.Text(name).Style(s.FontSize(workspaceTreeFontSize), s.SingleLine(true), s.NoShrink(true))
 	if label := a.callItemPlace(n); label != "" {
-		ui.Text(c, label).FontSize(11).TextColor(colors(c).Muted).SingleLine().Shrink(1)
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 	}
 }
 
@@ -705,6 +730,7 @@ func (a *App) openCallRow(k int) {
 // no further, its calls build the first level again.
 func (a *App) makeCallRoot(k int) {
 	cs := &a.calls
+	defer cs.refreshView()
 	if k < 0 || k >= len(cs.nodes) {
 		return
 	}
@@ -723,7 +749,9 @@ func (a *App) makeCallRoot(k int) {
 			cs.docVersion = d.buf.Version()
 		}
 	}
-	cs.tree.Open = ui.Selection[int]{}
+
+	cs.expanded.Clear()
+	cs.selected.Set(-1)
 	cs.nodes = nil
 	cs.roots = nil
 	cs.preview = nil
@@ -745,7 +773,7 @@ func (a *App) copyCallLocation(k int) {
 	if err != nil {
 		return
 	}
-	a.services.WriteClipboard(fmt.Sprintf("%s:%d", p, a.callSiteRange(n).Start.Line+1))
+	a.copyText(fmt.Sprintf("%s:%d", p, a.callSiteRange(n).Start.Line+1))
 }
 
 // callsStop ends the panel's request: the workspace closed or the
@@ -753,6 +781,7 @@ func (a *App) copyCallLocation(k int) {
 func (a *App) callsStop() {
 	a.cancelCalls()
 	cs := &a.calls
+	defer cs.refreshView()
 	cs.items = nil
 	cs.nodes = nil
 	cs.roots = nil

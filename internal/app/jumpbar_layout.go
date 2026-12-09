@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,13 +24,14 @@ type jumpBarMeasure struct {
 	natural, minimum, chrome float32
 }
 
-func jumpBarTextWidth(c *ui.Context, text string, italic bool) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: 12, Italic: italic})
+func jumpBarTextWidth(text string, italic bool) float32 {
+	c := ui.Current()
+	w := c.ShapeText(text, style.Of(style.FontSize(12), style.Italic(italic)), 0).Width
 	return float32(math.Ceil(float64(w)))
 }
 
-func jumpBarSegmentMeasure(c *ui.Context, s jumpSegment, modified, preview bool) jumpBarMeasure {
-	width := func(label string) float32 { return jumpBarTextWidth(c, label, s.id.kind == jumpFile && preview) }
+func jumpBarSegmentMeasure(s jumpSegment, modified, preview bool) jumpBarMeasure {
+	width := func(label string) float32 { return jumpBarTextWidth(label, s.id.kind == jumpFile && preview) }
 	natural := width(s.name)
 	chrome := float32(6) // horizontal button padding
 	if s.hasIcon() {
@@ -52,7 +54,7 @@ func jumpBarSegmentMeasure(c *ui.Context, s jumpSegment, modified, preview bool)
 	return jumpBarMeasure{max(jumpBarHitSize, natural+chrome), max(jumpBarHitSize, minimum+chrome), chrome}
 }
 
-func jumpBarInlineLayout(c *ui.Context, width float32, segments []jumpSegment, modified, preview bool) []jumpBarSlot {
+func jumpBarInlineLayout(width float32, segments []jumpSegment, modified, preview bool) []jumpBarSlot {
 	if len(segments) == 0 || width < jumpBarHitSize {
 		return nil
 	}
@@ -60,7 +62,7 @@ func jumpBarInlineLayout(c *ui.Context, width float32, segments []jumpSegment, m
 	hidden := make([]bool, len(segments))
 	first, nearest := 0, -1
 	for i, s := range segments {
-		measures[i] = jumpBarSegmentMeasure(c, s, modified, preview)
+		measures[i] = jumpBarSegmentMeasure(s, modified, preview)
 		if s.id.kind == jumpDir {
 			nearest = i
 		}

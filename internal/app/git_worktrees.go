@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -58,6 +59,7 @@ func (a *App) syncGitWorktrees() {
 			}
 			before := a.workingCopyRoots()
 			w.loading, w.read = false, true
+			defer bumpGitView(a.git.viewRevision)
 			if err != nil {
 				w.list, w.err = nil, err.Error()
 			} else {
@@ -82,38 +84,41 @@ func (a *App) syncGitWorktrees() {
 
 // gitWorktreesNavigator is the Worktrees section of the Repositories
 // page: the repository's own checkout and the ones git worktree add made.
-func (a *App) gitWorktreesNavigator(c *ui.Context) {
+func (a *App) gitWorktreesNavigator() {
 	v := &a.git.repositoryView
-	a.repoDisclosure(c.Key("worktrees"), 1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
+	// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
+	a.repoDisclosure(1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
 		func() { v.worktreesClosed = !v.worktreesClosed }, func() {
-			if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).Clicked() {
+			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).OnClick(func() {
 				a.markGitWorktreesStale()
 				a.syncGitWorktrees()
-			}
+			})
 		})
 	if v.worktreesClosed {
 		return
 	}
 	a.syncGitWorktrees()
 	w := &a.git.worktrees
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case w.err != "":
-		ui.Text(c, w.err).FontSize(11).TextColor(colors(c).Err).Padding(2, gitLeafInset(1)).SingleLine().Ellipsis("…")
+		ui.Text(w.err).Style(s.FontSize(11), s.TextColor(errColor), s.Padding(2, gitLeafInset(1)), s.SingleLine(true), s.Ellipsis("…"))
 	case w.loading && len(w.list) == 0:
-		ui.Row(c).Height(gitSidebarRowHeight).Padding(2, gitLeafInset(1)).Gap(5).Children(func() {
-			ui.Spinner(c).FontSize(10)
-			ui.Text(c, locales.GitScanningWorktrees()).FontSize(11).TextColor(colors(c).Muted)
+		ui.Row().Style(s.Height(gitSidebarRowHeight), s.Padding(2, gitLeafInset(1)), s.Gap(5)).Children(func() {
+			ui.Spinner().Style(s.FontSize(10))
+			ui.Text(locales.GitScanningWorktrees()).Style(s.FontSize(11), s.TextColor(mutedColor))
 		})
 	case len(w.list) == 0:
-		repoEmpty(c.Key("no-worktrees"), 1, locales.GitNoWorktrees())
+		// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
+		repoEmpty(1, locales.GitNoWorktrees())
 	default:
 		for _, worktree := range w.list {
-			a.gitWorktreeRow(c, worktree)
+			a.gitWorktreeRow(worktree)
 		}
 	}
 }
 
-func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
+func (a *App) gitWorktreeRow(worktree git.Worktree) {
 	current := sameDirectory(worktree.Path, a.git.root)
 	name := filepath.Base(worktree.Path)
 	if worktree.Main {
@@ -127,10 +132,9 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 	if branch != "" {
 		label += " " + branch
 	}
-	gitInsetRow(c, gitFoldRowInset(1), func() {
-		row := ui.ButtonBase(c.Key("worktree:"+worktree.Path)).FillWidth().Height(gitSidebarRowHeight).Shrink(0).
-			AlignItems(ui.Center).Label(label).Tooltip(worktree.Path).Gap(5).Radius(5).
-			Padding(0, 6, 0, 5).KeepFocus()
+	gitInsetRow(gitFoldRowInset(1), func() {
+		row := ui.ButtonBase().Key("worktree:"+worktree.Path).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(worktree.Path).
+			KeepFocus()
 		switch {
 		case current:
 			row.Description(locales.GitCurrentBranch(branch))
@@ -139,8 +143,11 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 		case worktree.Locked:
 			row.Description(locales.GitWorktreeLocked())
 		}
-		if current || row.Hovered() {
-			row.Background(c.Theme().Accent.Alpha(0.12))
+		accent := func() s.Color { return s.Palette.Accent.Alpha(0.12) }
+		if current {
+			row.Style(s.Background(accent))
+		} else {
+			row.Style(hoverBackground(accent))
 		}
 		// Choosing a checkout shows its changes in the Changes section
 		// rather than opening it as another project: the window keeps its
@@ -150,38 +157,36 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 				a.revealGitWorktreeChanges(worktree.Path)
 			}
 		})
-		services := c.Services()
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).Chosen() {
+			m.Item(locales.GitWorktreeOpen()).Disabled(current || worktree.Prunable).OnClick(func() {
 				a.openGitWorktree(worktree.Path)
-			}
-			if m.Item(locales.MsgCopyPath()).Chosen() {
-				services.WriteClipboard(worktree.Path)
-			}
-			if !worktree.Prunable && m.Item(showInFolderLabel()).Chosen() {
-				mygo.Shell.ShowItemInFolder(worktree.Path)
+			})
+			m.Item(locales.MsgCopyPath()).OnClick(func() {
+				a.copyText(worktree.Path)
+			})
+			if !worktree.Prunable {
+				m.Item(showInFolderLabel()).OnClick(func() { mygo.Shell.ShowItemInFolder(worktree.Path) })
 			}
 			m.Separator()
-			if m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).Chosen() {
+			m.Item(locales.GitWorktreeRemove()).Disabled(worktree.Main || worktree.Bare || a.git.busy || !a.canRemoveGitWorktree(worktree.Path)).OnClick(func() {
 				a.confirmRemoveGitWorktree(worktree)
-			}
+			})
 		})
 		row.Children(func() {
-			symbolIcon(c, icons.Worktree, 13, colors(c).Muted)
-			ui.Text(c, name).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			symbolIcon(icons.Worktree, 13, colors().Muted)
+			ui.Text(name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			if branch != "" {
-				ui.Text(c, branch).FontSize(11).TextColor(colors(c).Muted).SingleLine().
-					Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(2)
+				ui.Text(branch).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
 			}
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 			switch {
 			case worktree.Prunable:
-				ui.Text(c, locales.GitWorktreePrunable()).FontSize(10).TextColor(colors(c).Muted).SingleLine().Shrink(0)
+				ui.Text(locales.GitWorktreePrunable()).Style(s.FontSize(10), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 			case worktree.Locked:
-				symbolIcon(c, icons.Key, 12, colors(c).Muted).Tooltip(locales.GitWorktreeLocked())
+				symbolIcon(icons.Key, 12, colors().Muted).Tooltip(locales.GitWorktreeLocked())
 			}
 			if current {
-				symbolIcon(c, icons.GitCurrent, 13, c.Theme().Accent)
+				symbolIcon(icons.GitCurrent, 13, s.Palette.Accent)
 			}
 		})
 	})
@@ -190,6 +195,7 @@ func (a *App) gitWorktreeRow(c *ui.Context, worktree git.Worktree) {
 // revealGitWorktreeChanges shows the checkout's changes in the Working
 // Copy page, unfolded, as choosing its row does.
 func (a *App) revealGitWorktreeChanges(root string) {
+	defer bumpGitView(a.git.viewRevision)
 	a.git.repositoryView.open = false
 	a.git.changesClosed = false
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
@@ -203,7 +209,7 @@ func (a *App) revealGitWorktreeChanges(root string) {
 // changes, or a locked one, is git's to refuse: the question says what
 // removal leaves behind and asks again with force where git refused.
 func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
-	if a.git.busy || a.git.root == "" || a.deleteConfirm != nil || a.wsCtx == nil {
+	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil || a.wsCtx == nil {
 		return
 	}
 	if worktree.Main || worktree.Bare || !a.canRemoveGitWorktree(worktree.Path) {
@@ -229,19 +235,19 @@ func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
 	}
 	q.actions = []action{
 		{locales.GitWorktreeRemove(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.removeGitWorktree(worktree, false, 0)
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // canRemoveGitWorktree reports whether git may remove the checkout at
@@ -273,14 +279,14 @@ func (a *App) canRemoveGitWorktree(path string) bool {
 // forever.
 func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
-	a.git.busy = true
+	a.setGitBusy(true)
 	go func() {
 		err := git.RemoveWorktree(ctx, root, worktree.Path, force)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				// A checkout with changes or a lock is git's to refuse,
 				// which force overrides; the state read with the list says
@@ -308,7 +314,7 @@ func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 // checkout, saying what the force takes with it: a lock first, then the
 // changes left in it.
 func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, asked int) {
-	if a.deleteConfirm != nil {
+	if a.deleteConfirm.Get() != nil {
 		a.fail(locales.MsgGit() + gitErrLine(cause))
 		return
 	}
@@ -323,19 +329,19 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.GitWorktreeRemoveAnyway(), func() {
-			if a.deleteConfirm != q || a.git.busy {
+			if a.deleteConfirm.Get() != q || a.git.busy {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			a.removeGitWorktree(worktree, true, asked)
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // forgetGitWorktree lets go of what the window showed of a checkout that

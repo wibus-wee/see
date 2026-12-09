@@ -43,6 +43,7 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 					}
 					a.problems.disk[path] = &diskProblems{server: m, client: report.Client, encoding: encoding, items: report.Items}
 				}
+				a.problems.refreshView()
 				return
 			}
 			d := a.docs[path]
@@ -50,6 +51,8 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 				return
 			}
 			d.diagnostics, d.diagnosticVersion = out, report.Buffer.Version()
+			bumpGitView(d.blameRevision)
+			a.problems.refreshView()
 			for _, g := range a.groups() {
 				if st := g.eds[path]; st != nil {
 					st.SetDiagnostics(d.diagnosticVersion, out)

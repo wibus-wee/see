@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -26,11 +27,13 @@ import (
 // documentation stays on screen while the code it explains is read, and
 // pins so that one symbol's notes survive a move elsewhere.
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // quickHelpInspector is the pane's state, for the window rather than a
 // group: it follows the focused group's caret.
 type quickHelpInspector struct {
-	layout config.WorkspaceInspector
-	pinned bool
+	contentRev *ui.Signal[uint64]
+	layout     config.WorkspaceInspector
+	pinned     bool
 	// subject is the symbol shown or asked for; identity is doc +
 	// buffer version + offset, so an edit marks the shown text stale
 	// and a request for where the caret went is told from its answer.
@@ -53,11 +56,11 @@ type quickHelpInspector struct {
 	pending    inspectorSubject
 	hasPending bool
 	timer      *time.Timer
-	scroll     ui.ScrollState
+	scroll     *ui.ScrollState
 	// tab is the strip's selected page; fileScroll and history are the
 	// other pages' state.
 	tab        int
-	fileScroll ui.ScrollState
+	fileScroll *ui.ScrollState
 	history    inspectorFileHistory
 }
 
@@ -91,6 +94,7 @@ func (a *App) setInspectorOpen(open bool) {
 		return
 	}
 	in.layout.Open = open
+	bumpGitView(a.inspectorLayoutRev)
 	a.saveInspectorSoon()
 	if !open {
 		in.stopFollowing()
@@ -125,6 +129,11 @@ func (a *App) inspectorW() float32 {
 		return inspectorDefWidth
 	}
 	return min(max(w, inspectorMinWidth), inspectorMaxWidth)
+}
+
+func (a *App) reactiveInspectorW() float32 {
+	a.inspectorLayoutRev.Get()
+	return a.inspectorW()
 }
 
 // followInspector is called every frame the pane is up: it notices the
@@ -193,6 +202,7 @@ func (a *App) inspectorTarget() (*doc, *editor.State) {
 // is one for a buffer since edited.
 func (a *App) requestInspector(sub inspectorSubject) {
 	in := &a.inspector
+	defer bumpGitView(in.contentRev)
 	m := a.serverFor(sub.path)
 	if m == nil || !a.workspaceTrusted() {
 		in.subject = sub
@@ -250,6 +260,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 			if a.gen != gen || in.seq != seq || !in.hasSubject || in.subject != sub || a.docs[sub.path] != sub.doc || sub.doc.buf == nil || sub.doc.buf.Version() != sub.version {
 				return // the caret or the text moved on
 			}
+			defer bumpGitView(in.contentRev)
 			in.loading = false
 			in.cancel = nil
 			if err != nil {
@@ -261,7 +272,9 @@ func (a *App) requestInspector(sub inspectorSubject) {
 			in.declared = declared
 			in.enc = enc
 			in.hasResult = true
-			in.scroll.ScrollTo(0, 0, ui.Animation{})
+			if in.scroll != nil {
+				in.scroll.ScrollTo(0, 0)
+			}
 		})
 	}()
 }
@@ -271,6 +284,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 func (a *App) pinInspector() {
 	in := &a.inspector
 	in.pinned = !in.pinned
+	bumpGitView(in.contentRev)
 	if !in.pinned {
 		in.hasSubject = false
 	}
@@ -290,43 +304,79 @@ func (a *App) refreshInspector() {
 // refresh, progress line while loading, then the sections the popover
 // shares, the source row, and the actions that hand the symbol to
 // navigation.
-func (a *App) inspectorView(c *ui.Context) {
+func (a *App) inspectorView() {
+	c := ui.Current()
 	in := &a.inspector
-	pane := ui.Column(c).Fill().Background(sidebarColor(c, c.Vibrancy())).BorderWidth(0, 0, 0, 1).BorderColor(colors(c).Separator)
-	_, over := ui.DragOver[*navigatorDrag](pane)
-	if drag, ok := ui.Drop[*navigatorDrag](pane); ok {
-		a.queueNavigatorDrop(drag.navigator)
+	if in.contentRev == nil {
+		in.contentRev = ui.NewSignal(uint64(0))
 	}
+	if in.scroll == nil {
+		in.scroll = ui.NewScrollState()
+	}
+	ui.OnFrame(func(ui.Frame) bool {
+		a.followInspector()
+		return true
+	})
+	pane := ui.Column().Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(func() style.Color { return sidebarColor(c.Vibrancy().Get()) }),
+		style.BorderColor(separatorColor),
+		style.BorderWidth(0, 0, 0, 1),
+	)
+	over := ui.NewSignal(false)
+	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
-		a.inspectorTabs(c)
-		switch a.inspectorTab() {
-		case inspectorNavigatorTab:
-			a.navigatorContent(c, a.rightNavigator)
-		case "file":
-			a.inspectorFilePage(c)
-		case "history":
-			a.inspectorHistoryPage(c)
-		default:
-			a.inspectorHeader(c)
-			if in.loading {
-				ui.Box(c).FillWidth().Height(1).Background(c.Theme().Accent).Shrink(0)
+		ui.DynamicOn(func() int {
+			a.inspectorLayoutRev.Get()
+			return a.rightNavigator
+		}, func(int) { a.inspectorTabs() })
+		ui.DynamicOn(func() string {
+			a.inspectorLayoutRev.Get()
+			return a.inspectorTab()
+		}, func(tab string) {
+			switch tab {
+			case inspectorNavigatorTab:
+				a.navigatorContent(a.rightNavigator)
+			case "file":
+				a.inspectorFilePage()
+			case "history":
+				a.inspectorHistoryPage()
+			default:
+				ui.Dynamic(func() {
+					in.contentRev.Get()
+					a.inspectorHeader()
+					if in.loading {
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Accent), style.NoShrink(true))
+					}
+					a.inspectorBody()
+				})
 			}
-			a.inspectorBody(c)
-		}
-		if over {
-			ui.Box(c).Absolute().Left(3).Right(3).Top(3).Bottom(3).
-				Background(colors(c).DropZone).Border(2, c.Theme().Accent).Radius(6).PassThrough()
-		}
+		})
+		ui.Show(over, func() {
+			ui.Box().Style(
+				style.Position(style.Absolute),
+				style.Left(3),
+				style.Right(3),
+				style.Top(3),
+				style.Bottom(3),
+				style.Background(func() style.Color { return colors().DropZone }),
+				style.BorderWidth(2),
+				style.BorderColor(style.Palette.Accent),
+				style.Radius(6),
+			).PassThrough(true)
+		})
 	})
 }
 
 // inspectorHeader is the pane's top: the symbol's name and kind, as
 // Xcode's inspector shows them over the content, and the pin and
 // refresh of its following.
-func (a *App) inspectorHeader(c *ui.Context) {
+func (a *App) inspectorHeader() {
 	in := &a.inspector
-	ui.Row(c).FillWidth().Height(44).Padding(0, 6, 0, 12).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 6, 0, 12), style.Gap(8), style.Align(style.Center), style.BorderColor(colors().Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		name := in.subject.name
 		has := in.hasSubject && name != ""
 		if !has {
@@ -334,30 +384,37 @@ func (a *App) inspectorHeader(c *ui.Context) {
 		}
 		// The kind badge only means something once it colors a real
 		// symbol's kind; a bare "v" next to "No Symbol" read as noise.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if has {
 			kind := inspectorSymbolKind(a)
-			letter, color := symbolKind(c, kind)
-			ui.Box(c).Width(20).Height(20).Radius(5).Shrink(0).Background(color.Alpha(0.16)).Center().Children(func() {
-				ui.Text(c, letter).FontSize(10).Bold().TextColor(color).SingleLine()
+			letter, color := symbolKind(kind)
+			// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(20), style.Height(20), style.Radius(5), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(letter).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 			})
 		}
-		ui.Column(c).Shrink(1).Gap(1).Children(func() {
-			ui.Text(c, name).FontSize(12).FontWeight(600).SingleLine().Ellipsis("…")
+		ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
+			ui.Text(name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if has {
-				ui.Text(c, outlineKindName(inspectorSymbolKind(a))).FontSize(10).TextColor(colors(c).Muted).SingleLine()
+				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(outlineKindName(inspectorSymbolKind(a))).Style(style.FontSize(10), style.TextColor(colors().Muted), style.SingleLine(true))
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.hasResult && in.subject.doc != nil && in.subject.doc.buf != nil && in.subject.doc.buf.Version() != in.subject.version {
-			ui.Text(c, inspectorText("inspectorStale")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(inspectorText("inspectorStale")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 		}
-		ui.Box(c).Grow(1)
-		if glyphButton(c, icons.Refresh, inspectorText("inspectorRefresh"), inspectorText("inspectorRefresh"), false, !in.hasSubject).Clicked() {
+		ui.Box().Style(style.Grow(1))
+		glyphButton(icons.Refresh, inspectorText("inspectorRefresh"), inspectorText("inspectorRefresh"), false, !in.hasSubject).OnClick(func() {
 			a.refreshInspector()
-		}
-		pin := glyphToggle(c, icons.Pin, inspectorText("inspectorPin"), inspectorText("inspectorPinTip"), in.pinned, !in.hasSubject)
-		if pin.Clicked() {
+		})
+		pin := glyphToggle(icons.Pin, inspectorText("inspectorPin"), inspectorText("inspectorPinTip"), in.pinned, !in.hasSubject)
+		pin.OnClick(func() {
 			a.pinInspector()
-		}
+		})
 	})
 }
 
@@ -381,109 +438,114 @@ func inspectorSymbolKind(a *App) int {
 
 // inspectorBody is what scrolls: the documentation sections, or the
 // reasons they are empty, then the source row and the actions.
-func (a *App) inspectorBody(c *ui.Context) {
+func (a *App) inspectorBody() {
 	in := &a.inspector
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !a.workspaceTrusted():
 		// Symbol help needs the servers; the editor's banner already
 		// explains what they may do, so the pane carries only the decision
 		// and its button rather than repeating the detail.
-		ui.Column(c).FillWidth().Gap(8).Padding(10, 12).Children(func() {
-			ui.Text(c, a.trustBannerLead()).FontSize(12).FontWeight(600).FillWidth()
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Button(c, a.trustButtonLabel()).OnClick(a.trust)
-				ui.Button(c, locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
+		ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(10, 12)).Children(func() {
+			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button(a.trustButtonLabel()).OnClick(a.trust)
+				ui.Button(locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
 			})
 		})
 	case !in.hasSubject:
-		a.inspectorEmpty(c, inspectorText("inspectorEmpty"))
+		a.inspectorEmpty(inspectorText("inspectorEmpty"))
 	case !in.hasResult && in.err != nil:
-		a.inspectorEmpty(c, in.err.Error())
+		a.inspectorEmpty(in.err.Error())
 	case !in.hasResult && in.loading:
-		ui.Column(c).Grow(1).FillWidth().Center().Children(func() { ui.Spinner(c) })
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 	case !in.hasResult:
-		a.inspectorEmpty(c, inspectorText("inspectorNoDoc"))
+		a.inspectorEmpty(inspectorText("inspectorNoDoc"))
 	default:
-		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&in.scroll).Label(inspectorText("inspectorPane")).Children(func() {
-			a.inspectorContent(c)
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(in.scroll).Label(inspectorText("inspectorPane")).Children(func() {
+			a.inspectorContent()
 		})
 	}
 }
 
 // inspectorEmpty is the pane's placeholder, centered as Xcode draws its
 // "No Quick Help" state: a dim icon over a muted explanation.
-func (a *App) inspectorEmpty(c *ui.Context, text string) {
-	ui.Column(c).FillWidth().Grow(1).Center().Padding(0, 20).Gap(8).Children(func() {
-		symbolIcon(c, icons.DocQuestion, 32, colors(c).Dim)
-		ui.Text(c, text).FontSize(12).TextColor(colors(c).Muted).TextAlign(ui.Center).FillWidth()
+func (a *App) inspectorEmpty(text string) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 20), style.Gap(8)).Children(func() {
+		symbolIcon(icons.DocQuestion, 32, colors().Dim)
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(colors().Muted), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
 
 // inspectorContent draws the subject's sections: declaration, summary,
 // discussion, then the Declared In card and the Related actions,
 // reusing the popover's split and the declaration's fenced block.
-func (a *App) inspectorContent(c *ui.Context) {
+func (a *App) inspectorContent() {
 	in := &a.inspector
 	sections := splitQuickHelp(in.markdown)
-	ui.Column(c).FillWidth().Padding(8, 6, 14, 6).Gap(16).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(8, 6, 14, 6), style.Gap(16)).Children(func() {
 		render := func(label, body string) {
 			if body == "" {
 				return
 			}
-			inspectorSection(c, quickHelpText(label), func() {
-				ui.Column(c).FillWidth().Padding(2, 10).Children(func() {
-					markdown.View(c, body, popoverProseOptions(c, a.openDocLink))
+			inspectorSection(quickHelpText(label), func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(2, 10)).Children(func() {
+					markdown.View(body, popoverProseOptions(a.openDocLink))
 				})
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(in.markdown) == "" && in.declared == nil {
 			msg := inspectorText("inspectorNoDoc")
 			if in.err != nil {
 				msg = in.err.Error()
 			}
-			ui.Text(c, msg).FontSize(12).TextColor(colors(c).Muted).Padding(0, 10).FillWidth()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(msg).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.err != nil && strings.TrimSpace(in.markdown) != "" {
-			ui.Text(c, in.err.Error()).FontSize(12).TextColor(colors(c).Muted).Padding(0, 10).FillWidth()
+			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(in.err.Error()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
 		render("quickHelpSummary", sections.summary)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if sections.declaration != "" {
-			inspectorSection(c, quickHelpText("quickHelpDeclaration"), func() {
-				ui.Column(c).FillWidth().Padding(2, 10).Children(func() {
-					ui.Column(c).FillWidth().Background(colors(c).Card).Radius(6).Padding(4, 8).Clip().Children(func() {
-						markdown.View(c, sections.declaration, popoverDeclarationOptions())
+			inspectorSection(quickHelpText("quickHelpDeclaration"), func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(2, 10)).Children(func() {
+					// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Width(style.Fill), style.Background(colors().Card), style.Radius(6), style.Padding(4, 8), style.Overflow(style.Clip)).Children(func() {
+						markdown.View(sections.declaration, popoverDeclarationOptions())
 					})
 				})
 			})
 		}
 		render("quickHelpDiscussion", sections.discussion)
 		if in.declared != nil {
-			a.inspectorSourceRow(c)
+			a.inspectorSourceRow()
 		}
-		a.inspectorDocButton(c)
-		a.inspectorActions(c)
+		a.inspectorDocButton()
+		a.inspectorActions()
 	})
 }
 
 // inspectorDocButton is the pane's way into the library's full
 // documentation, as Xcode's "Open in Developer Documentation" button:
 // the first web address of the doc comment, when one is there.
-func (a *App) inspectorDocButton(c *ui.Context) {
+func (a *App) inspectorDocButton() {
 	u := docURL.FindString(a.inspector.markdown)
 	if u == "" {
 		return
 	}
-	inspectorSection(c, inspectorText("inspectorDocs"), func() {
-		row := ui.ButtonBase(c).Label(inspectorText("inspectorOpenDocs")).Tooltip(u).FillWidth().Padding(7, 10)
-		if row.Hovered() {
-			row.Background(colors(c).Pill)
-		}
+	inspectorSection(inspectorText("inspectorDocs"), func() {
+		row := ui.ButtonBase().Label(inspectorText("inspectorOpenDocs")).Tooltip(u).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-				symbolIcon(c, icons.External, 13, colors(c).Muted)
-				ui.Text(c, inspectorText("inspectorOpenDocs")).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				ui.Box(c).Grow(1)
-				symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+				symbolIcon(icons.External, 13, colors().Muted)
+				ui.Text(inspectorText("inspectorOpenDocs")).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				ui.Box().Style(style.Grow(1))
+				symbolIcon(icons.Chevron, 9, colors().Dim)
 			})
 		})
 		row.OnClick(func() { a.openDocLink(u) })
@@ -495,38 +557,35 @@ func (a *App) inspectorDocButton(c *ui.Context) {
 // alone until there is a resolver for it.
 func (a *App) openDocLink(dest string) {
 	if u, err := url.Parse(dest); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		a.services.OpenURL(dest)
+		a.ctx.OpenURL(dest)
 	}
 }
 
 // inspectorSection is a labeled group of the pane, as Xcode's
 // "Summary" and "Declared In" blocks: a muted title over flat rows,
 // which only hairlines divide.
-func inspectorSection(c *ui.Context, label string, children func()) {
-	ui.Column(c).FillWidth().Gap(3).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(colors(c).Muted).SingleLine().Padding(0, 10)
-		ui.Column(c).FillWidth().Children(children)
+func inspectorSection(label string, children func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(mutedColor), style.SingleLine(true), style.Padding(0, 10))
+		ui.Column().Style(style.Width(style.Fill)).Children(children)
 	})
 }
 
 // inspectorSourceRow is `path:line` where the symbol is declared, which
 // opens the file there, as the popover's Declared In row; a card row
 // with the file's icon and a chevron, as Xcode's link rows.
-func (a *App) inspectorSourceRow(c *ui.Context) {
+func (a *App) inspectorSourceRow() {
 	in := &a.inspector
 	t := in.declared
 	path := a.workspacePath(t.path)
 	line := fmt.Sprintf("%s:%d", filepath.ToSlash(path), t.pos.Line+1)
-	inspectorSection(c, quickHelpText("quickHelpDeclaredIn"), func() {
-		row := ui.ButtonBase(c).Label(line).Tooltip(t.path).FillWidth().Padding(7, 10)
-		if row.Hovered() {
-			row.Background(colors(c).Pill)
-		}
+	inspectorSection(quickHelpText("quickHelpDeclaredIn"), func() {
+		row := ui.ButtonBase().Label(line).Tooltip(t.path).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				fileIcon(c, filepath.Base(t.path), 15)
-				ui.Text(c, line).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-				symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				fileIcon(filepath.Base(t.path), 15)
+				ui.Text(line).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				symbolIcon(icons.Chevron, 9, colors().Dim)
 			})
 		})
 		row.OnClick(func() {
@@ -542,7 +601,7 @@ func (a *App) inspectorSourceRow(c *ui.Context) {
 // the views for callers, references and implementations rather than to
 // a competing list of its own. Each is a card row, as Xcode's related
 // items, with an icon and a chevron.
-func (a *App) inspectorActions(c *ui.Context) {
+func (a *App) inspectorActions() {
 	in := &a.inspector
 	if in.subject.doc == nil {
 		return
@@ -556,24 +615,23 @@ func (a *App) inspectorActions(c *ui.Context) {
 		{icons.Chain, inspectorText("inspectorReferences"), "references"},
 		{icons.Layers, inspectorText("inspectorImplementations"), "implementation"},
 	}
-	inspectorSection(c, locales.MsgRelatedItems(), func() {
+	inspectorSection(locales.MsgRelatedItems(), func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, act := range acts {
 			act := act
 			if i > 0 {
-				ui.Row(c).FillWidth().Padding(0, 0, 0, 32).Children(func() {
-					ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline)
+				ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 32)).Children(func() {
+					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				})
 			}
-			row := ui.ButtonBase(c).Label(act.label).FillWidth().Padding(7, 10)
-			if row.Hovered() {
-				row.Background(colors(c).Pill)
-			}
+			row := ui.ButtonBase().Label(act.label).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 			row.Children(func() {
-				ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, act.icon, 13, colors(c).Muted)
-					ui.Text(c, act.label).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-					ui.Box(c).Grow(1)
-					symbolIcon(c, icons.Chevron, 9, colors(c).Dim)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+					symbolIcon(act.icon, 13, colors().Muted)
+					ui.Text(act.label).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+					ui.Box().Style(style.Grow(1))
+					symbolIcon(icons.Chevron, 9, colors().Dim)
 				})
 			})
 			row.OnClick(func() { a.inspectorAction(act.kind) })
@@ -611,15 +669,35 @@ func (a *App) inspectorAction(kind string) {
 
 // inspectorDivider is the pane's left edge, which the pointer drags to
 // resize it between its bounds, as the sidebar's does.
-func (a *App) inspectorDivider(c *ui.Context) {
-	edge := ui.Box(c).Absolute().Left(-3).Top(0).Bottom(0).Width(7).Cursor(ui.CursorResizeEW)
-	if dx, _, ok := edge.Dragged(); ok && dx != 0 {
-		w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
-		if w != a.inspector.layout.Width {
-			a.inspector.layout.Width = w
-			a.saveInspectorSoon()
+func (a *App) inspectorDivider() {
+	var dragging bool
+	var lastX float32
+	edge := ui.Box().Style(style.Position(style.Absolute), style.Left(-3), style.Top(0), style.Bottom(0), style.Width(7), style.Cursor(style.CursorResizeEW))
+	edge.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				lastX = ev.Window.X
+			}
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			dx := ev.Window.X - lastX
+			lastX = ev.Window.X
+			if dx != 0 {
+				w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
+				if w != a.inspector.layout.Width {
+					a.inspector.layout.Width = w
+					bumpGitView(a.inspectorLayoutRev)
+					a.saveInspectorSoon()
+				}
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
 		}
-	}
+	})
 }
 
 func inspectorText(key string) string {

@@ -67,7 +67,7 @@ func TestGitPartButtonStagesGutterSelection(t *testing.T) {
 			root := gitRepo(t, map[string]string{name: "start\nend\n"})
 			writeFile(t, root, name, work)
 			h := newHarness(t, root)
-			h.tt.SetSize(1280, 800)
+			h.tt.Resize(1280, 800)
 			h.a.cfg.DiffLayout = layout
 			h.readGit()
 			h.a.showGitDiff(h.a.git.changes[0], false)
@@ -77,8 +77,8 @@ func TestGitPartButtonStagesGutterSelection(t *testing.T) {
 			if !ok {
 				t.Fatalf("new diff pane is missing: %q", h.tt.Texts())
 			}
-			h.tt.ClickAt(pane.X+4, pane.Y+36)
-			h.tt.ClickAtWith(ui.Shift, pane.X+4, pane.Y+55)
+			h.tt.ClickAt(ui.Point{X: pane.X + 4, Y: pane.Y + 36})
+			clickAtWith(h.tt, ui.Shift, ui.Point{X: pane.X + 4, Y: pane.Y + 55})
 			clickPartialGit(t, h, "Stage Selected Lines")
 			h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 			checkPartialGit(t, root, name, "start\none\ntwo\nend\n", work)
@@ -89,7 +89,7 @@ func TestGitPartButtonStagesGutterSelection(t *testing.T) {
 			if !ok {
 				t.Fatal("the staged diff pane is missing")
 			}
-			h.tt.ClickAt(pane.X+4, pane.Y+55)
+			h.tt.ClickAt(ui.Point{X: pane.X + 4, Y: pane.Y + 55})
 			clickPartialGit(t, h, "Unstage Selected Lines")
 			h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 			checkPartialGit(t, root, name, "start\none\nend\n", work)

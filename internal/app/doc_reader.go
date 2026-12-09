@@ -6,6 +6,7 @@ import (
 
 	"see/internal/doccomment"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -14,8 +15,8 @@ type readerCache struct {
 	version       uint64
 	language      string
 	blocks        []doccomment.Block
-	font          ui.Font
-	muted, accent ui.Color
+	font          editor.Font
+	muted, accent s.Color
 	layouts       map[int]readerLayout
 }
 
@@ -126,7 +127,7 @@ func mergeReaderReplacements(colors, reader []editor.Replacement) []editor.Repla
 	return out
 }
 
-func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []editor.Replacement {
+func (a *App) readerReplacements(d *doc, st *editor.State) []editor.Replacement {
 	if a.cfg.HideDocComments || d.buf.Language() == nil {
 		return nil
 	}
@@ -136,9 +137,9 @@ func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []edit
 	}
 	blocks := d.readerCache.blocks
 	cache := d.readerCache
-	muted := c.Theme().Text.Alpha(0.72)
-	if cache.layouts == nil || cache.font != st.Font || cache.muted != muted || cache.accent != c.Theme().Accent {
-		cache.font, cache.muted, cache.accent = st.Font, muted, c.Theme().Accent
+	muted := s.Palette.Text.Alpha(0.72)
+	if cache.layouts == nil || cache.font != st.Font || cache.muted != muted || cache.accent != s.Palette.Accent {
+		cache.font, cache.muted, cache.accent = st.Font, muted, s.Palette.Accent
 		cache.layouts = make(map[int]readerLayout)
 	}
 	sels := st.Selections()
@@ -159,32 +160,35 @@ func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []edit
 			if !ok {
 				var spans []ui.Span
 				for _, part := range readerSpans(line.Text) {
-					span := ui.Span{Text: part.text, Size: st.Font.Size, Color: muted, Italic: part.italic}
-					if span.Size <= 0 {
-						span.Size = 13
+					fontSize := st.Font.Size
+					if fontSize <= 0 {
+						fontSize = 13
 					}
-					if part.bold {
-						span.Weight = 600
-					}
+					color := muted
 					if part.link {
-						span.Color = c.Theme().Accent
+						color = s.Palette.Accent
+					}
+					look := s.Of(s.FontSize(fontSize), s.TextColor(color), s.Italic(part.italic))
+					if part.bold {
+						look = s.Of(look, s.FontWeight(600))
 					}
 					if part.code {
-						span.Font = st.Font.Family
-						if span.Font == "" {
-							span.Font = "monospace"
+						family := st.Font.Family
+						if family == "" {
+							family = "monospace"
 						}
-						span.Background = c.Theme().Text.Alpha(0.06)
-						span.Radius = 2
+						look = s.Of(look, s.Font(family), s.Background(s.Palette.Text.Alpha(0.06)), s.Radius(2))
 					}
-					spans = append(spans, span)
+					spans = append(spans, ui.Span{Text: part.text, Style: look})
 				}
-				width, _ := ui.ShapeRichText(spans, ui.Font{Size: st.Font.Size}, 0).Size()
+				width := ui.ShapeRichText(spans, s.FontSize(st.Font.Size), 0).Width
 				layout = readerLayout{spans: spans, width: max(1, width)}
 				cache.layouts[line.Start] = layout
 			}
-			replacements = append(replacements, editor.Replacement{Start: line.Start, End: line.End, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.Text), Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
-				e.Cursor(ui.CursorText).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() { ui.RichText(c, layout.spans...).FontSize(st.Font.Size) })
+			replacements = append(replacements, editor.Replacement{Start: line.Start, End: line.End, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.Text), Content: func(e ui.Element, r editor.Replacement) {
+				e.Style(s.Cursor(s.CursorText)).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() {
+					ui.Spans(layout.spans).Style(s.FontSize(st.Font.Size))
+				})
 			}})
 		}
 	}

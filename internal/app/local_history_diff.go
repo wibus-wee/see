@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -16,21 +17,23 @@ import (
 const localHistoryDiffPrefix = diffTabPrefix + "local-history:"
 
 type localHistoryView struct {
-	path        string
-	name        string
-	doc         *doc
-	buffer      *editor.Buffer
-	version     uint64
-	currentText string
-	snapshots   []localhistory.Snapshot
-	selected    int
-	state       *editor.DiffState
-	loading     bool
-	loadErr     error
-	targetErr   string
-	pickerOpen  bool
-	seq         uint64
-	restored    bool
+	viewRevision      *ui.Signal[uint64]
+	selectionRevision *ui.Signal[uint64]
+	path              string
+	name              string
+	doc               *doc
+	buffer            *editor.Buffer
+	version           uint64
+	currentText       string
+	snapshots         []localhistory.Snapshot
+	selected          int
+	state             *editor.DiffState
+	loading           bool
+	loadErr           error
+	targetErr         string
+	pickerOpen        *ui.Signal[bool]
+	seq               uint64
+	restored          bool
 }
 
 func localHistoryTab(path string) string { return localHistoryDiffPrefix + path }
@@ -72,6 +75,7 @@ func (a *App) showLocalHistory(g *group, d *doc) {
 func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 	lh := v.localHistory
 	lh.seq++
+	defer bumpGitView(lh.viewRevision)
 	seq := lh.seq
 	lh.loading, lh.loadErr = true, nil
 	if a.localHistoryStore == nil {
@@ -86,6 +90,7 @@ func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 				return
 			}
 			lh.loading, lh.loadErr = false, err
+			defer bumpGitView(lh.viewRevision)
 			if err != nil {
 				return
 			}
@@ -127,6 +132,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 		return
 	}
 	lh := v.localHistory
+	defer bumpGitView(lh.viewRevision)
 	lh.selected = index
 	snapshot := lh.snapshots[index]
 	if snapshot.Corrupt {
@@ -142,6 +148,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 	old.SetLanguage(lang)
 	current.SetLanguage(lang)
 	state := &editor.DiffState{Theme: a.edTheme, LineSelection: true}
+	state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(lh.selectionRevision) }
 	setBufferDiffWhitespace(state, old, current, a.cfg.HideWhitespaceChanges)
 	a.applyDiffPrefs(state)
 	state.LineSelection = !a.cfg.HideWhitespaceChanges
@@ -243,7 +250,8 @@ func (a *App) cloneLocalHistoryTab(v *gitDiffTab) *gitDiffTab {
 	clone := *source
 	clone.snapshots = append([]localhistory.Snapshot(nil), source.snapshots...)
 	clone.state = nil
-	clone.pickerOpen = false
+	clone.pickerOpen, clone.viewRevision = nil, nil
+	clone.selectionRevision = nil
 	clone.loading = false
 	clone.loadErr = nil
 	copy := &gitDiffTab{name: v.name, localHistory: &clone}
@@ -384,80 +392,93 @@ func localHistorySelectedEdits(state *editor.DiffState) []editor.Edit {
 	return edits
 }
 
-func (a *App) localHistoryContent(c *ui.Context, g *group, v *gitDiffTab) {
+func (a *App) localHistoryContent(g *group, v *gitDiffTab) {
 	lh := v.localHistory
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Height(32).Padding(0, 12).Gap(8).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-			symbolIcon(c, icons.Clock, 14, c.Theme().Accent)
-			ui.Text(c, localHistoryText("localHistoryTab")).FontSize(12).Bold()
-			ui.Text(c, "·").TextColor(colors(c).Dim)
-			ui.Text(c, filepath.Base(lh.path)).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…")
-			ui.Box(c).Grow(1)
-			ui.Text(c, localHistoryText("localHistoryLocalOnly")).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+	if lh.viewRevision == nil {
+		lh.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(lh.viewRevision.Get, func(uint64) { a.localHistoryDocument(g, v) })
+}
+
+func (a *App) localHistoryDocument(g *group, v *gitDiffTab) {
+	lh := v.localHistory
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			symbolIcon(icons.Clock, 14, s.Palette.Accent)
+			ui.Text(localHistoryText("localHistoryTab")).Style(s.FontSize(12), s.FontWeight(s.Bold))
+			ui.Text("·").Style(s.TextColor(dimColor))
+			ui.Text(filepath.Base(lh.path)).Style(s.FontSize(12), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Box().Style(s.Grow(1))
+			ui.Text(localHistoryText("localHistoryLocalOnly")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		})
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case lh.loading:
-			ui.Row(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, localHistoryText("localHistoryLoading")).FontSize(13).TextColor(colors(c).Muted)
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+				ui.Spinner()
+				ui.Text(localHistoryText("localHistoryLoading")).Style(s.FontSize(13), s.TextColor(mutedColor))
 			})
 		case lh.loadErr != nil:
-			ui.Column(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-				ui.Text(c, localHistoryText("localHistoryLoadError")+lh.loadErr.Error()).FontSize(13).TextColor(colors(c).Err)
-				if ui.Button(c, localHistoryText("localHistoryRetry")).Clicked() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(localHistoryText("localHistoryLoadError")+lh.loadErr.Error()).Style(s.FontSize(13), s.TextColor(errColor))
+				ui.Button(localHistoryText("localHistoryRetry")).OnClick(func() {
 					a.refreshLocalHistory(g, g.active, v)
-				}
+				})
 			})
 		case len(lh.snapshots) == 0:
-			ui.Column(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-				ui.Text(c, localHistoryText("localHistoryNoSnapshots")).FontSize(15).TextColor(colors(c).Muted)
-				ui.Text(c, localHistoryText("localHistoryNoSnapshotsDetail")).FontSize(12).TextColor(colors(c).Dim)
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(localHistoryText("localHistoryNoSnapshots")).Style(s.FontSize(15), s.TextColor(mutedColor))
+				ui.Text(localHistoryText("localHistoryNoSnapshotsDetail")).Style(s.FontSize(12), s.TextColor(dimColor))
 			})
 		default:
 			if lh.state != nil && a.diffChangesHidden(lh.state) {
-				a.hiddenWhitespaceDiff(c)
+				a.hiddenWhitespaceDiff()
 			} else if lh.state != nil {
-				view := editor.DiffView(c, lh.state).Grow(1).FillWidth()
-				a.diffActivity(view, lh.state, lh.path)
-				if a.focusGroupTarget == g {
-					view.Focus()
-				}
-				if a.focusGroupTarget == nil && view.FocusWithin() {
-					a.observeFocusedGroup(g)
-				}
+				a.activityRegion(ui.Column(), lh.path, true).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					view := editor.DiffView(lh.state).Style(s.Grow(1), s.Width(s.Fill))
+					if a.focusGroupTarget == g {
+						view.Focus()
+					}
+					if a.focusGroupTarget == nil && view.FocusWithin() {
+						a.observeFocusedGroup(g)
+					}
+				})
 			} else if lh.selected >= 0 && lh.selected < len(lh.snapshots) && lh.snapshots[lh.selected].Corrupt {
-				ui.Column(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-					ui.Text(c, localHistoryText("localHistoryCorrupt")).FontSize(13).TextColor(colors(c).Err)
-					ui.Text(c, localHistoryText("localHistoryCorruptDetail")).FontSize(12).TextColor(colors(c).Dim)
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(localHistoryText("localHistoryCorrupt")).Style(s.FontSize(13), s.TextColor(errColor))
+					ui.Text(localHistoryText("localHistoryCorruptDetail")).Style(s.FontSize(12), s.TextColor(dimColor))
 				})
 			} else {
-				ui.Box(c).Grow(1)
+				ui.Box().Style(s.Grow(1))
 			}
 		}
-		a.localHistoryStatusBar(c, g, v)
+		a.localHistoryStatusBar(g, v)
 	})
 }
 
-func (a *App) localHistoryStatusBar(c *ui.Context, g *group, v *gitDiffTab) {
+func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 	lh := v.localHistory
-	palette := colors(c)
-	edits := localHistorySelectedEdits(lh.state)
-	ui.Row(c).FillWidth().Height(30).Padding(0, 8).Gap(7).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(palette.Separator).Background(palette.Editor).Children(func() {
+	palette := colors()
+	if lh.selectionRevision == nil {
+		lh.selectionRevision = ui.NewSignal(uint64(0))
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 		selectedLabel := localHistoryText("localHistoryChooseSnapshot")
 		if lh.selected >= 0 && lh.selected < len(lh.snapshots) {
 			selectedLabel = lh.snapshots[lh.selected].CreatedAt.Local().Format("2006-01-02 15:04:05")
 		}
-		picker := ui.ButtonBase(c.Key("local-history-snapshot")).Label(selectedLabel).Tooltip(localHistoryText("localHistoryChooseSnapshot")).
-			Height(22).Padding(0, 8).Radius(11).KeepFocus().Disabled(lh.loading || len(lh.snapshots) == 0)
-		picker.Background(palette.WarnBg)
+		picker := ui.ButtonBase().Key("local-history-snapshot").Label(selectedLabel).Tooltip(localHistoryText("localHistoryChooseSnapshot")).
+			Style(s.Height(22), s.Padding(0, 8), s.Radius(11)).KeepFocus().Disabled(lh.loading || len(lh.snapshots) == 0)
+		picker.Style(s.Background(palette.WarnBg))
 		picker.Children(func() {
-			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, selectedLabel).FontSize(11).TextColor(palette.Text).SingleLine().Ellipsis("…")
-				symbolIcon(c, icons.Chevron, 9, palette.Muted)
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.Text(selectedLabel).Style(s.FontSize(11), s.TextColor(palette.Text), s.SingleLine(true), s.Ellipsis("…"))
+				symbolIcon(icons.Chevron, 9, palette.Muted)
 			})
 		})
+		if lh.pickerOpen == nil {
+			lh.pickerOpen = ui.NewSignal(false)
+		}
 		picker.PopoverMenuButton(func(menu *ui.Menu) {
 			for i, snapshot := range lh.snapshots {
 				label := snapshot.CreatedAt.Local().Format("2006-01-02 15:04:05")
@@ -467,47 +488,56 @@ func (a *App) localHistoryStatusBar(c *ui.Context, g *group, v *gitDiffTab) {
 					lines := localHistoryFormat("localHistorySnapshotLines", map[string]any{"lines": localHistoryLineCount(snapshot.Text)})
 					label = fmt.Sprintf("%s  ·  %s", label, lines)
 				}
-				if menu.Item(label).Chosen() {
+				menu.Item(label).OnClick(func() {
 					a.selectLocalHistorySnapshot(v, i)
-				}
+				})
 			}
-		}, ui.PopoverMenuButtonOptions{Open: &lh.pickerOpen, Panel: popoverMenuPanel})
-		ui.Text(c, "→").FontSize(11).TextColor(palette.Dim).SingleLine()
+		}, ui.PopoverMenuButtonOptions{Open: lh.pickerOpen, Panel: popoverMenuPanel()})
+		ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
 		target := localHistoryText("localHistoryWorkingTree")
 		if lh.doc != nil && lh.buffer != nil && lh.buffer.Modified() {
 			target = localHistoryText("localHistoryCurrentUnsaved")
 		}
-		ui.Text(c, target).FontSize(11).TextColor(palette.Text).SingleLine()
-		ui.Box(c).Grow(1)
+		ui.Text(target).Style(s.FontSize(11), s.TextColor(palette.Text), s.SingleLine(true))
+		ui.Box().Style(s.Grow(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if lh.state != nil {
 			added, deleted := lh.state.Stats()
-			ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(11).TextColor(a.gitStatusColor('A')).SingleLine()
-			ui.Text(c, fmt.Sprintf("−%d", deleted)).FontSize(11).TextColor(a.gitStatusColor('D')).SingleLine()
+			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
+			ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
 		}
-		fresh := a.localHistoryTargetCurrent(lh)
-		if !fresh {
-			message := lh.targetErr
-			if message == "" {
-				message = localHistoryText("localHistoryStale")
+		canRestore := func() bool {
+			lh.selectionRevision.Get()
+			return a.localHistoryTargetCurrent(lh) && !lh.loading && lh.loadErr == nil && lh.targetErr == "" && len(localHistorySelectedEdits(lh.state)) > 0
+		}
+		ui.Dynamic(func() {
+			lh.selectionRevision.Get()
+			if !a.localHistoryTargetCurrent(lh) {
+				message := lh.targetErr
+				if message == "" {
+					message = localHistoryText("localHistoryStale")
+				}
+				ui.Text(message).Style(s.FontSize(11), s.TextColor(palette.Err), s.SingleLine(true), s.Ellipsis("…"))
+			} else if !canRestore() && lh.state != nil && !a.diffChangesHidden(lh.state) {
+				ui.Text(localHistoryText("localHistorySelectChangedLines")).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
 			}
-			ui.Text(c, message).FontSize(11).TextColor(palette.Err).SingleLine().Ellipsis("…")
-		} else if len(edits) == 0 && lh.state != nil && !a.diffChangesHidden(lh.state) {
-			ui.Text(c, localHistoryText("localHistorySelectChangedLines")).FontSize(11).TextColor(palette.Muted).SingleLine()
-		}
-		if ui.Button(c, localHistoryText("localHistoryRefresh")).Disabled(lh.loading).Clicked() {
+		})
+		ui.Button(localHistoryText("localHistoryRefresh")).Disabled(lh.loading).OnClick(func() {
 			a.refreshLocalHistory(g, g.active, v)
-		}
-		canRestore := fresh && !lh.loading && lh.loadErr == nil && lh.targetErr == "" && len(edits) > 0
-		if ui.Button(c, localHistoryText("localHistoryRestoreSelected")).
-			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(!canRestore).Clicked() {
+		})
+		ui.Button(localHistoryText("localHistoryRestoreSelected")).
+			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(func() bool { return !canRestore() }).OnClick(func() {
 			a.restoreLocalHistorySelected(g, g.active, v)
-		}
-		if lh.restored && ui.Button(c, localHistoryText("localHistoryOpenFile")).Clicked() {
-			if g.has(lh.path) {
-				a.activateIn(g, lh.path)
-			} else {
-				a.openIn(g, lh.path, goTo{})
-			}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if lh.restored {
+			ui.Button(localHistoryText("localHistoryOpenFile")).OnClick(func() {
+				if g.has(lh.path) {
+					a.activateIn(g, lh.path)
+				} else {
+					a.openIn(g, lh.path, goTo{})
+				}
+			})
 		}
 	})
 }

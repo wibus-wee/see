@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -17,6 +18,7 @@ import (
 )
 
 type gitConflictView struct {
+	viewRevision            *ui.Signal[uint64]
 	file                    *git.ConflictFile
 	choices                 []git.ConflictChoice
 	at, resolved            int
@@ -39,28 +41,28 @@ func (a *App) gitConflictTabKey(root, path string) string {
 	return conflictTab(path)
 }
 
-func (a *App) gitConflictRowIn(c *ui.Context, root string, workingCopy *gitWorkingCopy, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
+func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
 	label := fmt.Sprintf(gitConflictText("gitResolveFile"), ch.Path)
 	tabKey := a.gitConflictTabKey(root, ch.Path)
-	gitInsetRow(c, treeInset(rowInset, depth), func() {
-		row := ui.ButtonBase(c.Key(tabKey)).Label(label).
-			FillWidth().Height(gitSidebarRowHeight).Radius(4)
+	gitInsetRow(treeInset(rowInset, depth), func() {
+		row := ui.ButtonBase().Key(tabKey).Label(label).
+			Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Radius(4))
 		if a.focus.active == tabKey {
-			row.Background(colors(c).SelectedRow)
-		} else if row.Hovered() {
-			row.Background(colors(c).Pill)
+			row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+		} else {
+			row.Style(hoverBackground(pillColor))
 		}
 		row.Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 				if showPath {
-					fileIcon(c, name, 15)
-					gitFileNameAndPath(c, ch.Path, "", gitSidebarRowLabelSize)
+					fileIcon(name, 15)
+					gitFileNameAndPath(ch.Path, "", gitSidebarRowLabelSize)
 				} else {
-					treeArrowSpace(c)
-					treeLabel(c, treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+					treeArrowSpace()
+					treeLabel(treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
 				}
-				ui.Box(c).Grow(1)
-				ui.Text(c, "!").FontSize(11).FontWeight(600).TextColor(a.gitStatusColor('!')).Padding(0, 3).Shrink(0)
+				ui.Box().Style(s.Grow(1))
+				ui.Text("!").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor('!')), s.Padding(0, 3), s.NoShrink(true))
 			})
 		})
 		row.OnClick(func() {
@@ -106,7 +108,8 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 	if m.loading || m.saving || root == "" {
 		return
 	}
-	*m = gitConflictView{loading: true}
+	*m = gitConflictView{loading: true, viewRevision: m.viewRevision}
+	bumpGitView(m.viewRevision)
 	workingCopy := a.workingCopyAt(root)
 	ctx, gen, scopeSeq, name := a.wsCtx, a.gen, a.git.scopeSeq, v.name
 	go func() {
@@ -117,6 +120,7 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 				return
 			}
 			m.loading, m.file, m.err = false, file, err
+			defer bumpGitView(m.viewRevision)
 			if file != nil {
 				m.choices = make([]git.ConflictChoice, len(file.Hunks))
 				if len(file.Hunks) > 0 {
@@ -137,6 +141,7 @@ func (a *App) selectGitConflict(v *gitDiffTab, i int) {
 	m.current = a.gitConflictEditor(v.name, gitConflictText("gitConflictCurrent"), h.Current)
 	m.incoming = a.gitConflictEditor(v.name, gitConflictText("gitConflictIncoming"), h.Incoming)
 	a.updateGitConflictPreview(v)
+	bumpGitView(m.viewRevision)
 }
 
 func (a *App) chooseGitConflict(v *gitDiffTab, choice git.ConflictChoice) {
@@ -149,6 +154,7 @@ func (a *App) chooseGitConflict(v *gitDiffTab, choice git.ConflictChoice) {
 	}
 	m.choices[m.at] = choice
 	a.updateGitConflictPreview(v)
+	bumpGitView(m.viewRevision)
 }
 
 func (a *App) updateGitConflictPreview(v *gitDiffTab) {
@@ -189,12 +195,14 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 		return
 	}
 	if groupScoped {
-		workingCopy.busy = true
+		a.setGitWorkingCopyBusy(workingCopy, true)
 		if root == a.git.root {
-			a.git.busy, a.git.resolvingPath = true, path
+			a.git.resolvingPath = path
+			a.setGitBusy(true)
 		}
 	} else {
-		a.git.busy, a.git.resolvingPath = true, path
+		a.git.resolvingPath = path
+		a.setGitBusy(true)
 	}
 	if workingCopy != nil {
 		workingCopy.refreshSeq++
@@ -202,6 +210,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 		workingCopy.diffSeq++
 	}
 	m.saving = true
+	bumpGitView(m.viewRevision)
 	file, choices := m.file, slices.Clone(m.choices)
 	go func() {
 		err := file.Resolve(ctx, choices)
@@ -211,14 +220,17 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 				return
 			}
 			if groupScoped {
-				workingCopy.busy = false
+				a.setGitWorkingCopyBusy(workingCopy, false)
 				if root == a.git.root {
-					a.git.busy, a.git.resolvingPath = false, ""
+					a.git.resolvingPath = ""
+					a.setGitBusy(false)
 				}
 			} else {
-				a.git.busy, a.git.resolvingPath = false, ""
+				a.git.resolvingPath = ""
+				a.setGitBusy(false)
 			}
 			m.saving = false
+			defer bumpGitView(m.viewRevision)
 			m.staged, m.err = err == nil, err
 			if err == nil {
 				m.file, m.choices, m.current, m.incoming, m.preview = nil, nil, nil, nil, nil
@@ -258,51 +270,60 @@ func gitConflictError(err error) string {
 	}
 }
 
-func (a *App) gitConflictContent(c *ui.Context, g *group, v *gitDiffTab) {
+func (a *App) gitConflictContent(g *group, v *gitDiffTab) {
 	m := v.conflict
-	panel := ui.Column(c.Key(v)).Grow(1).FillWidth().MinHeight(0).Background(colors(c).Editor)
+	if m.viewRevision == nil {
+		m.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(m.viewRevision.Get, func(uint64) { a.gitConflictDocument(g, v) })
+}
+
+func (a *App) gitConflictDocument(g *group, v *gitDiffTab) {
+	m := v.conflict
+	panel := ui.Column().Key(v).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(func() s.Color { return colors().Editor }))
 	panel.Children(func() {
 		openFile := func() {
 			a.setFocusedGroup(g)
 			a.openGitFileIn(a.gitDiffRoot(v), git.Change{Path: v.name})
 		}
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case m.loading:
-			ui.Row(c).Grow(1).FillWidth().Center().Gap(6).Children(func() {
-				ui.Spinner(c).FontSize(12)
-				ui.Text(c, gitConflictText("gitConflictReading")).FontSize(12).TextColor(colors(c).Muted)
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+				ui.Spinner().Style(s.FontSize(12))
+				ui.Text(gitConflictText("gitConflictReading")).Style(s.FontSize(12), s.TextColor(mutedColor))
 			})
 		case m.staged:
-			a.message(c, gitConflictText("gitConflictStaged"), gitConflictText("gitConflictStagedDetail"), gitConflictText("gitConflictOpenFile"), openFile)
+			a.message(gitConflictText("gitConflictStaged"), gitConflictText("gitConflictStagedDetail"), gitConflictText("gitConflictOpenFile"), openFile)
 		case m.err != nil:
-			ui.Column(c).Fill().Center().Padding(12).Gap(8).Children(func() {
-				ui.Text(c, gitConflictText("gitConflictUnavailable")).FontSize(15).Bold()
-				ui.Text(c, gitConflictError(m.err)).FontSize(12).TextColor(colors(c).Muted).MaxWidth(440).TextAlign(ui.Center)
-				ui.Row(c).Gap(6).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(12), s.Gap(8)).Children(func() {
+				ui.Text(gitConflictText("gitConflictUnavailable")).Style(s.FontSize(15), s.FontWeight(s.Bold))
+				ui.Text(gitConflictError(m.err)).Style(s.FontSize(12), s.TextColor(mutedColor), s.MaxWidth(440), s.TextAlign(s.Center))
+				ui.Row().Style(s.Gap(6)).Children(func() {
 					if m.file != nil || errors.Is(m.err, git.ErrConflictMarkers) {
-						ui.Button(c, gitConflictText("gitConflictOpenFile")).OnClick(openFile)
+						ui.Button(gitConflictText("gitConflictOpenFile")).OnClick(openFile)
 					}
-					ui.Button(c, locales.Reload()).OnClick(func() { a.loadGitConflict(v) })
+					ui.Button(locales.Reload()).OnClick(func() { a.loadGitConflict(v) })
 				})
 			})
 		default:
-			a.gitConflictToolbar(c, v, openFile)
+			a.gitConflictToolbar(v, openFile)
 			if len(m.choices) == 0 {
-				a.message(c, gitConflictText("gitConflictNoMarkers"), gitConflictText("gitConflictNoMarkersDetail"), "", nil)
+				a.message(gitConflictText("gitConflictNoMarkers"), gitConflictText("gitConflictNoMarkersDetail"), "", nil)
 				return
 			}
 			h := m.file.Hunks[m.at]
-			ui.Row(c).Grow(1).Basis(0).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				a.gitConflictPane(c, gitConflictText("gitConflictCurrent"), h.CurrentLabel, m.current, gitConflictText("gitConflictNoLines"), a.gitStatusColor('!'))
-				ui.Box(c).Width(1).FillHeight().Shrink(0).Background(colors(c).Separator)
-				a.gitConflictPane(c, gitConflictText("gitConflictIncoming"), h.IncomingLabel, m.incoming, gitConflictText("gitConflictNoLines"), c.Theme().Accent)
+			ui.Row().Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				a.gitConflictPane(gitConflictText("gitConflictCurrent"), h.CurrentLabel, m.current, gitConflictText("gitConflictNoLines"), a.gitStatusColor('!'))
+				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(separatorColor))
+				a.gitConflictPane(gitConflictText("gitConflictIncoming"), h.IncomingLabel, m.incoming, gitConflictText("gitConflictNoLines"), s.Palette.Accent)
 			})
-			a.gitConflictChoices(c, v)
+			a.gitConflictChoices(v)
 			empty := gitConflictText("gitConflictNoLines")
 			if m.choices[m.at] == 0 {
 				empty = gitConflictText("gitConflictChoose")
 			}
-			a.gitConflictPane(c, gitConflictText("gitConflictPreview"), "", m.preview, empty, a.gitStatusColor('A'))
+			a.gitConflictPane(gitConflictText("gitConflictPreview"), "", m.preview, empty, a.gitStatusColor('A'))
 		}
 	})
 	if a.focusGroupTarget == nil && panel.FocusWithin() {
@@ -310,47 +331,46 @@ func (a *App) gitConflictContent(c *ui.Context, g *group, v *gitDiffTab) {
 	}
 }
 
-func (a *App) gitConflictToolbar(c *ui.Context, v *gitDiffTab, openFile func()) {
+func (a *App) gitConflictToolbar(v *gitDiffTab, openFile func()) {
 	m := v.conflict
 	root := a.gitDiffRoot(v)
 	busy := a.git.busy
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
 		busy = workingCopy.busy || root == a.git.root && a.git.busy
 	}
-	ui.Row(c).FillWidth().Height(34).Shrink(0).Padding(0, 8).Gap(5).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 8), s.Gap(5), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(m.choices) > 0 {
 			prev, next := gitConflictText("gitConflictPrevious"), gitConflictText("gitConflictNext")
-			glyphButton(c, icons.ChangeUp, prev, prev, false, m.saving || m.at == 0).
+			glyphButton(icons.ChangeUp, prev, prev, false, m.saving || m.at == 0).
 				OnClick(func() { a.selectGitConflict(v, m.at-1) })
-			glyphButton(c, icons.ChangeDown, next, next, false, m.saving || m.at+1 == len(m.choices)).
+			glyphButton(icons.ChangeDown, next, next, false, m.saving || m.at+1 == len(m.choices)).
 				OnClick(func() { a.selectGitConflict(v, m.at+1) })
-			ui.Text(c, fmt.Sprintf(gitConflictText("gitConflictPosition"), m.at+1, len(m.choices))).FontSize(12).Bold().SingleLine()
-			ui.Text(c, fmt.Sprintf(gitConflictText("gitConflictLine"), m.file.Hunks[m.at].Line)).FontSize(11).TextColor(colors(c).Muted).
-				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Textf(gitConflictText("gitConflictPosition"), m.at+1, len(m.choices)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Textf(gitConflictText("gitConflictLine"), m.file.Hunks[m.at].Line).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(m.choices) > 0 {
-			ui.Text(c, fmt.Sprintf(gitConflictText("gitConflictProgress"), m.resolved, len(m.choices))).FontSize(11).TextColor(colors(c).Muted).
-				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Textf(gitConflictText("gitConflictProgress"), m.resolved, len(m.choices)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		}
 		open := gitConflictText("gitConflictOpenFile")
-		glyphButton(c, icons.GitOpen, open, open, false, m.saving).OnClick(openFile)
+		glyphButton(icons.GitOpen, open, open, false, m.saving).OnClick(openFile)
 		reload := gitConflictText("gitConflictReload")
-		glyphButton(c, icons.Refresh, reload, reload, false, m.saving).OnClick(func() { a.loadGitConflict(v) })
+		glyphButton(icons.Refresh, reload, reload, false, m.saving).OnClick(func() { a.loadGitConflict(v) })
 		save := gitConflictText("gitConflictSave")
 		if m.saving {
 			save = gitConflictText("gitConflictSaving")
 		}
-		ui.PrimaryButton(c.Key("save-resolution"), save).FontSize(11).Height(24).Padding(0, 7).
+		ui.PrimaryButton(save).Key("save-resolution").Style(s.FontSize(11), s.Height(24), s.Padding(0, 7)).
 			Disabled(busy || len(m.choices) == 0 || m.resolved != len(m.choices)).OnClick(func() { a.saveGitConflict(v) })
 	})
 }
 
-func (a *App) gitConflictChoices(c *ui.Context, v *gitDiffTab) {
+func (a *App) gitConflictChoices(v *gitDiffTab) {
 	m := v.conflict
-	ui.Row(c).FillWidth().Height(37).Shrink(0).Center().Padding(0, 6).Gap(5).
-		Background(colors(c).Pill).BorderWidth(1, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(37), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 6), s.Gap(5), s.Background(pillColor), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, option := range []struct {
 			choice git.ConflictChoice
 			label  string
@@ -361,11 +381,11 @@ func (a *App) gitConflictChoices(c *ui.Context, v *gitDiffTab) {
 		} {
 			var b ui.Element
 			if m.choices[m.at] == option.choice {
-				b = ui.PrimaryButton(c.Key(option.choice), option.label)
+				b = ui.PrimaryButton(option.label).Key(option.choice)
 			} else {
-				b = ui.Button(c.Key(option.choice), option.label)
+				b = ui.Button(option.label).Key(option.choice)
 			}
-			b.FontSize(12).Height(25).Padding(0, 8).Disabled(m.saving).OnClick(func() {
+			b.Style(s.FontSize(12), s.Height(25), s.Padding(0, 8)).Disabled(m.saving).OnClick(func() {
 				a.chooseGitConflict(v, option.choice)
 			})
 			if option.choice == git.KeepBoth {
@@ -375,23 +395,23 @@ func (a *App) gitConflictChoices(c *ui.Context, v *gitDiffTab) {
 	})
 }
 
-func (a *App) gitConflictPane(c *ui.Context, title, label string, st *editor.State, empty string, tint ui.Color) {
-	ui.Column(c.Key(title)).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Height(26).Padding(0, 8).Gap(6).AlignItems(ui.Center).
-			Background(colors(c).Pill).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Separator).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tint)
-			ui.Text(c, title).FontSize(11).Bold().SingleLine()
+func (a *App) gitConflictPane(title, label string, st *editor.State, empty string, tint s.Color) {
+	ui.Column().Key(title).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(26), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.Background(pillColor), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(tint))
+			ui.Text(title).Style(s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true))
 			if label != "" {
-				ui.Text(c, label).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st != nil {
 			st.Theme = a.edTheme
 			a.applyEditorPrefs(st)
 			st.LineNumbers = editor.LineNumbersOff
-			editor.View(c, st).Grow(1).FillWidth().MinHeight(0).MinWidth(0)
+			editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.MinWidth(0))
 		} else {
-			ui.Text(c, empty).FontSize(12).TextColor(colors(c).Muted).Padding(8)
+			ui.Text(empty).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(8))
 		}
 	})
 }

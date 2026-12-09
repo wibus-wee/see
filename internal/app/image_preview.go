@@ -11,6 +11,7 @@ import (
 	"see/locales"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/internal/workspace"
 )
@@ -50,19 +51,21 @@ func readImage(path string) (*ui.Bitmap, error) {
 	return bitmap, nil
 }
 
-func (a *App) imagePreview(c *ui.Context, g *group, d *doc) {
+func (a *App) imagePreview(g *group, d *doc) {
 	w, h := d.image.Size()
-	preview := ui.Column(c).Grow(1).FillWidth().Padding(20).Gap(10).AlignItems(ui.Center).
+	preview := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Align(s.Center)).
 		Focusable().FocusRing(false).Label(locales.MsgImagePreviewArea()).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyPreviewImage(d.path) })
 	if a.focusPreview == d.path && a.focus == g {
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		preview.Focus()
 		a.focusPreview = ""
 	}
 	preview.Children(func() {
-		ui.Box(c).Grow(1).FillWidth().MinHeight(0).Center().Children(func() {
-			ui.Image(c, d.image).Fill().Fit(ui.ScaleDown).Label(locales.MsgImagePreview())
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Image(d.image).Fit(ui.ScaleDown).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgImagePreview())
 		})
-		ui.Text(c, fmt.Sprintf("%d × %d · %s", w, h, size(d.size))).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("%d × %d · %s", w, h, size(d.size)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
 	})
 }
 

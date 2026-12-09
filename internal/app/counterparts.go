@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/locales"
@@ -110,7 +111,8 @@ type counterpartFeedback struct {
 	pending bool
 }
 
-func (a *App) showCounterpartFeedback(c *ui.Context) {
+func (a *App) showCounterpartFeedback() {
+	c := ui.Current()
 	f := &a.counterpartMiss
 	if f.path == "" {
 		return
@@ -130,13 +132,14 @@ func (a *App) showCounterpartFeedback(c *ui.Context) {
 type counterpartMenu struct {
 	source string
 	paths  []string
+	ready  *ui.Signal[bool]
 }
 
 func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 	label := locales.MsgCounterparts()
 	path := g.active
 	if g.counterpartMenu == nil || g.counterpartMenu.source != path {
-		result := &counterpartMenu{source: path}
+		result := &counterpartMenu{source: path, ready: ui.NewSignal(false)}
 		g.counterpartMenu = result
 		if names := a.counterpartNames(g); len(names) != 0 {
 			go func() {
@@ -144,11 +147,13 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 				a.post.Post(func() {
 					if g.counterpartMenu == result {
 						result.paths = slices.DeleteFunc(paths, func(p string) bool { return p == path })
+						result.ready.Set(true)
 					}
 				})
 			}()
 		}
 	}
+	g.counterpartMenu.ready.Get()
 	paths := g.counterpartMenu.paths
 	if len(paths) == 0 {
 		m.Item(label).Disabled(true)
@@ -158,14 +163,14 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 		m.MaxWidth(320)
 		for _, p := range paths {
 			name := filepath.Base(p)
-			if m.Item(name).ID(p).Content(func(x ui.MenuItemContent) {
-				ui.Row(x.Context).Gap(6).AlignItems(ui.Center).Children(func() {
-					fileIcon(x.Context, name, 13)
-					ui.Text(x.Context, name).FontSize(13).TextColor(x.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			m.Item(name).ID(p).Content(func(ui.MenuItemContent) {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					fileIcon(name, 13)
+					ui.Text(name).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				})
-			}).Chosen() {
+			}).OnClick(func() {
 				a.jumpToCounterpart(g, p)
-			}
+			})
 		}
 	})
 }

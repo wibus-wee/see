@@ -72,7 +72,7 @@ func TestMinimapScrollsLargeFile(t *testing.T) {
 	d := h.open("big.go")
 	g, st := h.a.focus, h.a.activeEditor()
 	m := minimapReady(h, g, d)
-	info, ok := h.tt.Access(locales.MinimapLabel())
+	info, ok := h.tt.AccessNamed(locales.MinimapLabel())
 	if !ok {
 		t.Fatal("no minimap")
 	}
@@ -85,15 +85,15 @@ func TestMinimapScrollsLargeFile(t *testing.T) {
 	}
 
 	// A press below the view box jumps there; the box follows the drag.
-	h.tt.Press(r.X+r.W/2, r.Y+r.H-4)
+	h.tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H - 4}, 0)
 	h.tt.Frame()
 	bottom := st.ScrollY()
 	if max := st.LineTop(d.buf.LineCount()) - st.ViewportHeight(); bottom < max*0.95 {
 		t.Fatalf("press near the end scrolled to %v of %v", bottom, max)
 	}
-	h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
-	h.tt.Release(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.Release(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
 	mid := st.ScrollY()
 	if mid <= 0 || mid >= bottom {
@@ -105,7 +105,7 @@ func TestMinimapScrollsLargeFile(t *testing.T) {
 		t.Fatalf("rendered %d-%d around line %d", m.from, m.to, first)
 	}
 
-	h.tt.Wheel(r.X+r.W/2, r.Y+r.H/2, 0, 120)
+	h.tt.Wheel(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 120, false, 0)
 	h.tt.Frame()
 	if st.ScrollY() <= mid {
 		t.Fatalf("wheel over the minimap did not scroll the editor: %v", st.ScrollY())
@@ -124,7 +124,7 @@ func TestMinimapMarksAndSetting(t *testing.T) {
 	h.settle(func() bool { h.tt.Frame(); return d.gitChanges != nil && len(d.gitChanges.Hunks()) == 1 })
 	m := minimapReady(h, g, d)
 
-	info, _ := h.tt.Access(locales.MinimapLabel())
+	info, _ := h.tt.AccessNamed(locales.MinimapLabel())
 	r := info.Bounds
 	px := h.tt.Image().RGBAAt(int(r.X+3), int(r.Y+float32(line)*minimapRow+1))
 	if want := h.a.edTheme.Added; absDiff(px.R, want.R)+absDiff(px.G, want.G)+absDiff(px.B, want.B) > 40 {
@@ -143,13 +143,15 @@ func TestMinimapMarksAndSetting(t *testing.T) {
 	}
 
 	h.a.cfg.HideMinimap = true
+	h.a.settingsChanged()
 	h.tt.Frame()
-	if _, ok := h.tt.Access(locales.MinimapLabel()); ok {
+	if _, ok := h.tt.AccessNamed(locales.MinimapLabel()); ok {
 		t.Fatal("hidden minimap still shows")
 	}
 	h.a.cfg.HideMinimap = false
+	h.a.settingsChanged()
 	h.tt.Frame()
-	if _, ok := h.tt.Access(locales.MinimapLabel()); !ok {
+	if _, ok := h.tt.AccessNamed(locales.MinimapLabel()); !ok {
 		t.Fatal("minimap did not come back")
 	}
 }

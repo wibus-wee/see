@@ -53,7 +53,7 @@ func commitSetup(t *testing.T, files map[string]string) *harness {
 	root := gitRepo(t, files)
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	return h
 }
@@ -274,7 +274,7 @@ func TestCommitConfirmBusyKeepsTheQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("the busy yes closed the question")
 	}
 	if !h.hasFeedback(locales.MsgGitBusyTryAgain()) {
@@ -314,7 +314,7 @@ func TestCommitFailureRetainsTheDraft(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if err := h.tt.Click("Stage All Changes"); err != nil {
 		t.Fatal(err)

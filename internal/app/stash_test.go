@@ -20,7 +20,7 @@ func TestStashChangesBrowseApplyDrop(t *testing.T) {
 	writeFile(t, root, "new.txt", "new\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 
@@ -84,7 +84,7 @@ func TestStashChangesBrowseApplyDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("drop did not ask")
 	}
 	if err := h.tt.Click("Drop Stash"); err != nil {
@@ -127,7 +127,7 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	stashes := func() []string {
@@ -175,7 +175,7 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 			t.Fatalf("stash accessible description %q misses %q", row.Description, detail)
 		}
 	}
-	h.tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.MoveTo(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
 	hovered, ok := stashAccess()
 	if !ok || hovered.Bounds != row.Bounds {
@@ -196,14 +196,14 @@ func TestStashActionsTargetTheirRow(t *testing.T) {
 	if !ok {
 		t.Fatal("no row for edit c")
 	}
-	h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
 	if err := h.tt.Click("Drop stash edit c"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "“edit c”") {
-		t.Fatalf("drop asks %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "“edit c”") {
+		t.Fatalf("drop asks %+v", h.a.deleteConfirm.Get())
 	}
 	if err := h.tt.Click("Drop Stash"); err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestStashLeavesBranchComparison(t *testing.T) {
 	h.readGit()
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.beginStash()
-	if h.a.git.branchDiffMode != uncommittedMode || !h.a.git.stashing || h.a.navigator != navGit {
+	if h.a.git.branchDiffMode != uncommittedMode || !h.a.git.stashing || h.a.navigator.Get() != navGit {
 		t.Fatalf("mode %v stashing %v", h.a.git.branchDiffMode, h.a.git.stashing)
 	}
 }

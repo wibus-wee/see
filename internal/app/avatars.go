@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/avatar"
@@ -21,7 +22,7 @@ import (
 // offline does not cost the session its avatars.
 
 type avatarEntry struct {
-	bitmap  *ui.Bitmap
+	bitmap  *ui.Signal[*ui.Bitmap] // the views showing it follow it
 	loading bool
 	// retry is when the entry may be asked again: soon after a failure,
 	// much later after a picture or a certain none.
@@ -60,7 +61,7 @@ const (
 )
 
 // avatarOf is the picture of email, or nil while it is read or when
-// there is none.
+// there is none. Read in a binding, it is followed as the picture comes.
 func (a *App) avatarOf(email string) *ui.Bitmap {
 	key := strings.ToLower(strings.TrimSpace(email))
 	if key == "" {
@@ -71,10 +72,10 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 	}
 	e := a.avatars[key]
 	if e != nil && (e.loading || avatarNow().Before(e.retry)) {
-		return e.bitmap
+		return e.bitmap.Get()
 	}
 	if e == nil {
-		e = &avatarEntry{}
+		e = &avatarEntry{bitmap: ui.NewSignal[*ui.Bitmap](nil)}
 		a.avatars[key] = e
 	}
 	e.loading = true
@@ -91,7 +92,8 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 			bmp, err = bitmapOf(data)
 		}
 		a.post.Post(func() {
-			e.loading, e.bitmap = false, bmp
+			e.loading = false
+			e.bitmap.Set(bmp)
 			if err != nil && !errors.Is(err, avatar.ErrNone) {
 				e.retry = avatarNow().Add(avatarRetryError)
 			} else {
@@ -114,31 +116,33 @@ func bitmapOf(data []byte) (*ui.Bitmap, error) {
 // personAvatar is the picture of someone, size DIPs across, as Peek's:
 // the picture cut to a circle, else the initials Avatar draws for its
 // own size, scaled to this one.
-func (a *App) personAvatar(c *ui.Context, name, email string, size float32) ui.Element {
-	box := ui.Box(c.Key("avatar:"+email)).Size(size, size).Shrink(0).Radius(size / 2).Role(ui.RoleImage).Label(name)
-	if bm := a.avatarOf(email); bm != nil {
-		return box.Clip().Children(func() {
-			ui.Image(c, bm).Fit(ui.Cover).Size(size, size)
+func (a *App) personAvatar(name, email string, size float32) ui.Element {
+	c := ui.Current()
+	own := func() float32 { return c.Theme().FontSize * 2.25 }
+	off := func() float32 { return (size - own()) / 2 }
+	return ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleImage).Label(name).Children(func() {
+		ui.DynamicOn(func() *ui.Bitmap { return a.avatarOf(email) }, func(bm *ui.Bitmap) {
+			if bm != nil {
+				ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Overflow(s.Clip))
+				return
+			}
+			ui.Avatar(name, nil).Style(s.Position(s.Absolute), s.Left(off), s.Top(off), s.Scale(func() float32 { return size / own() }))
 		})
-	}
-	own := c.Theme().FontSize * 2.25
-	k, off := size/own, (size-own)/2
-	return box.Children(func() { ui.Avatar(c, name, nil).Absolute().Left(off).Top(off).Scale(k, k) })
+	})
 }
 
 // commitAvatars is a commit's author's picture with its first
 // co-author's over the corner, a ring of the background's color between
 // them, as GitHub stacks them.
-func (a *App) commitAvatars(c *ui.Context, cm git.Commit, size float32) {
-	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
-		a.personAvatar(c, cm.Author, cm.Email, size)
+func (a *App) commitAvatars(cm git.Commit, size float32) {
+	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Children(func() {
+		a.personAvatar(cm.Author, cm.Email, size)
 		if len(cm.CoAuthors) > 0 {
 			co := cm.CoAuthors[0]
 			small := size * 0.6
 			ring := small + 3
-			ui.Box(c).Size(ring, ring).Radius(ring / 2).Center().Background(colors(c).Sidebar).
-				Absolute().Right(-3).Bottom(-3).Children(func() {
-				a.personAvatar(c, co.Name, co.Email, small)
+			ui.Box().Style(s.Width(ring), s.Height(ring), s.Radius(ring/2), s.Align(s.Center), s.Justify(s.Center), s.Background(colors().Sidebar), s.Position(s.Absolute), s.Right(-3), s.Bottom(-3)).Children(func() {
+				a.personAvatar(co.Name, co.Email, small)
 			})
 		}
 	})
@@ -146,19 +150,19 @@ func (a *App) commitAvatars(c *ui.Context, cm git.Commit, size float32) {
 
 // personLine is someone of a commit in its tab: their picture, their
 // name with their part where they are not the author, and under it detail.
-func (a *App) personLine(c *ui.Context, p git.Person, role, detail string) {
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-		a.personAvatar(c, p.Name, p.Email, 24)
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, p.Name).FontSize(13).Bold().SingleLine().Ellipsis("…")
+func (a *App) personLine(p git.Person, role, detail string) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+		a.personAvatar(p.Name, p.Email, 24)
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"))
 				if role != "" {
-					ui.Text(c, role).FontSize(11).TextColor(colors(c).Muted).Background(colors(c).Pill).Padding(0, 5).Radius(4).SingleLine()
+					ui.Text(role).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Background(colors().Pill), s.Padding(0, 5), s.Radius(4), s.SingleLine(true))
 				} else {
-					ui.Text(c, p.Email).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					ui.Text(p.Email).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				}
 			})
-			ui.Text(c, detail).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…")
+			ui.Text(detail).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }

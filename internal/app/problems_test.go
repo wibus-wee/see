@@ -30,7 +30,7 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
 	h.settle(func() bool { return h.a.problems.started && h.a.problems.starting == 0 })
-	if h.a.navigator != navProblems || h.a.sidebarOff {
+	if h.a.navigator.Get() != navProblems || h.a.sidebarOff.Get() {
 		t.Fatal("shortcut did not show Problems")
 	}
 	for _, text := range []string{"Earlier warning", "Later error", "Other file error", "a.txt:2:1", "lint"} {
@@ -78,21 +78,21 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 	if h.a.activePath() != b.path || h.a.activeEditor().Cursor() != 1 {
 		t.Fatal("Go Back did not restore origin")
 	}
-	h.a.problems.query = "CHECKER"
+	h.a.problems.setQuery("CHECKER")
 	h.tt.Frame()
 	if len(h.a.problemLocations()) != 2 {
 		t.Fatal("source filtering failed")
 	}
-	h.a.problems.query = "b.txt"
+	h.a.problems.setQuery("b.txt")
 	if got := h.a.problemLocations(); len(got) != 1 || got[0].path != b.path {
 		t.Fatal("path filtering failed")
 	}
-	h.a.problems.query = "no such problem"
+	h.a.problems.setQuery("no such problem")
 	h.tt.Frame()
 	if !h.tt.HasText("No matching problems") {
 		t.Fatal("missing filtered empty state")
 	}
-	h.a.problems.query = ""
+	h.a.problems.setQuery("")
 	old := rows[0]
 	current := rows[2]
 	b.diagnostics = nil
@@ -111,6 +111,7 @@ func TestProblemsNavigatorFiltersAndNavigates(t *testing.T) {
 		t.Fatal("stale problems stayed visible")
 	}
 	b.diagnostics = nil
+	h.a.problems.refreshView()
 	h.tt.Frame()
 	if !h.tt.HasText("No problems reported") {
 		t.Fatal("missing empty state")
@@ -148,7 +149,7 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 		t.Fatalf("grouping or ordering: %+v", groups.items)
 	}
 	oneKey := problemKey{path: one.path, item: -1}
-	if !h.a.problems.tree.Open.Has(oneKey) {
+	if !h.a.problems.expanded.Has(oneKey) {
 		t.Fatal("a file with problems did not start open")
 	}
 
@@ -160,11 +161,11 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 	if h.tt.HasText("First file error") || h.tt.HasText("Second file note") || !h.tt.HasText("Other file warning") {
 		t.Fatalf("folded file kept its rows in %q", h.tt.Texts())
 	}
-	if h.a.problems.tree.Open.Has(oneKey) {
+	if h.a.problems.expanded.Has(oneKey) {
 		t.Fatal("the file stayed open after its row was clicked")
 	}
 	// Filtering keeps the grouping: only the matching file's rows show.
-	h.a.problems.query = "other file"
+	h.a.problems.setQuery("other file")
 	h.tt.Frame()
 	if groups := problemGroupsByFile(h.a.problemLocations()); len(groups.files) != 1 || groups.files[0] != two.path {
 		t.Fatalf("filtering broke the grouping: %+v", groups.files)
@@ -172,7 +173,7 @@ func TestProblemsNavigatorGroupsByFileAndFolds(t *testing.T) {
 	if !h.tt.HasText("two.txt") || !h.tt.HasText("Other file warning") || h.tt.HasText("First file error") {
 		t.Fatalf("filtered grouping in %q", h.tt.Texts())
 	}
-	h.a.problems.query = ""
+	h.a.problems.setQuery("")
 	h.tt.Frame()
 	// Reopening through the header, then clicking the diagnostic, navigates.
 	h.tt.Advance(time.Second) // the fold's click counts against a double click

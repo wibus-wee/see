@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/internal/prreview"
 	"see/internal/reviewstate"
@@ -18,38 +19,55 @@ import (
 const prReadingWidth = 1000
 
 type prReviewPresentation struct {
-	fileFilter                                                  string
-	navTree                                                     []*pathTreeNode[reviewFile]
-	navFilter                                                   string
-	navScope                                                    int
-	folderClosed                                                map[string]bool
-	selected, confirmThread, jumpThread                         string
-	expanded                                                    map[string]bool
-	limits                                                      map[string]int
-	scopeOpen, choosing, submitting, draftsOpen, showNavigation bool
+	readerScroll                                     *ui.ScrollState
+	fileFilter                                       string
+	navTree                                          []*pathTreeNode[reviewFile]
+	navFilter                                        string
+	navScope                                         int
+	navRevision                                      *ui.Signal[uint64]
+	folderClosed                                     map[string]bool
+	selected, confirmThread, jumpThread              string
+	expanded                                         map[string]bool
+	limits                                           map[string]int
+	scopeOpen                                        *ui.Signal[bool]
+	choosing, submitting, draftsOpen, showNavigation bool
 }
 
 func prText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
-func prCaption(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(11).Bold().TextColor(colors(c).Muted).SingleLine()
+func prCaption(text string) {
+	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(mutedColor), s.SingleLine(true))
 }
-func (a *App) pullRequestReviewContent(c *ui.Context, g *group, v *pullRequestReview) {
-	p := colors(c)
+func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(v.viewRevision.Get, func(uint64) { a.pullRequestReviewPage(g, v) })
+}
+
+func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
+	p := colors()
 	r := v.review
-	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Clip().MinWidth(0).Background(p.Editor).Children(func() {
+	if v.readerScroll == nil {
+		v.readerScroll = ui.NewScrollState()
+	}
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.msg != "" && !v.busy {
-			ui.Text(c, v.msg).Padding(7, 12).FontSize(12).Background(p.InfoBg).FillWidth()
+			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.busy {
-			ui.Row(c).FillWidth().Padding(12).Gap(8).Children(func() { ui.Spinner(c); ui.Text(c, prText("prWorking")) })
+			ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() { ui.Spinner(); ui.Text(prText("prWorking")) })
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if r == nil || v.choosing {
-			ui.Row(c).FillWidth().Gap(8).Padding(12).AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c, &v.numberText).Width(165).Placeholder(prText("prNumber"))
-				ui.Button(c, prText("prOpen")).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Align(s.Center)).Children(func() {
+				number := ui.NewSignal(v.numberText)
+				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
+				ui.Button(prText("prOpen")).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
 				if r != nil {
-					ui.Button(c, locales.Cancel()).OnClick(func() { v.choosing = false; v.numberText = strconv.Itoa(r.Number) })
+					ui.Button(locales.Cancel()).OnClick(func() { v.choosing = false; v.numberText = strconv.Itoa(r.Number); v.refreshView() })
 				}
 			})
 			if r == nil {
@@ -62,74 +80,110 @@ func (a *App) pullRequestReviewContent(c *ui.Context, g *group, v *pullRequestRe
 		if v.limits == nil {
 			v.limits = map[string]int{}
 		}
-		width := g.focusHandle.Bounds(c).W
+		width := g.focusHandle.Bounds().W
 		compact := width > 0 && width < 680
 		rail := min(float32(228), max(float32(176), width*.19))
 		inset := float32(24)
 		if compact {
 			inset = 12
 		}
-		ui.Row(c).Grow(1).MinHeight(0).Clip().FillWidth().Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Width(s.Fill)).Children(func() {
 			if !compact || v.showNavigation {
-				a.prNavigation(c, v, rail, compact)
+				a.prNavigation(v, rail, compact)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().Clip().Children(func() {
-				ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(inset, inset, 18, inset).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(prReadingWidth).Children(func() { a.prHeading(c, v, compact) })
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
 				})
-				ui.Scroll(c.Key("pr-reader")).Grow(1).MinWidth(0).FillWidth().TrackScroll(&v.scroll).Children(func() {
-					ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, inset, inset, inset).Children(func() {
-						ui.Column(c).FillWidth().MaxWidth(prReadingWidth).Gap(18).Children(func() { a.prFiles(c, g, v) })
+				ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
 					})
 				})
 				if v.submitting {
-					a.prSubmitPanel(c, v)
+					a.prSubmitPanel(v)
 				} else if v.anchor.Line > 0 {
-					a.prDraftPanel(c, g, v)
+					a.prDraftPanel(g, v)
 				} else if v.draftsOpen {
-					a.prDraftList(c, v)
+					a.prDraftList(v)
 				}
 			})
 		})
 	})
 }
-func (a *App) prHeading(c *ui.Context, v *pullRequestReview, compact bool) {
+func (a *App) prHeading(v *pullRequestReview, compact bool) {
 	r := v.review
-	p := colors(c)
-	ui.Column(c).FillWidth().Gap(7).Children(func() {
-		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
+	p := colors()
+	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
 			if compact {
-				if glyphButton(c, icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).Clicked() {
+				// TODO(mygo 1.0): this handler changes v.showNavigation, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
 					v.showNavigation = !v.showNavigation
-				}
+				})
 			}
-			symbolIcon(c, icons.ReviewPR, 14, c.Theme().Accent)
-			ui.Button(c, fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Height(25).FontSize(12).Tooltip(prText("prChoose")).OnClick(func() { v.choosing = true; v.numberText = "" })
-			ui.Box(c).Grow(1)
-			a.prThreadPicker(c, v)
+			symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
+			ui.Button(fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Style(s.Height(25), s.FontSize(12)).Tooltip(prText("prChoose")).OnClick(func() { v.choosing = true; v.numberText = "" })
+			ui.Box().Style(s.Grow(1))
+			a.prThreadPicker(v)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(v.state.Drafts) > 0 {
-				ui.Button(c, fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Height(28).FontSize(12).OnClick(func() { v.draftsOpen = !v.draftsOpen; v.submitting = false; v.anchor = prreview.Draft{} })
+				ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(28), s.FontSize(12)).OnClick(func() { v.draftsOpen = !v.draftsOpen; v.submitting = false; v.anchor = prreview.Draft{} })
 			}
-			if glyphButton(c, icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).Clicked() {
+			// TODO(mygo 1.0): this handler changes v.numberText, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
 				v.numberText = strconv.Itoa(r.Number)
 				a.loadPullRequestReview(v)
-			}
-			ui.PrimaryButton(c, prText("prFinish")).Height(28).FontSize(12).Padding(0, 12).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() { v.submitting = true; v.event = "COMMENT" })
+			})
+			ui.PrimaryButton(prText("prFinish")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 12)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() { v.submitting = true; v.event = "COMMENT" })
 		})
-		ui.Text(c, r.Title).FontSize(22).FontWeight(600).FillWidth()
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
-			a.personAvatar(c, r.Author, "", 16)
-			ui.Text(c, r.Author).FontSize(12)
-			ui.Box(c).Size(1, 12).Background(p.Separator)
-			a.prScopePicker(c, v)
-			ui.Box(c).Size(1, 12).Background(p.Separator)
-			ui.Text(c, r.HeadRefName+" → "+r.BaseRefName).Font("monospace").FontSize(12).TextColor(p.Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(r.Title).Style(s.FontSize(22), s.FontWeight(600), s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+			a.personAvatar(r.Author, "", 16)
+			ui.Text(r.Author).Style(s.FontSize(12))
+			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
+			a.prScopePicker(v)
+			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
+			ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		})
 	})
 }
-func (a *App) prNavigation(c *ui.Context, v *pullRequestReview, width float32, compact bool) {
-	p := colors(c)
+func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
+	p := colors()
 	files := v.scopes[v.scope]
+	if v.navRevision == nil {
+		v.navRevision = ui.NewSignal(uint64(0))
+	}
+	if v.folderClosed == nil {
+		v.folderClosed = map[string]bool{}
+	}
+	var adds, dels int
+	for _, f := range files {
+		adds += f.adds
+		dels += f.dels
+	}
+	ui.Column().Style(s.Width(width), s.NoShrink(true), s.Height(s.Fill), s.Background(p.Sidebar), s.BorderColor(p.Hairline), s.Padding(8, 6), s.BorderWidth(0, 1, 0, 0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(27), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
+			gitSidebarMainLabel(prText("prChangedFiles"))
+			ui.Box().Style(s.Grow(1))
+			ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
+			ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
+		})
+		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				ui.DynamicOn(v.navRevision.Get, func(uint64) { a.prNavigationRows(v, compact, files) })
+			})
+		})
+		filter := ui.NewSignal(v.fileFilter)
+		ui.SearchField(filter).OnChange(func() {
+			v.fileFilter = filter.Peek()
+			bumpGitView(v.navRevision)
+		}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
+	})
+}
+
+func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []reviewFile) {
+	p := colors()
 	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
 	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
 		filtered := make([]reviewFile, 0, len(files))
@@ -142,135 +196,120 @@ func (a *App) prNavigation(c *ui.Context, v *pullRequestReview, width float32, c
 		v.navScope = v.scope
 		v.navFilter = query
 	}
-	if v.folderClosed == nil {
-		v.folderClosed = map[string]bool{}
-	}
-	var adds, dels int
-	for _, f := range files {
-		adds += f.adds
-		dels += f.dels
-	}
-	ui.Column(c).Width(width).Shrink(0).FillHeight().Background(p.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(p.Hairline).Padding(8, 6).Children(func() {
-		ui.Row(c).FillWidth().Height(27).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-			gitSidebarMainLabel(c, prText("prChangedFiles"))
-			ui.Box(c).Grow(1)
-			ui.Text(c, fmt.Sprintf("+%d", adds)).FontSize(11).FontFeatures("tnum").TextColor(a.gitStatusColor('A'))
-			ui.Text(c, fmt.Sprintf("−%d", dels)).FontSize(11).FontFeatures("tnum").TextColor(a.gitStatusColor('D'))
-		})
-		ui.Scroll(c.Key("pr-files")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				var draw func([]*pathTreeNode[reviewFile], int)
-				draw = func(nodes []*pathTreeNode[reviewFile], depth int) {
-					for _, node := range nodes {
-						name := node.name
-						for !node.leaf && len(node.children) == 1 && !node.children[0].leaf {
-							node = node.children[0]
-							name += "/" + node.name
-						}
-						item := node
-						isDir := !item.leaf
-						open := query != "" || !v.folderClosed[item.path]
-						selected := v.selected
-						if selected == "" && len(files) > 0 {
-							selected = files[0].path
-						}
-						row := ui.ButtonBase(c.Key(item.path)).Row().FillWidth().Height(gitSidebarRowHeight).Gap(5).AlignItems(ui.Center).Justify(ui.Start).Padding(0, 8, 0, treeInset(7, min(depth, 6))).Radius(5).Label(item.path).Tooltip(item.path)
-						if !isDir && selected == item.path {
-							row.Background(p.SelectedRow)
-						} else if row.Hovered() {
-							row.Background(p.Pill)
-						}
-						row.Children(func() {
-							if isDir {
-								treeChevron(c, open)
-							} else {
-								treeArrowSpace(c)
-							}
-							treeLabel(c, treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
-							if !isDir {
-								ui.Box(c).Grow(1)
-								f := item.item
-								if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
-									symbolIcon(c, icons.Check, 11, p.Muted)
-								}
-								status := byte('M')
-								switch {
-								case f.OldName == "":
-									status = 'A'
-								case f.NewName == "":
-									status = 'D'
-								case f.NewName != f.OldName:
-									status = 'R'
-								}
-								ui.Text(c, string(status)).FontSize(11).FontWeight(600).TextColor(a.gitStatusColor(status))
-							}
-						})
-						row.OnClick(func() {
-							if isDir {
-								if query == "" {
-									v.folderClosed[item.path] = open
-								}
-								return
-							}
-							v.selected = item.path
-							v.jump = item.path
-							a.recordWakaTime(a.reviewActivityPath(v, item.path), true, false)
-							if compact {
-								v.showNavigation = false
-							}
-						})
-						if isDir && open {
-							draw(item.children, depth+1)
-						}
-					}
+	var draw func([]*pathTreeNode[reviewFile], int)
+	draw = func(nodes []*pathTreeNode[reviewFile], depth int) {
+		for _, node := range nodes {
+			name := node.name
+			for !node.leaf && len(node.children) == 1 && !node.children[0].leaf {
+				node = node.children[0]
+				name += "/" + node.name
+			}
+			item := node
+			isDir := !item.leaf
+			open := query != "" || !v.folderClosed[item.path]
+			selected := v.selected
+			if selected == "" && len(files) > 0 {
+				selected = files[0].path
+			}
+			row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
+			if !isDir && selected == item.path {
+				row.Style(s.Background(p.SelectedRow))
+			} else {
+				row.Style(s.Hover(s.Background(p.Pill)))
+			}
+			row.Children(func() {
+				if isDir {
+					treeChevron(open)
+				} else {
+					treeArrowSpace()
 				}
-				draw(v.navTree, 0)
-				if len(v.navTree) == 0 && query != "" {
-					ui.Text(c, locales.MsgNoMatches()).FontSize(12).TextColor(p.Muted).Padding(8)
+				treeLabel(treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
+				if !isDir {
+					ui.Box().Style(s.Grow(1))
+					f := item.item
+					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+						symbolIcon(icons.Check, 11, p.Muted)
+					}
+					status := byte('M')
+					switch {
+					case f.OldName == "":
+						status = 'A'
+					case f.NewName == "":
+						status = 'D'
+					case f.NewName != f.OldName:
+						status = 'R'
+					}
+					ui.Text(string(status)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor(status)))
 				}
 			})
-		})
-		ui.SearchField(c.Key("filter-review-files"), &v.fileFilter).Label(locales.CommandFilterFiles()).Placeholder(locales.CommandFilterFiles()).FillWidth().Height(25).FontSize(12).Radius(6)
-	})
-}
-func (a *App) prScopePicker(c *ui.Context, v *pullRequestReview) {
-	r := v.review
-	p := colors(c)
-	keys := []string{"prFull", "prSince"}
-	picker := ui.ButtonBase(c.Key("scope-picker")).Row().Label(prText("prScope")).Tooltip(prText("prScope")).Justify(ui.Start).AlignItems(ui.Center).Padding(0, 8).Gap(5).Height(24).Radius(4)
-	if picker.Hovered() {
-		picker.Background(p.Pill)
+			row.OnClick(func() {
+				if isDir {
+					if query == "" {
+						v.folderClosed[item.path] = open
+						bumpGitView(v.navRevision)
+					}
+					return
+				}
+				v.selected = item.path
+				v.jump = item.path
+				a.recordWakaTime(a.reviewActivityPath(v, item.path), true, false)
+				if compact {
+					v.showNavigation = false
+				}
+				v.refreshView()
+			})
+			if isDir && open {
+				draw(item.children, depth+1)
+			}
+		}
 	}
+	draw(v.navTree, 0)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if len(v.navTree) == 0 && query != "" {
+		ui.Text(locales.MsgNoMatches()).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(8))
+	}
+}
+func (a *App) prScopePicker(v *pullRequestReview) {
+	r := v.review
+	p := colors()
+	keys := []string{"prFull", "prSince"}
+	picker := ui.ButtonBase().Key("scope-picker").Style(s.Direction(s.Horizontal), s.Justify(s.Start), s.Align(s.Center), s.Padding(0, 8), s.Gap(5), s.Height(24), s.Radius(4)).Label(prText("prScope")).Tooltip(prText("prScope"))
+	picker.Style(s.Hover(s.Background(p.Pill)))
 	picker.Children(func() {
-		ui.Text(c, prText(keys[v.scope])).FontSize(12).TextColor(p.Muted)
-		symbolIcon(c, icons.Chevron, 8, p.Muted).Rotate(90)
+		ui.Text(prText(keys[v.scope])).Style(s.FontSize(12), s.TextColor(p.Muted))
+		symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
 	})
+	if v.scopeOpen == nil {
+		v.scopeOpen = ui.NewSignal(false)
+	}
 	picker.PopoverMenuButton(func(m *ui.Menu) {
 		for i, k := range keys {
-			if m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).Chosen() && i != v.scope {
+			m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).OnClick(func() {
+				if i == v.scope {
+					return
+				}
 				v.scope = i
-				v.scroll = ui.ScrollState{}
+				v.readerScroll.ScrollTo(0, 0)
 				v.anchor = prreview.Draft{}
 				v.note = ""
 				v.selected = ""
 				v.showNavigation = false
-			}
+				v.refreshView()
+			})
 		}
-	}, ui.PopoverMenuButtonOptions{Open: &v.scopeOpen, Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel()})
 }
-func (a *App) prThreadPicker(c *ui.Context, v *pullRequestReview) {
+func (a *App) prThreadPicker(v *pullRequestReview) {
 	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
 	if len(unresolved) == 0 {
 		return
 	}
 	title := prText("prUnresolved")
-	b := ui.ButtonBase(c.Key("pr-discussions")).Row().Height(24).AlignItems(ui.Center).Gap(4).Radius(4).Padding(0, 5).Label(title).Tooltip(title)
-	if b.Hovered() {
-		b.Background(colors(c).Pill)
-	}
+	b := ui.ButtonBase().Key("pr-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(4), s.Padding(0, 5)).Label(title).Tooltip(title)
+	b.Style(hoverBackground(pillColor))
 	b.Children(func() {
-		symbolIcon(c, icons.ReviewDiscussion, 14, colors(c).Muted)
-		ui.Text(c, strconv.Itoa(len(unresolved))).FontSize(12).TextColor(colors(c).Muted)
+		symbolIcon(icons.ReviewDiscussion, 14, colors().Muted)
+		ui.Text(strconv.Itoa(len(unresolved))).Style(s.FontSize(12), s.TextColor(mutedColor))
 	})
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		for _, t := range unresolved {
@@ -282,36 +321,41 @@ func (a *App) prThreadPicker(c *ui.Context, v *pullRequestReview) {
 				}
 				label += "  ·  " + string(body)
 			}
-			if m.Item(label).Chosen() {
+			// TODO(mygo 1.0): this handler changes v.jumpThread, v.expanded[t.ID], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			m.Item(label).OnClick(func() {
 				v.jumpThread = t.ID
 				v.expanded[t.ID] = true
-			}
+			})
 		}
-	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
-func (a *App) prDraftPanel(c *ui.Context, g *group, v *pullRequestReview) {
+func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 	d := v.anchor
 	allowed := v.scope == 0 || d.Side == "RIGHT" && v.inFullPatch(d)
-	ui.Column(c).Gap(5).FillWidth().Padding(8, 12).Background(colors(c).Sidebar).Children(func() {
-		ui.Row(c).Gap(7).FillWidth().AlignItems(ui.Center).Children(func() {
-			prCaption(c, fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Side))
-			ui.Box(c).Grow(1)
+	ui.Column().Style(s.Gap(5), s.Width(s.Fill), s.Padding(8, 12), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
+		ui.Row().Style(s.Gap(7), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			prCaption(fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Side))
+			ui.Box().Style(s.Grow(1))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if d.Side == "RIGHT" {
-				ui.Button(c, prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
+				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
-			ui.Button(c, locales.Cancel()).OnClick(func() { v.anchor = prreview.Draft{}; v.note = "" })
+			ui.Button(locales.Cancel()).OnClick(func() { v.anchor = prreview.Draft{}; v.note = ""; v.refreshView() })
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !allowed {
-			ui.Text(c, prText("prNoAnchor")).FontSize(12)
+			ui.Text(prText("prNoAnchor")).Style(s.FontSize(12))
 			return
 		}
-		ui.Row(c).Gap(6).FillWidth().Children(func() {
-			ui.TextInput(c, &v.note).Grow(1).Placeholder(prText("prDraftHint"))
-			ui.Button(c, prText("prSaveDraft")).Disabled(strings.TrimSpace(v.note) == "").OnClick(func() {
+		ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+			note := ui.NewSignal(v.note)
+			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Label(prText("prDraftHint")).Style(s.Grow(1))
+			ui.Button(prText("prSaveDraft")).Disabled(func() bool { return strings.TrimSpace(note.Get()) == "" }).OnClick(func() {
 				v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, Line: d.Line, Side: d.Side, Body: v.note})
 				v.save()
 				v.anchor = prreview.Draft{}
 				v.note = ""
+				v.refreshView()
 			})
 		})
 	})
@@ -328,29 +372,31 @@ func (v *pullRequestReview) inFullPatch(d prreview.Draft) bool {
 	}
 	return false
 }
-func (a *App) prDraftList(c *ui.Context, v *pullRequestReview) {
-	ui.Scroll(c).FillWidth().Height(110).Background(colors(c).Sidebar).Children(func() {
-		ui.Column(c).FillWidth().Gap(4).Padding(8, 12).Children(func() {
-			prCaption(c, prText("prDrafts"))
+func (a *App) prDraftList(v *pullRequestReview) {
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(110), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(8, 12)).Children(func() {
+			prCaption(prText("prDrafts"))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(v.state.Drafts) == 0 {
-				ui.Text(c, prText("prDraftHint")).FontSize(12)
+				ui.Text(prText("prDraftHint")).Style(s.FontSize(12))
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, d := range v.state.Drafts {
-				ui.Row(c.Key(d.ID)).Gap(6).FillWidth().Children(func() {
+				ui.Row().Key(d.ID).Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
 					label := fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Body)
 					if d.HeadSHA != v.review.HeadSHA {
 						label = prText("prStale") + " · " + label
 					}
-					ui.Text(c, label).Grow(1).FontSize(12)
-					ui.Button(c, prText("prRemove")).OnClick(func() { v.state.Drafts = append(v.state.Drafts[:i], v.state.Drafts[i+1:]...); v.save() })
+					ui.Text(label).Style(s.Grow(1), s.FontSize(12))
+					ui.Button(prText("prRemove")).OnClick(func() { v.state.Drafts = append(v.state.Drafts[:i], v.state.Drafts[i+1:]...); v.save() })
 				})
 			}
 		})
 	})
 }
-func (a *App) prSubmitPanel(c *ui.Context, v *pullRequestReview) {
-	ui.Column(c).FillWidth().Background(colors(c).Sidebar).Padding(10, 14).Gap(7).Children(func() {
-		prCaption(c, fmt.Sprintf("%s #%d · %s: %d", prText("prSendTo"), v.review.Number, prText("prDrafts"), len(v.state.Drafts)))
+func (a *App) prSubmitPanel(v *pullRequestReview) {
+	ui.Column().Style(s.Width(s.Fill), s.Background(func() s.Color { return colors().Sidebar }), s.Padding(10, 14), s.Gap(7)).Children(func() {
+		prCaption(fmt.Sprintf("%s #%d · %s: %d", prText("prSendTo"), v.review.Number, prText("prDrafts"), len(v.state.Drafts)))
 		choice := 0
 		events := []string{"COMMENT", "APPROVE", "REQUEST_CHANGES"}
 		for i, e := range events {
@@ -358,13 +404,14 @@ func (a *App) prSubmitPanel(c *ui.Context, v *pullRequestReview) {
 				choice = i
 			}
 		}
-		if ui.Segmented(c, &choice, prText("prComment"), prText("prApprove"), prText("prRequest")).Changed() {
-			v.event = events[choice]
-		}
-		ui.TextArea(c, &v.body).FillWidth().Height(58).Placeholder(prText("prSummary"))
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(6).Children(func() {
-			ui.Button(c, locales.Cancel()).OnClick(func() { v.submitting = false; v.event = "" })
-			ui.Button(c, prText("prPublish")).OnClick(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		event := ui.NewSignal(choice)
+		ui.Segmented(event, prText("prComment"), prText("prApprove"), prText("prRequest")).OnChange(func() { v.event = events[event.Get()] })
+		body := ui.NewSignal(v.body)
+		ui.TextArea(body).OnChange(func() { v.body = body.Get() }).Placeholder(prText("prSummary")).Style(s.Width(s.Fill), s.Height(58))
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(6)).Children(func() {
+			ui.Button(locales.Cancel()).OnClick(func() { v.submitting = false; v.event = "" })
+			ui.Button(prText("prPublish")).OnClick(func() {
 				a.submitPullRequestReview(v)
 				if v.busy {
 					v.submitting = false

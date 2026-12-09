@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -59,20 +60,22 @@ func referenceTitle(title string) string {
 // referenceList is the panel's state: the runs it remembers, the one it
 // shows, and the filter and walking position of that one.
 type referenceList struct {
-	runs     []*referenceRun // recent lists, newest first; the active one is runs[0]
-	filter   string          // narrows rows by path, symbol name or line text
-	cursor   int             // the row Space and Up/Down walk, an index of locs
-	read     map[int]bool    // the rows Space marked read
-	loading  bool            // a Pin References request is in flight
-	err      error           // the last request's failure, shown with Retry
-	noServer bool            // the file has no language server
-	symbol   string          // the word the caret is on, for the request in flight
-	fromG    *group          // the group the request was made from
-	fromD    *doc            // the document the request was made from
-	pending  bool            // a retry should re-ask, after trust or a server appearing
-	field    ui.Handle       // the filter field's focus
-	list     ui.ListState    // the rows' keyboard selection
-	focused  bool            // the list had the keyboard in the last frame
+	runs      []*referenceRun // recent lists, newest first; the active one is runs[0]
+	filter    string          // narrows rows by path, symbol name or line text
+	cursor    int             // the row Space and Up/Down walk, an index of locs
+	read      map[int]bool    // the rows Space marked read
+	loading   bool            // a Pin References request is in flight
+	err       error           // the last request's failure, shown with Retry
+	noServer  bool            // the file has no language server
+	symbol    string          // the word the caret is on, for the request in flight
+	fromG     *group          // the group the request was made from
+	fromD     *doc            // the document the request was made from
+	pending   bool            // a retry should re-ask, after trust or a server appearing
+	field     ui.Element
+	input     *ui.Signal[string]
+	revision  *ui.Signal[int]
+	selection *ui.Signal[int]
+	focused   bool // the list had the keyboard in the last frame
 }
 
 const (
@@ -98,12 +101,23 @@ func referenceGroups(ch *defChoices) (paths []string, groups map[string][]int) {
 // showing the matched line. The peek and the panel share it; select
 // and open are what a click and a double click do, filter hides rows
 // that do not match, and read dims a row the reader finished.
-func (a *App) relatedList(c *ui.Context, ch *defChoices, collapsed map[string]bool, filter string, read map[int]bool, selectRow, open func(int)) {
+func (a *App) relatedList(ch *defChoices, collapsed map[string]bool, filter string, read map[int]bool, selectRow, open func(int)) {
+	revision := ui.NewSignal(0)
+	ui.Dynamic(func() {
+		revision.Get()
+		a.relatedRows(ch, collapsed, filter, read, selectRow, open, func() {
+			revision.Set(revision.Peek() + 1)
+		})
+	})
+}
+
+func (a *App) relatedRows(ch *defChoices, collapsed map[string]bool, filter string, read map[int]bool, selectRow, open func(int), refresh func()) {
 	if collapsed == nil {
 		collapsed = make(map[string]bool)
 	}
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	paths, groups := referenceGroups(ch)
+
 	for _, path := range paths {
 		indices := groups[path]
 		visible := indices[:0]
@@ -115,21 +129,20 @@ func (a *App) relatedList(c *ui.Context, ch *defChoices, collapsed map[string]bo
 		if filter != "" && len(visible) == 0 {
 			continue
 		}
-		file := ui.ButtonBase(c.Key(path)).FillWidth().Padding(5, 8).Gap(6).Label(locales.MsgToggle() + ch.title + locales.MsgIn() + a.workspacePath(path)).Tooltip(path)
-		if file.Hovered() {
-			file.Background(colors(c).Pill)
-		}
+		file := ui.ButtonBase().Key(path).Style(s.Width(s.Fill), s.Padding(5, 8), s.Gap(6)).Label(locales.MsgToggle() + ch.title + locales.MsgIn() + a.workspacePath(path)).Tooltip(path)
+		file.Style(hoverBackground(pillColor))
 		file.Children(func() {
 			turn := float32(90)
 			if collapsed[path] {
 				turn = 0
 			}
-			symbolIcon(c, icons.Chevron, 9, colors(c).Muted).Rotate(turn)
-			ui.Text(c, filepath.Base(path)).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-			ui.Text(c, a.workspacePath(filepath.Dir(path))).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Grow(1).Shrink(1)
-			ui.Text(c, fmt.Sprint(len(visible))).FontSize(11).TextColor(colors(c).Muted)
+
+			symbolIcon(icons.Chevron, 9, colors().Muted).Style(s.Rotate(turn))
+			ui.Text(filepath.Base(path)).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+			ui.Text(a.workspacePath(filepath.Dir(path))).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1), s.Shrink(1)).TruncateMiddle()
+			ui.Text(fmt.Sprint(len(visible))).Style(s.FontSize(11), s.TextColor(mutedColor))
 		})
-		file.OnClick(func() { collapsed[path] = !collapsed[path] })
+		file.OnClick(func() { collapsed[path] = !collapsed[path]; refresh() })
 		if collapsed[path] {
 			continue
 		}
@@ -143,24 +156,24 @@ func (a *App) relatedList(c *ui.Context, ch *defChoices, collapsed map[string]bo
 			if text == "" {
 				text = label
 			}
-			row := ui.ButtonBase(c.Key(i)).FillWidth().Padding(4, 8, 4, 25).Radius(4).Justify(ui.Start).Label(label).Tooltip(locales.MsgSelectToPreviewDoubleClickToOpen())
-			switch {
-			case i == ch.selected:
-				row.Background(colors(c).SelectedRow)
-			case row.Hovered():
-				row.Background(colors(c).Pill)
+			row := ui.ButtonBase().Key(i).Style(s.Width(s.Fill), s.Padding(4, 8, 4, 25), s.Radius(4), s.Justify(s.Start)).Label(label).Tooltip(locales.MsgSelectToPreviewDoubleClickToOpen())
+			if i == ch.selected {
+				row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
+			} else {
+				row.Style(hoverBackground(pillColor))
 			}
 			row.Children(func() {
-				tx := ui.Text(c, text).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				tx := ui.Text(text).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				if read != nil && read[i] {
-					tx.TextColor(colors(c).Muted)
+					tx.Style(s.TextColor(mutedColor))
 				}
 			})
-			if row.DoubleClicked() {
-				open(i)
-			} else {
-				row.OnClick(func() { selectRow(i) })
-			}
+			row.OnClick(func() { selectRow(i); refresh() })
+			row.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerRelease && ev.Button == 0 && ev.Clicks == 2 {
+					open(i)
+				}
+			})
 		}
 	}
 }
@@ -193,7 +206,8 @@ func (a *App) pinReferences(ch *defChoices) {
 		version: a.referenceDocVersion(ch.from),
 		symbol:  a.referenceSymbol(ch.from),
 	})
-	a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+	a.term.focus = nil
+	a.term.setLayout(true, a.term.maximized, panelReferences)
 	a.choices = nil
 }
 
@@ -222,10 +236,12 @@ func (a *App) findUsagesPinned() {
 	}
 	m := a.serverFor(d.path)
 	rl := &a.references
+	defer rl.refreshView()
 	rl.fromG, rl.fromD, rl.pending = g, d, false
 	if m == nil {
 		rl.noServer = true
-		a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+		a.term.focus = nil
+		a.term.setLayout(true, a.term.maximized, panelReferences)
 		return
 	}
 	rl.noServer = false
@@ -233,10 +249,11 @@ func (a *App) findUsagesPinned() {
 		rl.pending = true
 		a.trustAsk = true
 		a.afterTrust = func() { a.findUsagesPinned() }
-		a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+		a.term.focus = nil
+		a.term.setLayout(true, a.term.maximized, panelReferences)
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
 	snap := d.buf.Snapshot()
 	pos := st.CursorPos()
@@ -244,7 +261,8 @@ func (a *App) findUsagesPinned() {
 	line := snap.Line(pos.Line)
 	rl.symbol = symbolAt(line, pos.Col)
 	rl.loading, rl.err = true, nil
-	a.term.open, a.term.view, a.term.focus = true, panelReferences, nil
+	a.term.focus = nil
+	a.term.setLayout(true, a.term.maximized, panelReferences)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true
@@ -272,12 +290,16 @@ func (a *App) findUsagesPinned() {
 		}
 		targets, _ := targetsOf(locations)
 		a.post.Post(func() {
+			defer a.references.refreshView()
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
 			a.finding = false
 			a.navCancel = nil
 			rl.loading = false
+			if d.buf.Version() != version {
+				return
+			}
 			if err != nil {
 				rl.err = err
 				return
@@ -287,7 +309,7 @@ func (a *App) findUsagesPinned() {
 				return
 			}
 			ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "references"}
-			a.git.peek = nil
+			a.setGitPeek(nil)
 			a.pushReferenceRun(&referenceRun{
 				choices:   ch,
 				from:      from,
@@ -322,6 +344,7 @@ func symbolAt(line string, col int) string {
 // oldest past maxReferenceRuns and clearing the last request's state.
 func (a *App) pushReferenceRun(run *referenceRun) {
 	rl := &a.references
+	defer rl.refreshView()
 	if run.collapsed == nil {
 		run.collapsed = make(map[string]bool)
 	}
@@ -330,6 +353,9 @@ func (a *App) pushReferenceRun(run *referenceRun) {
 		rl.runs = rl.runs[:maxReferenceRuns]
 	}
 	rl.filter, rl.cursor = "", -1
+	if rl.input != nil {
+		rl.input.Set("")
+	}
 	rl.read = make(map[int]bool)
 	rl.err, rl.noServer, rl.pending = nil, false, false
 	a.referencesEmpty = false
@@ -376,12 +402,21 @@ func (a *App) referencesStale(run *referenceRun) bool {
 	return d.buf.Version() != run.version
 }
 
+func (a *App) dropStaleReferences() {
+	rl := &a.references
+	n := len(rl.runs)
+	rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
+	if len(rl.runs) != n {
+		rl.refreshView()
+	}
+}
+
 // referenceAdvance marks the cursor's row read and walks to the next
 // unread row, wrapping past read ones. Space on a row is this.
 func (a *App) referenceAdvance() {
 	rl := &a.references
 	run := rl.activeRun()
-	if run == nil {
+	if run == nil || len(run.choices.locs) == 0 {
 		return
 	}
 	ch := run.choices
@@ -401,6 +436,7 @@ func (a *App) referenceAdvance() {
 	}
 	rl.cursor = next
 	a.selectRelated(ch, next)
+	rl.refreshSelection()
 }
 
 // referenceMove walks the cursor without marking read, as Up and Down.
@@ -417,6 +453,7 @@ func (a *App) referenceMove(delta int) {
 		if referenceMatches(ch, j, filter) {
 			rl.cursor = j
 			a.selectRelated(ch, j)
+			rl.refreshSelection()
 			return
 		}
 	}
@@ -436,6 +473,7 @@ func (a *App) referenceShowRun(run *referenceRun) {
 		return
 	}
 	rl := &a.references
+	defer rl.refreshView()
 	for i, r := range rl.runs {
 		if r == run {
 			rl.runs = append([]*referenceRun{r}, append(slices.Clone(rl.runs[:i]), rl.runs[i+1:]...)...)
@@ -443,6 +481,9 @@ func (a *App) referenceShowRun(run *referenceRun) {
 		}
 	}
 	rl.filter, rl.cursor = "", -1
+	if rl.input != nil {
+		rl.input.Set("")
+	}
 	rl.read = make(map[int]bool)
 	rl.err, rl.noServer = nil, false
 	a.referencesEmpty = false
@@ -451,20 +492,31 @@ func (a *App) referenceShowRun(run *referenceRun) {
 // referencesView draws the pinned references panel: a filter field with
 // the recents menu, a count, and the shared reference list of the active
 // run, over which Space walks the rows as a reading queue.
-func (a *App) referencesView(c *ui.Context) {
+func (rl *referenceList) refreshView() {
+	if rl.revision != nil {
+		rl.revision.Set(rl.revision.Peek() + 1)
+	}
+}
+
+func (rl *referenceList) refreshSelection() {
+	if rl.selection != nil {
+		rl.selection.Set(rl.selection.Peek() + 1)
+	}
+}
+
+func (a *App) referencesView() {
 	rl := &a.references
-	// A run whose document changed since it was asked is stale: its
-	// positions no longer hold, so it is dropped, recents included.
-	rl.runs = slices.DeleteFunc(rl.runs, a.referencesStale)
-	run := rl.activeRun()
-	pal := colors(c)
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).FillWidth().Shrink(0).Padding(6, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
-			clock := ui.ButtonBase(c).Label(locales.MsgRecentReferenceLists()).Tooltip(locales.MsgRecentReferenceLists()).Size(22, 22).Radius(6).Shrink(0).KeepFocus().Center()
-			if clock.Hovered() {
-				clock.Background(pal.Pill)
-			}
-			clock.Children(func() { symbolIcon(c, icons.Clock, 13, pal.Muted) })
+	if rl.input == nil {
+		rl.input = ui.NewSignal(rl.filter)
+		rl.revision = ui.NewSignal(0)
+		rl.selection = ui.NewSignal(0)
+	}
+	pal := colors()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(6, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(pal.Hairline), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			clock := ui.ButtonBase().Label(locales.MsgRecentReferenceLists()).Tooltip(locales.MsgRecentReferenceLists()).Style(s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
+			clock.Style(hoverBackground(pillColor))
+			clock.Children(func() { symbolIcon(icons.Clock, 13, pal.Muted) })
 			clock.Menu(func(m *ui.Menu) {
 				if len(rl.runs) == 0 {
 					m.Item(locales.MsgNoRecentLists()).Disabled(true)
@@ -472,93 +524,115 @@ func (a *App) referencesView(c *ui.Context) {
 				}
 				for _, r := range rl.runs {
 					item := m.Item(r.label())
-					if r == run {
+					if r == rl.activeRun() {
 						item.Checked(true)
 					}
-					if item.Chosen() {
-						a.referenceShowRun(r)
-					}
+					item.OnClick(func() { a.referenceShowRun(r) })
 				}
 			})
-			field := ui.SearchField(c, &rl.filter).Label(locales.MsgFilterReferences()).Placeholder(locales.MsgFilterByPathSymbolOrLineText()).FillWidth().Height(26).FontSize(12).Bind(&rl.field)
-			if field.Changed() && run != nil {
+			ui.SearchField(rl.input).OnChange(func() {
+				rl.filter = rl.input.Peek()
 				rl.cursor = -1
-			}
-			if rl.loading {
-				ui.Spinner(c)
-			}
-			if run != nil {
-				n, files := referenceCount(run.choices, rl.filter)
-				ui.Text(c, locales.MsgReferencesCountDInDFiles(fmt.Sprint(n), fmt.Sprint(files))).FontSize(12).TextColor(pal.Muted).SingleLine().Shrink(0)
-			}
+				rl.refreshView()
+			}).Placeholder(locales.MsgFilterByPathSymbolOrLineText()).Label(locales.MsgFilterReferences()).
+				Style(s.Width(s.Fill), s.Height(26), s.FontSize(12)).Ref(&rl.field)
+			ui.Dynamic(func() {
+				rl.revision.Get()
+				run := rl.activeRun()
+				if rl.loading {
+					ui.Spinner()
+				}
+				if run != nil {
+					n, files := referenceCount(run.choices, rl.filter)
+					ui.Text(locales.MsgReferencesCountDInDFiles(fmt.Sprint(n), fmt.Sprint(files))).Style(s.FontSize(12), s.TextColor(pal.Muted), s.SingleLine(true), s.NoShrink(true))
+				}
+			})
+
 		})
-		switch {
-		case rl.err != nil:
-			ui.Row(c).FillWidth().Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, rl.err.Error()).FontSize(12).TextColor(pal.Err).Grow(1).Shrink(1)
-				ui.Button(c, locales.MsgRetry()).Label(locales.MsgRetry()).OnClick(func() {
-					rl.err = nil
-					a.findUsagesPinned()
-				})
-			})
-		case rl.noServer:
-			ui.Text(c, locales.MsgNoLanguageServerIsConfiguredForThisFile()).FontSize(12).TextColor(pal.Muted).Padding(12)
-		case rl.pending && a.trustAsk:
-			ui.Column(c).FillWidth().Padding(8, 12).Gap(8).Children(func() {
-				ui.Text(c, a.trustBannerLead()).FontSize(12).FontWeight(600).FillWidth()
-				ui.Text(c, locales.TrustBannerDetail()).FontSize(11).TextColor(pal.Muted).FillWidth()
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Button(c, a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
-					ui.Button(c, locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
-						a.trustAsk, a.afterTrust, rl.pending = false, nil, false
-						a.trustDismissed = true
+		ui.Dynamic(func() {
+			rl.revision.Get()
+			run := rl.activeRun()
+			switch {
+			case rl.err != nil:
+				ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(rl.err.Error()).Style(s.FontSize(12), s.TextColor(pal.Err), s.Grow(1), s.Shrink(1))
+					ui.Button(locales.MsgRetry()).Label(locales.MsgRetry()).OnClick(func() {
+						rl.err = nil
+						a.findUsagesPinned()
 					})
 				})
-			})
-		case run == nil && a.referencesEmpty:
-			ui.Column(c).Grow(1).FillWidth().Padding(12).Gap(4).Children(func() {
-				ui.Text(c, locales.MsgNoReferencesFound()).FontSize(12)
-				ui.Text(c, locales.MsgReferencesMayMissUnopened()).FontSize(11).TextColor(pal.Muted)
-			})
-		case run == nil:
-			ui.Text(c, locales.MsgNoPinnedReferences()).FontSize(12).TextColor(pal.Muted).Padding(12)
-		default:
-			ch := run.choices
-			box := ui.Column(c).Grow(1).FillWidth().Clip()
-			box.Children(func() {
-				ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-					ui.Column(c).Grow(2).FillHeight().Clip().Children(func() {
-						if ch.previewEditor == nil {
-							message := "Loading code preview…"
-							if ch.buffers != nil {
-								message = "Code preview unavailable"
-							}
-							ui.Text(c, message).FontSize(12).TextColor(pal.Muted).Padding(12)
-						} else {
-							editor.View(c.Key("reference-code"), ch.previewEditor).Grow(1).FillWidth()
-						}
+			case rl.noServer:
+				ui.Text(locales.MsgNoLanguageServerIsConfiguredForThisFile()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
+			case rl.pending && a.trustAsk:
+				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8)).Children(func() {
+					ui.Text(a.trustBannerLead()).Style(s.FontSize(12), s.FontWeight(600), s.Width(s.Fill))
+					ui.Text(locales.TrustBannerDetail()).Style(s.FontSize(11), s.TextColor(pal.Muted), s.Width(s.Fill))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
+						ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
+							a.trustAsk, a.afterTrust, rl.pending = false, nil, false
+							a.trustDismissed = true
+						})
 					})
-					ui.Column(c).Grow(1).FillHeight().BorderWidth(0, 0, 0, 1).BorderColor(pal.Separator).Children(func() {
-						ui.Scroll(c).Grow(1).FillWidth().Label(locales.MsgNavigationResults()).Children(func() {
-							ui.Column(c).FillWidth().Children(func() {
-								a.relatedList(c, ch, run.collapsed, rl.filter, rl.read,
-									func(i int) { rl.cursor = i; a.selectRelated(ch, i) },
-									func(i int) { a.jump(ch.g, ch.from, ch.locs[i], ch.enc) })
+				})
+			case run == nil && a.referencesEmpty:
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(12), s.Gap(4)).Children(func() {
+					ui.Text(locales.MsgNoReferencesFound()).Style(s.FontSize(12))
+					ui.Text(locales.MsgReferencesMayMissUnopened()).Style(s.FontSize(11), s.TextColor(pal.Muted))
+				})
+			case run == nil:
+				ui.Text(locales.MsgNoPinnedReferences()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
+			default:
+				ch := run.choices
+				box := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Focusable().Label(locales.MsgNavigationResults())
+				box.Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+						ui.Column().Style(s.Grow(2), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+							ui.DynamicOn(func() *editor.State {
+								rl.selection.Get()
+								return ch.previewEditor
+							}, func(preview *editor.State) {
+								if preview == nil {
+									message := "Loading code preview…"
+									if ch.buffers != nil {
+										message = "Code preview unavailable"
+									}
+									ui.Text(message).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
+								} else {
+									editor.View(preview).Key("reference-code").Style(s.Grow(1), s.Width(s.Fill))
+								}
+							})
+						})
+						ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.BorderColor(pal.Separator), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+							ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Label(locales.MsgNavigationResults()).Children(func() {
+								ui.Column().Style(s.Width(s.Fill)).Children(func() {
+									ui.Dynamic(func() {
+										rl.selection.Get()
+										a.relatedList(ch, run.collapsed, rl.filter, rl.read,
+											func(i int) {
+												box.Focus(ui.FocusOptions{PreventScroll: true})
+												rl.cursor = i
+												a.selectRelated(ch, i)
+												rl.refreshSelection()
+											},
+											func(i int) { a.jump(ch.g, ch.from, ch.locs[i], ch.enc) })
+									})
+								})
 							})
 						})
 					})
 				})
-			})
-			rl.focused = box.FocusWithin()
-			box.OnShortcut(0, ui.KeySpace, a.referenceAdvance)
-			box.OnShortcut(0, ui.KeyDown, func() { a.referenceMove(1) })
-			box.OnShortcut(0, ui.KeyUp, func() { a.referenceMove(-1) })
-			box.OnShortcut(0, ui.KeyEnter, func() {
-				if rl.cursor >= 0 && rl.cursor < len(ch.locs) {
-					a.jump(ch.g, ch.from, ch.locs[rl.cursor], ch.enc)
-				}
-			})
-		}
+				ui.Effect(func() { rl.focused = box.FocusWithin() })
+				box.OnShortcut(0, ui.KeySpace, func() { box.Focus(); a.referenceAdvance() })
+				box.OnShortcut(0, ui.KeyDown, func() { box.Focus(); a.referenceMove(1) })
+				box.OnShortcut(0, ui.KeyUp, func() { box.Focus(); a.referenceMove(-1) })
+				box.OnShortcut(0, ui.KeyEnter, func() {
+					if rl.cursor >= 0 && rl.cursor < len(ch.locs) {
+						a.jump(ch.g, ch.from, ch.locs[rl.cursor], ch.enc)
+					}
+				})
+			}
+		})
 	})
 }
 

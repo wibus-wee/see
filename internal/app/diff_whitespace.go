@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -204,9 +205,9 @@ func (a *App) diffChangesHidden(d *editor.DiffState) bool {
 	return a.cfg.HideWhitespaceChanges && len(d.Hunks()) == 0
 }
 
-func (a *App) hiddenWhitespaceDiff(c *ui.Context) {
-	ui.Row(c).Grow(1).FillWidth().Center().Padding(8).Children(func() {
-		ui.Text(c, diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).FontSize(12).TextColor(colors(c).Muted)
+func (a *App) hiddenWhitespaceDiff() {
+	ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(8)).Children(func() {
+		ui.Text(diffWhitespaceText("msgNoChangesWithWhitespaceHidden")).Style(style.FontSize(12), style.TextColor(mutedColor))
 	})
 }
 
@@ -225,7 +226,7 @@ func (a *App) gitPeekDiff(peek *gitPeek, st *editor.State) (*editor.DiffState, b
 	if !a.cfg.HideWhitespaceChanges {
 		if peek.filtered != nil {
 			peek.filtered = nil
-			peek.scroll.Y = diffHunkOffset(st, peek.diff, gitHunkAtLine(peek.diff, peek.line))
+			peek.scroll.ScrollTo(0, diffHunkOffset(st, peek.diff, gitHunkAtLine(peek.diff, peek.line)))
 		}
 		return peek.diff, true
 	}
@@ -241,7 +242,7 @@ func (a *App) gitPeekDiff(peek *gitPeek, st *editor.State) (*editor.DiffState, b
 			for j, h := range d.Hunks() {
 				if h.NewStart < max(raw.NewEnd, raw.NewStart+1) && raw.NewStart < max(h.NewEnd, h.NewStart+1) {
 					d.GoToHunk(j)
-					peek.scroll.Y = diffHunkOffset(st, d, j)
+					peek.scroll.ScrollTo(0, diffHunkOffset(st, d, j))
 					peek.filteredHunk = j
 					break
 				}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/workspace"
@@ -20,7 +21,7 @@ type entryPrompt struct {
 }
 
 func (a *App) requestTrash(path string) {
-	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || a.deleteConfirm != nil {
+	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || a.deleteConfirm.Get() != nil {
 		return
 	}
 	var dirty []*doc
@@ -35,10 +36,10 @@ func (a *App) requestTrash(path string) {
 	q := &confirmation{message: locales.TrashQuestion(filepath.Base(path))}
 	q.actions = []action{
 		{locales.MoveToTrash(), func() {
-			if a.deleteConfirm != q {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			gen, trash, post := a.gen, a.host.TrashItem, a.post.Post
 			go func() {
 				err := trash(path)
@@ -59,18 +60,18 @@ func (a *App) requestTrash(path string) {
 			}()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 func (a *App) entryTarget() string {
-	if a.treeRow >= 0 && a.treeRow < a.tree.Rows() {
-		p := a.tree.Item(a.treeRow)
-		if !isPlaceholder(p) {
+	if a.filter.selected != nil {
+		p := a.filter.selected.Peek()
+		if p != "" && !isPlaceholder(p) {
 			if a.isTreeDir(p) {
 				return p
 			}
@@ -81,12 +82,13 @@ func (a *App) entryTarget() string {
 }
 
 func (a *App) beginEntry(dir string, folder bool) {
-	a.filter.query = ""
+	a.filter.clearQuery()
 	a.syncFilter()
 	a.createEntry = &entryPrompt{dir: dir, folder: folder}
+	a.filter.refreshView()
 	if dir != a.root {
 		a.revealInTree(dir)
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 }
 
@@ -103,29 +105,32 @@ func (a *App) withEntryPrompt(dir string, entries []string) []string {
 	return entries
 }
 
-func (a *App) entryPanel(c *ui.Context) {
+func (a *App) entryPanel() {
 	q := a.createEntry
 	title := "New File"
 	if q.folder {
 		title = "New Folder"
 	}
-	ui.Column(c).Grow(1).Gap(3).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			if q.folder {
-				folderGlyph(c, false, 16)
+				folderGlyph(false, 16)
 			} else {
-				fileIcon(c, q.name, 16)
+				fileIcon(q.name, 16)
 			}
-			field := ui.TextInput(c, &q.name).Label(title+locales.MsgName()).Placeholder(locales.MsgPath()).Grow(1).Height(20).Padding(0, 4).FontSize(12).TextColor(colors(c).Text).AutoFocus()
-			if field.Submitted() {
+
+			name := ui.NewSignal(q.name)
+			field := ui.TextInput(name).OnChange(func() { q.name = name.Peek() }).OnSubmit(func() {
 				a.submitEntry(q)
-			}
-			if field.Shortcut(0, ui.KeyEscape) {
+				a.filter.refreshView()
+			}).Placeholder(locales.MsgPath()).Label(title+locales.MsgName()).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(textColor)).AutoFocus()
+			field.OnShortcut(0, ui.KeyEscape, func() {
 				a.createEntry = nil
-			}
+				a.filter.refreshView()
+			})
 		})
 		if q.err != "" {
-			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(12).Wrap()
+			ui.Text(q.err).Style(s.TextColor(errColor), s.FontSize(12))
 		}
 	})
 }
@@ -162,6 +167,7 @@ func (a *App) submitEntry(q *entryPrompt) {
 			if a.gen != gen {
 				return
 			}
+			defer a.filter.refreshView()
 			if err != nil {
 				q.err = fmt.Sprintf(locales.MsgCouldNotCreateV(), err)
 				if a.createEntry == nil {
@@ -174,7 +180,7 @@ func (a *App) submitEntry(q *entryPrompt) {
 			a.refreshDir(q.dir)
 			a.quick.files, a.quick.err = nil, nil
 			a.filter.forQuery = ""
-			a.tree.Open.Add(q.dir)
+			a.treeOpen.Add(q.dir)
 			a.revealInTree(path)
 			if !q.folder {
 				a.userOpen(path)
@@ -217,7 +223,7 @@ func (a *App) copyInto(dir string, paths []string) {
 			a.refreshDir(dir)
 			a.quick.files, a.quick.err = nil, nil
 			a.filter.forQuery = ""
-			a.tree.Open.Add(dir)
+			a.treeOpen.Add(dir)
 			if len(failures) > 0 {
 				a.fail(locales.MsgCouldNotCopy() + strings.Join(failures, "; "))
 			}

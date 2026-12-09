@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -9,7 +10,8 @@ import (
 	"strings"
 )
 
-func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
+func (a *App) prFiles(g *group, v *pullRequestReview) {
+	c := ui.Current()
 	if v.review == nil {
 		return
 	}
@@ -30,8 +32,9 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 		}
 	}
 	files := v.scopes[v.scope]
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(files) == 0 {
-		ui.Text(c, prText("prDiffEmpty"))
+		ui.Text(prText("prDiffEmpty"))
 	}
 	const filePage = 8
 	pageKey := fmt.Sprintf("\x00files:%d", v.scope)
@@ -49,32 +52,34 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 		}
 	}
 	end := min(start+filePage, len(files))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(files) > filePage {
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Button(c, prText("prDiffPrevious")).Disabled(start == 0).OnClick(func() { v.limits[pageKey] = max(0, start-filePage) })
-			ui.Text(c, fmt.Sprintf("%d–%d / %d", start+1, end, len(files)))
-			ui.Button(c, prText("prDiffNext")).Disabled(end == len(files)).OnClick(func() { v.limits[pageKey] = end })
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			ui.Button(prText("prDiffPrevious")).Disabled(start == 0).OnClick(func() { v.limits[pageKey] = max(0, start-filePage) })
+			ui.Textf("%d–%d / %d", start+1, end, len(files))
+			ui.Button(prText("prDiffNext")).Disabled(end == len(files)).OnClick(func() { v.limits[pageKey] = end })
 		})
 	}
 	edTheme := a.edTheme
 	if edTheme == nil {
-		edTheme = editor.DefaultTheme(c.Theme())
+		edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
 	}
 	font := a.cfg.FontFamily
 	if font == "" {
 		font = "monospace"
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, f := range files[start:end] {
 		lang := editor.LanguageFor(f.path)
 		folded := "\x00fold:" + f.path
-		a.activityRegion(ui.Column(c.Key(f.path)), a.reviewActivityPath(v, f.path), true).FillWidth().Border(1, colors(c).Hairline).Children(func() {
-			ui.Row(c).FillWidth().Background(colors(c).Toolbar).AlignItems(ui.Center).Padding(9, 12).Gap(8).Children(func() {
+		a.activityRegion(ui.Column().Key(f.path), a.reviewActivityPath(v, f.path), true).Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(hairlineColor)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Background(toolbarColor), style.Align(style.Center), style.Padding(9, 12), style.Gap(8)).Children(func() {
 				turn := float32(90)
 				if v.expanded[folded] {
 					turn = 0
 				}
-				ui.ButtonBase(c).Size(20, 20).Center().Children(func() {
-					symbolIcon(c, icons.Chevron, 10, colors(c).Muted).Rotate(turn)
+				ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					symbolIcon(icons.Chevron, 10, colors().Muted).Style(style.Rotate(turn))
 				}).Label(prText("prDiffFold")).OnClick(func() {
 					if v.expanded == nil {
 						v.expanded = map[string]bool{}
@@ -85,16 +90,16 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				if f.OldName != "" && f.NewName != "" && f.OldName != f.NewName {
 					name = f.OldName + " → " + f.NewName
 				}
-				title := ui.Text(c, name).Font(font).FontSize(14).Bold().Grow(1).MinWidth(0).Tooltip(name)
-				ui.Text(c, fmt.Sprintf("+%d  −%d", f.adds, f.dels)).Font("monospace").FontSize(11)
+				title := ui.Text(name).Style(style.Font(font), style.FontSize(14), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0)).Tooltip(name)
+				ui.Textf("+%d  −%d", f.adds, f.dels).Style(style.Font("monospace"), style.FontSize(11))
 				if v.jump == f.path {
-					title.ScrollIntoView()
+					title.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					v.jump = ""
 				}
 				key := v.viewKey(f.path)
-				viewed := v.state.Viewed[key] == f.fingerprint
-				ui.Checkbox(c, &viewed, prText("prDiffViewed")).OnClick(func() {
-					if viewed {
+				viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+				ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
+					if viewed.Get() {
 						if v.state.Viewed == nil {
 							v.state.Viewed = map[string]string{}
 						}
@@ -113,7 +118,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				if f.Binary {
 					key = "prDiffBinary"
 				}
-				ui.Text(c, prText(key)).Padding(6, 12)
+				ui.Text(prText(key)).Style(style.Padding(6, 12))
 			}
 			limit := max(page, v.limits[f.path])
 			shown := 0
@@ -121,7 +126,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				if shown >= limit {
 					break
 				}
-				ui.Text(c, fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Font(font).FontSize(12).FillWidth().Padding(7, 12).Background(colors(c).Card).TextColor(colors(c).Muted)
+				ui.Text(fmt.Sprintf("@@ −%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines)+"  "+h.Section).Style(style.Font(font), style.FontSize(12), style.Width(style.Fill), style.Padding(7, 12), style.Background(func() style.Color { return colors().Card }), style.TextColor(mutedColor))
 				old, newLine := h.OldStart, h.NewStart
 				for _, s := range h.Lines {
 					if s == "" || s[0] == '\\' {
@@ -142,39 +147,41 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 					if s[0] != '-' {
 						newLine++
 					}
-					row := ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Padding(0, 6).Tooltip(s)
+					row := ui.Row().Style(style.Width(style.Fill), style.Height(22), style.Align(style.Center), style.Padding(0, 6)).Tooltip(s)
 					switch s[0] {
 					case '-':
-						row.Background(colors(c).Err.Alpha(.10))
+						row.Style(style.Background(colors().Err.Alpha(.10)))
 					case '+':
-						row.Background(ui.RGB(47, 150, 82).Alpha(.12))
+						row.Style(style.Background(style.RGB(47, 150, 82).Alpha(.12)))
 					}
 					if v.anchor == k {
-						row.Background(colors(c).SelectedRow)
+						row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
 					}
 					row.OnClick(func() {
 						if v.anchor != k && v.note != "" {
 							v.msg = prText("prDiffFinishDraft")
+							v.refreshView()
 							return
 						}
 						v.selected = f.path
 						v.anchor = k
+						v.refreshView()
 					}).Children(func() {
-						ui.Text(c, fmt.Sprintf("%5d", k.Line)).Font(font).Width(44).Shrink(0).FontSize(12).TextColor(colors(c).Muted)
-						ui.Text(c, string(s[0])).Width(18).Shrink(0).Font(font).FontSize(13).TextColor(colors(c).Muted)
+						ui.Textf("%5d", k.Line).Style(style.Font(font), style.Width(44), style.NoShrink(true), style.FontSize(12), style.TextColor(mutedColor))
+						ui.Text(string(s[0])).Style(style.Width(18), style.NoShrink(true), style.Font(font), style.FontSize(13), style.TextColor(mutedColor))
 						source := strings.ReplaceAll(s[1:], "\t", "    ")
 						if len(source) > 4096 {
-							ui.Text(c, source).Font(font).FontSize(13).SingleLine().Ellipsis("…").Grow(1)
+							ui.Text(source).Style(style.Font(font), style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1))
 						} else {
-							ui.RichText(c, stickySpans(source, lang, edTheme)...).Font(font).FontSize(13).Grow(1).SingleLine().Ellipsis("…")
+							ui.Spans(stickySpans(source, lang, edTheme)).Style(style.Font(font), style.FontSize(13), style.Grow(1), style.SingleLine(true), style.Ellipsis("…"))
 						}
 					})
 					for _, t := range threads[k] {
-						a.prDiffThread(c, v, t)
+						a.prDiffThread(v, t)
 						matched[t.ID] = true
 					}
 					for _, body := range drafts[k] {
-						ui.Text(c, prText("prDiffDraft")+" · "+body).Padding(6, 12, 6, 68)
+						ui.Text(prText("prDiffDraft") + " · " + body).Style(style.Padding(6, 12, 6, 68))
 					}
 				}
 			}
@@ -183,7 +190,7 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 				total += len(h.Lines)
 			}
 			if shown == limit && total > shown {
-				ui.Button(c, prText("prDiffMore")).OnClick(func() {
+				ui.Button(prText("prDiffMore")).OnClick(func() {
 					if v.limits == nil {
 						v.limits = map[string]int{}
 					}
@@ -192,15 +199,16 @@ func (a *App) prFiles(c *ui.Context, g *group, v *pullRequestReview) {
 			}
 		})
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, t := range v.review.Threads {
 		if !matched[t.ID] {
-			ui.Text(c, fmt.Sprintf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside"))).TextColor(colors(c).Muted)
-			a.prDiffThread(c, v, t)
+			ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
+			a.prDiffThread(v, t)
 		}
 	}
 }
-func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Thread) {
-	p := colors(c)
+func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
+	p := colors()
 	open := v.expanded[t.ID]
 	label := prText("prDiffThread")
 	if t.IsOutdated {
@@ -209,44 +217,46 @@ func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Threa
 	if t.IsResolved {
 		label += " · " + prText("prDiffResolved")
 	}
-	ui.Column(c.Key(t.ID)).FillWidth().Padding(6, 16, 6, 34).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(760).Radius(6).Border(1, p.Separator).Background(p.Editor).Children(func() {
-			ui.Row(c).FillWidth().Padding(0, 8).AlignItems(ui.Center).Children(func() {
-				h := ui.ButtonBase(c.Key("discussion")).Row().Grow(1).MinWidth(0).Height(31).Gap(7).Padding(0, 4).AlignItems(ui.Center).Justify(ui.Start).Label(label).Tooltip(label)
+	ui.Column().Key(t.ID).Style(style.Width(style.Fill), style.Padding(6, 16, 6, 34)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(760), style.Radius(6), style.BorderWidth(1), style.BorderColor(p.Separator), style.Background(p.Editor)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
+				h := ui.ButtonBase().Key("discussion").Style(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Height(31), style.Gap(7), style.Padding(0, 4), style.Align(style.Center), style.Justify(style.Start)).Label(label).Tooltip(label)
 				h.Children(func() {
 					turn := float32(0)
 					if open {
 						turn = 90
 					}
-					symbolIcon(c, icons.Chevron, 9, p.Muted).Rotate(turn)
+					symbolIcon(icons.Chevron, 9, p.Muted).Style(style.Rotate(turn))
 					if len(t.Comments) > 0 {
 						m := t.Comments[0]
-						a.personAvatar(c, m.Author.Login, "", 16)
-						ui.Text(c, m.Author.Login).FontSize(12).FontWeight(600).SingleLine()
+						a.personAvatar(m.Author.Login, "", 16)
+						ui.Text(m.Author.Login).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if !open {
-							ui.Text(c, strings.Join(strings.Fields(m.Body), " ")).FontSize(12).TextColor(p.Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+							ui.Text(strings.Join(strings.Fields(m.Body), " ")).Style(style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 						}
 					} else {
-						ui.Text(c, label).FontSize(12)
+						ui.Text(label).Style(style.FontSize(12))
 					}
 					if t.IsOutdated {
-						prCaption(c, prText("prDiffOutdated"))
+						prCaption(prText("prDiffOutdated"))
 					}
 					if t.IsResolved {
-						prCaption(c, prText("prDiffResolved"))
+						prCaption(prText("prDiffResolved"))
 					}
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !open && len(t.Comments) > 1 {
-						ui.Box(c).Grow(1)
-						ui.Text(c, fmt.Sprintf("%s · %d", prText("prDiffReplies"), len(t.Comments)-1)).FontSize(11).TextColor(p.Muted).SingleLine()
+						ui.Box().Style(style.Grow(1))
+						ui.Textf("%s · %d", prText("prDiffReplies"), len(t.Comments)-1).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					}
 				})
 				if v.jumpThread == t.ID {
-					h.ScrollIntoView()
+					h.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					v.jumpThread = ""
 				}
 				h.OnClick(func() { v.expanded[t.ID] = !open; v.confirmThread = "" })
 				if open {
-					a.prThreadAction(c, v, t)
+					a.prThreadAction(v, t)
 				}
 			})
 			if !open {
@@ -254,39 +264,38 @@ func (a *App) prDiffThread(c *ui.Context, v *pullRequestReview, t prreview.Threa
 			}
 			if t.IsOutdated && len(t.Comments) > 0 {
 				lines := strings.Split(t.Comments[0].OriginalDiffHunk, "\n")
-				ui.Text(c, strings.Join(lines[max(0, len(lines)-8):], "\n")).Font("monospace").FontSize(12).Padding(6, 14).Background(p.Card)
+				ui.Text(strings.Join(lines[max(0, len(lines)-8):], "\n")).Style(style.Font("monospace"), style.FontSize(12), style.Padding(6, 14), style.Background(p.Card))
 			}
 			for i, m := range t.Comments {
 				if i > 0 {
-					ui.Row(c).Padding(8, 12, 3, 28).AlignItems(ui.Center).Gap(7).Children(func() {
-						a.personAvatar(c, m.Author.Login, "", 16)
-						ui.Text(c, m.Author.Login).FontSize(12).FontWeight(600)
+					ui.Row().Style(style.Padding(8, 12, 3, 28), style.Align(style.Center), style.Gap(7)).Children(func() {
+						a.personAvatar(m.Author.Login, "", 16)
+						ui.Text(m.Author.Login).Style(style.FontSize(12), style.FontWeight(600))
 					})
 				}
-				ui.Text(c, m.Body).FillWidth().FontSize(13).Padding(0, 14, 9, 51)
+				ui.Text(m.Body).Style(style.Width(style.Fill), style.FontSize(13), style.Padding(0, 14, 9, 51))
 			}
 		})
 	})
 }
-func (a *App) prThreadAction(c *ui.Context, v *pullRequestReview, t prreview.Thread) {
+func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
 	act := prText("prDiffResolve")
 	if t.IsResolved {
 		act = prText("prDiffReopen")
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.confirmThread == t.ID {
-		ui.Button(c, prText("prDiffConfirm")+" · "+act).FontSize(11).OnClick(func() { v.confirmThread = ""; a.setPRResolved(v, t) })
-		ui.Button(c, prText("prDiffCancel")).FontSize(11).OnClick(func() { v.confirmThread = "" })
+		ui.Button(prText("prDiffConfirm") + " · " + act).Style(style.FontSize(11)).OnClick(func() { v.confirmThread = ""; a.setPRResolved(v, t) })
+		ui.Button(prText("prDiffCancel")).Style(style.FontSize(11)).OnClick(func() { v.confirmThread = "" })
 		return
 	}
-	btn := ui.ButtonBase(c).Row().Height(24).Gap(4).AlignItems(ui.Center).Padding(0, 6).Radius(4).Label(act)
-	if btn.Hovered() {
-		btn.Background(colors(c).Pill)
-	}
+	btn := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Height(24), style.Gap(4), style.Align(style.Center), style.Padding(0, 6), style.Radius(4)).Label(act)
+	btn.Style(hoverBackground(pillColor))
 	btn.Children(func() {
 		if !t.IsResolved {
-			symbolIcon(c, icons.Check, 11, colors(c).Muted)
+			symbolIcon(icons.Check, 11, colors().Muted)
 		}
-		ui.Text(c, act).FontSize(11).TextColor(colors(c).Muted)
+		ui.Text(act).Style(style.FontSize(11), style.TextColor(mutedColor))
 	})
 	btn.OnClick(func() { v.confirmThread = t.ID })
 }

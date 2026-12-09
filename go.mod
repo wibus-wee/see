@@ -4,9 +4,7 @@ go 1.27.3
 
 require (
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v0.11.1
-	github.com/firede/limu v0.5.1
-	github.com/firede/limu/limumygo v0.5.1
+	github.com/egoist/mygo v1.0.0-beta.9
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/sahilm/fuzzy v0.1.3
 	golang.org/x/image v0.47.0

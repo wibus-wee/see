@@ -32,29 +32,32 @@ import (
 // findState is the find navigator's: its query and options, and the
 // results streaming in from ripgrep.
 type findState struct {
-	opts        search.Options
-	field       ui.Handle
-	focus       bool
-	showFilters bool
-	showReplace bool
-	replacement string
-	replacing   bool
-	confirm     bool
-	replaceNote string
-	replaceErr  bool
-	running     bool
-	seq         int
-	cancel      context.CancelFunc
-	timer       *time.Timer
-	ran         search.Options // what the results are of
-	results     []search.File  // by path
-	stats       search.Stats
-	err         error
-	rg          string // ripgrep's path, found once per workspace
-	rgErr       error
-	tree        ui.OutlineState[findKey]
-	row         int
-	collapseNew bool // files a search in progress finds stay folded
+	opts                                               search.Options
+	field                                              *ui.TextInputElement
+	query, include, exclude, replaceText               *ui.Signal[string]
+	caseSensitive, wholeWord, regexp, filters, replace *ui.Signal[bool]
+	revision                                           *ui.Signal[int]
+	focus                                              bool
+	showFilters                                        bool
+	showReplace                                        bool
+	replacement                                        string
+	replacing                                          bool
+	confirm                                            bool
+	replaceNote                                        string
+	replaceErr                                         bool
+	running                                            bool
+	seq                                                int
+	cancel                                             context.CancelFunc
+	timer                                              *time.Timer
+	ran                                                search.Options // what the results are of
+	results                                            []search.File  // by path
+	stats                                              search.Stats
+	err                                                error
+	rg                                                 string // ripgrep's path, found once per workspace
+	rgErr                                              error
+	expanded                                           *ui.Set[findKey]
+	selected                                           *ui.Signal[findKey]
+	collapseNew                                        bool // files a search in progress finds stay folded
 }
 
 // findKey is a row of the results: a file, or one of its matches.
@@ -64,8 +67,39 @@ type findKey struct {
 }
 
 func (f *findState) init() {
-	f.row = -1
-	f.tree.List.Selected = &f.row
+	f.expanded = ui.NewSet[findKey]()
+	f.selected = ui.NewSignal(findKey{})
+	f.query, f.include, f.exclude = ui.NewSignal(f.opts.Query), ui.NewSignal(f.opts.Include), ui.NewSignal(f.opts.Exclude)
+	f.replaceText = ui.NewSignal(f.replacement)
+	f.caseSensitive, f.wholeWord, f.regexp = ui.NewSignal(f.opts.CaseSensitive), ui.NewSignal(f.opts.WholeWord), ui.NewSignal(f.opts.Regexp)
+	f.filters, f.replace = ui.NewSignal(f.showFilters), ui.NewSignal(f.showReplace)
+	f.revision = ui.NewSignal(0)
+}
+
+func (f *findState) refreshView() {
+	if f.revision != nil {
+		f.revision.Set(f.revision.Peek() + 1)
+	}
+}
+
+func (f *findState) syncInputs() {
+	f.query.Set(f.opts.Query)
+	f.include.Set(f.opts.Include)
+	f.exclude.Set(f.opts.Exclude)
+	f.caseSensitive.Set(f.opts.CaseSensitive)
+	f.wholeWord.Set(f.opts.WholeWord)
+	f.regexp.Set(f.opts.Regexp)
+	f.filters.Set(f.showFilters)
+	f.replace.Set(f.showReplace)
+	f.replaceText.Set(f.replacement)
+}
+
+func (f *findState) focusField() {
+	if f.field != nil && f.field.Valid() {
+		f.focus = false
+		f.field.Focus()
+		f.field.SetTextSelection(0, len(f.opts.Query))
+	}
 }
 
 func (f *findState) reset() {
@@ -75,9 +109,19 @@ func (f *findState) reset() {
 	if f.timer != nil {
 		f.timer.Stop()
 	}
-	opts := f.opts
-	*f = findState{opts: opts}
-	f.init()
+	opts, field := f.opts, f.field
+	query, include, exclude, replaceText := f.query, f.include, f.exclude, f.replaceText
+	caseSensitive, wholeWord, regexp, filters, replace := f.caseSensitive, f.wholeWord, f.regexp, f.filters, f.replace
+	revision, expanded, selected := f.revision, f.expanded, f.selected
+	*f = findState{
+		opts: opts, field: field, query: query, include: include, exclude: exclude, replaceText: replaceText,
+		caseSensitive: caseSensitive, wholeWord: wholeWord, regexp: regexp, filters: filters, replace: replace,
+		revision: revision, expanded: expanded, selected: selected,
+	}
+	f.expanded.Clear()
+	f.selected.Set(findKey{})
+	f.syncInputs()
+	f.refreshView()
 }
 
 func (f *findState) currentQuery() config.SavedFindQuery {
@@ -125,6 +169,7 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 	f.showFilters = query.Include != "" || query.Exclude != ""
 	f.showReplace = false
 	f.replacement, f.replaceNote, f.replaceErr = "", "", false
+	f.syncInputs()
 	a.runFind()
 }
 
@@ -135,16 +180,20 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 // open is the user's, and revealing it does not retype it, as VS Code
 // seeds only on reveal.
 func (a *App) openFindNavigator() {
-	reveal := a.sidebarOff || a.navigator != navFind
-	a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
+	reveal := a.sidebarOff.Get() || a.navigator.Get() != navFind
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navFind)
+	a.find.focus = true
 	seed := ""
 	if reveal || a.hasSelection() {
 		seed = a.findQuerySeed()
 	}
 	if seed != "" && seed != a.find.opts.Query {
 		a.find.opts.Query = seed
+		a.find.query.Set(seed)
 		a.findSoon()
 	}
+	a.find.focusField()
 }
 
 // hasSelection reports whether the active editor has text selected.
@@ -180,6 +229,7 @@ func (a *App) findQuerySeed() string {
 // findSoon searches once typing stops for a moment.
 func (a *App) findSoon() {
 	a.find.confirm = false
+	a.find.refreshView()
 	if a.find.timer != nil {
 		a.find.timer.Stop()
 	}
@@ -190,6 +240,7 @@ func (a *App) findSoon() {
 // its way; results come in batches as ripgrep finds them.
 func (a *App) runFind() {
 	f := &a.find
+	defer f.refreshView()
 	if f.timer != nil {
 		f.timer.Stop()
 		f.timer = nil
@@ -204,8 +255,9 @@ func (a *App) runFind() {
 	}
 	f.seq++
 	f.results, f.stats, f.err = nil, search.Stats{}, nil
-	f.tree.Open = ui.Selection[findKey]{}
-	f.row = -1
+
+	f.expanded.Clear()
+	f.selected.Set(findKey{})
 	f.collapseNew = false
 	f.ran = f.opts
 	if strings.TrimSpace(f.opts.Query) == "" || a.root == "" {
@@ -288,6 +340,7 @@ func (a *App) runFind() {
 			if !a.findResultCurrent(gen, seq) {
 				return
 			}
+			defer a.find.refreshView()
 			a.find.running, a.find.cancel = false, nil
 			a.find.stats.Files = len(a.find.results)
 			a.find.stats.Matches = 0
@@ -317,6 +370,7 @@ func (a *App) addFindResultsForSearch(gen int, seq int, files []search.File) {
 // file identity instead of becoming two replace targets.
 func (a *App) addFindResults(files []search.File) {
 	f := &a.find
+	defer f.refreshView()
 	for _, file := range files {
 		i, found := slices.BinarySearchFunc(f.results, file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
 		if found {
@@ -327,7 +381,7 @@ func (a *App) addFindResults(files []search.File) {
 		}
 		f.results = slices.Insert(f.results, i, file)
 		if !f.collapseNew {
-			f.tree.Open.Add(findKey{path: file.Path, match: -1})
+			f.expanded.Add(findKey{path: file.Path, match: -1})
 		}
 		f.stats.Files++
 		f.stats.Matches += len(file.Matches)
@@ -366,17 +420,17 @@ func (a *App) findFile(path string) *search.File {
 // toggleFile folds a file's matches, or shows them again.
 func (f *findState) toggleFile(path string) {
 	key := findKey{path: path, match: -1}
-	if f.tree.Open.Has(key) {
-		f.tree.Open.Remove(key)
+	if f.expanded.Has(key) {
+		f.expanded.Delete(key)
 	} else {
-		f.tree.Open.Add(key)
+		f.expanded.Add(key)
 	}
 }
 
 // collapseAll folds every file's matches, and the files of a search still
 // running as they arrive.
 func (f *findState) collapseAll() {
-	f.tree.Open.Clear()
+	f.expanded.Clear()
 	f.collapseNew = true
 }
 
@@ -384,7 +438,7 @@ func (f *findState) collapseAll() {
 // running as they arrive.
 func (f *findState) expandAll() {
 	for _, r := range f.results {
-		f.tree.Open.Add(findKey{path: r.Path, match: -1})
+		f.expanded.Add(findKey{path: r.Path, match: -1})
 	}
 	f.collapseNew = false
 }
@@ -429,7 +483,9 @@ func (a *App) openMatch(k findKey) {
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
 
 type quickOpen struct {
-	open            bool
+	open            *ui.Signal[bool]
+	input           *ui.Signal[string]
+	revision        *ui.Signal[int]
 	query           string
 	ranked          string // the query results are of
 	files           []string
@@ -442,7 +498,7 @@ type quickOpen struct {
 	err             error
 	results         []search.Scored
 	commands        []command // palette rows results indexes, command mode only
-	list            ui.ListState
+	list            *ui.ListElement[int, int]
 	sel             int
 	line            int // line to open, from a trailing :N in the query
 	col             int // column to open, from a trailing :N:N
@@ -459,6 +515,16 @@ type quickOpen struct {
 	targetFiles     []string
 	targetPath      string
 	targetLoading   bool
+}
+
+func newQuickOpen() quickOpen {
+	return quickOpen{open: ui.NewSignal(false), input: ui.NewSignal(""), revision: ui.NewSignal(0)}
+}
+
+func (q *quickOpen) refreshView() {
+	if q.revision != nil {
+		q.revision.Set(q.revision.Peek() + 1)
+	}
 }
 
 type quickSymbol struct {
@@ -481,17 +547,19 @@ func (a *App) openQuickPanel(query string) {
 		q.symbolCancel()
 		q.symbolCancel = nil
 	}
-	q.open, q.query, q.ranked, q.sel = true, query, "\x00", 0
+	q.query, q.ranked, q.sel = query, "\x00", 0
 	q.line, q.col = 0, 0
 	q.fileLoaded = false
 	q.fileSymbols = nil
 	// Opening the panel is the user's retry after a scan failure: the
 	// sticky error clears here, so the scan below can run again.
 	q.err = nil
-	q.list.Selected = &q.sel
 	if !strings.HasPrefix(query, ":") && !strings.HasPrefix(query, "@") {
 		a.ensureFiles()
 	}
+	q.input.Set(query)
+	q.open.Set(true)
+	q.refreshView()
 }
 
 // ensureFiles lists the workspace's files for Open Quickly and the tree's
@@ -581,6 +649,8 @@ func (a *App) finishQuickFileListing(gen int, rootsEpoch, seq uint64, scanGen in
 	if a.gen != gen || a.workspaceRootsEpoch != rootsEpoch || q.filesSeq != seq {
 		return
 	}
+	defer a.filter.refreshView()
+	defer q.refreshView()
 	cancel()
 	q.filesCancel = nil
 	q.listing = false
@@ -627,6 +697,7 @@ func (a *App) invalidateQuickFiles() {
 	q.fileMatchLabels = nil
 	q.targetQuery, q.targetFiles, q.targetPath = "", nil, ""
 	q.ranked = "\x00"
+	q.refreshView()
 }
 
 func (a *App) searchWorkspaceFiles(files []string, query string, limit int) []search.Scored {
@@ -919,16 +990,17 @@ func (a *App) searchSymbols(query string) {
 			if len(result.symbols) > 0 {
 				partial := append([]quickSymbol(nil), symbols...)
 				a.post.Post(func() {
-					if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+					if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 						return
 					}
 					q.symbols = partial
 					q.results = make([]search.Scored, len(partial))
+					q.refreshView()
 				})
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+			if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 				return
 			}
 			q.symbolLoading, q.symbolCancel = false, nil
@@ -938,6 +1010,7 @@ func (a *App) searchSymbols(query string) {
 			}
 			q.results = make([]search.Scored, len(symbols))
 			q.sel = 0
+			q.refreshView()
 		})
 	}()
 }
@@ -961,11 +1034,11 @@ func (a *App) chooseQuick(i int) {
 		st.Select(offset, offset)
 		a.recordActiveTab(a.focus)
 		a.focusEditor = st
-		q.open = false
+		q.open.Set(false)
 		return
 	}
 	p := q.results[i].Path
-	q.open = false
+	q.open.Set(false)
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {
 		s := q.symbols[i]

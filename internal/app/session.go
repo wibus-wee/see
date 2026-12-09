@@ -93,7 +93,7 @@ func (a *App) captureSession() {
 		n := a.rightNavigator
 		rightNavigator = &n
 	}
-	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff, Navigator: a.navigator, RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
+	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
 	if a.workspaceChanged {
 		workspace.Folders = savedWorkspaceFolders(a.workspaceFolders)
 	}
@@ -225,14 +225,15 @@ func (a *App) restoreSession() {
 		a.inspector.layout.Open = true
 		a.inspector.layout.Tab = inspectorNavigatorTab
 	}
+	bumpGitView(a.inspectorLayoutRev)
 	if s.Layout == nil {
 		return
 	}
 	a.restoringSession = true
 	defer func() { a.restoringSession = false }()
-	a.sidebarOff = s.SidebarHidden
+	a.sidebarOff.Set(s.SidebarHidden)
 	if s.Navigator >= navFiles && s.Navigator <= navBookmarks {
-		a.navigator = s.Navigator
+		a.navigator.Set(s.Navigator)
 	}
 	a.git.changesClosed, a.git.stashesClosed, a.git.historyClosed, a.git.split, a.git.logSplit = s.ChangesClosed, s.StashesClosed, s.HistoryClosed, s.GitSplit, s.GitLogSplit
 	a.openRestoredTerminals(s)
@@ -265,7 +266,7 @@ func (a *App) restoreSession() {
 				a.restoreDiffTab(g, *tab.Diff)
 				continue
 			}
-			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !a.hasRenderedPreview(tab.Path)) {
+			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !isMarkdown(tab.Path)) {
 				continue
 			}
 			// A stored path is input like any other: the file may have been
@@ -319,7 +320,7 @@ func (a *App) restoreSession() {
 			} else {
 				a.openIn(g, path, goTo{pos: &pos, folds: tab.Folds})
 			}
-			if tab.MarkdownPreview && a.hasRenderedPreview(path) {
+			if tab.MarkdownPreview && isMarkdown(path) {
 				if g.markdownPreview == nil {
 					g.markdownPreview = map[string]bool{}
 				}
@@ -519,7 +520,11 @@ func (a *App) loadPendingTabs(repo bool) {
 					v.state, v.patch = nv.state, nv.patch
 				}
 				for _, g := range a.groups() {
-					if g == a.focus && g.diffs[p.key] == v && g.active == p.key {
+					if g.diffs[p.key] != v {
+						continue
+					}
+					g.touch()
+					if g == a.focus && g.active == p.key {
 						if f := a.tabFile(g, p.key); f != "" {
 							a.revealInTree(f)
 						}

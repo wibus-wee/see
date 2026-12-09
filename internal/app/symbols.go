@@ -3,6 +3,7 @@ package app
 import (
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -222,15 +223,15 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 }
 
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
-func symbolIcon(c *ui.Context, icon *ui.SVG, size float32, color ui.Color) ui.Element {
-	return symbolIconForTheme(c, icon, size, color, icons.SystemSymbols)
+func symbolIcon(icon *ui.SVG, size float32, color s.Color) ui.Element {
+	return symbolIconForTheme(icon, size, color, icons.SystemSymbols)
 }
 
-func symbolIconForTheme(c *ui.Context, icon *ui.SVG, size float32, color ui.Color, native bool) ui.Element {
+func symbolIconForTheme(icon *ui.SVG, size float32, color s.Color, native bool) ui.Element {
 	if img := productSymbol(icon, native); img != nil {
-		return symbolImageIcon(c, img, size, color)
+		return symbolImageIcon(img, size, color)
 	}
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		if color.A != 0 {
 			p.Icon(icon, r, color)
 		}
@@ -259,13 +260,13 @@ func systemSymbol(name string) *symbolImage {
 	return img
 }
 
-func symbolImageIcon(c *ui.Context, image *symbolImage, size float32, color ui.Color) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func symbolImageIcon(image *symbolImage, size float32, color s.Color) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		paintSymbolImage(p, r, image, color)
 	})
 }
 
-func paintSymbolImage(p *ui.Painter, r ui.Rect, image *symbolImage, color ui.Color) {
+func paintSymbolImage(p *ui.Painter, r ui.Rect, image *symbolImage, color s.Color) {
 	if color.A == 0 {
 		return
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -29,6 +30,7 @@ type symbolHighlightState struct {
 	cancel      context.CancelFunc
 	seq         uint64
 	backgrounds []editor.TextBackground
+	revision    *ui.Signal[uint64]
 }
 
 func (a *App) symbolHighlightTarget() symbolHighlightTarget {
@@ -64,6 +66,7 @@ func (a *App) syncSymbolHighlights() {
 		s.cancel = nil
 	}
 	s.target, s.backgrounds = target, nil
+	bumpGitView(s.revision)
 	s.seq++
 	if target.doc == nil {
 		return
@@ -129,9 +132,10 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 					alpha = 0.36
 				}
 				s.backgrounds = append(s.backgrounds, editor.TextBackground{
-					Start: start, End: end, Color: ui.RGBA(0x58, 0x87, 0xbb, alpha),
+					Start: start, End: end, Color: style.RGBA(0x58, 0x87, 0xbb, alpha),
 				})
 			}
+			bumpGitView(s.revision)
 		})
 	}()
 }

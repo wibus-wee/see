@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -17,10 +18,10 @@ import (
 type gitCommitKind int
 
 const (
-	gitCommitNone gitCommitKind = iota // no message, or another action runs
-	gitCommitReady                     // staged changes, or a merge in progress
-	gitCommitConfirmStageAll           // unstaged changes, none staged
-	gitCommitConfirmEmpty              // nothing to commit at all
+	gitCommitNone            gitCommitKind = iota // no message, or another action runs
+	gitCommitReady                                // staged changes, or a merge in progress
+	gitCommitConfirmStageAll                      // unstaged changes, none staged
+	gitCommitConfirmEmpty                         // nothing to commit at all
 )
 
 // gitCommitKindOf decides what committing in a checkout does, from the
@@ -42,15 +43,17 @@ func gitCommitKindOf(changes []git.Change, merging bool, message string, busy bo
 }
 
 // commitBar is the fixed composer below the Git changes tree.
-func (a *App) commitBar(c *ui.Context, staged int, conflicted bool) {
+func (a *App) commitBar(staged int, conflicted bool) {
 	if conflicted {
 		return
 	}
-	kind := gitCommitKindOf(a.git.changes, a.git.merging, a.git.message, a.git.busy)
-	commit := func() {
-		a.commitGitChanges(kind)
+	kind := func(message string) gitCommitKind {
+		return gitCommitKindOf(a.git.changes, a.git.merging, message, a.git.busy)
 	}
-	a.gitComposer(c, "git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
+	commit := func() {
+		a.commitGitChanges(kind(a.git.message))
+	}
+	a.gitComposer("git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
 }
 
 // commitGitChanges is what the repository's composer does on commit: it
@@ -73,16 +76,17 @@ func (a *App) commitGitChanges(kind gitCommitKind) {
 	}
 }
 
-func (a *App) gitWorkingCopyCommitBar(c *ui.Context, root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
+func (a *App) gitWorkingCopyCommitBar(root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
 	if conflicted {
 		return
 	}
-	busy := workingCopy.busy || root == a.git.root && a.git.busy
-	kind := gitCommitKindOf(workingCopy.changes, workingCopy.merging, workingCopy.message, busy)
-	commit := func() {
-		a.commitGitWorkingCopyChanges(root, workingCopy, kind)
+	kind := func(message string) gitCommitKind {
+		return gitCommitKindOf(workingCopy.changes, workingCopy.merging, message, workingCopy.busy || root == a.git.root && a.git.busy)
 	}
-	a.gitComposer(c, "git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
+	commit := func() {
+		a.commitGitWorkingCopyChanges(root, workingCopy, kind(workingCopy.message))
+	}
+	a.gitComposer("git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
 }
 
 func (a *App) commitGitWorkingCopyChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
@@ -126,29 +130,29 @@ func committedSubject(steps [][]string) string {
 // is busy keeps the question there rather than closing it over a commit
 // that does not run.
 func (a *App) askGitCommit(question, yes string, busy func() bool, commit func()) {
-	if a.deleteConfirm != nil {
+	if a.deleteConfirm.Get() != nil {
 		return
 	}
 	q := &confirmation{message: question}
 	q.actions = []action{
 		{yes, func() {
-			if a.deleteConfirm != q {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
 			if busy() {
 				a.flash(locales.MsgGitBusyTryAgain())
 				return
 			}
-			a.deleteConfirm = nil
+			a.deleteConfirm.Set(nil)
 			commit()
 		}},
 		{locales.Cancel(), func() {
-			if a.deleteConfirm == q {
-				a.deleteConfirm = nil
+			if a.deleteConfirm.Get() == q {
+				a.deleteConfirm.Set(nil)
 			}
 		}},
 	}
-	a.deleteConfirm = q
+	a.deleteConfirm.Set(q)
 }
 
 // A one-line draft is as tall as the commit control, so its text sits
@@ -165,31 +169,30 @@ const (
 // to eight of them before it scrolls, and only Cmd+Enter, or the control
 // itself, commits. The control stays one keystroke away whatever it asks
 // first: the question answers with a click, not the draft retyped.
-func (a *App) gitComposer(c *ui.Context, key string, message *string, kind gitCommitKind, staged int, merging bool, level int, commit func()) {
-	can := kind != gitCommitNone
+func (a *App) gitComposer(key string, message *string, kind func(string) gitCommitKind, staged int, merging bool, level int, commit func()) {
 	tip := locales.Catalog.Format(i18n.Locale(), "msgCommitDStagedChanges", map[string]any{"count": staged})
 	if merging {
 		tip = gitConflictText("gitCommitMerge")
 	}
-	ui.Column(c).Shrink(0).FillWidth().Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(colors(c).Separator)
-		ui.Row(c).FillWidth().Padding(3, sidebarInset, 3, gitFoldInset(level)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).FillWidth().Radius(gitComposerControlSize/2+gitComposerInset).Background(colors(c).Pill).
-				Padding(gitComposerInset, gitComposerInset, gitComposerInset, gitComposerTextInset).Gap(4).AlignItems(ui.End).Children(func() {
-				in := ui.TextAreaBase(c.Key(key), message).Placeholder(locales.MsgCommitMessage()).Label(locales.MsgCommitMessage()).
-					FontSize(12).FixedLineHeight(gitComposerLineHeight).Lines(1, 8).Grow(1).
-					Padding((gitComposerControlSize-gitComposerLineHeight)/2, 0)
+	ui.Column().Style(s.NoShrink(true), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(separatorColor))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(3, sidebarInset, 3, gitFoldInset(level)), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Radius(gitComposerControlSize/2+gitComposerInset), s.Background(pillColor), s.Padding(gitComposerInset, gitComposerInset, gitComposerInset, gitComposerTextInset), s.Gap(4), s.Align(s.End)).Children(func() {
+				input := ui.NewSignal(*message)
+				can := func() bool { return kind(input.Get()) != gitCommitNone }
+				in := ui.TextAreaBase(input).OnChange(func() { *message = input.Get() }).Placeholder(locales.MsgCommitMessage()).
+					Lines(1, 8).Key(key).Label(locales.MsgCommitMessage()).
+					Style(s.FontSize(12), s.FixedLineHeight(gitComposerLineHeight), s.Grow(1), s.Padding((gitComposerControlSize-gitComposerLineHeight)/2, 0))
 				in.OnShortcut(ui.Cmd, ui.KeyEnter, commit)
-				b := ui.ButtonBase(c).Label(locales.MsgCommit()).Tooltip(tip).Size(gitComposerControlSize, gitComposerControlSize).Radius(gitComposerControlSize / 2).Center().Disabled(!can).KeepFocus()
-				color := colors(c).Dim
-				if can {
-					b.Background(c.Theme().Accent)
-					color = ui.RGB(0xff, 0xff, 0xff)
-				}
-				b.Children(func() { symbolIcon(c, icons.CommitArrow, 12, color) })
+				b := ui.ButtonBase().Label(locales.MsgCommit()).Tooltip(tip).Style(s.Width(gitComposerControlSize), s.Height(gitComposerControlSize), s.Radius(gitComposerControlSize/2), s.Align(s.Center), s.Justify(s.Center)).Disabled(func() bool { return !can() }).KeepFocus()
+				b.Style(s.When(can, s.Background(s.Palette.Accent)))
+				b.Children(func() {
+					ui.Show(can, func() { symbolIcon(icons.CommitArrow, 12, s.RGB(0xff, 0xff, 0xff)) }, func() {
+						symbolIcon(icons.CommitArrow, 12, colors().Dim)
+					})
+				})
 				b.OnClick(commit)
 			})
 		})
 	})
 }
-

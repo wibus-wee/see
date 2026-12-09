@@ -145,8 +145,7 @@ func TestEditAllInScopeShortcutAndPalette(t *testing.T) {
 				}
 				if palette {
 					h.a.openPalette()
-					h.a.quick.query = ">Edit All in Scope"
-					h.a.rankQuick()
+					h.a.quick.input.Set(">Edit All in Scope")
 					h.tt.Frame()
 					h.tt.Key(0, ui.KeyEnter)
 				} else {
@@ -251,8 +250,8 @@ func TestEditAllInScopeEditorContextMenuTargetsClickedPane(t *testing.T) {
 	// A real pointer moves before it presses, and the first move settles
 	// the element tree's pointer-in transition; pressing without a prior
 	// move leaves the asked context menu's element id stale for a frame.
-	h.tt.Move(400, 140)
-	h.tt.RightClickAt(400, 140)
+	h.tt.MoveTo(ui.Point{X: 400, Y: 140})
+	h.tt.RightClickAt(ui.Point{X: 400, Y: 140})
 	menu := h.tt.Menu()
 	if len(menu) == 0 {
 		t.Fatal("right-click did not open the editor context menu")

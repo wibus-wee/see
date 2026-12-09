@@ -79,8 +79,8 @@ func TestMultiRootWorkspaceRequiresBetaOptIn(t *testing.T) {
 	if h.a.workspaceID != "" || len(h.a.workspaceFolders) != 0 {
 		t.Fatalf("workspace opened without beta opt-in: id=%q folders=%v", h.a.workspaceID, h.a.workspaceFolders)
 	}
-	if !strings.Contains(h.a.welcomeNote, locales.WorkspaceRequiresBeta()) {
-		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote)
+	if !strings.Contains(h.a.welcomeNote.Get(), locales.WorkspaceRequiresBeta()) {
+		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote.Get())
 	}
 
 	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
@@ -146,7 +146,14 @@ func TestAddWorkspaceFolderRequiresBetaOptIn(t *testing.T) {
 		t.Fatalf("folder added without beta opt-in: %v", h.a.workspaceFolders)
 	}
 
-	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
+	h.a.settings.pane = "beta"
+	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings.Frame()
+	optIn, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaMultiRootWorkspaces())
+	if !ok {
+		t.Fatal("multi-root workspace switch is missing")
+	}
+	clickAccess(t, settings, optIn)
 	h.tt.Frame()
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, workspaceAddFolderLabel()); !ok {
 		t.Fatal("add workspace folder control is hidden after beta opt-in")
@@ -179,7 +186,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 			t.Errorf("tree is missing peer root %q", root)
 		}
 		src := filepath.Join(root, "src")
-		h.a.tree.Open.Add(src)
+		h.a.treeOpen.Add(src)
 		h.a.loadDir(src)
 	}
 	h.settle(func() bool {
@@ -210,7 +217,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 	if len(h.a.find.results) != 2 || h.a.find.results[0].Path == h.a.find.results[1].Path {
 		t.Fatalf("text search results did not preserve both roots: %+v", h.a.find.results)
 	}
-	h.a.navigator = navFind
+	h.a.navigator.Set(navFind)
 	h.tt.Frame()
 	for _, label := range []string{filepath.Join("Client", "src"), filepath.Join("Server", "src")} {
 		if !h.tt.HasText(label) {
@@ -350,10 +357,11 @@ func TestWorkspaceSafetyRegressions(t *testing.T) {
 
 	h.a.trust()
 	target := filepath.Join(root, "main.go")
-	h.a.tree.Open.Remove(root)
+	h.a.treeOpen.Delete(root)
 	h.a.revealInTree(target)
-	if !h.a.tree.Open.Has(root) || h.a.reveal != target {
-		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.tree.Open, h.a.reveal)
+	h.settleFrames(func() bool { return h.a.filter.selected.Peek() == target })
+	if !h.a.treeOpen.Has(root) || !h.treeHas(target) {
+		t.Fatalf("reveal did not reopen the workspace root and show the file: open=%v rows=%v", h.a.treeOpen.PeekKeys(), h.a.filter.rows)
 	}
 }
 
@@ -449,8 +457,8 @@ func TestSingleRootCodeWorkspaceKeepsItsProjectItemInTree(t *testing.T) {
 	if !h.tt.HasText("Project") || !h.tt.HasText("src") {
 		t.Fatalf("single-root workspace item and child folder not shown: %q", h.tt.Texts())
 	}
-	if h.a.tree.Rows() != 2 || h.a.tree.Item(0) != root || h.a.tree.Depth(0) != 0 || h.a.tree.Item(1) != src || h.a.tree.Depth(1) != 1 {
-		t.Fatalf("single-root workspace tree rows = %d, text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) != 2 || h.a.filter.rows[0] != root || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || h.a.filter.rows[1] != src || filepath.Dir(h.a.filter.rows[1]) != root {
+		t.Fatalf("single-root workspace tree rows = %d, text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 }
 
@@ -508,8 +516,8 @@ func TestRemovingCodeWorkspaceFolderOnlyRemovesItsReference(t *testing.T) {
 		t.Fatalf("folder reference was not removed: root=%q folders=%v", h.a.root, h.a.workspaceFolders)
 	}
 	h.tt.Frame()
-	if h.a.tree.Rows() == 0 || h.a.tree.Item(0) != server || h.a.tree.Depth(0) != 0 || !h.tt.HasText("Server") {
-		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) == 0 || h.a.filter.rows[0] != server || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || !h.tt.HasText("Server") {
+		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 	if h.a.lsp == nil || h.a.lsp == oldServer {
 		t.Fatal("removing the first root did not replace its root-scoped language server")
@@ -709,7 +717,7 @@ func TestNestedCodeWorkspaceRootsKeepOneFileIdentity(t *testing.T) {
 		return h.a.dirs[parent] != nil && h.a.dirs[parent].loaded && h.a.dirs[child] != nil && h.a.dirs[child].loaded
 	})
 	src := filepath.Join(child, "src")
-	h.a.tree.Open.Add(src)
+	h.a.treeOpen.Add(src)
 	h.a.loadDir(src)
 	h.settle(func() bool { return h.a.dirs[src] != nil && h.a.dirs[src].loaded })
 	h.tt.Frame()

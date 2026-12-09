@@ -7,15 +7,18 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"see/locales"
 )
 
 func (a *App) visibleSidebarWidth() float32 {
-	if a.navigator == navGit {
-		return max(a.sidebarW, gitSidebarMinimumWidth)
+	if a.navigator.Get() == navGit {
+		return max(a.sidebarW.Get(), gitSidebarMinimumWidth)
 	}
-	return a.sidebarW
+	return a.sidebarW.Get()
 }
 
 // editorBindings take from the editor the keys that are the app's.
@@ -95,148 +98,197 @@ var startTime = time.Now()
 
 var startTrace = os.Getenv("SEE_TRACE_STARTUP") != ""
 
-func (a *App) view(c *ui.Context) {
-	a.applyDropActions()
-	a.updateDiffWhitespace()
-	a.quickHelpRendered = false
-	defer func() {
-		if st := a.quickHelp; st != nil && !a.quickHelpRendered {
-			a.dismissQuickHelp(st)
-		}
-	}()
-	defer a.refreshNavigationMenu()
+// view is a project window's content, built once when the window opens:
+// the welcome actions while it has neither a folder nor documents, else the
+// toolbar, the sidebar and the editors, with the panels over them.
+func (a *App) view() {
+	c := ui.Current()
+	a.ctx = c
 	if startTrace {
 		startTrace = false
 		a.logf("startup: first frame built %v after process start", time.Since(startTime).Round(time.Millisecond))
 	}
-	a.pauseHiddenVideos()
 	a.applyAppearance(c)
-	a.modifiers = c.Modifiers()
-	a.navigatorDragging = false
-	a.settleTabCycles()
-	c.SetTheme(a.theme)
-	a.services = c.Services()
-	a.showCounterpartFeedback(c)
-	a.feedbackView(c)
+	a.feedbackView()
 	vibrant := c.Vibrancy()
-	if vibrant {
-		c.Root().Background(ui.Transparent)
-	}
-	// Cmd held makes hovers links to definitions; letting it go ends one.
-	a.hover.cmd = c.Modifiers()&ui.Cmd != 0
-	if a.root == "" && a.hasWelcome && len(a.docs) == 0 && !a.hasTabs() {
-		// The primary main window hides without a folder; its welcome
-		// window and folderless project windows show these actions.
-		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
-			a.host.OpenProjectWindow("")
-		} else if c.Shortcut(ui.Cmd, ui.KeyN) {
-			a.newFile()
-		} else if c.Shortcut(ui.Cmd, ui.KeyO) {
-			a.openFolderDialog()
-		} else if c.Shortcut(ui.Cmd, ui.KeyW) {
-			a.host.CloseWindow()
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() {
+			return s.Background(s.Transparent)
 		}
-		a.welcomeWindow(c)
-		return
-	}
-	a.shortcuts(c)
-	a.syncSymbolHighlights()
-	if a.inspectorOpen() {
-		a.followInspector()
-	}
-	root := ui.Column(c).Fill().ObserveInput(a.observeQuickHelp)
-	target := float32(1)
-	if a.sidebarOff || a.root == "" {
-		target = 0
-	}
-	progress := min(max(root.AnimateTo("sidebar", target, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}}), 0), 1)
-	windowWidth, _ := c.Size()
-	sidebarLimit := max(0, windowWidth-c.TitleBar().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
-	if a.inspectorOpen() {
-		sidebarLimit = min(sidebarLimit, max(0, windowWidth-a.inspectorW()-1))
-	}
-	shownWidth := min(a.visibleSidebarWidth(), sidebarLimit) * progress
-	root.Children(func() {
-		a.toolbar(c, shownWidth, vibrant)
-		if a.confirm != nil && a.confirm.inWindow {
-			q := a.confirm
-			a.banner(c, colors(c).WarnBg, q.message, q.actions)
+		return s.Of()
+	}))
+	// The primary main window hides without a folder; its welcome window
+	// and folderless project windows show these actions.
+	ui.Show(func() bool {
+		if a.workspace.Get() != "" || !a.hasWelcome {
+			return false
 		}
-		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
-			if progress == 0 {
-				a.editorArea(c)
-				return
+		a.layout.revisionSignal().Get()
+		for _, g := range a.groups() {
+			g.revisionSignal().Get()
+		}
+		return !a.hasDocuments()
+	}, func() {
+		a.welcomeShortcuts(true)
+		a.welcomeWindow()
+	}, func() {
+		a.workspaceView(vibrant)
+	})
+}
+
+// workspaceView is the toolbar over the sidebar and the editors. The
+// sidebar slides in and out as it is shown and hidden, and a drag of the
+// line after it sets its width, which the configuration keeps.
+func (a *App) workspaceView(vibrant ui.Reader[bool]) {
+	c := ui.Current()
+	a.shortcuts()
+	ui.Watch(c.Modifiers, func(mods, _ ui.Modifiers) {
+		a.hover.cmd = mods&ui.Cmd != 0
+		a.settleTabCycles()
+	})
+	ui.OnFrame(func(ui.Frame) bool {
+		a.syncSymbolHighlights()
+		a.showCounterpartFeedback()
+		a.refreshOutline()
+		return true
+	})
+	size, bar := c.Size(), c.TitleBar()
+	open := ui.AnimateTo(func() float32 {
+		if a.sidebarOff.Get() || a.workspace.Get() == "" {
+			return 0
+		}
+		return 1
+	}, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}})
+	limit := func() float32 {
+		w := size.Get().Width
+		l := max(0, w-bar.Get().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
+		if a.inspectorLayoutRev != nil {
+			a.inspectorLayoutRev.Get()
+		}
+		if a.inspectorOpen() {
+			l = min(l, max(0, w-a.inspectorW()-1))
+		}
+		return l
+	}
+	full := func() float32 { return min(a.visibleSidebarWidth(), limit()) }
+	shown := func() float32 { return full() * min(max(open.Get(), 0), 1) }
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).ObserveInput(a.observeQuickHelp).Children(func() {
+		a.toolbar(shown, vibrant)
+		ui.DynamicOn(a.confirm.Get, func(q *confirmation) {
+			if q != nil && q.inWindow {
+				a.banner(colors().WarnBg, q.message, q.actions)
 			}
-			resizedWidth := shownWidth
-			if ui.Split(c, &resizedWidth, func() { a.navigatorPane(c, vibrant) }, func() { a.editorArea(c) }).Grow(1).MinWidth(0).FillHeight().Changed() && !a.sidebarOff && progress == 1 {
-				resizedWidth = min(resizedWidth, sidebarLimit)
-				if a.navigator == navGit {
-					resizedWidth = max(resizedWidth, gitSidebarMinimumWidth)
+		})
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+			hidden := func() bool { return shown() == 0 }
+			ui.Box().Style(s.Width(shown), s.NoShrink(true), s.Height(s.Fill), s.Overflow(s.Clip)).Hidden(hidden).Children(func() {
+				// The navigator keeps its full width as the sidebar slides,
+				// so its rows do not wrap again in every frame.
+				ui.Column().Style(s.Width(full), s.Height(s.Fill)).Children(func() { a.navigatorPane(vibrant) })
+			})
+			a.sidebarDivider(limit, hidden)
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(a.editorArea)
+		})
+	})
+	a.quickOpenPanel()
+	a.branchPickerPanel()
+	a.jumpToDatePanel()
+	a.codeActionMenu()
+	a.createTagDialog()
+	ui.DynamicOn(a.deleteConfirm.Get, func(q *confirmation) {
+		if q != nil && len(q.actions) > 0 {
+			a.deleteConfirmDialog(q)
+		}
+	})
+}
+
+// sidebarDivider is the one-point line after the sidebar. Dragging it
+// resizes the sidebar within limit, and the width is saved when the drag
+// ends.
+func (a *App) sidebarDivider(limit func() float32, hidden func() bool) {
+	var fromX, fromW float32
+	dragging := false
+	ui.Box().Style(s.Width(1), s.NoShrink(true), s.Height(s.Fill), s.Background(separatorColor)).Role(ui.RoleSplitter).Label(locales.MsgResizePanes()).Hidden(hidden).Children(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(-3), s.Width(7), s.Cursor(s.CursorResizeEW)).OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				dragging, fromX, fromW = true, ev.Window.X, a.visibleSidebarWidth()
+			case ui.PointerMove:
+				if !dragging || a.sidebarOff.Peek() {
+					return
 				}
-				// Changed holds for every frame of a drag: save once it stops.
-				a.sidebarW = resizedWidth
-				a.cfg.SidebarWidth = a.sidebarW
-				a.saveConfigSoon()
+				w := max(min(fromW+ev.Window.X-fromX, limit()), sidebarMinimumWidth)
+				if a.navigator.Peek() == navGit {
+					w = max(w, gitSidebarMinimumWidth)
+				}
+				a.sidebarW.Set(w)
+			case ui.PointerRelease, ui.PointerCancel:
+				if dragging {
+					dragging = false
+					a.cfg.SidebarWidth = a.sidebarW.Peek()
+					a.saveConfigSoon()
+				}
 			}
 		})
 	})
-	if a.quick.open {
-		a.quickOpenPanel(c)
+}
+
+// sidebarMinimumWidth is the narrowest a drag makes the sidebar.
+const sidebarMinimumWidth = 160
+
+// hasDocuments reports whether the window shows any document.
+func (a *App) hasDocuments() bool { return len(a.docs) > 0 || a.hasTabs() }
+
+// welcomeShortcuts are the keys of the welcome actions. In a project
+// window without a folder, Cmd-W closes it; the welcome window has its own
+// and opens the settings, and Escape goes back to the folder open behind it.
+func (a *App) welcomeShortcuts(projectWindow bool) {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.host.OpenProjectWindow("") })
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.newFile() })
+	ui.Shortcut(ui.Cmd, ui.KeyO, func() { a.openFolderDialog() })
+	if projectWindow {
+		ui.Shortcut(ui.Cmd, ui.KeyW, func() { a.host.CloseWindow() })
+		return
 	}
-	if a.git.picker.open {
-		a.branchPickerPanel(c)
-	}
-	if a.jumpDate.open {
-		a.jumpToDatePanel(c)
-	}
-	a.codeActionMenu(c)
-	if a.git.repositoryView.tag != nil {
-		a.createTagDialog(c)
-	}
-	if a.deleteConfirm != nil {
-		a.deleteConfirmDialog(c)
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.host.OpenSettings() })
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.root != "" {
+			a.showWelcome.Set(false)
+		}
+	})
 }
 
 // deleteConfirmDialog asks a destructive question as a modal alert, so
 // Trash, discarding changes, and dropping a stash all ask the same way.
 // Escape and a click outside it cancel, as the last action does.
-func (a *App) deleteConfirmDialog(c *ui.Context) {
-	q := a.deleteConfirm
-	if q == nil || len(q.actions) == 0 {
-		return
-	}
+func (a *App) deleteConfirmDialog(q *confirmation) {
+	c := ui.Current()
 	cancel := q.actions[len(q.actions)-1]
-	pal := colors(c)
-	near, far := ui.RGBA(0, 0, 0, 0.10), ui.RGBA(0, 0, 0, 0.24)
-	if c.Theme().Dark {
-		near, far = ui.RGBA(0, 0, 0, 0.30), ui.RGBA(0, 0, 0, 0.50)
-	}
-	ui.Overlay(c, func() {
-		back := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(16).
-			Background(ui.RGBA(0, 0, 0, 0.08)).Modal()
-		if back.OverlayShortcut(0, ui.KeyEscape) {
-			cancel.fn()
-			return
+	shadow := func() s.Attr {
+		near, far := s.RGBA(0, 0, 0, 0.10), s.RGBA(0, 0, 0, 0.24)
+		if c.Theme().Dark {
+			near, far = s.RGBA(0, 0, 0, 0.30), s.RGBA(0, 0, 0, 0.50)
 		}
+		return s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Color: near}, s.BoxShadow{X: 0, Y: 16, Blur: 40, Color: far})
+	}
+	ui.Overlay(func() {
+		back := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Background(s.RGBA(0, 0, 0, 0.08))).Modal()
+		back.OverlayShortcut(0, ui.KeyEscape, cancel.fn)
 		back.OnClick(cancel.fn)
 		back.Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(320).Radius(14).Padding(18, 16, 14, 16).Gap(16).
-				Material(popoverGlass()).Border(1, pal.PopoverEdge).
-				Shadow(0, 1, 3, 0, near).Shadow(0, 16, 40, 0, far).OnClick(func() {}).Children(func() {
-				ui.Text(c, q.message).FontSize(13).FontWeight(500).TextAlign(ui.Center).Wrap().FillWidth()
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(320), s.Radius(14), s.Padding(18, 16, 14, 16), s.Gap(16), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge }), s.Dynamic(shadow)).Material(popoverGlass()).
+				OnClick(func() {}).Children(func() {
+				ui.Text(q.message).Style(s.FontSize(13), s.FontWeight(500), s.TextAlign(s.Center), s.Width(s.Fill))
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					for i := len(q.actions) - 1; i >= 0; i-- {
 						action := q.actions[i]
-						b := ui.Button(c, action.label).Grow(1).Height(28).Radius(7)
+						b := ui.Button(action.label).Style(s.Grow(1), s.Height(28), s.Radius(7))
 						if i == len(q.actions)-1 {
 							b.AutoFocus()
 						} else if i == 0 {
-							b.TextColor(pal.Err)
+							b.Style(s.TextColor(errColor))
 						}
-						if b.Clicked() {
-							action.fn()
-						}
+						b.OnClick(action.fn)
 					}
 				})
 			})
@@ -244,133 +296,125 @@ func (a *App) deleteConfirmDialog(c *ui.Context) {
 	})
 }
 
-// shortcuts handles the app's keys wherever the focus is.
-func (a *App) shortcuts(c *ui.Context) {
-	// While a terminal has the keyboard, the shell gets the keys with
-	// Control and Alt: the app asks for none of them, as asking takes
-	// the key (Alt+Left moves by words there, Control+- undoes). The
-	// panel's focus is read live too: the frame that takes the click
-	// that moves the keyboard into a terminal still saw the editor.
-	inTerm := a.term.open && (a.term.focused || c.FocusWithin(a.term.panelOf))
-	if g := a.focus; g != nil && g.jumpSymbols {
-		switch {
-		case c.Shortcut(0, ui.KeyEscape):
-			a.closeJumpSymbolPicker(g, true)
-			return
-		case c.Shortcut(0, ui.KeyUp):
-			a.moveJumpSymbolSelection(g, -1)
-			return
-		case c.Shortcut(0, ui.KeyDown):
-			a.moveJumpSymbolSelection(g, 1)
-			return
+// terminalFocused reports whether a terminal has the keyboard. The panel's
+// focus is read live: the click that moves the keyboard into a terminal
+// has not yet told the terminal.
+func (a *App) terminalFocused() bool {
+	return a.term.open && (a.term.focused || a.term.panelOf.FocusWithin())
+}
+
+// shortcuts registers the app's keys wherever the focus is. While a
+// terminal has the keyboard, the shell gets the keys with Control and Alt
+// and the navigation keys: the app takes none of them (Alt+Left moves by
+// words there, Control+- undoes). The terminal's own keys are the panel's.
+func (a *App) shortcuts() {
+	taken := map[[2]int]bool{}
+	on := func(mods ui.Modifiers, key ui.Key, fn func()) {
+		taken[[2]int{int(mods), int(key)}] = true
+		ui.Shortcut(mods, key, fn)
+	}
+	notInTerminal := func(fn func()) func() {
+		return func() {
+			if !a.terminalFocused() {
+				fn()
+			}
 		}
 	}
-	switch {
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
-		a.changeEditorFontSize(1)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.Key1):
-		a.showWelcome = true
-	case c.Shortcut(ui.Cmd, ui.KeyP):
-		a.openQuickly()
-	case c.Shortcut(ui.Cmd, ui.Key0):
-		a.sidebarOff = !a.sidebarOff
-	case c.Shortcut(ui.Ctrl, ui.KeyBackquote):
-		a.toggleTerminal()
-	case c.Shortcut(ui.Cmd, ui.KeyBackslash):
-		if inTerm {
+	on(ui.Cmd|ui.Shift, ui.KeyEqual, func() { a.changeEditorFontSize(1) })
+	on(ui.Cmd|ui.Shift, ui.Key1, func() { a.showWelcome.Set(true) })
+	on(ui.Cmd, ui.KeyP, func() { a.openQuickly() })
+	on(ui.Cmd, ui.Key0, func() { a.sidebarOff.Set(!a.sidebarOff.Peek()) })
+	on(ui.Ctrl, ui.KeyBackquote, func() { a.toggleTerminal() })
+	on(ui.Cmd, ui.KeyBackslash, func() {
+		if a.terminalFocused() {
 			a.splitTerminal(false)
 		} else {
 			a.splitActive(sideRight)
 		}
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackslash):
-		if inTerm {
+	})
+	on(ui.Cmd|ui.Shift, ui.KeyBackslash, func() {
+		if a.terminalFocused() {
 			a.splitTerminal(true)
 		} else {
 			a.splitActive(sideBottom)
 		}
-	}
-	if inTerm && a.terminalShortcuts(c) {
-		return
-	}
-	for _, cmd := range commands() {
-		if cmd.shortcutKey == 0 || (inTerm && ((cmd.shortcutMods&ui.Ctrl != 0 && cmd.shortcutKey != ui.KeyBackquote) || cmd.shortcutKey == ui.KeyW)) {
-			continue
-		}
-		if c.Shortcut(cmd.shortcutMods, cmd.shortcutKey) {
-			if inTerm && cmd.shortcutKey == ui.KeyD && cmd.shortcutMods == ui.Cmd {
-				a.splitTerminal(false)
-			} else {
-				cmd.run(a)
-			}
-		}
-	}
-	if inTerm {
-		return
-	}
-	back := c.Shortcut(ui.Ctrl|ui.Cmd, ui.KeyLeft)
-	fwd := c.Shortcut(ui.Ctrl|ui.Cmd, ui.KeyRight)
-	next := false
-	prev := false
+	})
+	on(ui.Ctrl|ui.Cmd, ui.KeyLeft, notInTerminal(a.goBack))
+	on(ui.Ctrl|ui.Cmd, ui.KeyRight, notInTerminal(a.goForward))
 	if runtime.GOOS == "darwin" {
-		next = c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight) || next
-		prev = c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft) || prev
+		on(ui.Cmd|ui.Shift, ui.KeyBracketRight, notInTerminal(func() { a.cycleTab(1) }))
+		on(ui.Cmd|ui.Shift, ui.KeyBracketLeft, notInTerminal(func() { a.cycleTab(-1) }))
 	} else {
-		back = c.Shortcut(ui.Alt, ui.KeyLeft) || back
-		fwd = c.Shortcut(ui.Alt, ui.KeyRight) || fwd
-		next = c.Shortcut(ui.Ctrl, ui.KeyPageDown) || next
-		prev = c.Shortcut(ui.Ctrl, ui.KeyPageUp) || prev
+		on(ui.Alt, ui.KeyLeft, notInTerminal(a.goBack))
+		on(ui.Alt, ui.KeyRight, notInTerminal(a.goForward))
+		// PageDown walks back, PageUp forward, as the browser's.
+		on(ui.Ctrl, ui.KeyPageDown, notInTerminal(func() { a.cycleTab(-1) }))
+		on(ui.Ctrl, ui.KeyPageUp, notInTerminal(func() { a.cycleTab(1) }))
 	}
-	switch {
-	case back:
-		a.goBack()
-	case fwd:
-		a.goForward()
-	case next:
-		if runtime.GOOS == "darwin" {
-			a.cycleTab(1)
-		} else {
-			a.cycleTab(-1) // PageDown walks back, PageUp forward, as the browser's
-		}
-	case prev:
-		if runtime.GOOS == "darwin" {
-			a.cycleTab(-1)
-		} else {
-			a.cycleTab(1)
-		}
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) {
+	on(ui.Cmd, ui.KeyF, notInTerminal(func() {
 		if st := a.activeEditor(); st != nil {
 			st.Run(editor.Find)
 		}
+	}))
+	on(0, ui.KeyEscape, a.escape)
+	for _, cmd := range commands() {
+		key := [2]int{int(cmd.shortcutMods), int(cmd.shortcutKey)}
+		if cmd.shortcutKey == 0 || taken[key] {
+			continue
+		}
+		taken[key] = true
+		shellKey := (cmd.shortcutMods&ui.Ctrl != 0 && cmd.shortcutKey != ui.KeyBackquote) || cmd.shortcutKey == ui.KeyW
+		ui.Shortcut(cmd.shortcutMods, cmd.shortcutKey, func() {
+			switch inTerm := a.terminalFocused(); {
+			case inTerm && cmd.shortcutKey == ui.KeyD && cmd.shortcutMods == ui.Cmd:
+				a.splitTerminal(false)
+			case inTerm && shellKey:
+			default:
+				cmd.run(a)
+			}
+		})
+	}
+}
+
+// escape closes what is over the editor, the innermost first: the symbol
+// picker, the quick help, completions, then the popovers and the scope
+// edit.
+func (a *App) escape() {
+	if g := a.focus; g != nil && g.jumpSymbols {
+		a.closeJumpSymbolPicker(g, true)
+		return
 	}
 	if st := a.quickHelp; st != nil {
-		c.OnShortcut(0, ui.KeyEscape, func() { a.dismissQuickHelp(st) })
-	} else if c.Shortcut(0, ui.KeyEscape) {
-		if g := a.focus; g != nil {
-			cs := a.completionFor(g)
-			if cs.visible || cs.cancel != nil {
-				a.cancelCompletions(g, g.eds[g.active])
-				return
-			}
+		a.dismissQuickHelp(st)
+		return
+	}
+	if a.terminalFocused() {
+		return
+	}
+	if g := a.focus; g != nil {
+		cs := a.completionFor(g)
+		if cs.visible || cs.cancel != nil {
+			a.cancelCompletions(g, g.eds[g.active])
+			return
 		}
-		pendingScopeRequest := a.scopeCancel != nil
-		hasChoices := a.choices != nil
-		hasPeek := a.git.peek != nil
-		a.codeActions = nil
-		a.dismissSignature()
-		if a.rename != nil {
-			a.cancelRename()
-		}
-		a.cancelScopeEditRequest()
-		a.choices = nil
-		a.peek = nil
-		if !a.quick.open {
-			a.git.peek = nil
-		}
-		if !pendingScopeRequest && !a.quick.open && !hasChoices && !hasPeek {
-			if st := a.activeEditor(); st != nil && st == a.scopeModeState {
-				st.Run(editor.Cancel)
-			}
+	}
+	pendingScopeRequest := a.scopeCancel != nil
+	hasChoices := a.choices != nil
+	hasPeek := a.git.peek != nil
+	a.codeActions = nil
+	a.dismissSignature()
+	if a.rename != nil {
+		a.cancelRename()
+	}
+	a.cancelScopeEditRequest()
+	a.choices = nil
+	a.peek = nil
+	if !a.quick.open.Peek() {
+		a.setGitPeek(nil)
+	}
+	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
+		if st := a.activeEditor(); st != nil && st == a.scopeModeState {
+			st.Run(editor.Cancel)
 		}
 	}
 }
@@ -388,34 +432,37 @@ func keyLabel(mods, key string) string {
 }
 
 // iconButton is a borderless toolbar button showing an icon, as AppKit's.
-func iconButton(c *ui.Context, icon *ui.SVG, label, tip string, on bool) ui.Element {
-	return iconButtonWithState(c, icon, label, tip, on, false, 6)
+func iconButton(icon *ui.SVG, label, tip string, on bool) ui.Element {
+	return iconButtonWithState(icon, label, tip, on, false, 6)
 }
 
 // glassToolbarButton is a toolbar button on the window's glass that stays
 // pressed while on, as the navigator's, the terminal's and the inspector's.
-func glassToolbarButton(c *ui.Context, icon *ui.SVG, label, tip string, on bool) ui.Element {
-	b := ui.ToggleBase(c, &on).Label(label).Tooltip(tip).Size(32, 32).Radius(16).Shrink(0).KeepFocus().
-		Center().Material(glass.Glass{Interactive: true})
+func glassToolbarButton[V ui.BoolValue](icon *ui.SVG, label, tip string, on V) ui.Element {
+	isOn := boolOf(on)
+	palette := colors()
+	b := ui.ButtonBase().Role(ui.RoleToggleButton).Label(label).Tooltip(tip).Checked(on).Style(s.Width(32), s.Height(32), s.Radius(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().
+		Material(glass.Glass{Interactive: true})
 	b.Children(func() {
-		face := ui.Box(c).Size(24, 24).Radius(12).Center()
-		if on {
-			face.Background(colors(c).SelectedRow)
-		}
-		face.Children(func() { symbolIcon(c, icon, 16, colors(c).Text) })
+		ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Align(s.Center), s.Justify(s.Center), s.Background(func() s.Color {
+			if isOn() {
+				return palette.SelectedRow
+			}
+			return s.Transparent
+		})).Children(func() { symbolIcon(icon, 16, colors().Text) })
 	})
 	return b
 }
 
-func iconButtonWithState(c *ui.Context, icon *ui.SVG, label, tip string, on, disabled bool, radius float32) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(tip).Padding(6).Radius(radius).Shrink(0).KeepFocus().Disabled(disabled)
-	color := colors(c).Muted
+// iconButtonWithState is a borderless icon button, filled while the
+// pointer is over or presses it unless it is disabled.
+func iconButtonWithState[D ui.BoolValue](icon *ui.SVG, label, tip string, on bool, disabled D, radius float32) ui.Element {
+	color := colors().Muted
 	if on {
-		color = c.Theme().Accent
+		color = s.Palette.Accent
 	}
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
-	}
-	b.Children(func() { symbolIcon(c, icon, 16, color) })
+	b := ui.ButtonBase().Label(label).Tooltip(tip).Disabled(disabled).
+		Style(s.Padding(6), s.Radius(radius), s.NoShrink(true), pressBackground(pillColor), s.Disabled(s.Background(s.Transparent))).KeepFocus()
+	b.Children(func() { symbolIcon(icon, 16, color) })
 	return b
 }

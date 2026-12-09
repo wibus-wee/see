@@ -79,7 +79,10 @@ func TestSidebarKeysAndFilterDuringTransitions(t *testing.T) {
 	if h.a.settings.sectionPane() != "editor" {
 		t.Fatalf("Up went back to %q, not editor", h.a.settings.pane)
 	}
-	h.a.settings.query = "terminal"
+	if err := tt.Click(locales.MsgSearchSettings()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("terminal")
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -89,7 +92,7 @@ func TestSidebarKeysAndFilterDuringTransitions(t *testing.T) {
 	if row, ok := tt.AccessByRole(ui.RoleRow, locales.Terminal()); !ok || row.Selected {
 		t.Errorf("the filtered Terminal row reads selected %v, %v", row.Selected, ok)
 	}
-	h.a.settings.query = ""
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if row, ok := tt.AccessByRole(ui.RoleRow, locales.Editor()); !ok || row.Bounds.X >= 204 {
 		t.Error("clearing the filter hides Editor in the sidebar")
