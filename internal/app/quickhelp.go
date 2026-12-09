@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"see/internal/config"
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/nav"
@@ -28,6 +29,7 @@ import (
 // quickHelpInspector is the pane's state, for the window rather than a
 // group: it follows the focused group's caret.
 type quickHelpInspector struct {
+	layout config.WorkspaceInspector
 	pinned bool
 	// subject is the symbol shown or asked for; identity is doc +
 	// buffer version + offset, so an edit marks the shown text stale
@@ -76,34 +78,49 @@ const (
 )
 
 // inspectorOpen reports whether the pane is up.
-func (a *App) inspectorOpen() bool { return a.cfg.QuickHelpInspector }
+func (a *App) inspectorOpen() bool { return a.inspector.layout.Open }
 
-// toggleInspector opens and closes the pane, from its command, its jump
-// bar button and Settings.
+// toggleInspector opens and closes the pane from its command or toolbar.
 func (a *App) toggleInspector() {
-	a.cfg.QuickHelpInspector = !a.cfg.QuickHelpInspector
-	a.settingsChanged()
-	if !a.cfg.QuickHelpInspector {
-		in := &a.inspector
-		in.pinned = false
-		in.hasPending = false
-		if in.timer != nil {
-			in.timer.Stop()
-			in.timer = nil
-		}
-		if in.cancel != nil {
-			in.cancel()
-			in.cancel = nil
-		}
-		in.seq++
-		in.loading = false
+	a.setInspectorOpen(!a.inspectorOpen())
+}
+
+func (a *App) setInspectorOpen(open bool) {
+	in := &a.inspector
+	if in.layout.Open == open {
+		return
+	}
+	in.layout.Open = open
+	a.saveInspectorSoon()
+	if !open {
+		in.stopFollowing()
 	}
 }
 
-// inspectorW gives the pane's width, from the settings, clamped to the
-// bounds the divider holds.
+func (in *quickHelpInspector) stopFollowing() {
+	in.pinned = false
+	in.hasPending = false
+	if in.timer != nil {
+		in.timer.Stop()
+		in.timer = nil
+	}
+	if in.cancel != nil {
+		in.cancel()
+		in.cancel = nil
+	}
+	in.seq++
+	in.loading = false
+}
+
+func (a *App) saveInspectorSoon() {
+	if a.root != "" {
+		a.saveConfigSoon()
+	}
+}
+
+// inspectorW gives the pane's width, clamped to the divider's bounds.
 func (a *App) inspectorW() float32 {
-	w := a.cfg.QuickHelpWidth
+	w := a.inspector.layout.Width
 	if w <= 0 {
 		return inspectorDefWidth
 	}
@@ -598,9 +615,9 @@ func (a *App) inspectorDivider(c *ui.Context) {
 	edge := ui.Box(c).Absolute().Left(-3).Top(0).Bottom(0).Width(7).Cursor(ui.CursorResizeEW)
 	if dx, _, ok := edge.Dragged(); ok && dx != 0 {
 		w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
-		if w != a.cfg.QuickHelpWidth {
-			a.cfg.QuickHelpWidth = w
-			a.saveConfigSoon()
+		if w != a.inspector.layout.Width {
+			a.inspector.layout.Width = w
+			a.saveInspectorSoon()
 		}
 	}
 }

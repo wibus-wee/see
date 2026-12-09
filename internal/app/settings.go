@@ -1168,12 +1168,6 @@ func (a *App) editorPane(c *ui.Context) {
 			})
 		},
 		func() {
-			labeled(c, locales.MsgQuickHelpInspector(), locales.MsgShowsDeclarationAndDocumentationForTheSymbolUnderTheCaret())
-			if ui.Switch(c, &a.cfg.QuickHelpInspector).Label(locales.MsgQuickHelpInspector()).Changed() {
-				a.settingsChanged()
-			}
-		},
-		func() {
 			labeled(c, locales.ShowMinimap(), locales.MinimapDescription())
 			enabled := !a.cfg.HideMinimap
 			ui.Switch(c, &enabled).Label(locales.ShowMinimap()).OnClick(func() {
