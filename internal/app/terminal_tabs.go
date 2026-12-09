@@ -230,11 +230,6 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 // again.
 func (a *App) termRenameField(tab *termTab) {
 	tp := &a.term
-	if tp.renameSig == nil {
-		tp.renameSig = ui.NewSignal(tp.rename)
-	} else if tp.renameSig.Peek() != tp.rename {
-		tp.renameSig.Set(tp.rename)
-	}
 	ui.Effect(func() {
 		tp.rename = tp.renameSig.Get()
 	})

@@ -617,6 +617,7 @@ func (a *App) toggleTermZoom() {
 func (a *App) startTermRename(tab *termTab) {
 	tp := &a.term
 	tp.renaming, tp.rename = tab, tab.name
+	tp.renameSig = ui.NewSignal(tp.rename)
 	tp.renameOff = false
 	tp.refreshContent()
 }
@@ -960,8 +961,6 @@ func (a *App) editorPanelLayout(editors func()) {
 	default:
 		if tp.pctSig == nil {
 			tp.pctSig = ui.NewSignal(tp.pct)
-		} else if tp.pctSig.Peek() != tp.pct {
-			tp.pctSig.Set(tp.pct)
 		}
 		ui.SplitVerticalPercent(tp.pctSig, editors, func() { a.terminalPanel() }).Style(style.Grow(1), style.Width(style.Fill))
 		ui.Effect(func() {

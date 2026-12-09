@@ -146,9 +146,12 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 	}
 	if tp.focusSig == nil {
 		tp.focusSig = ui.NewSignal(tp.focus)
-	} else if tp.focusSig.Peek() != tp.focus {
-		tp.focusSig.Set(tp.focus)
 	}
+	ui.Watch(func() uint64 { return tp.layoutRev.Get() }, func(_, _ uint64) {
+		if tp.focusSig.Peek() != tp.focus {
+			tp.focusSig.Set(tp.focus)
+		}
+	})
 	ui.Effect(func() {
 		tp.focus = tp.focusSig.Get()
 	})
