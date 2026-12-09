@@ -279,14 +279,14 @@ func (a *App) canRemoveGitWorktree(path string) bool {
 // forever.
 func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
-	a.git.busy = true
+	a.setGitBusy(true)
 	go func() {
 		err := git.RemoveWorktree(ctx, root, worktree.Path, force)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				// A checkout with changes or a lock is git's to refuse,
 				// which force overrides; the state read with the list says

@@ -386,7 +386,7 @@ func (a *App) runBranchJob(done string, job func() error) {
 	if a.git.busy {
 		return
 	}
-	a.git.busy = true
+	a.setGitBusy(true)
 	gen, scopeSeq := a.gen, a.git.scopeSeq
 	go func() {
 		err := job()
@@ -394,7 +394,7 @@ func (a *App) runBranchJob(done string, job func() error) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				a.fail(locales.MsgGit() + gitErrLine(err))
 			} else {

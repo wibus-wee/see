@@ -450,12 +450,12 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 	if active && a.git.busy {
 		return
 	}
-	workingCopy.busy = true
+	a.setGitWorkingCopyBusy(workingCopy, true)
 	workingCopy.refreshSeq++
 	workingCopy.loading = false
 	workingCopy.diffSeq++
 	if active {
-		a.git.busy = true
+		a.setGitBusy(true)
 	}
 	ctx, gen := a.wsCtx, a.gen
 	go func() {
@@ -469,12 +469,12 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 			if a.gen != gen || a.workingCopyAt(root) != workingCopy {
 				return
 			}
-			workingCopy.busy = false
+			a.setGitWorkingCopyBusy(workingCopy, false)
 			workingCopy.refreshSeq++
 			workingCopy.loading = false
 			workingCopy.diffSeq++
 			if root == a.git.root {
-				a.git.busy = false
+				a.setGitBusy(false)
 				a.git.diffSeq++
 			}
 			if err != nil {
@@ -563,12 +563,12 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 			if active && a.git.busy {
 				return
 			}
-			workingCopy.busy = true
+			a.setGitWorkingCopyBusy(workingCopy, true)
 			workingCopy.refreshSeq++
 			workingCopy.loading = false
 			workingCopy.diffSeq++
 			if active {
-				a.git.busy = true
+				a.setGitBusy(true)
 			}
 			ctx, gen, trash := a.wsCtx, a.gen, a.host.TrashItem
 			go func() {
@@ -600,12 +600,12 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 					if a.gen != gen || a.workingCopyAt(root) != workingCopy {
 						return
 					}
-					workingCopy.busy = false
+					a.setGitWorkingCopyBusy(workingCopy, false)
 					workingCopy.refreshSeq++
 					workingCopy.loading = false
 					workingCopy.diffSeq++
 					if root == a.git.root {
-						a.git.busy = false
+						a.setGitBusy(false)
 						a.git.diffSeq++
 					}
 					if firstErr != nil {

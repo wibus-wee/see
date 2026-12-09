@@ -448,7 +448,8 @@ func (a *App) refreshGitDiscovery() {
 	a.git.repositoryScanLoading = false
 	a.git.scopeSeq++
 	a.git.refreshSeq++
-	a.git.loading, a.git.pending, a.git.busy = false, false, false
+	a.git.loading, a.git.pending = false, false
+	a.setGitBusy(false)
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
 	a.git.resolvingPath = ""
 	if a.gitRepositorySelectionEnabled() {
@@ -831,7 +832,7 @@ func (a *App) gitActions(steps [][]string) {
 	if a.git.busy || a.git.root == "" || len(steps) == 0 {
 		return
 	}
-	a.git.busy = true
+	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
 	go func() {
 		var err error
@@ -844,7 +845,7 @@ func (a *App) gitActions(steps [][]string) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				a.fail(locales.MsgGit() + err.Error())
 			} else {
@@ -915,7 +916,7 @@ func (a *App) discardGitChange(ch git.Change) {
 				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 				return
 			}
-			a.git.busy = true
+			a.setGitBusy(true)
 			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
 			go func() {
 				var err error
@@ -928,7 +929,7 @@ func (a *App) discardGitChange(ch git.Change) {
 					if a.gen != gen || a.git.scopeSeq != scopeSeq {
 						return
 					}
-					a.git.busy = false
+					a.setGitBusy(false)
 					if err != nil {
 						a.fail(locales.MsgCouldNotDiscardGitChanges() + err.Error())
 					} else {
@@ -978,7 +979,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 				return
 			}
 			a.deleteConfirm.Set(nil)
-			a.git.busy = true
+			a.setGitBusy(true)
 			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
 			go func() {
 				var firstErr error
@@ -1014,7 +1015,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 					if a.gen != gen || a.git.scopeSeq != scopeSeq {
 						return
 					}
-					a.git.busy = false
+					a.setGitBusy(false)
 					if firstErr != nil {
 						a.fail(locales.MsgCouldNotDiscardGitChanges() + firstErr.Error())
 					} else {
@@ -1241,6 +1242,20 @@ func (a *App) gitViewRevision() *ui.Signal[uint64] {
 func bumpGitView(revision *ui.Signal[uint64]) {
 	if revision != nil {
 		revision.Set(revision.Peek() + 1)
+	}
+}
+
+func (a *App) setGitBusy(busy bool) {
+	if a.git.busy != busy {
+		a.git.busy = busy
+		bumpGitView(a.git.viewRevision)
+	}
+}
+
+func (a *App) setGitWorkingCopyBusy(w *gitWorkingCopy, busy bool) {
+	if w.busy != busy {
+		w.busy = busy
+		bumpGitView(a.git.viewRevision)
 	}
 }
 

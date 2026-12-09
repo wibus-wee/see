@@ -53,7 +53,8 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 	if a.git.busy || a.git.root == "" {
 		return
 	}
-	a.git.busy, a.git.syncing = true, doing
+	a.git.syncing = doing
+	a.setGitBusy(true)
 	a.git.autoFetching = background
 	a.git.lastFetch = time.Now()
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
@@ -68,7 +69,8 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy, a.git.syncing = false, ""
+			a.git.syncing = ""
+			a.setGitBusy(false)
 			a.git.autoFetching = false
 			if err != nil {
 				if background {

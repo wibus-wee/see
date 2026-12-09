@@ -196,12 +196,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 		return
 	}
 	if groupScoped {
-		workingCopy.busy = true
+		a.setGitWorkingCopyBusy(workingCopy, true)
 		if root == a.git.root {
-			a.git.busy = true
+			a.setGitBusy(true)
 		}
 	} else {
-		a.git.busy = true
+		a.setGitBusy(true)
 	}
 	if workingCopy != nil {
 		workingCopy.refreshSeq++
@@ -228,12 +228,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 				return
 			}
 			if groupScoped {
-				workingCopy.busy = false
+				a.setGitWorkingCopyBusy(workingCopy, false)
 				if root == a.git.root {
-					a.git.busy = false
+					a.setGitBusy(false)
 				}
 			} else {
-				a.git.busy = false
+				a.setGitBusy(false)
 			}
 			if err != nil {
 				a.fail(locales.MsgGit() + gitErrLine(err))

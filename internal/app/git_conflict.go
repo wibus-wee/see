@@ -195,12 +195,14 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 		return
 	}
 	if groupScoped {
-		workingCopy.busy = true
+		a.setGitWorkingCopyBusy(workingCopy, true)
 		if root == a.git.root {
-			a.git.busy, a.git.resolvingPath = true, path
+			a.git.resolvingPath = path
+			a.setGitBusy(true)
 		}
 	} else {
-		a.git.busy, a.git.resolvingPath = true, path
+		a.git.resolvingPath = path
+		a.setGitBusy(true)
 	}
 	if workingCopy != nil {
 		workingCopy.refreshSeq++
@@ -218,12 +220,14 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 				return
 			}
 			if groupScoped {
-				workingCopy.busy = false
+				a.setGitWorkingCopyBusy(workingCopy, false)
 				if root == a.git.root {
-					a.git.busy, a.git.resolvingPath = false, ""
+					a.git.resolvingPath = ""
+					a.setGitBusy(false)
 				}
 			} else {
-				a.git.busy, a.git.resolvingPath = false, ""
+				a.git.resolvingPath = ""
+				a.setGitBusy(false)
 			}
 			m.saving = false
 			defer bumpGitView(m.viewRevision)

@@ -214,7 +214,7 @@ func TestGitFolderDiscardIsDisabledWhileBusy(t *testing.T) {
 	h.readGit()
 	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
-	h.a.git.busy = true
+	h.a.setGitBusy(true)
 	h.tt.Frame()
 	folder, ok := h.tt.Find("dir")
 	if !ok {
@@ -887,9 +887,10 @@ func TestGitSidebarMinimumDuringDrag(t *testing.T) {
 	h := newHarness(t, root)
 	h.readGit()
 	h.a.navigator.Set(navGit)
-	h.a.git.message = "drag draft"
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
+	focusCommitField(t, h)
+	h.tt.Type("drag draft")
 
 	field, fieldOK := h.tt.AccessByRole(ui.RoleTextField, locales.MsgCommitMessage())
 	button, buttonOK := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())

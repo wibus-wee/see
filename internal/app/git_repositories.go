@@ -265,7 +265,8 @@ func (a *App) selectGitRepository(root string) {
 	a.git.scopeSeq++
 	a.git.refreshSeq++
 	a.git.diffSeq++
-	a.git.loading, a.git.pending, a.git.busy = false, false, false
+	a.git.loading, a.git.pending = false, false
+	a.setGitBusy(false)
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
 	if a.jumpDate.visible != nil {
 		a.jumpDate.visible.Set(false)
@@ -444,7 +445,8 @@ func (a *App) submitTag(q *gitTagDialog) {
 	if name == "" || q.saving || a.git.busy {
 		return
 	}
-	q.saving, q.err, a.git.busy = true, "", true
+	q.saving, q.err = true, ""
+	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq, hash, message := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, q.hash, q.message
 	go func() {
 		err := git.CreateTag(ctx, root, name, message, hash)
@@ -452,7 +454,8 @@ func (a *App) submitTag(q *gitTagDialog) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			q.saving, a.git.busy = false, false
+			q.saving = false
+			a.setGitBusy(false)
 			if err != nil {
 				q.err = gitErrLine(err)
 			} else {
@@ -522,7 +525,7 @@ func (a *App) cherryPick(cm git.Commit) {
 	if a.git.busy || a.git.root == "" {
 		return
 	}
-	a.git.busy = true
+	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
 	go func() {
 		err := git.CherryPick(ctx, root, cm.Hash)
@@ -536,7 +539,7 @@ func (a *App) cherryPick(cm git.Commit) {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy = false
+			a.setGitBusy(false)
 			if err != nil {
 				msg := gitErrLine(err)
 				if paused {
