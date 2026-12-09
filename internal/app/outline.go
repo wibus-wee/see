@@ -249,10 +249,21 @@ func (a *App) outlineNavigator() {
 			a.outlineOptions()
 		})
 	})
+	type resultsKey struct {
+		query    string
+		revision int
+	}
+	results := ui.NewSignal((*outlineResultsModel)(nil))
+	ui.Watch(func() resultsKey {
+		return resultsKey{o.input.Get(), revision.Get()}
+	}, func(_, _ resultsKey) {
+		model := a.prepareOutlineResults()
+		results.Set(&model)
+	})
 	ui.Dynamic(func() {
-		o.input.Get()
-		revision.Get()
-		a.outlineResults()
+		if model := results.Get(); model != nil {
+			a.outlineResults(*model)
+		}
 	})
 	ui.OnFrame(func(ui.Frame) bool {
 		a.refreshOutline()
@@ -280,7 +291,14 @@ func (o *outlineState) refreshView() {
 	}
 }
 
-func (a *App) outlineResults() {
+type outlineResultsModel struct {
+	path      string
+	view      *outlineFileState
+	display   outlineTree
+	filtering bool
+}
+
+func (a *App) prepareOutlineResults() outlineResultsModel {
 	o := &a.outline
 	path := a.activePath()
 	view := o.file(path)
@@ -317,18 +335,14 @@ func (a *App) outlineResults() {
 			view.suppressFollow = true
 		}
 	}
-	if len(o.symbols) == 0 {
-		ui.Text(a.outlineEmptyText()).Style(style.TextColor(mutedColor), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
-		return
-	}
-	if view == nil {
-		return
+	model := outlineResultsModel{path: path, view: view, filtering: filtering}
+	if len(o.symbols) == 0 || view == nil {
+		return model
 	}
 
 	tree := buildOutlineTree(o.symbols, o.groupByType)
 	view.openNewBranches(tree)
 	display := tree
-	expanded, selected := view.expanded, view.selected
 	if filtering {
 		display = tree.filtered(o.query)
 		if expandFiltered {
@@ -338,11 +352,21 @@ func (a *App) outlineResults() {
 				}
 			}
 		}
-		expanded, selected = view.filteredExpanded, view.filteredSelected
 	}
+	model.display = display
+	return model
+}
+
+func (a *App) outlineResults(model outlineResultsModel) {
+	o := &a.outline
+	path, view, display, filtering := model.path, model.view, model.display, model.filtering
 	if len(display.roots) == 0 {
 		ui.Text(a.outlineEmptyText()).Style(style.TextColor(mutedColor), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
 		return
+	}
+	expanded, selected := view.expanded, view.selected
+	if filtering {
+		expanded, selected = view.filteredExpanded, view.filteredSelected
 	}
 
 	current := a.currentSymbol()
