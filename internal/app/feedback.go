@@ -103,6 +103,9 @@ func (a *App) record(e feedbackEvent) {
 	}
 	if a.ctx != nil && len(a.feedback.events) == 1 {
 		c := a.ctx
+		if settings := a.settings.feedbackContext; settings != nil && settings.WindowActive().Get() {
+			c = settings
+		}
 		c.Post(func() { a.drainFeedback(c) })
 	}
 }

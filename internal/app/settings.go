@@ -112,6 +112,7 @@ func (a *App) visibleSettings(query string) iter.Seq2[string, settingsPane] {
 
 // settingsState is the settings window's own state.
 type settingsState struct {
+	feedbackContext            *ui.Context
 	wakaRevision               uint64
 	wakaDraft                  string
 	wakaCLIMissing             bool
@@ -472,6 +473,12 @@ func (a *App) settingsView() {
 	c := ui.Current()
 	a.applyAppearance(c)
 	s := &a.settings
+	s.feedbackContext = c
+	ui.OnCleanup(func() {
+		if s.feedbackContext == c {
+			s.feedbackContext = nil
+		}
+	})
 	if s.pane == "" {
 		s.pane = "general"
 	}
