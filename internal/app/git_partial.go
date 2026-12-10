@@ -169,18 +169,31 @@ func readGitChangeView(ctx context.Context, root string, ch git.Change, staged b
 	return parseGitChangeView(raw, ch, staged)
 }
 
-func (a *App) setGitChangeView(v *gitDiffTab, view gitChangeView, hunk int) {
-	if v.state == nil {
-		v.state = &editor.DiffState{Theme: a.edTheme}
+// newGitChangeState prepares a working-copy diff away from the UI
+// thread. Full-context patches rebuild both sides of the file, which is
+// too much work for the post that only installs the result.
+func (a *App) newGitChangeState(view gitChangeView, hunk int) *editor.DiffState {
+	d := &editor.DiffState{Theme: a.edTheme}
+	setPatch(d, view.file)
+	a.applyDiffPrefs(d)
+	if patchHunkLarge(view.file) {
+		d.Inline = editor.DiffInlineNone
 	}
+	d.GoToHunk(max(0, min(hunk, len(d.Hunks())-1)))
+	return d
+}
+
+func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor.DiffState) {
 	v.patch, v.partial, v.untracked = view.file, view.partial, view.untracked
+	v.state = d
 	v.state.LineSelection = v.partial != nil
 	v.state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(v.partRevision) }
 	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
-	setPatch(v.state, v.patch)
-	a.applyDiffPrefs(v.state)
-	v.state.GoToHunk(max(0, min(hunk, len(v.state.Hunks())-1)))
 	bumpGitView(v.partRevision)
+}
+
+func (a *App) setGitChangeView(v *gitDiffTab, view gitChangeView, hunk int) {
+	a.setGitChangeViewState(v, view, a.newGitChangeState(view, hunk))
 }
 
 func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
@@ -272,12 +285,22 @@ func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool
 }
 
 func (a *App) updateGitChangeViews(root, name string, working, index gitChangeView) {
+	type target struct {
+		g    *group
+		key  string
+		v    *gitDiffTab
+		view gitChangeView
+		hunk int
+		seq  uint64
+	}
+	var targets []target
 	for _, g := range a.groups() {
 		for _, view := range []struct {
 			staged bool
 			patch  gitChangeView
 		}{{false, working}, {true, index}} {
-			v := g.diffs[a.gitChangeTabKey(root, git.Change{Path: name}, view.staged)]
+			key := a.gitChangeTabKey(root, git.Change{Path: name}, view.staged)
+			v := g.diffs[key]
 			if v == nil || v.state == nil || !v.change || v.root != root && !(v.root == "" && root == a.git.root) {
 				continue
 			}
@@ -285,9 +308,31 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 				continue
 			}
 			hunk, _ := v.state.CurrentHunk()
-			a.setGitChangeView(v, view.patch, hunk)
+			targets = append(targets, target{g: g, key: key, v: v, view: view.patch, hunk: hunk, seq: v.changeRefreshSeq})
 		}
 	}
+	if len(targets) == 0 {
+		return
+	}
+	go func() {
+		type prepared struct {
+			target target
+			state  *editor.DiffState
+		}
+		states := make([]prepared, 0, len(targets))
+		for _, target := range targets {
+			states = append(states, prepared{target, a.newGitChangeState(target.view, target.hunk)})
+		}
+		a.post.Post(func() {
+			for _, item := range states {
+				target := item.target
+				if target.g.diffs[target.key] != target.v || target.v.changeRefreshSeq != target.seq {
+					continue
+				}
+				a.setGitChangeViewState(target.v, target.view, item.state)
+			}
+		})
+	}()
 }
 
 func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
@@ -312,8 +357,13 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 				a.setGitChangeView(view, gitChangeView{}, 0)
 				continue
 			}
-			go func(g *group, key string, view *gitDiffTab, seq uint64, change git.Change, staged bool) {
+			hunk, _ := view.state.CurrentHunk()
+			go func(g *group, key string, view *gitDiffTab, seq uint64, change git.Change, staged bool, hunk int) {
 				updated, err := readGitChangeView(ctx, root, change, staged)
+				var state *editor.DiffState
+				if err == nil {
+					state = a.newGitChangeState(updated, hunk)
+				}
 				a.post.Post(func() {
 					if a.gen != gen || g.diffs[key] != view || view.changeRefreshSeq != seq ||
 						a.gitDiffRoot(view) != root || workingCopy != nil && a.workingCopyAt(root) != workingCopy {
@@ -323,10 +373,12 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 						a.fail(locales.MsgGitDiff() + err.Error())
 						updated = gitChangeView{}
 					}
-					hunk, _ := view.state.CurrentHunk()
-					a.setGitChangeView(view, updated, hunk)
+					if state == nil {
+						state = a.newGitChangeState(updated, 0)
+					}
+					a.setGitChangeViewState(view, updated, state)
 				})
-			}(g, key, view, seq, change, view.staged)
+			}(g, key, view, seq, change, view.staged, hunk)
 		}
 	}
 }

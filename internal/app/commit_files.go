@@ -85,9 +85,7 @@ func (a *App) commitFilesFromPatches(stats []git.FileStat, patches []editor.File
 	for _, f := range stats {
 		cf := commitFile{path: f.Path, oldPath: f.OldPath, commit: f.Commit, added: f.Added, deleted: f.Deleted}
 		if p, ok := byName[f.Path]; ok && !p.Binary && len(p.Hunks) > 0 {
-			d := &editor.DiffState{Theme: a.edTheme, FitContent: true}
-			a.setDiffPatch(d, p, false)
-			a.applyDiffPrefs(d)
+			d := a.newEmbeddedPatchDiff(p, false)
 			cf.diff = d
 			cf.patch = p
 		}
@@ -176,7 +174,7 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 			if a.diffChangesHidden(f.diff) {
 				a.hiddenWhitespaceDiff()
 			} else {
-				editor.DiffView(f.diff).Style(s.Width(s.Fill))
+				embeddedPatchDiffView(f.diff)
 			}
 		})
 	}

@@ -1641,3 +1641,18 @@ func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
 		t.Fatal("the tree dims the wrong entries")
 	}
 }
+
+func TestPatchLargeIgnoresUnchangedFullContextLines(t *testing.T) {
+	lines := make([]string, 0, largeDiffMaxLines+3)
+	for i := 0; i < largeDiffMaxLines+1; i++ {
+		lines = append(lines, " context")
+	}
+	lines = append(lines, "-old", "+new")
+	p := editor.FilePatch{Hunks: []editor.PatchHunk{{Lines: lines}}}
+	if patchLarge(p) {
+		t.Fatal("full-file context made a small change large")
+	}
+	if patchHunkLarge(p) {
+		t.Fatal("full-file context made a small hunk large")
+	}
+}

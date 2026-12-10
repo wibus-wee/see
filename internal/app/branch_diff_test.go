@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
 )
@@ -491,6 +492,28 @@ func TestBranchDiffBinaryIndicatorWithoutEncodedBlob(t *testing.T) {
 	h.tt.Frame()
 	if !h.tt.HasText("Binary file diff is not shown.") || h.tt.HasText("GIT binary patch") {
 		t.Fatalf("binary diff content = %v", h.tt.Texts())
+	}
+}
+
+func TestBranchDiffLargeFileUsesBoundedViewport(t *testing.T) {
+	root := gitRepo(t, map[string]string{"big.txt": "small\n"}, "base")
+	var text strings.Builder
+	for i := 0; i < largeDiffMaxLines+1; i++ {
+		text.WriteString("line\n")
+	}
+	writeFile(t, root, "big.txt", text.String())
+	h := newHarness(t, root)
+	h.a.cfg.SoftWrap = true
+	h.readGit()
+	h.a.openBranchDiff(h.a.focus, "refs/heads/base", "base", "")
+	view := h.a.focus.diffs[branchDiffTab("refs/heads/base")].branch
+	h.settle(func() bool { return view.result != nil && !view.loading })
+	if len(view.files) != 1 || view.files[0].diff == nil {
+		t.Fatalf("files %+v", view.files)
+	}
+	d := view.files[0].diff
+	if d.FitContent || d.Inline != editor.DiffInlineNone || d.Wrap {
+		t.Fatalf("large embedded diff FitContent=%v Inline=%v Wrap=%v", d.FitContent, d.Inline, d.Wrap)
 	}
 }
 

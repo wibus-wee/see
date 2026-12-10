@@ -168,6 +168,9 @@ func (a *App) newCLIBufferDiff(old, new *editor.Buffer, name string) *gitDiffTab
 	d := &editor.DiffState{Theme: a.edTheme}
 	setBufferDiffWhitespace(d, old, new, a.cfg.HideWhitespaceChanges)
 	a.applyDiffPrefs(d)
+	if old.LineCount()+new.LineCount() > largeDiffMaxLines || old.Len()+new.Len() > largeDiffMaxBytes {
+		d.Inline = editor.DiffInlineNone
+	}
 	return &gitDiffTab{state: d, oldBuffer: old, newBuffer: new, name: name, cli: true}
 }
 
@@ -181,6 +184,32 @@ func (a *App) showDirDiff(old, new string) {
 	}
 	go func() {
 		out, err := dirDiff(ctx, old, new)
+		var tabs []struct {
+			key string
+			v   *gitDiffTab
+		}
+		var parseErr error
+		if err == nil {
+			var patches []editor.FilePatch
+			patches, parseErr = editor.ParsePatch(string(out))
+			if parseErr == nil {
+				for _, p := range patches {
+					if p.Binary {
+						continue
+					}
+					name := p.NewName
+					if name == "" {
+						name = p.OldName
+					}
+					v := a.newGitDiffTab(p, name, false)
+					v.cli = true
+					tabs = append(tabs, struct {
+						key string
+						v   *gitDiffTab
+					}{cliDiffTab(filepath.Join(old, p.OldName), filepath.Join(new, p.NewName)), v})
+				}
+			}
+		}
 		post(func() {
 			if a.gen != gen {
 				return
@@ -189,8 +218,7 @@ func (a *App) showDirDiff(old, new string) {
 				a.fail(locales.MsgDiff() + gitErrLine(err))
 				return
 			}
-			patches, err := editor.ParsePatch(string(out))
-			if err != nil || len(patches) == 0 {
+			if parseErr != nil || len(tabs) == 0 {
 				a.fail(locales.MsgNoTextDiffAvailableFor() + old)
 				return
 			}
@@ -198,29 +226,11 @@ func (a *App) showDirDiff(old, new string) {
 			if g.diffs == nil {
 				g.diffs = map[string]*gitDiffTab{}
 			}
-			var first string
-			for _, p := range patches {
-				if p.Binary {
-					continue
-				}
-				name := p.NewName
-				if name == "" {
-					name = p.OldName
-				}
-				key := cliDiffTab(filepath.Join(old, p.OldName), filepath.Join(new, p.NewName))
-				if first == "" {
-					first = key
-				}
-				v := a.newGitDiffTab(p, name, false)
-				v.cli = true
-				g.diffs[key] = v
-				g.addTab(key, len(g.order))
+			for _, tab := range tabs {
+				g.diffs[tab.key] = tab.v
+				g.addTab(tab.key, len(g.order))
 			}
-			if first == "" {
-				a.fail(locales.MsgNoTextDiffAvailableFor() + old)
-				return
-			}
-			a.activateIn(g, first)
+			a.activateIn(g, tabs[0].key)
 		})
 	}()
 }

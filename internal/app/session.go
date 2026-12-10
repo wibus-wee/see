@@ -478,6 +478,8 @@ func (a *App) loadPendingTabs(repo bool) {
 				message git.Message
 				out     []byte
 				view    gitChangeView
+				state   *editor.DiffState
+				nv      *gitDiffTab
 				err     error
 			)
 			switch {
@@ -492,12 +494,17 @@ func (a *App) loadPendingTabs(repo bool) {
 				if err == nil && view.file.OldName == "" && view.file.NewName == "" {
 					err = errors.New("no text diff")
 				}
+				if err == nil {
+					state = a.newGitChangeState(view, 0)
+				}
 			}
-			var patches []editor.FilePatch
 			if err == nil && v.hash != "" && v.commit == nil {
+				var patches []editor.FilePatch
 				patches, err = editor.ParsePatch(string(out))
 				if err == nil && (len(patches) == 0 || patches[0].Binary) {
 					err = errors.New("no text diff")
+				} else if err == nil {
+					nv = a.newGitDiffTab(patches[0], v.name, v.staged)
 				}
 			}
 			a.post.Post(func() {
@@ -514,9 +521,8 @@ func (a *App) loadPendingTabs(repo bool) {
 					v.commit.commit, v.commit.details, v.commit.loading = cm, details, false
 					v.commit.message = message
 				} else if v.change {
-					a.setGitChangeView(v, view, 0)
+					a.setGitChangeViewState(v, view, state)
 				} else {
-					nv := a.newGitDiffTab(patches[0], v.name, v.staged)
 					v.state, v.patch = nv.state, nv.patch
 				}
 				for _, g := range a.groups() {
