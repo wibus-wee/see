@@ -82,6 +82,7 @@ func (p *poster) load() platform.Scheduler {
 // hands its results back through post, which runs them there.
 type App struct {
 	wakaTime            *wakaTimeIntegration
+	mobile              mobileState
 	post                *poster // runs fn on the UI thread, then redraws
 	trustChanged        func()
 	editorPrefsChanged  func()
@@ -427,36 +428,38 @@ type target struct {
 func newApp(cfg *config.Config) *App {
 	localHistoryStore, localHistoryErr := localhistory.NewCacheStore()
 	a := &App{
-		cfg:                   cfg,
-		docs:                  map[string]*doc{},
-		localHistoryStore:     localHistoryStore,
-		localHistoryErr:       localHistoryErr,
-		dirs:                  map[string]*dirState{},
-		dirsRevision:          ui.NewSignal(uint64(0)),
-		scopeRevision:         ui.NewSignal(uint64(0)),
-		post:                  newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
-		host:                  platform.NoDesktop{},
-		startLSP:              languages.StartGopls,
-		logf:                  log.Printf,
-		treeRow:               -1,
-		sidebarW:              ui.NewSignal[float32](260),
-		navigator:             ui.NewSignal(navFiles),
-		workspace:             ui.NewSignal(""),
-		welcomeNote:           ui.NewSignal(""),
-		serverJobs:            ui.NewSignal(0),
-		clone:                 newWelcomeClone(),
-		sidebarOff:            ui.NewSignal(false),
-		titleOpen:             ui.NewSignal(false),
-		showWelcome:           ui.NewSignal(false),
-		confirm:               ui.NewSignal[*confirmation](nil),
-		deleteConfirm:         ui.NewSignal[*confirmation](nil),
-		treeOpen:              ui.NewSet[string](),
-		quick:                 newQuickOpen(),
-		taskList:              ui.NewSignal(-1),
-		rightNavigator:        navNone,
-		ownsStandaloneSession: true,
-		standaloneSessionDocs: make(map[string]struct{}),
-		discardedSessionDocs:  make(map[string]struct{}),
+		cfg:                    cfg,
+		docs:                   map[string]*doc{},
+		localHistoryStore:      localHistoryStore,
+		localHistoryErr:        localHistoryErr,
+		dirs:                   map[string]*dirState{},
+		dirsRevision:           ui.NewSignal(uint64(0)),
+		scopeRevision:          ui.NewSignal(uint64(0)),
+		editorSettingsRevision: ui.NewSignal(uint64(0)),
+		post:                   newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
+		host:                   platform.NoDesktop{},
+		startLSP:               languages.StartGopls,
+		logf:                   log.Printf,
+		treeRow:                -1,
+		sidebarW:               ui.NewSignal[float32](260),
+		navigator:              ui.NewSignal(navFiles),
+		workspace:              ui.NewSignal(""),
+		welcomeNote:            ui.NewSignal(""),
+		serverJobs:             ui.NewSignal(0),
+		clone:                  newWelcomeClone(),
+		sidebarOff:             ui.NewSignal(false),
+		titleOpen:              ui.NewSignal(false),
+		showWelcome:            ui.NewSignal(false),
+		confirm:                ui.NewSignal[*confirmation](nil),
+		deleteConfirm:          ui.NewSignal[*confirmation](nil),
+		treeOpen:               ui.NewSet[string](),
+		quick:                  newQuickOpen(),
+		taskList:               ui.NewSignal(-1),
+		rightNavigator:         navNone,
+		mobile:                 newMobileState(),
+		ownsStandaloneSession:  true,
+		standaloneSessionDocs:  make(map[string]struct{}),
+		discardedSessionDocs:   make(map[string]struct{}),
 	}
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
@@ -467,6 +470,8 @@ func newApp(cfg *config.Config) *App {
 		log.Print(message)
 	}
 	a.resetLayout()
+	a.mobile.appearance.Set(cfg.Appearance)
+	a.mobile.wrap.Set(cfg.SoftWrap)
 	a.find.init()
 	a.callsInit()
 	return a
@@ -814,9 +819,17 @@ func (a *App) openWorkspace(dir string) {
 	a.cfg.AddRecent(workspaceID)
 	a.saveConfig()
 	a.host.SetTitle(a.workspaceTitle())
+	if mobileUI {
+		a.mobile.reset(a.root)
+	}
 }
 
 func (a *App) initLanguageServers() {
+	if mobileUI {
+		a.lsp = nil
+		a.lspState, a.lspErr = langserver.Off, nil
+		return
+	}
 	a.serverEpoch++
 	gen, epoch, root := a.gen, a.serverEpoch, a.root
 	folders := lspWorkspaceFolders(a.workspaceFolders)
@@ -970,6 +983,9 @@ func (a *App) closeWorkspace() {
 	a.standaloneSessionDocs = make(map[string]struct{})
 	a.discardedSessionDocs = make(map[string]struct{})
 	a.host.SetTitle(appName())
+	if mobileUI {
+		a.mobile.reset("")
+	}
 }
 
 // saveConfigSoon saves the settings once they stop changing for a

@@ -32,5 +32,20 @@
   "i18n": {
     "dir": "locales",
     "source": "en"
+  },
+  "ios": {
+    "minimumSystemVersion": "17.0",
+    "orientations": [
+      "portrait",
+      "landscape"
+    ],
+    "launchScreen": {
+      "background": "#0b0d10",
+      "image": "resources/icon.png"
+    },
+    "infoPlist": {
+      "LSSupportsOpeningDocumentsInPlace": true,
+      "UIFileSharingEnabled": true
+    }
   }
 }

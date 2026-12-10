@@ -95,6 +95,10 @@ var startTrace = os.Getenv("SEE_TRACE_STARTUP") != ""
 // the welcome actions while it has neither a folder nor documents, else the
 // toolbar, the sidebar and the editors, with the panels over them.
 func (a *App) view() {
+	if mobileUI {
+		a.mobileView()
+		return
+	}
 	c := ui.Current()
 	a.ctx = c
 	if startTrace {

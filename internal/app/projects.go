@@ -71,6 +71,11 @@ func (a *App) closeFolder() {
 	if a.guardDirty(a.dirtyDocs(), a.closeFolder) {
 		return
 	}
+	if mobileUI {
+		// A phone opens its last folder on launch; closing one means the
+		// next launch starts at the welcome screen.
+		a.cfg.LastWorkspace = ""
+	}
 	a.closeWorkspace()
 	a.showWelcome.Set(true)
 }

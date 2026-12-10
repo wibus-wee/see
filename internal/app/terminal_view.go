@@ -1,3 +1,5 @@
+//go:build !ios
+
 package app
 
 import (
@@ -135,11 +137,12 @@ func (a *App) termSinglePane(tab *termTab, p *termPane) {
 // termTerminalView draws a pane's terminal and keeps the tab and focus
 // model pointed at the pane the keyboard is in.
 func (a *App) termTerminalView(tab *termTab, p *termPane) {
-	if p.term == nil {
+	t := p.terminal()
+	if t == nil {
 		return
 	}
 	tp := &a.term
-	scroll := terminal.ScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
+	scroll := termScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
 	if scroll != p.scrollMultiplier {
 		p.term.SetScrollMultiplier(scroll)
 		p.scrollMultiplier = scroll
@@ -155,7 +158,7 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 	ui.Effect(func() {
 		tp.focus = tp.focusSig.Get()
 	})
-	v := terminal.View(p.term).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(tp.focusSig, p)
+	v := terminal.View(t).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(tp.focusSig, p)
 	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
 		tp.focus, tp.focusReq = p, nil
 		v.Focus()
@@ -380,7 +383,8 @@ const (
 // frame, as the text is a copy of all of it.
 func (a *App) sampleTermPane(p *termPane) {
 	c := ui.Current()
-	if p.term == nil {
+	t := p.terminal()
+	if t == nil {
 		return
 	}
 	now := c.Now()
@@ -388,7 +392,7 @@ func (a *App) sampleTermPane(p *termPane) {
 		return
 	}
 	p.polled = now
-	if txt := p.term.Text(); txt != p.lastText {
+	if txt := t.Text(); txt != p.lastText {
 		p.lastText, p.lastSeen = txt, now
 	}
 }
@@ -400,7 +404,7 @@ func (a *App) termPaneStatus(p *termPane, prog termProgram) termPaneStatus {
 	if p.attention {
 		return termAttention
 	}
-	if p.term == nil || prog.Shell {
+	if p.terminal() == nil || prog.Shell {
 		return termIdle
 	}
 	if since := c.Now().Sub(p.lastSeen); since < 1500*time.Millisecond {

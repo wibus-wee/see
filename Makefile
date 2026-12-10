@@ -14,7 +14,7 @@ INSTALL_DIR ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help dev run build build-dev see see-dev test test-dev vet verify fmt clean \
-	install install-dev install-artifact
+	ios ios-build install install-dev install-artifact
 
 help: ## List these commands
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 20
@@ -24,6 +24,12 @@ dev: ## Development app with live reload; Settings has the Dev pane
 
 run: ## Live reload without the Dev pane
 	go tool mygo dev
+
+ios: ## Run on the booted iOS simulator
+	go tool mygo dev -platform ios
+
+ios-build: ## Build See.app for the iOS simulator
+	go tool mygo build -platform ios/simulator
 
 build: ## Package this platform for release, without the Dev pane
 	go tool mygo build

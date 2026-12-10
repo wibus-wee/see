@@ -383,7 +383,7 @@ func patchFiles(p editor.FilePatch) (old, new string, ok bool) {
 }
 
 func (a *App) startGit() {
-	if watchFiles == nil {
+	if mobileUI || watchFiles == nil {
 		return
 	}
 	if a.gitRepositorySelectionEnabled() {
