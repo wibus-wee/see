@@ -197,9 +197,9 @@ func (a *App) revisionDocument(g *group, v *gitDiffTab) {
 				})
 			})
 		case r.root == "":
-			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(inspectorText("inspectorNotRepo")) })
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(rightSidebarText("inspectorNotRepo")) })
 		case len(r.commits) == 0:
-			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(inspectorText("inspectorNoHistory")) })
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(rightSidebarText("inspectorNoHistory")) })
 		default:
 			if v.state != nil {
 				a.activityRegion(ui.Column(), r.path, true).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {

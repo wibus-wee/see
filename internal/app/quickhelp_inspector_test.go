@@ -5,12 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/config"
 )
 
 func TestInspectorFollowsCaret(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	// Move the caret onto "helper" and let the debounce fire.
@@ -40,7 +42,7 @@ func TestInspectorFollowsCaret(t *testing.T) {
 
 func TestInspectorPinHoldsSymbol(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -66,7 +68,7 @@ func TestInspectorPinHoldsSymbol(t *testing.T) {
 
 func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 
 	st.GoTo(st.Buffer.Pos(offset))
@@ -91,17 +93,17 @@ func TestInspectorKeepsContentWhileLoading(t *testing.T) {
 
 func TestInspectorWidthClamp(t *testing.T) {
 	h := newHarness(t, "")
-	h.a.inspector.layout.Width = 0
-	if got := h.a.inspectorW(); got != inspectorDefWidth {
-		t.Fatalf("inspectorW with width 0 = %v, want %v", got, inspectorDefWidth)
+	h.a.rightSidebar.layout.Width = 0
+	if got := h.a.rightSidebarW(); got != rightSidebarDefWidth {
+		t.Fatalf("rightSidebarW with width 0 = %v, want %v", got, rightSidebarDefWidth)
 	}
-	h.a.inspector.layout.Width = 50
-	if got := h.a.inspectorW(); got != inspectorMinWidth {
-		t.Fatalf("inspectorW below min = %v, want %v", got, inspectorMinWidth)
+	h.a.rightSidebar.layout.Width = 50
+	if got := h.a.rightSidebarW(); got != rightSidebarMinWidth {
+		t.Fatalf("rightSidebarW below min = %v, want %v", got, rightSidebarMinWidth)
 	}
-	h.a.inspector.layout.Width = 999
-	if got := h.a.inspectorW(); got != inspectorMaxWidth {
-		t.Fatalf("inspectorW above max = %v, want %v", got, inspectorMaxWidth)
+	h.a.rightSidebar.layout.Width = 999
+	if got := h.a.rightSidebarW(); got != rightSidebarMaxWidth {
+		t.Fatalf("rightSidebarW above max = %v, want %v", got, rightSidebarMaxWidth)
 	}
 }
 
@@ -112,20 +114,20 @@ func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
 	h.a.splitActive(sideRight)
 	findReferencesOf(t, h, d)
 	h.a.pinReferences(h.a.choices)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 
 	for _, beta := range []bool{false, true} {
 		h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, beta)
 		const wide = 1280
 		h.tt.Resize(wide, 600)
-		wideTabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
+		wideTabs, ok := h.tt.Find(rightSidebarText("rightSidebarTabs"))
 		if !ok || wideTabs.W <= 0 || wideTabs.X+wideTabs.W >= wide {
 			t.Fatalf("beta panel=%v: Inspector tabs must fit at full width: %+v (found=%v)", beta, wideTabs, ok)
 		}
 		inset := wide - wideTabs.X - wideTabs.W
 		for _, width := range []int{800, 680, 480} {
 			h.tt.Resize(float32(width), 600)
-			tabs, ok := h.tt.Find(inspectorText("inspectorTabs"))
+			tabs, ok := h.tt.Find(rightSidebarText("rightSidebarTabs"))
 			if !ok || tabs.W != wideTabs.W || tabs.X+tabs.W != float32(width)-inset {
 				t.Errorf("beta panel=%v, width=%d: Inspector tabs must retain their width at the right edge: %+v (found=%v)", beta, width, tabs, ok)
 			}
@@ -135,16 +137,29 @@ func TestInspectorFitsBesideSplitEditorsAndReferences(t *testing.T) {
 
 func TestInspectorToggle(t *testing.T) {
 	h := newHarness(t, "")
-	if h.a.inspectorOpen() {
+	if h.a.rightSidebarOpen() {
 		t.Fatal("inspector opened by default")
 	}
-	h.a.toggleInspector()
-	if !h.a.inspectorOpen() {
+	h.a.toggleRightSidebar()
+	if !h.a.rightSidebarOpen() {
 		t.Fatal("inspector did not open on toggle")
 	}
-	h.a.toggleInspector()
-	if h.a.inspectorOpen() {
+	h.a.toggleRightSidebar()
+	if h.a.rightSidebarOpen() {
 		t.Fatal("inspector did not close on toggle")
+	}
+}
+
+func TestRightSidebarShortcutTogglesIt(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text\n"}))
+	h.open("a.txt")
+	h.tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	if !h.a.rightSidebarOpen() {
+		t.Fatal("Cmd+Alt+B did not open the right sidebar")
+	}
+	h.tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	if h.a.rightSidebarOpen() {
+		t.Fatal("Cmd+Alt+B did not close the right sidebar")
 	}
 }
 
@@ -155,24 +170,24 @@ func TestInspectorStateIsPerWindowAndWorkspace(t *testing.T) {
 	left := newHarnessWithConfig(t, leftRoot, cfg).a
 	right := newHarnessWithConfig(t, rightRoot, cfg).a
 
-	left.toggleInspector()
-	left.setInspectorTab("history")
-	left.inspector.layout.Width = 350
+	left.toggleRightSidebar()
+	left.setRightSidebarTab("history")
+	left.rightSidebar.layout.Width = 350
 	left.saveConfig()
-	if !left.inspectorOpen() || right.inspectorOpen() || right.inspectorTab() != "quickhelp" || right.inspectorW() != inspectorDefWidth {
+	if !left.rightSidebarOpen() || right.rightSidebarOpen() || right.rightSidebarTab() != "quickhelp" || right.rightSidebarW() != rightSidebarDefWidth {
 		t.Fatalf("left window changed right Inspector: left open=%v right open=%v tab=%q width=%v",
-			left.inspectorOpen(), right.inspectorOpen(), right.inspectorTab(), right.inspectorW())
+			left.rightSidebarOpen(), right.rightSidebarOpen(), right.rightSidebarTab(), right.rightSidebarW())
 	}
 
 	left.openWorkspace(rightRoot)
-	if left.inspectorOpen() || left.inspectorTab() != "quickhelp" || left.inspectorW() != inspectorDefWidth {
+	if left.rightSidebarOpen() || left.rightSidebarTab() != "quickhelp" || left.rightSidebarW() != rightSidebarDefWidth {
 		t.Fatalf("Inspector carried over to another workspace: open=%v tab=%q width=%v",
-			left.inspectorOpen(), left.inspectorTab(), left.inspectorW())
+			left.rightSidebarOpen(), left.rightSidebarTab(), left.rightSidebarW())
 	}
 	left.openWorkspace(leftRoot)
-	if !left.inspectorOpen() || left.inspectorTab() != "history" || left.inspectorW() != 350 {
+	if !left.rightSidebarOpen() || left.rightSidebarTab() != "history" || left.rightSidebarW() != 350 {
 		t.Fatalf("Inspector state not restored: open=%v tab=%q width=%v",
-			left.inspectorOpen(), left.inspectorTab(), left.inspectorW())
+			left.rightSidebarOpen(), left.rightSidebarTab(), left.rightSidebarW())
 	}
 }
 

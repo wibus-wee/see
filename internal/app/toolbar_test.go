@@ -31,7 +31,7 @@ func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
 			t.Errorf("folderless toolbar shows workspace control %q", label)
 		}
 	}
-	for _, label := range []string{locales.MsgOpenQuickly(), commandLabel("editorGroup.splitRight"), locales.Terminal(), inspectorText("inspectorPane")} {
+	for _, label := range []string{locales.MsgOpenQuickly(), commandLabel("editorGroup.splitRight"), locales.Terminal(), rightSidebarText("rightSidebarPane")} {
 		if _, ok := h.tt.Find(label); !ok {
 			t.Errorf("folderless toolbar is missing %q", label)
 		}

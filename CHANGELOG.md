@@ -4,15 +4,19 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Changed
+
+- Treat the right pane as a VS Code-style right sidebar: drag navigator views into it as persistent tabs and toggle it with Cmd+Alt+B; Toggle Bookmark moves to Shift+Alt+Cmd+B. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
 ### Fixed
 
-- Keep the sidebar still: its width no longer changes with the selected navigator, showing or hiding it no longer slides it, and dragging across navigator segments no longer moves views into the Inspector. — by [@wibus-wee](https://github.com/wibus-wee)
+- Keep the sidebar still: its width no longer changes with the selected navigator, and showing or hiding it no longer slides it. — by [@wibus-wee](https://github.com/wibus-wee)
 - Jump to and select line ranges in document file links and terminal file URLs. — by [@wibus-wee](https://github.com/wibus-wee)
 
 - Open the config file in a See editor tab from Settings → Advanced and show the actual data folder path. — by Wibus
 - Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#262](https://github.com/wibus-wee/see/pull/262)
-- Keep the right Inspector fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
-- Toggle the Inspector independently in each window and restore its visibility, width, and selected tab when reopening a workspace. — by [@wibus-wee](https://github.com/wibus-wee) in [#268](https://github.com/wibus-wee/see/pull/268)
+- Keep the right sidebar fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
+- Toggle the right sidebar independently in each window and restore its visibility, width, and selected tab when reopening a workspace. — by [@wibus-wee](https://github.com/wibus-wee) in [#268](https://github.com/wibus-wee/see/pull/268)
 
 ## 0.3.19
 

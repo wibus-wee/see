@@ -88,7 +88,12 @@ func (a *App) captureSession() {
 	if a.cfg.Workspaces == nil {
 		a.cfg.Workspaces = make(map[string]config.Workspace)
 	}
-	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
+	var rightNavigator *int
+	if a.rightNavigator != navNone {
+		n := a.rightNavigator
+		rightNavigator = &n
+	}
+	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
 	if a.workspaceChanged {
 		workspace.Folders = savedWorkspaceFolders(a.workspaceFolders)
 	}
@@ -101,8 +106,8 @@ func (a *App) captureSession() {
 		a.mergeStandaloneSession(workspace)
 		return
 	}
-	inspector := a.inspector.layout
-	workspace.Inspector = &inspector
+	rightSidebar := a.rightSidebar.layout
+	workspace.RightSidebar = &rightSidebar
 	if len(workspace.Folders) == 0 && !a.workspaceChanged && !a.isCodeWorkspace() {
 		workspace.Folders = slices.Clone(a.cfg.Workspaces[a.workspaceID].Folders)
 	}
@@ -211,10 +216,16 @@ func (a *App) restoreSession() {
 		return
 	}
 	a.restoreRegexToolWindow(s)
-	if s.Inspector != nil {
-		a.inspector.layout = *s.Inspector
+	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
+		a.rightNavigator = *s.RightNavigator
 	}
-	bumpGitView(a.inspectorLayoutRev)
+	if s.RightSidebar != nil {
+		a.rightSidebar.layout = *s.RightSidebar
+	} else if a.rightNavigator != navNone {
+		a.rightSidebar.layout.Open = true
+		a.rightSidebar.layout.Tab = rightSidebarNavigatorTab
+	}
+	bumpGitView(a.rightSidebarLayoutRev)
 	if s.Layout == nil {
 		return
 	}

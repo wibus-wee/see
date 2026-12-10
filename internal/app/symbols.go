@@ -50,7 +50,7 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 		return "ellipsis"
 	case icons.Sidebar:
 		return "sidebar.left"
-	case icons.Inspector:
+	case icons.RightSidebar:
 		return "sidebar.right"
 	case icons.Clock:
 		return "clock"

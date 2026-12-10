@@ -57,7 +57,7 @@ func TestMockRenderUntrusted(t *testing.T) {
 	d := h.open("a.go")
 	h.settle(func() bool { return !d.loading })
 	h.a.trustAsk = true // as the LSP's first request sets it
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	h.tt.Frame()
 	mockSave(t, h, "untrusted.png")
 }
@@ -66,7 +66,7 @@ func TestMockRenderUntrusted(t *testing.T) {
 // inspector shows its header badge and the sections.
 func TestMockRenderInspector(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 	st.GoTo(st.Buffer.Pos(offset))
 	h.tt.Frame()
@@ -89,7 +89,7 @@ func TestMockRenderInspector(t *testing.T) {
 // noise badge, and the empty state's explanation.
 func TestMockRenderInspectorEmpty(t *testing.T) {
 	h, d, _ := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 	st.GoTo(st.Buffer.Pos(0)) // on "package", no symbol
 	h.tt.Frame()

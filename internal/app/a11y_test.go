@@ -156,10 +156,10 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 	}
 	audit("welcome", ui.NewTester(h.a.welcomeView, 800, 600))
 	views := map[string]func(){
-		"inspector":  h.a.inspectorView,
-		"references": h.a.referencesView,
-		"tasks":      h.a.taskView,
-		"log":        h.a.logView,
+		"right sidebar": h.a.rightSidebarView,
+		"references":    h.a.referencesView,
+		"tasks":         h.a.taskView,
+		"log":           h.a.logView,
 	}
 	for name, view := range views {
 		audit(name, ui.NewTester(view, 600, 500))

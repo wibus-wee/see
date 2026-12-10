@@ -13,10 +13,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The right-side pane is an inspector like Xcode's: a segmented strip of
-// tabs at its top picks the page — file details, the file's history, or
-// the Quick Help of the caret's symbol — and the divider and its width
-// are shared by all of them.
+// The right sidebar is a secondary sidebar like VS Code's: a segmented
+// strip at its top picks the view — file details, the file's history,
+// Quick Help, or a navigator moved from the primary sidebar — and the
+// divider and its width are shared by all of them.
 
 // inspectorFileHistory is the History page's commits of the file the
 // focused editor shows, read once per path.
@@ -31,37 +31,47 @@ type inspectorFileHistory struct {
 }
 
 const inspectorHistoryPage = 50
+const rightSidebarNavigatorTab = "navigator"
 
-// inspectorTabIDs are the strip's pages.
-func (a *App) inspectorTabIDs() []string {
-	return []string{"file", "history", "quickhelp"}
+// rightSidebarTabIDs are the strip's pages. A moved navigator adds its own
+// page after the three inspectors rather than replacing them.
+func (a *App) rightSidebarTabIDs() []string {
+	ids := []string{"file", "history", "quickhelp"}
+	if a.rightNavigator != navNone {
+		ids = append(ids, rightSidebarNavigatorTab)
+	}
+	return ids
 }
 
-// inspectorTab is the page the strip selects, kept over restarts.
-func (a *App) inspectorTab() string {
-	tab := a.inspector.layout.Tab
+// rightSidebarTab is the page the strip selects, kept over restarts.
+func (a *App) rightSidebarTab() string {
+	tab := a.rightSidebar.layout.Tab
 	switch tab {
 	case "file", "history":
 		return tab
+	case rightSidebarNavigatorTab:
+		if a.rightNavigator != navNone {
+			return tab
+		}
 	}
 	return "quickhelp"
 }
 
-// setInspectorTab switches the pane's page, as clicking one of Xcode's
-// inspector icons does.
-func (a *App) setInspectorTab(tab string) {
-	if a.inspector.layout.Tab == tab {
+// setRightSidebarTab switches the sidebar's view, as clicking one of the
+// strip's icons does.
+func (a *App) setRightSidebarTab(tab string) {
+	if a.rightSidebar.layout.Tab == tab {
 		return
 	}
-	a.inspector.layout.Tab = tab
-	bumpGitView(a.inspectorLayoutRev)
-	a.saveInspectorSoon()
+	a.rightSidebar.layout.Tab = tab
+	bumpGitView(a.rightSidebarLayoutRev)
+	a.saveRightSidebarSoon()
 }
 
-// inspectorTabIdx is the strip's index of the page's name.
-func (a *App) inspectorTabIdx() int {
-	tab := a.inspectorTab()
-	for i, id := range a.inspectorTabIDs() {
+// rightSidebarTabIdx is the strip's index of the page's name.
+func (a *App) rightSidebarTabIdx() int {
+	tab := a.rightSidebarTab()
+	for i, id := range a.rightSidebarTabIDs() {
 		if id == tab {
 			return i
 		}
@@ -69,43 +79,47 @@ func (a *App) inspectorTabIdx() int {
 	return 2
 }
 
-// setInspectorTabIdx persists the strip's selection as its page's name.
-func (a *App) setInspectorTabIdx(i int) {
-	ids := a.inspectorTabIDs()
+// setRightSidebarTabIdx persists the strip's selection as its page's name.
+func (a *App) setRightSidebarTabIdx(i int) {
+	ids := a.rightSidebarTabIDs()
 	if i >= 0 && i < len(ids) {
-		a.setInspectorTab(ids[i])
+		a.setRightSidebarTab(ids[i])
 		return
 	}
-	a.setInspectorTab("quickhelp")
+	a.setRightSidebarTab("quickhelp")
 }
 
-type inspectorSegment struct {
+type rightSidebarSegment struct {
 	icon  *ui.SVG
 	label string
 }
 
-// inspectorTabs switches the pane's pages with the same icon-only glass
+// rightSidebarTabs switches the pane's pages with the same icon-only glass
 // segmented track the primary navigator bar uses. A thumb of glass slides
 // to the page chosen.
-func (a *App) inspectorTabs() {
+func (a *App) rightSidebarTabs() {
 	c := ui.Current()
 	const segGap = 2
-	tab := ui.NewSignal(a.inspectorTabIdx())
+	tab := ui.NewSignal(a.rightSidebarTabIdx())
 	ui.Watch(func() int {
-		a.inspectorLayoutRev.Get()
-		return a.inspectorTabIdx()
+		a.rightSidebarLayoutRev.Get()
+		return a.rightSidebarTabIdx()
 	}, func(value, _ int) { tab.Set(value) })
 	thumb := ui.AnimateTo(func() float32 { return float32(tab.Get()) }, thumbSpring)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
-		segments := []inspectorSegment{
-			{icons.Page, inspectorText("inspectorFileTip")},
-			{icons.Clock, inspectorText("inspectorHistoryTip")},
-			{icons.Question, inspectorText("inspectorQuickHelpTip")},
+		segments := []rightSidebarSegment{
+			{icons.Page, rightSidebarText("inspectorFileTip")},
+			{icons.Clock, rightSidebarText("inspectorHistoryTip")},
+			{icons.Question, rightSidebarText("inspectorQuickHelpTip")},
+		}
+		if a.rightNavigator != navNone {
+			icon, label := navigatorViewSpec(a.rightNavigator)
+			segments = append(segments, rightSidebarSegment{icon: icon, label: label})
 		}
 		count := float32(len(segments))
-		segW := func() float32 { return (a.reactiveInspectorW() - 26 - (count-1)*segGap) / count }
+		segW := func() float32 { return (a.reactiveRightSidebarW() - 26 - (count-1)*segGap) / count }
 		parts := ui.SegmentedBase(tab)
-		parts.Group.Label(inspectorText("inspectorTabs")).OnChange(func() { a.setInspectorTabIdx(tab.Peek()) }).
+		parts.Group.Label(rightSidebarText("rightSidebarTabs")).OnChange(func() { a.setRightSidebarTabIdx(tab.Peek()) }).
 			Style(style.Width(style.Fill), style.Height(30), style.Padding(3), style.Gap(segGap), style.Radius(15), style.Background(style.Palette.Text.Alpha(0.06)),
 				style.Dynamic(func() style.Attr {
 					if c.Preferences().HighContrast {
@@ -164,16 +178,16 @@ func (a *App) inspectorFileDoc() *doc {
 func (a *App) inspectorFilePage() {
 	d := a.inspectorFileDoc()
 	if d == nil || d.untitled || strings.HasPrefix(d.path, diffTabPrefix) {
-		a.inspectorPlaceholder(icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, rightSidebarText("inspectorNoFile"))
 		return
 	}
-	if a.inspector.fileScroll == nil {
-		a.inspector.fileScroll = ui.NewScrollState()
+	if a.rightSidebar.fileScroll == nil {
+		a.rightSidebar.fileScroll = ui.NewScrollState()
 	}
-	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(a.inspector.fileScroll).
-		Label(inspectorText("inspectorFilePane")).Children(func() {
+	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(a.rightSidebar.fileScroll).
+		Label(rightSidebarText("inspectorFilePane")).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
-			inspectorSection(inspectorText("inspectorIdentity"), func() {
+			inspectorSection(rightSidebarText("inspectorIdentity"), func() {
 				row := ui.Row().Style(style.Width(style.Fill), style.Padding(10), style.Gap(10), style.Align(style.Center))
 				row.Children(func() {
 					fileIcon(d.name, 30)
@@ -183,14 +197,14 @@ func (a *App) inspectorFilePage() {
 					})
 				})
 			})
-			inspectorSection(inspectorText("inspectorInfo"), func() {
-				inspectorField(inspectorText("inspectorSize"), size(d.size))
+			inspectorSection(rightSidebarText("inspectorInfo"), func() {
+				inspectorField(rightSidebarText("inspectorSize"), size(d.size))
 				if !d.stamp.modTime.IsZero() {
 					inspectorHairline()
-					inspectorField(inspectorText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
+					inspectorField(rightSidebarText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
 				}
 			})
-			inspectorSection(inspectorText("inspectorLocation"), func() {
+			inspectorSection(rightSidebarText("inspectorLocation"), func() {
 				loc := filepath.ToSlash(filepath.Dir(d.path))
 				if rel, err := filepath.Rel(a.realRoot, filepath.Dir(d.path)); err == nil && a.realRoot != "" && !strings.HasPrefix(rel, "..") {
 					loc = filepath.ToSlash(rel)
@@ -213,23 +227,23 @@ func (a *App) inspectorFilePage() {
 				})
 			})
 			if d.kind == workspace.Text || d.plain {
-				inspectorSection(inspectorText("inspectorTextSettings"), func() {
+				inspectorSection(rightSidebarText("inspectorTextSettings"), func() {
 					enc := "UTF-8"
 					if d.bom {
-						enc = inspectorText("inspectorEncodingBOM")
+						enc = rightSidebarText("inspectorEncodingBOM")
 					}
 					if d.lossy {
-						enc += inspectorText("inspectorEncodingLossy")
+						enc += rightSidebarText("inspectorEncodingLossy")
 					}
-					inspectorField(inspectorText("inspectorEncoding"), enc)
+					inspectorField(rightSidebarText("inspectorEncoding"), enc)
 					inspectorHairline()
-					inspectorField(inspectorText("inspectorLineEndings"), inspectorLineEndings(d))
+					inspectorField(rightSidebarText("inspectorLineEndings"), inspectorLineEndings(d))
 				})
 			}
 			if a.git.root != "" {
 				if status, key := inspectorGitStatus(a, d); status != "" {
-					inspectorSection(inspectorText("inspectorSourceControl"), func() {
-						inspectorField(inspectorText("inspectorStatus"), inspectorText(key))
+					inspectorSection(rightSidebarText("inspectorSourceControl"), func() {
+						inspectorField(rightSidebarText("inspectorStatus"), rightSidebarText(key))
 					})
 				}
 			}
@@ -260,9 +274,9 @@ func inspectorHairline() {
 func inspectorFileType(d *doc) string {
 	switch d.kind {
 	case workspace.Binary:
-		return inspectorText("inspectorTypeBinary")
+		return rightSidebarText("inspectorTypeBinary")
 	case workspace.BadEncoding:
-		return inspectorText("inspectorTypeUnknown")
+		return rightSidebarText("inspectorTypeUnknown")
 	}
 	names := map[string]string{
 		".go": "Go source", ".mod": "Go module file", ".sum": "Go checksum file",
@@ -285,11 +299,11 @@ func inspectorFileType(d *doc) string {
 	}
 	if ext == "" {
 		if d.kind == workspace.Text || d.plain {
-			return inspectorText("inspectorTypeText")
+			return rightSidebarText("inspectorTypeText")
 		}
-		return inspectorText("inspectorTypeUnknown")
+		return rightSidebarText("inspectorTypeUnknown")
 	}
-	return inspectorText("inspectorTypeText")
+	return rightSidebarText("inspectorTypeText")
 }
 
 // inspectorLineEndings is the file's dominant line ending, read from its
@@ -341,7 +355,7 @@ func inspectorGitStatus(a *App, d *doc) (string, string) {
 // touched the file the focused editor shows, newest first, each opening
 // its commit view.
 func (a *App) inspectorHistoryPage() {
-	h := &a.inspector.history
+	h := &a.rightSidebar.history
 	a.syncInspectorHistory()
 	if h.scroll == nil {
 		h.scroll = ui.NewScrollState()
@@ -349,20 +363,20 @@ func (a *App) inspectorHistoryPage() {
 	// TODO(mygo 1.0): the page is made once; the inspector pane (quickhelp.go) must rebuild it, in a ui.Dynamic, as the focused file and its history change
 	switch {
 	case a.git.root == "":
-		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNotRepo"))
+		a.inspectorPlaceholder(icons.Clock, rightSidebarText("inspectorNotRepo"))
 	case a.inspectorFileDoc() == nil:
-		a.inspectorPlaceholder(icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, rightSidebarText("inspectorNoFile"))
 	case h.loading && len(h.commits) == 0:
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 	case h.err != "":
 		a.inspectorPlaceholder(icons.Clock, h.err)
 	case len(h.commits) == 0:
-		a.inspectorPlaceholder(icons.Clock, inspectorText("inspectorNoHistory"))
+		a.inspectorPlaceholder(icons.Clock, rightSidebarText("inspectorNoHistory"))
 	default:
 		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(h.scroll).
-			Label(inspectorText("inspectorHistoryPane")).Children(func() {
+			Label(rightSidebarText("inspectorHistoryPane")).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
-				inspectorSection(inspectorText("inspectorRecent"), func() {
+				inspectorSection(rightSidebarText("inspectorRecent"), func() {
 					for i, cm := range h.commits {
 						cm := cm
 						if i > 0 {
@@ -398,7 +412,7 @@ func (a *App) inspectorHistoryPage() {
 // syncInspectorHistory keeps the History page's commits of the focused
 // file: it reads them when the file, HEAD, or the page changed.
 func (a *App) syncInspectorHistory() {
-	h := &a.inspector.history
+	h := &a.rightSidebar.history
 	var rel string
 	if d := a.inspectorFileDoc(); d != nil && !d.untitled && !strings.HasPrefix(d.path, diffTabPrefix) && a.git.root != "" {
 		if r, err := filepath.Rel(a.git.root, d.path); err == nil && !strings.HasPrefix(r, "..") {

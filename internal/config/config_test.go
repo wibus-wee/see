@@ -29,7 +29,7 @@ func TestReaderModeDefaultAndPersistence(t *testing.T) {
 	}
 }
 
-func TestInspectorNavigatorTabPersists(t *testing.T) {
+func TestRightSidebarNavigatorTabPersists(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(p, []byte(`{
 		"quickHelpInspector":true,"quickHelpWidth":320,"inspectorTab":"navigator",
@@ -42,9 +42,9 @@ func TestInspectorNavigatorTabPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := Load(p)
-	want := WorkspaceInspector{Tab: "navigator", Width: 350}
-	if got := saved.Workspaces["workspace"].Inspector; got == nil || *got != want || len(saved.Issues()) != 0 {
-		t.Fatalf("workspace Inspector did not load cleanly: state=%+v issues=%+v", got, saved.Issues())
+	want := WorkspaceRightSidebar{Tab: "navigator", Width: 350}
+	if got := saved.Workspaces["workspace"].RightSidebar; got == nil || *got != want || len(saved.Issues()) != 0 {
+		t.Fatalf("workspace right sidebar did not load cleanly: state=%+v issues=%+v", got, saved.Issues())
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {

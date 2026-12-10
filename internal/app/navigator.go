@@ -36,8 +36,8 @@ type navigatorSegment struct {
 	label string
 }
 
-// navigatorViewSpec is a navigator's icon and localized name in the
-// primary selector.
+// navigatorViewSpec is a navigator's icon and localized name wherever its
+// view appears: the primary selector, or the right sidebar after a move.
 func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 	switch navigator {
 	case navFind:
@@ -59,7 +59,8 @@ func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 // selector bar, so switching views never jumps the content up or down.
 const navigatorContentTop float32 = 8
 
-// navigatorContent draws one navigator without its selector bar.
+// navigatorContent draws one navigator without its selector bar. The right
+// sidebar uses the same views after a user moves one there.
 func (a *App) navigatorContent(navigator int) {
 	switch navigator {
 	case navGit:
@@ -103,6 +104,34 @@ func navigatorCountBadge(count int) {
 	ui.Box().Style(style.Height(11), style.MinWidth(11), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 3), style.Background(style.Palette.Accent), style.Position(style.Absolute), style.Right(3), style.Bottom(0)).PassThrough(true).Children(func() {
 		ui.Text(text).Style(style.FontSize(8), style.FontWeight(style.Bold), style.TextColor(style.Palette.AccentText)).PassThrough(true)
 	})
+}
+
+// navigatorDrag is a whole sidebar view being moved to the secondary
+// sidebar, rather than a row inside that view.
+type navigatorDrag struct {
+	navigator int
+}
+
+func (a *App) queueNavigatorDrop(navigator int) {
+	a.queueDropAction(func() { a.moveNavigatorRight(navigator) })
+}
+
+func (a *App) moveNavigatorRight(navigator int) {
+	if navigator < navFiles || navigator > navBookmarks {
+		return
+	}
+	a.rightNavigator = navigator
+	bumpGitView(a.rightSidebarLayoutRev)
+	a.setRightSidebarOpen(true)
+	a.setRightSidebarTab(rightSidebarNavigatorTab)
+	if a.navigator.Get() == navigator {
+		for next := navFiles; next <= navBookmarks; next++ {
+			if next != a.rightNavigator {
+				a.navigator.Set(next)
+				break
+			}
+		}
+	}
 }
 
 // thumbSpring moves the navigator bar's thumb: quick, with a little
@@ -163,6 +192,10 @@ func (a *App) navigatorBar() {
 						i, s := i, s
 
 						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12), style.Justify(style.Center)).Label(s.label).Tooltip(s.label)
+						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) {
+							a.navigatorDragging = dragging
+							bumpGitView(a.rightSidebarLayoutRev)
+						})
 						seg.Children(func() {
 							ui.Dynamic(func() {
 								color := colors().Muted
@@ -179,6 +212,13 @@ func (a *App) navigatorBar() {
 				})
 
 				parts.Group.OnChange(func() {
+					if a.navigator.Get() == a.rightNavigator {
+						a.rightNavigator = navNone
+						bumpGitView(a.rightSidebarLayoutRev)
+						if a.rightSidebar.layout.Tab == rightSidebarNavigatorTab {
+							a.setRightSidebarTab("quickhelp")
+						}
+					}
 					switch a.navigator.Get() {
 					case navGit:
 						a.refreshGitForUser()
