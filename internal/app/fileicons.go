@@ -51,7 +51,6 @@ func (t *iconTheme) fileIconOf(name string) string {
 // fileIcons are the theme's icons parsed, by name and appearance; only
 // the UI thread reads and writes it.
 var fileIcons = map[string]*ui.SVG{}
-var xcodeFileIcons bool
 
 // fileIconSVG is an icon of the theme, for the dark appearance or the
 // light one.
@@ -77,7 +76,7 @@ func fileIconSVG(icon string, dark bool) *ui.SVG {
 
 // fileIcon draws a file's icon by its name.
 func fileIcon(name string, size float32) {
-	fileGlyph(fileIconTheme.fileIconOf(name), size, colors().Muted, xcodeFileIcons)
+	fileGlyph(fileIconTheme.fileIconOf(name), size, colors().Muted)
 }
 
 func folderGlyph(open bool, size float32) {
@@ -85,18 +84,28 @@ func folderGlyph(open bool, size float32) {
 	if open {
 		icon = fileIconTheme.folderOpen
 	}
-	fileGlyph(icon, size, colors().Folder, xcodeFileIcons)
+	fileGlyph(icon, size, colors().Folder)
 }
 
-func fileGlyph(icon string, size float32, tint s.Color, native bool) {
-	c := ui.Current()
-	if native {
-		if img := systemSymbol(fileSymbolName(icon)); img != nil {
-			symbolImageIcon(img, size, tint)
-			return
+func fileGlyph(icon string, size float32, tint s.Color) {
+	el := fileGlyphBox(icon, size, tint, func() bool { return nativeFileIcons.Peek() })
+	repaintOnIconTheme(el, nativeFileIcons)
+}
+
+func fileGlyphForTheme(icon string, size float32, tint s.Color, native bool) {
+	fileGlyphBox(icon, size, tint, func() bool { return native })
+}
+
+func fileGlyphBox(icon string, size float32, tint s.Color, native func() bool) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		if native() {
+			if img := systemSymbol(fileSymbolName(icon)); img != nil {
+				paintSymbolImage(p, r, img, tint)
+				return
+			}
 		}
-	}
-	ui.Image(func() ui.ImageSource { return fileIconSVG(icon, c.Theme().Dark) }).Style(s.Width(size), s.Height(size), s.NoShrink(true))
+		p.Image(fileIconSVG(icon, p.Theme().Dark), r, ui.Contain)
+	})
 }
 
 func fileSymbolName(icon string) string {
@@ -157,7 +166,7 @@ var symbolMenuIcons = map[string]*mygo.MenuIcon{}
 // fileMenuIcon is a menu icon of the theme's icon, in its own colors,
 // for the dark appearance or the light one.
 func fileMenuIcon(icon string, dark bool) ui.MenuIcon {
-	if xcodeFileIcons {
+	if nativeFileIcons.Peek() {
 		if i := fileSymbolMenuIcon(fileSymbolName(icon)); i != nil {
 			return i
 		}

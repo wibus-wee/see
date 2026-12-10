@@ -4,10 +4,20 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
 )
+
+func preserveIconThemeSignals(t *testing.T) {
+	t.Helper()
+	product, file := nativeProductIcons.Peek(), nativeFileIcons.Peek()
+	t.Cleanup(func() {
+		nativeProductIcons.Set(product)
+		nativeFileIcons.Set(file)
+	})
+}
 
 // A theme may fill only some slots by starting from the default set, so
 // every slot must be filled in the set the app ships.
@@ -19,16 +29,40 @@ func TestDefaultIconSetFillsEverySlot(t *testing.T) {
 			t.Errorf("icon %s is missing from the default set", v.Type().Field(i).Name)
 		}
 	}
-	if icons.SystemSymbols {
+	if nativeProductIcons.Peek() {
 		t.Error("the drawn set must not defer to AppKit's symbols")
 	}
 }
 
+func TestIconThemeChangeRepaintsCustomDrawings(t *testing.T) {
+	preserveIconThemeSignals(t)
+	nativeProductIcons.Set(false)
+	draws := 0
+	tt := ui.NewTester(func() {
+		el := ui.Box().Style(style.Width(10), style.Height(10)).Draw(func(p *ui.Painter, r ui.Rect) { draws++ })
+		repaintOnIconTheme(el, nativeProductIcons)
+	}, 20, 20)
+	if draws == 0 {
+		t.Fatal("the icon did not paint initially")
+	}
+	painted := draws
+	nativeProductIcons.Set(true)
+	tt.Frame()
+	if draws <= painted {
+		t.Fatal("changing the icon theme did not repaint the icon")
+	}
+	painted = draws
+	nativeProductIcons.Set(true)
+	tt.Frame()
+	if draws != painted {
+		t.Fatal("an unchanged icon theme repainted the icon")
+	}
+}
+
 func TestXcodeMapsEveryProductIcon(t *testing.T) {
-	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
-	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	preserveIconThemeSignals(t)
 	applyIconThemesForPlatform(&config.Config{ProductIconTheme: "xcode"}, "darwin")
-	if !icons.SystemSymbols {
+	if !nativeProductIcons.Peek() {
 		t.Fatal("Xcode product theme did not enable system symbols")
 	}
 
