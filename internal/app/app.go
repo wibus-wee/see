@@ -247,8 +247,6 @@ type App struct {
 
 	navigator             *ui.Signal[int]    // the primary sidebar's navigator
 	workspace             *ui.Signal[string] // root, for the views that follow it
-	rightNavigator        int                // the view moved into the right sidebar, or navNone
-	navigatorDragging     bool               // a primary navigator view is being dragged
 	sidebarOff            *ui.Signal[bool]
 	titleButton           ui.Element // the toolbar's project name, over which its menu shows
 	titleOpen             *ui.Signal[bool]
@@ -274,8 +272,6 @@ type App struct {
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
 }
-
-const navNone = -1
 
 const (
 	navFiles = iota
@@ -453,7 +449,6 @@ func newApp(cfg *config.Config) *App {
 		treeOpen:              ui.NewSet[string](),
 		quick:                 newQuickOpen(),
 		taskList:              ui.NewSignal(-1),
-		rightNavigator:        navNone,
 		ownsStandaloneSession: true,
 		standaloneSessionDocs: make(map[string]struct{}),
 		discardedSessionDocs:  make(map[string]struct{}),
@@ -905,7 +900,6 @@ func (a *App) closeWorkspace() {
 	a.regexToolWindow.resetWorkspace()
 	a.inspector.stopFollowing()
 	a.inspector = quickHelpInspector{}
-	a.rightNavigator = navNone
 	bumpGitView(a.inspectorLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)

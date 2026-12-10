@@ -324,21 +324,13 @@ func (a *App) inspectorView() {
 		style.BorderColor(separatorColor),
 		style.BorderWidth(0, 0, 0, 1),
 	)
-	over := ui.NewSignal(false)
-	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
-	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
-		ui.DynamicOn(func() int {
-			a.inspectorLayoutRev.Get()
-			return a.rightNavigator
-		}, func(int) { a.inspectorTabs() })
+		ui.DynamicOn(a.inspectorLayoutRev.Get, func(uint64) { a.inspectorTabs() })
 		ui.DynamicOn(func() string {
 			a.inspectorLayoutRev.Get()
 			return a.inspectorTab()
 		}, func(tab string) {
 			switch tab {
-			case inspectorNavigatorTab:
-				a.navigatorContent(a.rightNavigator)
 			case "file":
 				a.inspectorFilePage()
 			case "history":
@@ -353,19 +345,6 @@ func (a *App) inspectorView() {
 					a.inspectorBody()
 				})
 			}
-		})
-		ui.Show(over, func() {
-			ui.Box().Style(
-				style.Position(style.Absolute),
-				style.Left(3),
-				style.Right(3),
-				style.Top(3),
-				style.Bottom(3),
-				style.Background(func() style.Color { return colors().DropZone }),
-				style.BorderWidth(2),
-				style.BorderColor(style.Palette.Accent),
-				style.Radius(6),
-			).PassThrough(true)
 		})
 	})
 }

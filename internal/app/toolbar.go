@@ -205,21 +205,13 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 		glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
 			a.toggleTerminal()
 		})
-		a.takesNavigatorDrop(glassToolbarButton(icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen)).OnClick(func() {
+		glassToolbarButton(icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen).OnClick(func() {
 			a.toggleInspector()
 		})
 	}
 	if !l.allActions {
 		a.toolbarMore(l.directToggles, l.projectIcon)
 	}
-}
-
-// takesNavigatorDrop makes el a place to drop a navigator's segment on,
-// which moves the navigator to the inspector.
-func (a *App) takesNavigatorDrop(el ui.Element) ui.Element {
-	return el.OnDragOver(func(*navigatorDrag, bool) {}).OnDrop(func(drag *navigatorDrag, _ ui.Point) {
-		a.queueNavigatorDrop(drag.navigator)
-	})
 }
 
 func (a *App) toolbarProjectWidth() float32 {
@@ -262,9 +254,6 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 	label := toolbarMoreLabel()
 	button := ui.ButtonBase().Key("more").Label(label).Tooltip(label).Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).KeepFocus().Material(glass.Glass{Interactive: true})
 	button.Children(func() { symbolIcon(icons.Ellipsis, 16, colors().Text) })
-	if !directToggles {
-		a.takesNavigatorDrop(button)
-	}
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		if !directToggles {
 			m.Item(locales.MsgBack()).Disabled(len(a.hist.Back) == 0).OnClick(func() {

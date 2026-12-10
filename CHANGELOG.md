@@ -6,6 +6,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Fixed
 
+- Keep the sidebar still: its width no longer changes with the selected navigator, showing or hiding it no longer slides it, and dragging across navigator segments no longer moves views into the Inspector. — by [@wibus-wee](https://github.com/wibus-wee)
 - Jump to and select line ranges in document file links and terminal file URLs. — by [@wibus-wee](https://github.com/wibus-wee)
 
 - Open the config file in a See editor tab from Settings → Advanced and show the actual data folder path. — by Wibus

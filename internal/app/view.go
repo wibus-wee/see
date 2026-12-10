@@ -14,13 +14,6 @@ import (
 	"see/locales"
 )
 
-func (a *App) visibleSidebarWidth() float32 {
-	if a.navigator.Get() == navGit {
-		return max(a.sidebarW.Get(), gitSidebarMinimumWidth)
-	}
-	return a.sidebarW.Get()
-}
-
 // editorBindings take from the editor the keys that are the app's.
 func editorBindings() []editor.Binding {
 	none := func(m ui.Modifiers, k ui.Key) editor.Binding {
@@ -136,9 +129,8 @@ func (a *App) view() {
 	})
 }
 
-// workspaceView is the toolbar over the sidebar and the editors. The
-// sidebar slides in and out as it is shown and hidden, and a drag of the
-// line after it sets its width, which the configuration keeps.
+// workspaceView is the toolbar over the sidebar and the editors. A drag
+// of the line after the sidebar sets its width, which the configuration keeps.
 func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	c := ui.Current()
 	a.shortcuts()
@@ -153,12 +145,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		return true
 	})
 	size, bar := c.Size(), c.TitleBar()
-	open := ui.AnimateTo(func() float32 {
-		if a.sidebarOff.Get() || a.workspace.Get() == "" {
-			return 0
-		}
-		return 1
-	}, ui.Animation{Spring: ui.SpringOptions{Duration: 250 * time.Millisecond}})
+	open := func() bool { return !a.sidebarOff.Get() && a.workspace.Get() != "" }
 	limit := func() float32 {
 		w := size.Get().Width
 		l := max(0, w-bar.Get().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
@@ -170,8 +157,13 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		}
 		return l
 	}
-	full := func() float32 { return min(a.visibleSidebarWidth(), limit()) }
-	shown := func() float32 { return full() * min(max(open.Get(), 0), 1) }
+	full := func() float32 { return min(a.sidebarW.Get(), limit()) }
+	shown := func() float32 {
+		if !open() {
+			return 0
+		}
+		return full()
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).ObserveInput(a.observeQuickHelp).Children(func() {
 		a.toolbar(shown, vibrant)
 		ui.DynamicOn(a.confirm.Get, func(q *confirmation) {
@@ -182,9 +174,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			hidden := func() bool { return shown() == 0 }
 			ui.Box().Style(s.Width(shown), s.NoShrink(true), s.Height(s.Fill), s.Overflow(s.Clip)).Hidden(hidden).Children(func() {
-				// The navigator keeps its full width as the sidebar slides,
-				// so its rows do not wrap again in every frame.
-				ui.Column().Style(s.Width(full), s.Height(s.Fill)).Children(func() { a.navigatorPane(vibrant) })
+				a.navigatorPane(vibrant)
 			})
 			a.sidebarDivider(limit, hidden)
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(a.editorArea)
@@ -212,15 +202,12 @@ func (a *App) sidebarDivider(limit func() float32, hidden func() bool) {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(-3), s.Width(7), s.Cursor(s.CursorResizeEW)).OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
-				dragging, fromX, fromW = true, ev.Window.X, a.visibleSidebarWidth()
+				dragging, fromX, fromW = true, ev.Window.X, a.sidebarW.Peek()
 			case ui.PointerMove:
 				if !dragging || a.sidebarOff.Peek() {
 					return
 				}
 				w := max(min(fromW+ev.Window.X-fromX, limit()), sidebarMinimumWidth)
-				if a.navigator.Peek() == navGit {
-					w = max(w, gitSidebarMinimumWidth)
-				}
 				a.sidebarW.Set(w)
 			case ui.PointerRelease, ui.PointerCancel:
 				if dragging {

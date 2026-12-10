@@ -8,12 +8,11 @@ import (
 )
 
 const (
-	gitSidebarMinimumWidth = 260
-	gitSidebarIconColumn   = 15
-	gitSidebarColumnGap    = 6
-	gitSidebarTextOffset   = gitSidebarIconColumn + gitSidebarColumnGap
-	gitSidebarTextInset    = sidebarInset + gitSidebarTextOffset
-	gitSidebarTreeIndent   = 15
+	gitSidebarIconColumn = 15
+	gitSidebarColumnGap  = 6
+	gitSidebarTextOffset = gitSidebarIconColumn + gitSidebarColumnGap
+	gitSidebarTextInset  = sidebarInset + gitSidebarTextOffset
+	gitSidebarTreeIndent = 15
 	// gitChangesInset is where a changes row's arrow column starts: two
 	// levels past the sidebar's inset, so its section's head folds over
 	// it.
