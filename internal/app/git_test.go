@@ -20,6 +20,8 @@ import (
 	"see/locales"
 )
 
+const narrowGitSidebarTestWidth = 260
+
 // gitRepo is a repository of files with one commit on main, and the
 // branches named.
 func gitRepo(t *testing.T, files map[string]string, branches ...string) string {
@@ -471,7 +473,7 @@ func TestGitChangeRowsNestInCollapsibleFolders(t *testing.T) {
 	for _, path := range paths {
 		naturalWidths[path] = filenameBounds(t, h.tt, path).W
 	}
-	for _, width := range []float32{420, gitSidebarMinimumWidth} {
+	for _, width := range []float32{420, narrowGitSidebarTestWidth} {
 		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 		for _, path := range paths {
@@ -868,19 +870,19 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 	}
 }
 
-func gitSidebarDivider(t *testing.T, h *harness) ui.AccessInfo {
+func sidebarDividerAccess(t *testing.T, h *harness) ui.AccessInfo {
 	t.Helper()
 	for _, access := range h.tt.AccessAll() {
 		if access.Role == ui.RoleSplitter && access.Bounds.W <= 6 && access.Bounds.H > 10 {
 			return access
 		}
 	}
-	t.Fatalf("Git sidebar divider not found: %q", h.tt.Texts())
+	t.Fatalf("sidebar divider not found: %q", h.tt.Texts())
 	return ui.AccessInfo{}
 }
 
-func TestGitSidebarMinimumDuringDrag(t *testing.T) {
-	const minWidth = 260
+func TestGitSidebarDragUsesTheGlobalMinimum(t *testing.T) {
+	const minWidth = sidebarMinimumWidth
 	root := gitRepo(t, map[string]string{"a.go": "base\n"})
 	writeFile(t, root, "a.go", "staged\n")
 	gitRun(t, root, "add", "a.go")
@@ -897,26 +899,26 @@ func TestGitSidebarMinimumDuringDrag(t *testing.T) {
 	if !fieldOK || !buttonOK || button.Disabled {
 		t.Fatalf("staged commit controls unavailable before drag: field %+v (%v), button %+v (%v)", field, fieldOK, button, buttonOK)
 	}
-	divider := gitSidebarDivider(t, h)
+	divider := sidebarDividerAccess(t, h)
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
 	targetX := float32(70)
 	h.tt.Press(ui.Point{X: x, Y: y}, 0)
 	h.tt.MoveTo(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 
-	divider = gitSidebarDivider(t, h)
+	divider = sidebarDividerAccess(t, h)
 	field, fieldOK = h.tt.AccessByRole(ui.RoleTextField, locales.MsgCommitMessage())
 	button, buttonOK = h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
 	dividerCenter := divider.Bounds.X + divider.Bounds.W/2
-	if dividerCenter < minWidth-1 || h.a.sidebarW.Get() < minWidth || !fieldOK || field.Bounds.W < 100 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
-		t.Fatalf("Git sidebar became unusable during an active left drag: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW.Get(), field, fieldOK, button, buttonOK)
+	if dividerCenter < minWidth-1 || dividerCenter > minWidth+1 || h.a.sidebarW.Get() != minWidth || !fieldOK || field.Bounds.W < 80 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
+		t.Fatalf("Git sidebar became unusable at the global minimum: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW.Get(), field, fieldOK, button, buttonOK)
 	}
 	h.tt.Release(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 }
 
-func TestGitSidebarMinimumFromNarrowSavedWidthIsGitOnly(t *testing.T) {
-	const minWidth, savedWidth = 260, 180
+func TestSidebarWidthDoesNotDependOnNavigator(t *testing.T) {
+	const savedWidth = 180
 	root := gitRepo(t, map[string]string{"a.go": "base\n"})
 	cfg := &config.Config{ConfirmClose: true, SidebarWidth: savedWidth}
 	h := newHarnessWithConfig(t, root, cfg)
@@ -928,15 +930,15 @@ func TestGitSidebarMinimumFromNarrowSavedWidthIsGitOnly(t *testing.T) {
 	h.a.navigator.Set(navGit)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
-	gitDivider := gitSidebarDivider(t, h)
+	gitDivider := sidebarDividerAccess(t, h)
 	gitDividerCenter := gitDivider.Bounds.X + gitDivider.Bounds.W/2
-	if gitDividerCenter < minWidth-1 || h.a.sidebarW.Get() != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
-		t.Fatalf("narrow startup width was not limited to Git display: divider %v, stored width %v, config width %v", gitDivider.Bounds, h.a.sidebarW.Get(), h.a.cfg.SidebarWidth)
+	if gitDividerCenter < savedWidth-1 || gitDividerCenter > savedWidth+1 || h.a.sidebarW.Get() != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
+		t.Fatalf("Git changed the saved sidebar width: divider %v, stored width %v, config width %v", gitDivider.Bounds, h.a.sidebarW.Get(), h.a.cfg.SidebarWidth)
 	}
 
 	h.a.navigator.Set(navFiles)
 	h.tt.Frame()
-	filesDivider := gitSidebarDivider(t, h)
+	filesDivider := sidebarDividerAccess(t, h)
 	filesDividerCenter := filesDivider.Bounds.X + filesDivider.Bounds.W/2
 	if filesDividerCenter < savedWidth-1 || filesDividerCenter > savedWidth+1 {
 		t.Fatalf("non-Git navigator lost its saved sidebar width: divider %v, saved width %v", filesDivider.Bounds, savedWidth)

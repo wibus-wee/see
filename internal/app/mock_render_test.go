@@ -97,18 +97,6 @@ func TestMockRenderInspectorEmpty(t *testing.T) {
 	mockSave(t, h, "inspector-empty.png")
 }
 
-// A navigator moved into the right sidebar is a page of its tab strip,
-// beside the file, history, and help inspectors rather than replacing them.
-func TestMockRenderMovedNavigatorInspectorTab(t *testing.T) {
-	h, d, offset := quickHelpHarness(t)
-	h.a.setInspectorOpen(true)
-	st := h.a.focus.eds[d.path]
-	st.GoTo(st.Buffer.Pos(offset))
-	h.a.moveNavigatorRight(navOutline)
-	h.tt.Frame()
-	mockSave(t, h, "navigator-inspector-tab.png")
-}
-
 // The Git log of a branch with commits to push and to pull, a release
 // tag at one, as the screenshot review annotated: the count of the
 // whole walk over the rows, the sync arrows on the mainline's commits

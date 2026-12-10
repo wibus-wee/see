@@ -88,12 +88,7 @@ func (a *App) captureSession() {
 	if a.cfg.Workspaces == nil {
 		a.cfg.Workspaces = make(map[string]config.Workspace)
 	}
-	var rightNavigator *int
-	if a.rightNavigator != navNone {
-		n := a.rightNavigator
-		rightNavigator = &n
-	}
-	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
+	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
 	if a.workspaceChanged {
 		workspace.Folders = savedWorkspaceFolders(a.workspaceFolders)
 	}
@@ -216,14 +211,8 @@ func (a *App) restoreSession() {
 		return
 	}
 	a.restoreRegexToolWindow(s)
-	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
-		a.rightNavigator = *s.RightNavigator
-	}
 	if s.Inspector != nil {
 		a.inspector.layout = *s.Inspector
-	} else if a.rightNavigator != navNone {
-		a.inspector.layout.Open = true
-		a.inspector.layout.Tab = inspectorNavigatorTab
 	}
 	bumpGitView(a.inspectorLayoutRev)
 	if s.Layout == nil {

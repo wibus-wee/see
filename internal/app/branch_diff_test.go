@@ -543,7 +543,7 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 		naturalWidths[path] = filenameBounds(t, h.tt, path).W
 	}
 	naturalPathWidth := directoryBounds(t, h.tt, nestedPath).W
-	for _, width := range []float32{420, gitSidebarMinimumWidth} {
+	for _, width := range []float32{420, narrowGitSidebarTestWidth} {
 		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 		assertBasenameUsesAvailableWidth(t, h.tt, nestedPath, "", naturalWidths[nestedPath], branchDiffTextAreaWidth(t, h.tt, nestedPath, "+596"))

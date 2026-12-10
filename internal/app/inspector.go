@@ -31,16 +31,10 @@ type inspectorFileHistory struct {
 }
 
 const inspectorHistoryPage = 50
-const inspectorNavigatorTab = "navigator"
 
-// inspectorTabIDs are the strip's pages. A moved navigator adds its own
-// page after the three inspectors rather than replacing them.
+// inspectorTabIDs are the strip's pages.
 func (a *App) inspectorTabIDs() []string {
-	ids := []string{"file", "history", "quickhelp"}
-	if a.rightNavigator != navNone {
-		ids = append(ids, inspectorNavigatorTab)
-	}
-	return ids
+	return []string{"file", "history", "quickhelp"}
 }
 
 // inspectorTab is the page the strip selects, kept over restarts.
@@ -49,10 +43,6 @@ func (a *App) inspectorTab() string {
 	switch tab {
 	case "file", "history":
 		return tab
-	case inspectorNavigatorTab:
-		if a.rightNavigator != navNone {
-			return tab
-		}
 	}
 	return "quickhelp"
 }
@@ -111,10 +101,6 @@ func (a *App) inspectorTabs() {
 			{icons.Page, inspectorText("inspectorFileTip")},
 			{icons.Clock, inspectorText("inspectorHistoryTip")},
 			{icons.Question, inspectorText("inspectorQuickHelpTip")},
-		}
-		if a.rightNavigator != navNone {
-			icon, label := navigatorViewSpec(a.rightNavigator)
-			segments = append(segments, inspectorSegment{icon: icon, label: label})
 		}
 		count := float32(len(segments))
 		segW := func() float32 { return (a.reactiveInspectorW() - 26 - (count-1)*segGap) / count }
