@@ -14,6 +14,7 @@ import (
 func (a *App) terminalPanelLegacy() {
 	tp := &a.term
 	panel := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
+	a.terminalShortcuts(panel)
 	panel.Children(func() {
 		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

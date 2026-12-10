@@ -11,6 +11,7 @@ import (
 func (a *App) terminalPanelBeta() {
 	tp := &a.term
 	panel := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(func() s.Color { return colors().Editor }), s.BorderColor(hairlineColor), s.BorderWidth(1, 0, 0, 0)).Ref(&tp.panelOf)
+	a.terminalShortcuts(panel)
 	panel.Children(func() {
 		a.termViewBar()
 		if tp.view == panelTerminal {
