@@ -50,7 +50,7 @@ func commandsFor(goos string) []command {
 		{"problems.show", "Show Problems", "Cmd+Shift+", "M", ui.Cmd | ui.Shift, ui.KeyM, (*App).showProblems},
 		{"help.quick", "Show Quick Help", "Alt+Cmd+", "K", ui.Alt | ui.Cmd, ui.KeyK, func(a *App) { a.showQuickHelpAtCaret() }},
 		{"regex.playground", "Test Regex", "", "", 0, 0, func(a *App) { a.openRegexPlayground() }},
-		{"help.toggleInspector", "Quick Help Inspector", "Alt+Cmd+", "I", ui.Alt | ui.Cmd, ui.KeyI, func(a *App) { a.toggleInspector() }},
+		{"view.toggleRightSidebar", "Right Sidebar", "Alt+Cmd+", "B", ui.Cmd | ui.Alt, ui.KeyB, func(a *App) { a.toggleRightSidebar() }},
 		{"problem.next", "Next Problem", "", "F8", 0, ui.KeyF8, func(a *App) { a.goToProblem(1) }},
 		{"problem.previous", "Previous Problem", "Shift+", "F8", ui.Shift, ui.KeyF8, func(a *App) { a.goToProblem(-1) }},
 		{"line.goto", "Go to Line", "Ctrl+", "G", ui.Ctrl, ui.KeyG, func(a *App) {
@@ -74,7 +74,7 @@ func commandsFor(goos string) []command {
 		}},
 		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
 		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
-		{"bookmark.toggle", "Toggle Bookmark", "Alt+Cmd+", "B", ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
+		{"bookmark.toggle", "Toggle Bookmark", "Shift+Alt+Cmd+", "B", ui.Shift | ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
 		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
 		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) {
 			if g := a.focus; g != nil && g.jumpFilesMenu != nil {

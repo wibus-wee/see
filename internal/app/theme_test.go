@@ -19,8 +19,8 @@ func TestMountedWorkspaceFollowsAppearance(t *testing.T) {
 	h.open("a.txt")
 	h.readGit()
 	h.a.navigator.Set(navGit)
-	h.a.setInspectorTab("file")
-	h.a.setInspectorOpen(true)
+	h.a.setRightSidebarTab("file")
+	h.a.setRightSidebarOpen(true)
 	h.tt.Frame()
 	h.a.settings.pane = "appearance"
 	settings := ui.NewTester(h.a.settingsView, 1000, 760)
@@ -47,7 +47,7 @@ func TestMountedWorkspaceFollowsAppearance(t *testing.T) {
 	}
 	minimap := bounds(locales.MinimapLabel())
 	git := bounds(locales.MsgChanges())
-	inspector := bounds(inspectorText("inspectorIdentity"))
+	inspector := bounds(rightSidebarText("inspectorIdentity"))
 	trust := bounds(h.a.trustBannerLead())
 	for i, dark := range []bool{false, true, false} {
 		label := locales.Light()

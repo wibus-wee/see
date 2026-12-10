@@ -134,24 +134,24 @@ type App struct {
 	// a write landing in the teardown window can recreate a removed
 	// directory, which the harness cannot see and the cleanup cannot
 	// remove.
-	localHistoryWrites sync.WaitGroup
-	layout             *layout
-	maximized          *group
-	dropActions        []func()
-	recents            []string // the files activated lately, across groups, most recent last
-	focus              *group
-	focusGroupTarget   *group
-	nextGroup          int
-	focusEditor        *editor.State // an editor to give the keyboard to
-	focusPreview       string        // a preview to give the keyboard to once loaded
-	closed             []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
-	quickHelp          *editor.State
-	quickHelpRange     [2]int
-	quickHelpHide      func()
-	quickHelpRequest   *editor.State
-	quickHelpSeq       uint64
-	inspector          quickHelpInspector
-	inspectorLayoutRev *ui.Signal[uint64]
+	localHistoryWrites    sync.WaitGroup
+	layout                *layout
+	maximized             *group
+	dropActions           []func()
+	recents               []string // the files activated lately, across groups, most recent last
+	focus                 *group
+	focusGroupTarget      *group
+	nextGroup             int
+	focusEditor           *editor.State // an editor to give the keyboard to
+	focusPreview          string        // a preview to give the keyboard to once loaded
+	closed                []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
+	quickHelp             *editor.State
+	quickHelpRange        [2]int
+	quickHelpHide         func()
+	quickHelpRequest      *editor.State
+	quickHelpSeq          uint64
+	rightSidebar          rightSidebarState
+	rightSidebarLayoutRev *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
 
@@ -247,6 +247,8 @@ type App struct {
 
 	navigator             *ui.Signal[int]    // the primary sidebar's navigator
 	workspace             *ui.Signal[string] // root, for the views that follow it
+	rightNavigator        int                // the view moved into the right sidebar, or navNone
+	navigatorDragging     bool               // a primary navigator view is being dragged
 	sidebarOff            *ui.Signal[bool]
 	titleButton           ui.Element // the toolbar's project name, over which its menu shows
 	titleOpen             *ui.Signal[bool]
@@ -272,6 +274,8 @@ type App struct {
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
 }
+
+const navNone = -1
 
 const (
 	navFiles = iota
@@ -449,6 +453,7 @@ func newApp(cfg *config.Config) *App {
 		treeOpen:              ui.NewSet[string](),
 		quick:                 newQuickOpen(),
 		taskList:              ui.NewSignal(-1),
+		rightNavigator:        navNone,
 		ownsStandaloneSession: true,
 		standaloneSessionDocs: make(map[string]struct{}),
 		discardedSessionDocs:  make(map[string]struct{}),
@@ -898,9 +903,10 @@ func (a *App) closeWorkspace() {
 	a.regexPlayground = nil
 	bumpGitView(a.regexToolRevision)
 	a.regexToolWindow.resetWorkspace()
-	a.inspector.stopFollowing()
-	a.inspector = quickHelpInspector{}
-	bumpGitView(a.inspectorLayoutRev)
+	a.rightSidebar.stopFollowing()
+	a.rightSidebar = rightSidebarState{}
+	a.rightNavigator = navNone
+	bumpGitView(a.rightSidebarLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
 	}

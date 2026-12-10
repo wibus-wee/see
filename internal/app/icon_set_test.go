@@ -73,13 +73,13 @@ func TestXcodeMapsEveryProductIcon(t *testing.T) {
 		}
 	}
 	for icon, want := range map[*ui.SVG]string{
-		icons.Inspector: "sidebar.right",
-		icons.Page:      "doc",
-		icons.Clock:     "clock",
-		icons.Question:  "questionmark.circle",
+		icons.RightSidebar: "sidebar.right",
+		icons.Page:         "doc",
+		icons.Clock:        "clock",
+		icons.Question:     "questionmark.circle",
 	} {
 		if got := symbolName(icon); got != want {
-			t.Errorf("Inspector icon uses %q, want %q", got, want)
+			t.Errorf("Right sidebar icon uses %q, want %q", got, want)
 		}
 	}
 }

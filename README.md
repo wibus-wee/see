@@ -209,6 +209,7 @@ These are the macOS shortcuts; on other platforms, use Ctrl in place of Cmd. The
 | Replace in workspace | Cmd+Shift+H |
 | Go to line / column | Ctrl+G |
 | Toggle sidebar | Cmd+B or Cmd+0 |
+| Toggle right sidebar | Alt+Cmd+B |
 | Reveal in Project | Cmd+Shift+J |
 | Open Markdown preview | Cmd+Shift+V |
 | Go to definition | F12 |

@@ -22,17 +22,17 @@ import (
 	"see/internal/nav"
 )
 
-// The Quick Help inspector is a persistent pane beside the editors, as
-// Xcode's right-side inspector: it follows the caret's symbol so that
+// Quick Help in the right sidebar follows the caret's symbol so that
 // documentation stays on screen while the code it explains is read, and
 // pins so that one symbol's notes survive a move elsewhere.
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// quickHelpInspector is the pane's state, for the window rather than a
-// group: it follows the focused group's caret.
-type quickHelpInspector struct {
+// rightSidebarState is the sidebar's state, for the window rather than a
+// group: its layout, its views, and Quick Help's following of the focused
+// group's caret.
+type rightSidebarState struct {
 	contentRev *ui.Signal[uint64]
-	layout     config.WorkspaceInspector
+	layout     config.WorkspaceRightSidebar
 	pinned     bool
 	// subject is the symbol shown or asked for; identity is doc +
 	// buffer version + offset, so an edit marks the shown text stale
@@ -57,9 +57,7 @@ type quickHelpInspector struct {
 	hasPending bool
 	timer      *time.Timer
 	scroll     *ui.ScrollState
-	// tab is the strip's selected page; fileScroll and history are the
-	// other pages' state.
-	tab        int
+	// fileScroll and history are the other pages' state.
 	fileScroll *ui.ScrollState
 	history    inspectorFileHistory
 }
@@ -74,34 +72,34 @@ type inspectorSubject struct {
 }
 
 const (
-	inspectorDebounce = 250 * time.Millisecond
-	inspectorMinWidth = 220
-	inspectorMaxWidth = 420
-	inspectorDefWidth = 280
+	inspectorDebounce    = 250 * time.Millisecond
+	rightSidebarMinWidth = 220
+	rightSidebarMaxWidth = 420
+	rightSidebarDefWidth = 280
 )
 
-// inspectorOpen reports whether the pane is up.
-func (a *App) inspectorOpen() bool { return a.inspector.layout.Open }
+// rightSidebarOpen reports whether the pane is up.
+func (a *App) rightSidebarOpen() bool { return a.rightSidebar.layout.Open }
 
-// toggleInspector opens and closes the pane from its command or toolbar.
-func (a *App) toggleInspector() {
-	a.setInspectorOpen(!a.inspectorOpen())
+// toggleRightSidebar opens and closes the pane from its command or toolbar.
+func (a *App) toggleRightSidebar() {
+	a.setRightSidebarOpen(!a.rightSidebarOpen())
 }
 
-func (a *App) setInspectorOpen(open bool) {
-	in := &a.inspector
+func (a *App) setRightSidebarOpen(open bool) {
+	in := &a.rightSidebar
 	if in.layout.Open == open {
 		return
 	}
 	in.layout.Open = open
-	bumpGitView(a.inspectorLayoutRev)
-	a.saveInspectorSoon()
+	bumpGitView(a.rightSidebarLayoutRev)
+	a.saveRightSidebarSoon()
 	if !open {
 		in.stopFollowing()
 	}
 }
 
-func (in *quickHelpInspector) stopFollowing() {
+func (in *rightSidebarState) stopFollowing() {
 	in.pinned = false
 	in.hasPending = false
 	if in.timer != nil {
@@ -116,32 +114,32 @@ func (in *quickHelpInspector) stopFollowing() {
 	in.loading = false
 }
 
-func (a *App) saveInspectorSoon() {
+func (a *App) saveRightSidebarSoon() {
 	if a.root != "" {
 		a.saveConfigSoon()
 	}
 }
 
-// inspectorW gives the pane's width, clamped to the divider's bounds.
-func (a *App) inspectorW() float32 {
-	w := a.inspector.layout.Width
+// rightSidebarW gives the pane's width, clamped to the divider's bounds.
+func (a *App) rightSidebarW() float32 {
+	w := a.rightSidebar.layout.Width
 	if w <= 0 {
-		return inspectorDefWidth
+		return rightSidebarDefWidth
 	}
-	return min(max(w, inspectorMinWidth), inspectorMaxWidth)
+	return min(max(w, rightSidebarMinWidth), rightSidebarMaxWidth)
 }
 
-func (a *App) reactiveInspectorW() float32 {
-	a.inspectorLayoutRev.Get()
-	return a.inspectorW()
+func (a *App) reactiveRightSidebarW() float32 {
+	a.rightSidebarLayoutRev.Get()
+	return a.rightSidebarW()
 }
 
 // followInspector is called every frame the pane is up: it notices the
 // caret move and starts the debounce toward a request for what it moved
 // to. Pinned, it notices nothing.
 func (a *App) followInspector() {
-	in := &a.inspector
-	if !a.inspectorOpen() || in.pinned {
+	in := &a.rightSidebar
+	if !a.rightSidebarOpen() || in.pinned {
 		return
 	}
 	d, st := a.inspectorTarget()
@@ -201,7 +199,7 @@ func (a *App) inspectorTarget() (*doc, *editor.State) {
 // source row. Only the latest answer lands; a stale one is dropped, as
 // is one for a buffer since edited.
 func (a *App) requestInspector(sub inspectorSubject) {
-	in := &a.inspector
+	in := &a.rightSidebar
 	defer bumpGitView(in.contentRev)
 	m := a.serverFor(sub.path)
 	if m == nil || !a.workspaceTrusted() {
@@ -282,7 +280,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 // pinInspector holds the shown symbol against the caret's moves, or lets
 // the caret lead again. Unlocking asks about where the caret is now.
 func (a *App) pinInspector() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	in.pinned = !in.pinned
 	bumpGitView(in.contentRev)
 	if !in.pinned {
@@ -292,7 +290,7 @@ func (a *App) pinInspector() {
 
 // refreshInspector re-asks about the pinned or current symbol.
 func (a *App) refreshInspector() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	if in.hasSubject {
 		sub := in.subject
 		in.hasSubject = false
@@ -300,13 +298,13 @@ func (a *App) refreshInspector() {
 	}
 }
 
-// inspectorView draws the pane: header with symbol name, pin and
+// rightSidebarView draws the pane: header with symbol name, pin and
 // refresh, progress line while loading, then the sections the popover
 // shares, the source row, and the actions that hand the symbol to
 // navigation.
-func (a *App) inspectorView() {
+func (a *App) rightSidebarView() {
 	c := ui.Current()
-	in := &a.inspector
+	in := &a.rightSidebar
 	if in.contentRev == nil {
 		in.contentRev = ui.NewSignal(uint64(0))
 	}
@@ -324,13 +322,21 @@ func (a *App) inspectorView() {
 		style.BorderColor(separatorColor),
 		style.BorderWidth(0, 0, 0, 1),
 	)
+	over := ui.NewSignal(false)
+	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
 	pane.Children(func() {
-		ui.DynamicOn(a.inspectorLayoutRev.Get, func(uint64) { a.inspectorTabs() })
+		ui.DynamicOn(func() int {
+			a.rightSidebarLayoutRev.Get()
+			return a.rightNavigator
+		}, func(int) { a.rightSidebarTabs() })
 		ui.DynamicOn(func() string {
-			a.inspectorLayoutRev.Get()
-			return a.inspectorTab()
+			a.rightSidebarLayoutRev.Get()
+			return a.rightSidebarTab()
 		}, func(tab string) {
 			switch tab {
+			case rightSidebarNavigatorTab:
+				a.navigatorContent(a.rightNavigator)
 			case "file":
 				a.inspectorFilePage()
 			case "history":
@@ -346,6 +352,19 @@ func (a *App) inspectorView() {
 				})
 			}
 		})
+		ui.Show(over, func() {
+			ui.Box().Style(
+				style.Position(style.Absolute),
+				style.Left(3),
+				style.Right(3),
+				style.Top(3),
+				style.Bottom(3),
+				style.Background(func() style.Color { return colors().DropZone }),
+				style.BorderWidth(2),
+				style.BorderColor(style.Palette.Accent),
+				style.Radius(6),
+			).PassThrough(true)
+		})
 	})
 }
 
@@ -353,13 +372,13 @@ func (a *App) inspectorView() {
 // Xcode's inspector shows them over the content, and the pin and
 // refresh of its following.
 func (a *App) inspectorHeader() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 6, 0, 12), style.Gap(8), style.Align(style.Center), style.BorderColor(colors().Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		name := in.subject.name
 		has := in.hasSubject && name != ""
 		if !has {
-			name = inspectorText("inspectorNoSymbol")
+			name = rightSidebarText("inspectorNoSymbol")
 		}
 		// The kind badge only means something once it colors a real
 		// symbol's kind; a bare "v" next to "No Symbol" read as noise.
@@ -384,13 +403,13 @@ func (a *App) inspectorHeader() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.hasResult && in.subject.doc != nil && in.subject.doc.buf != nil && in.subject.doc.buf.Version() != in.subject.version {
 			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(inspectorText("inspectorStale")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
+			ui.Text(rightSidebarText("inspectorStale")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 		}
 		ui.Box().Style(style.Grow(1))
-		glyphButton(icons.Refresh, inspectorText("inspectorRefresh"), inspectorText("inspectorRefresh"), false, !in.hasSubject).OnClick(func() {
+		glyphButton(icons.Refresh, rightSidebarText("inspectorRefresh"), rightSidebarText("inspectorRefresh"), false, !in.hasSubject).OnClick(func() {
 			a.refreshInspector()
 		})
-		pin := glyphToggle(icons.Pin, inspectorText("inspectorPin"), inspectorText("inspectorPinTip"), in.pinned, !in.hasSubject)
+		pin := glyphToggle(icons.Pin, rightSidebarText("inspectorPin"), rightSidebarText("inspectorPinTip"), in.pinned, !in.hasSubject)
 		pin.OnClick(func() {
 			a.pinInspector()
 		})
@@ -400,7 +419,7 @@ func (a *App) inspectorHeader() {
 // inspectorSymbolKind is the kind badge of the shown symbol, from the
 // document outline when it knows the symbol's name, else the generic one.
 func inspectorSymbolKind(a *App) int {
-	in := &a.inspector
+	in := &a.rightSidebar
 	if !in.hasSubject || in.subject.doc == nil {
 		return 13 // variable, the badge a symbol without an outline wears
 	}
@@ -418,7 +437,7 @@ func inspectorSymbolKind(a *App) int {
 // inspectorBody is what scrolls: the documentation sections, or the
 // reasons they are empty, then the source row and the actions.
 func (a *App) inspectorBody() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !a.workspaceTrusted():
@@ -433,15 +452,15 @@ func (a *App) inspectorBody() {
 			})
 		})
 	case !in.hasSubject:
-		a.inspectorEmpty(inspectorText("inspectorEmpty"))
+		a.inspectorEmpty(rightSidebarText("inspectorEmpty"))
 	case !in.hasResult && in.err != nil:
 		a.inspectorEmpty(in.err.Error())
 	case !in.hasResult && in.loading:
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 	case !in.hasResult:
-		a.inspectorEmpty(inspectorText("inspectorNoDoc"))
+		a.inspectorEmpty(rightSidebarText("inspectorNoDoc"))
 	default:
-		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(in.scroll).Label(inspectorText("inspectorPane")).Children(func() {
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(in.scroll).Label(rightSidebarText("rightSidebarPane")).Children(func() {
 			a.inspectorContent()
 		})
 	}
@@ -461,7 +480,7 @@ func (a *App) inspectorEmpty(text string) {
 // discussion, then the Declared In card and the Related actions,
 // reusing the popover's split and the declaration's fenced block.
 func (a *App) inspectorContent() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	sections := splitQuickHelp(in.markdown)
 	ui.Column().Style(style.Width(style.Fill), style.Padding(8, 6, 14, 6), style.Gap(16)).Children(func() {
 		render := func(label, body string) {
@@ -476,7 +495,7 @@ func (a *App) inspectorContent() {
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(in.markdown) == "" && in.declared == nil {
-			msg := inspectorText("inspectorNoDoc")
+			msg := rightSidebarText("inspectorNoDoc")
 			if in.err != nil {
 				msg = in.err.Error()
 			}
@@ -513,16 +532,16 @@ func (a *App) inspectorContent() {
 // documentation, as Xcode's "Open in Developer Documentation" button:
 // the first web address of the doc comment, when one is there.
 func (a *App) inspectorDocButton() {
-	u := docURL.FindString(a.inspector.markdown)
+	u := docURL.FindString(a.rightSidebar.markdown)
 	if u == "" {
 		return
 	}
-	inspectorSection(inspectorText("inspectorDocs"), func() {
-		row := ui.ButtonBase().Label(inspectorText("inspectorOpenDocs")).Tooltip(u).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
+	inspectorSection(rightSidebarText("inspectorDocs"), func() {
+		row := ui.ButtonBase().Label(rightSidebarText("inspectorOpenDocs")).Tooltip(u).Style(style.Width(style.Fill), style.Padding(7, 10), hoverBackground(pillColor))
 		row.Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
 				symbolIcon(icons.External, 13, colors().Muted)
-				ui.Text(inspectorText("inspectorOpenDocs")).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				ui.Text(rightSidebarText("inspectorOpenDocs")).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 				ui.Box().Style(style.Grow(1))
 				symbolIcon(icons.Chevron, 9, colors().Dim)
 			})
@@ -554,7 +573,7 @@ func inspectorSection(label string, children func()) {
 // opens the file there, as the popover's Declared In row; a card row
 // with the file's icon and a chevron, as Xcode's link rows.
 func (a *App) inspectorSourceRow() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	t := in.declared
 	path := a.workspacePath(t.path)
 	line := fmt.Sprintf("%s:%d", filepath.ToSlash(path), t.pos.Line+1)
@@ -581,7 +600,7 @@ func (a *App) inspectorSourceRow() {
 // a competing list of its own. Each is a card row, as Xcode's related
 // items, with an icon and a chevron.
 func (a *App) inspectorActions() {
-	in := &a.inspector
+	in := &a.rightSidebar
 	if in.subject.doc == nil {
 		return
 	}
@@ -590,9 +609,9 @@ func (a *App) inspectorActions() {
 		label string
 		kind  string
 	}{
-		{icons.Callers, inspectorText("inspectorCallers"), "callers"},
-		{icons.Chain, inspectorText("inspectorReferences"), "references"},
-		{icons.Layers, inspectorText("inspectorImplementations"), "implementation"},
+		{icons.Callers, rightSidebarText("inspectorCallers"), "callers"},
+		{icons.Chain, rightSidebarText("inspectorReferences"), "references"},
+		{icons.Layers, rightSidebarText("inspectorImplementations"), "implementation"},
 	}
 	inspectorSection(locales.MsgRelatedItems(), func() {
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -621,7 +640,7 @@ func (a *App) inspectorActions() {
 // inspectorAction asks the subject's navigation, as the jump bar's
 // related menu does for the caret's symbol.
 func (a *App) inspectorAction(kind string) {
-	in := &a.inspector
+	in := &a.rightSidebar
 	if !in.hasSubject || in.subject.doc == nil {
 		return
 	}
@@ -646,9 +665,9 @@ func (a *App) inspectorAction(kind string) {
 	}
 }
 
-// inspectorDivider is the pane's left edge, which the pointer drags to
+// rightSidebarDivider is the pane's left edge, which the pointer drags to
 // resize it between its bounds, as the sidebar's does.
-func (a *App) inspectorDivider() {
+func (a *App) rightSidebarDivider() {
 	var dragging bool
 	var lastX float32
 	edge := ui.Box().Style(style.Position(style.Absolute), style.Left(-3), style.Top(0), style.Bottom(0), style.Width(7), style.Cursor(style.CursorResizeEW))
@@ -666,11 +685,11 @@ func (a *App) inspectorDivider() {
 			dx := ev.Window.X - lastX
 			lastX = ev.Window.X
 			if dx != 0 {
-				w := min(max(a.inspectorW()-dx, inspectorMinWidth), inspectorMaxWidth)
-				if w != a.inspector.layout.Width {
-					a.inspector.layout.Width = w
-					bumpGitView(a.inspectorLayoutRev)
-					a.saveInspectorSoon()
+				w := min(max(a.rightSidebarW()-dx, rightSidebarMinWidth), rightSidebarMaxWidth)
+				if w != a.rightSidebar.layout.Width {
+					a.rightSidebar.layout.Width = w
+					bumpGitView(a.rightSidebarLayoutRev)
+					a.saveRightSidebarSoon()
 				}
 			}
 		case ui.PointerRelease, ui.PointerCancel:
@@ -679,6 +698,6 @@ func (a *App) inspectorDivider() {
 	})
 }
 
-func inspectorText(key string) string {
+func rightSidebarText(key string) string {
 	return locales.Catalog.Format(i18n.Locale(), key, nil)
 }

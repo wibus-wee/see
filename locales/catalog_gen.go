@@ -3790,16 +3790,16 @@ func (msgs Messages) CommandShowQuickHelp() string {
 	return Catalog.Format(msgs.locale, "commandShowQuickHelp", nil)
 }
 
-// CommandToggleQuickHelpInspector says "Quick Help Inspector"
+// CommandToggleRightSidebar says "Right Sidebar"
 // in the language the app shows.
-func CommandToggleQuickHelpInspector() string {
-	return i18n.Say(func(l string) string { return In(l).CommandToggleQuickHelpInspector() })
+func CommandToggleRightSidebar() string {
+	return i18n.Say(func(l string) string { return In(l).CommandToggleRightSidebar() })
 }
 
-// CommandToggleQuickHelpInspector says "Quick Help Inspector"
+// CommandToggleRightSidebar says "Right Sidebar"
 // in the language of msgs.
-func (msgs Messages) CommandToggleQuickHelpInspector() string {
-	return Catalog.Format(msgs.locale, "commandToggleQuickHelpInspector", nil)
+func (msgs Messages) CommandToggleRightSidebar() string {
+	return Catalog.Format(msgs.locale, "commandToggleRightSidebar", nil)
 }
 
 // CommandShowSignatureHelp says "Show Signature Help"
@@ -4042,28 +4042,28 @@ func (msgs Messages) QuickHelpDeclaredIn() string {
 	return Catalog.Format(msgs.locale, "quickHelpDeclaredIn", nil)
 }
 
-// InspectorPane says "Quick Help Inspector"
+// RightSidebarPane says "Right Sidebar"
 // in the language the app shows.
-func InspectorPane() string {
-	return i18n.Say(func(l string) string { return In(l).InspectorPane() })
+func RightSidebarPane() string {
+	return i18n.Say(func(l string) string { return In(l).RightSidebarPane() })
 }
 
-// InspectorPane says "Quick Help Inspector"
+// RightSidebarPane says "Right Sidebar"
 // in the language of msgs.
-func (msgs Messages) InspectorPane() string {
-	return Catalog.Format(msgs.locale, "inspectorPane", nil)
+func (msgs Messages) RightSidebarPane() string {
+	return Catalog.Format(msgs.locale, "rightSidebarPane", nil)
 }
 
-// InspectorShowTip says "Quick Help inspector (Alt+Cmd+I)"
+// RightSidebarShowTip says "Right Sidebar (Alt+Cmd+B)"
 // in the language the app shows.
-func InspectorShowTip() string {
-	return i18n.Say(func(l string) string { return In(l).InspectorShowTip() })
+func RightSidebarShowTip() string {
+	return i18n.Say(func(l string) string { return In(l).RightSidebarShowTip() })
 }
 
-// InspectorShowTip says "Quick Help inspector (Alt+Cmd+I)"
+// RightSidebarShowTip says "Right Sidebar (Alt+Cmd+B)"
 // in the language of msgs.
-func (msgs Messages) InspectorShowTip() string {
-	return Catalog.Format(msgs.locale, "inspectorShowTip", nil)
+func (msgs Messages) RightSidebarShowTip() string {
+	return Catalog.Format(msgs.locale, "rightSidebarShowTip", nil)
 }
 
 // InspectorNoSymbol says "No Symbol"
@@ -4126,13 +4126,13 @@ func (msgs Messages) InspectorPin() string {
 	return Catalog.Format(msgs.locale, "inspectorPin", nil)
 }
 
-// InspectorPinTip says "Pin the current symbol so the inspector stops following the caret"
+// InspectorPinTip says "Pin the current symbol so Quick Help stops following the caret"
 // in the language the app shows.
 func InspectorPinTip() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorPinTip() })
 }
 
-// InspectorPinTip says "Pin the current symbol so the inspector stops following the caret"
+// InspectorPinTip says "Pin the current symbol so Quick Help stops following the caret"
 // in the language of msgs.
 func (msgs Messages) InspectorPinTip() string {
 	return Catalog.Format(msgs.locale, "inspectorPinTip", nil)
@@ -4186,25 +4186,25 @@ func (msgs Messages) InspectorImplementations() string {
 	return Catalog.Format(msgs.locale, "inspectorImplementations", nil)
 }
 
-// InspectorTabs says "Inspectors"
+// RightSidebarTabs says "Right Sidebar Views"
 // in the language the app shows.
-func InspectorTabs() string {
-	return i18n.Say(func(l string) string { return In(l).InspectorTabs() })
+func RightSidebarTabs() string {
+	return i18n.Say(func(l string) string { return In(l).RightSidebarTabs() })
 }
 
-// InspectorTabs says "Inspectors"
+// RightSidebarTabs says "Right Sidebar Views"
 // in the language of msgs.
-func (msgs Messages) InspectorTabs() string {
-	return Catalog.Format(msgs.locale, "inspectorTabs", nil)
+func (msgs Messages) RightSidebarTabs() string {
+	return Catalog.Format(msgs.locale, "rightSidebarTabs", nil)
 }
 
-// InspectorQuickHelpTip says "Quick Help Inspector"
+// InspectorQuickHelpTip says "Quick Help"
 // in the language the app shows.
 func InspectorQuickHelpTip() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorQuickHelpTip() })
 }
 
-// InspectorQuickHelpTip says "Quick Help Inspector"
+// InspectorQuickHelpTip says "Quick Help"
 // in the language of msgs.
 func (msgs Messages) InspectorQuickHelpTip() string {
 	return Catalog.Format(msgs.locale, "inspectorQuickHelpTip", nil)
@@ -4222,13 +4222,13 @@ func (msgs Messages) InspectorQuickHelpShort() string {
 	return Catalog.Format(msgs.locale, "inspectorQuickHelpShort", nil)
 }
 
-// InspectorFileTip says "File Inspector"
+// InspectorFileTip says "File"
 // in the language the app shows.
 func InspectorFileTip() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorFileTip() })
 }
 
-// InspectorFileTip says "File Inspector"
+// InspectorFileTip says "File"
 // in the language of msgs.
 func (msgs Messages) InspectorFileTip() string {
 	return Catalog.Format(msgs.locale, "inspectorFileTip", nil)
@@ -4246,13 +4246,13 @@ func (msgs Messages) InspectorFileShort() string {
 	return Catalog.Format(msgs.locale, "inspectorFileShort", nil)
 }
 
-// InspectorHistoryTip says "History Inspector"
+// InspectorHistoryTip says "History"
 // in the language the app shows.
 func InspectorHistoryTip() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorHistoryTip() })
 }
 
-// InspectorHistoryTip says "History Inspector"
+// InspectorHistoryTip says "History"
 // in the language of msgs.
 func (msgs Messages) InspectorHistoryTip() string {
 	return Catalog.Format(msgs.locale, "inspectorHistoryTip", nil)
@@ -4270,25 +4270,25 @@ func (msgs Messages) InspectorHistoryShort() string {
 	return Catalog.Format(msgs.locale, "inspectorHistoryShort", nil)
 }
 
-// InspectorFilePane says "File Inspector"
+// InspectorFilePane says "File"
 // in the language the app shows.
 func InspectorFilePane() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorFilePane() })
 }
 
-// InspectorFilePane says "File Inspector"
+// InspectorFilePane says "File"
 // in the language of msgs.
 func (msgs Messages) InspectorFilePane() string {
 	return Catalog.Format(msgs.locale, "inspectorFilePane", nil)
 }
 
-// InspectorHistoryPane says "History Inspector"
+// InspectorHistoryPane says "History"
 // in the language the app shows.
 func InspectorHistoryPane() string {
 	return i18n.Say(func(l string) string { return In(l).InspectorHistoryPane() })
 }
 
-// InspectorHistoryPane says "History Inspector"
+// InspectorHistoryPane says "History"
 // in the language of msgs.
 func (msgs Messages) InspectorHistoryPane() string {
 	return Catalog.Format(msgs.locale, "inspectorHistoryPane", nil)
@@ -4618,13 +4618,13 @@ func (msgs Messages) InspectorOpenDocs() string {
 	return Catalog.Format(msgs.locale, "inspectorOpenDocs", nil)
 }
 
-// MsgQuickHelpInspector says "Quick Help Inspector"
+// MsgQuickHelpInspector says "Quick Help"
 // in the language the app shows.
 func MsgQuickHelpInspector() string {
 	return i18n.Say(func(l string) string { return In(l).MsgQuickHelpInspector() })
 }
 
-// MsgQuickHelpInspector says "Quick Help Inspector"
+// MsgQuickHelpInspector says "Quick Help"
 // in the language of msgs.
 func (msgs Messages) MsgQuickHelpInspector() string {
 	return Catalog.Format(msgs.locale, "msgQuickHelpInspector", nil)

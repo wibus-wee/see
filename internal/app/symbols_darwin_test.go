@@ -15,7 +15,7 @@ func TestSystemSymbolsLoad(t *testing.T) {
 		icons.Refresh, icons.Git, icons.Collapse, icons.Markdown, icons.Related, icons.Chevron, icons.Panel,
 		icons.Hammer, icons.Bell, icons.Gear, icons.Lines, icons.Sparkle, icons.Command, icons.Plus, icons.Trash,
 		icons.Maximize, icons.Restore, icons.Prompt, icons.Link, icons.Check, icons.Key, icons.OpenInTab, icons.Braces}
-	symbols = append(symbols, icons.Inspector, icons.Page, icons.Clock, icons.Question)
+	symbols = append(symbols, icons.RightSidebar, icons.Page, icons.Clock, icons.Question)
 	for _, icon := range symbols {
 		name := symbolName(icon)
 		if name == "" {

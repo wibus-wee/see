@@ -28,8 +28,8 @@ type tabDrag struct {
 }
 
 func (a *App) editorArea() {
-	if a.inspectorLayoutRev == nil {
-		a.inspectorLayoutRev = ui.NewSignal(uint64(0))
+	if a.rightSidebarLayoutRev == nil {
+		a.rightSidebarLayoutRev = ui.NewSignal(uint64(0))
 	}
 	if target := a.focusGroupTarget; target != nil && (a.layout.find(target) == nil || target.focusHandle.FocusWithin()) {
 		a.focusGroupTarget = nil
@@ -73,13 +73,35 @@ func (a *App) editorArea() {
 			})
 		})
 		ui.Show(func() bool {
-			a.inspectorLayoutRev.Get()
-			return a.inspectorOpen()
+			a.rightSidebarLayoutRev.Get()
+			return a.rightSidebarOpen()
 		}, func() {
-			ui.Column().Style(style.Width(a.reactiveInspectorW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
-				a.inspectorDivider()
-				a.inspectorView()
+			ui.Column().Style(style.Width(a.reactiveRightSidebarW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
+				a.rightSidebarDivider()
+				a.rightSidebarView()
 			})
+		}, func() {
+			ui.Show(func() bool {
+				a.rightSidebarLayoutRev.Get()
+				return a.navigatorDragging
+			}, func() {
+				ui.Column().Style(style.Width(120), style.Height(style.Fill), style.NoShrink(true), style.Padding(6)).Children(a.navigatorDropPane)
+			})
+		})
+	})
+}
+
+// navigatorDropPane is the secondary-sidebar landing strip shown while the
+// right sidebar is closed. Dropping there opens the moved view on the right
+// instead of making the user open Quick Help first.
+func (a *App) navigatorDropPane() {
+	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().Sidebar), style.Radius(6))
+	over := ui.NewSignal(false)
+	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
+	pane.Children(func() {
+		ui.Show(over, func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().DropZone), style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(6)).PassThrough(true)
 		})
 	})
 }
