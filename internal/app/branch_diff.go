@@ -318,19 +318,49 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	v.loading, v.err = true, ""
 	bumpGitView(v.viewRevision)
 	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.wsCtx
+	hadResult := v.result != nil
+	previousPatch := v.patch
 	go func() {
 		result, err := git.CompareBranch(ctx, root, baseRef)
-		var patches []editor.FilePatch
-		if err == nil {
+		var files []branchDiffFile
+		if err == nil && !(hadResult && bytes.Equal(previousPatch, result.Patch)) {
+			var patches []editor.FilePatch
 			patches, err = editor.ParsePatch(string(result.Patch))
+			if err == nil {
+				files = a.branchDiffFiles(result.Files, patches)
+			}
 		}
 		a.post.Post(func() {
-			a.acceptBranchDiff(v, seq, gen, baseRef, root, fingerprint, result, patches, err)
+			a.acceptBranchDiff(v, seq, gen, baseRef, root, fingerprint, result, files, err)
 		})
 	}()
 }
 
-func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, root, fingerprint string, result git.BranchDiffResult, patches []editor.FilePatch, err error) {
+func (a *App) branchDiffFiles(stats []git.BranchDiffFile, patches []editor.FilePatch) []branchDiffFile {
+	byName := make(map[string]editor.FilePatch, len(patches))
+	for _, p := range patches {
+		name := p.NewName
+		if name == "" {
+			name = p.OldName
+		}
+		byName[name] = p
+	}
+	files := make([]branchDiffFile, 0, len(stats))
+	for _, f := range stats {
+		bf := branchDiffFile{FileStat: f.FileStat, untracked: f.Untracked}
+		if p, ok := byName[f.Path]; ok {
+			bf.binary = p.Binary
+			if !p.Binary && len(p.Hunks) > 0 {
+				bf.diff = a.newEmbeddedPatchDiff(p, true)
+				bf.patch = p
+			}
+		}
+		files = append(files, bf)
+	}
+	return files
+}
+
+func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, root, fingerprint string, result git.BranchDiffResult, files []branchDiffFile, err error) {
 	if a.gen != gen || a.git.root != root || v.seq != seq || v.baseRef != baseRef {
 		return
 	}
@@ -347,29 +377,6 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 		v.result, v.fingerprint = &result, fingerprint
 		v.reveal(v.jumpPath)
 		return
-	}
-	byName := make(map[string]editor.FilePatch, len(patches))
-	for _, p := range patches {
-		name := p.NewName
-		if name == "" {
-			name = p.OldName
-		}
-		byName[name] = p
-	}
-	files := make([]branchDiffFile, 0, len(result.Files))
-	for _, f := range result.Files {
-		bf := branchDiffFile{FileStat: f.FileStat, untracked: f.Untracked}
-		if p, ok := byName[f.Path]; ok {
-			bf.binary = p.Binary
-			if !p.Binary && len(p.Hunks) > 0 {
-				d := &editor.DiffState{Theme: a.edTheme, FitContent: true}
-				a.setDiffPatch(d, p, true)
-				a.applyDiffPrefs(d)
-				bf.diff = d
-				bf.patch = p
-			}
-		}
-		files = append(files, bf)
 	}
 	if v.viewed == nil {
 		v.viewed = map[string]bool{}
@@ -468,7 +475,7 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 						case f.diff != nil && a.diffChangesHidden(f.diff):
 							a.hiddenWhitespaceDiff()
 						case f.diff != nil:
-							editor.DiffView(f.diff).Style(s.Width(s.Fill))
+							embeddedPatchDiffView(f.diff)
 						case f.binary:
 							ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(8, 10))
 						default:

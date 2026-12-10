@@ -16,6 +16,10 @@ import (
 
 const localHistoryDiffPrefix = diffTabPrefix + "local-history:"
 
+// localHistoryAsyncBytes is when building a snapshot diff is enough
+// work to move off the UI thread.
+const localHistoryAsyncBytes = 128 << 10
+
 type localHistoryView struct {
 	viewRevision      *ui.Signal[uint64]
 	selectionRevision *ui.Signal[uint64]
@@ -27,6 +31,7 @@ type localHistoryView struct {
 	currentText       string
 	snapshots         []localhistory.Snapshot
 	selected          int
+	selectSeq         uint64
 	state             *editor.DiffState
 	loading           bool
 	loadErr           error
@@ -142,18 +147,43 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 		lh.state, v.state = nil, nil
 		return
 	}
-	old := editor.NewBuffer(snapshot.Text)
-	current := editor.NewBuffer(lh.currentText)
-	lang := languageFor(lh.name, snapshot.Text)
+	lh.selectSeq++
+	seq := lh.selectSeq
+	lh.state, v.state = nil, nil
+	snapshotText, currentText := snapshot.Text, lh.currentText
+	hideWhitespace := a.cfg.HideWhitespaceChanges
+	lines := strings.Count(snapshotText, "\n") + strings.Count(currentText, "\n")
+	if len(snapshotText)+len(currentText) <= localHistoryAsyncBytes && lines <= largeDiffMaxLines {
+		state := a.newLocalHistoryDiffState(lh, snapshotText, currentText, hideWhitespace)
+		lh.state, v.state = state, state
+		return
+	}
+	go func() {
+		state := a.newLocalHistoryDiffState(lh, snapshotText, currentText, hideWhitespace)
+		a.post.Post(func() {
+			if lh.selectSeq != seq || lh.selected != index || !a.hasLocalHistoryView(lh) {
+				return
+			}
+			lh.state, v.state = state, state
+			bumpGitView(lh.viewRevision)
+		})
+	}()
+}
+
+func (a *App) newLocalHistoryDiffState(lh *localHistoryView, snapshotText, currentText string, hideWhitespace bool) *editor.DiffState {
+	old := editor.NewBuffer(snapshotText)
+	current := editor.NewBuffer(currentText)
+	lang := languageFor(lh.name, snapshotText)
 	old.SetLanguage(lang)
 	current.SetLanguage(lang)
 	state := &editor.DiffState{Theme: a.edTheme, LineSelection: true}
 	state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(lh.selectionRevision) }
-	setBufferDiffWhitespace(state, old, current, a.cfg.HideWhitespaceChanges)
+	setBufferDiffWhitespace(state, old, current, hideWhitespace)
 	a.applyDiffPrefs(state)
-	state.LineSelection = !a.cfg.HideWhitespaceChanges
+	disableInlineForLargeDiff(state)
+	state.LineSelection = !hideWhitespace
 	state.GoToHunk(0)
-	lh.state, v.state = state, state
+	return state
 }
 
 func (a *App) currentLocalHistoryDoc(lh *localHistoryView) *doc {
