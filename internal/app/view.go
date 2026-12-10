@@ -328,6 +328,8 @@ func (a *App) shortcuts() {
 	})
 	on(ui.Ctrl|ui.Cmd, ui.KeyLeft, notInTerminal(a.goBack))
 	on(ui.Ctrl|ui.Cmd, ui.KeyRight, notInTerminal(a.goForward))
+	on(0, ui.KeyBack, notInTerminal(a.goBack))
+	on(0, ui.KeyForward, notInTerminal(a.goForward))
 	if runtime.GOOS == "darwin" {
 		on(ui.Cmd|ui.Shift, ui.KeyBracketRight, notInTerminal(func() { a.cycleTab(1) }))
 		on(ui.Cmd|ui.Shift, ui.KeyBracketLeft, notInTerminal(func() { a.cycleTab(-1) }))

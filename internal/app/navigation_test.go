@@ -107,6 +107,33 @@ func TestImplementationShortcutDoesNotConflict(t *testing.T) {
 	}
 }
 
+func TestMouseSideButtonsNavigateHistory(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "first file\n", "b.txt": "second file\n"}))
+	b := h.open("b.txt")
+	h.a.hist.Push(nav.Entry{Path: b.path, Line: 0, ByteColumn: 0})
+	a := h.open("a.txt")
+	h.a.activeEditor().GoTo(a.buf.Pos(4))
+	h.tt.Frame()
+
+	h.tt.Key(0, ui.KeyBack)
+	h.tt.Frame()
+	if h.a.activePath() != b.path {
+		t.Fatalf("mouse back active path=%q, want %q", h.a.activePath(), b.path)
+	}
+	if got := h.a.activeEditor().Cursor(); got != 0 {
+		t.Fatalf("mouse back cursor=%d, want 0", got)
+	}
+
+	h.tt.Key(0, ui.KeyForward)
+	h.tt.Frame()
+	if h.a.activePath() != a.path {
+		t.Fatalf("mouse forward active path=%q, want %q", h.a.activePath(), a.path)
+	}
+	if got := h.a.activeEditor().Cursor(); got != 4 {
+		t.Fatalf("mouse forward cursor=%d, want 4", got)
+	}
+}
+
 func TestGoBackReusesTabInAnotherGroup(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "first file\n", "b.txt": "second file\n"}))
 	b := h.open("b.txt")
