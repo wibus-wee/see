@@ -90,13 +90,13 @@ func (a *App) welcomeIntro() {
 				}
 				ui.Box().Style(s.Height(6))
 				ui.Column().Style(s.Gap(2), s.Width(300)).Children(func() {
-					a.welcomeAction(icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), true, a.newFile)
-					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", false, a.openFileDialog)
-					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), false, a.openFolderDialog)
-					a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", false, a.clone.show)
+					a.welcomeAction(icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), a.newFile)
+					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", a.openFileDialog)
+					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), a.openFolderDialog)
+					a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", a.clone.show)
 					ui.DynamicOn(func() string { a.workspace.Get(); return a.lastFolder() }, func(last string) {
 						if last != "" {
-							a.welcomeAction(icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", false, func() { a.openRecent(last) })
+							a.welcomeAction(icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", func() { a.openRecent(last) })
 						}
 					})
 				})
@@ -120,11 +120,8 @@ func (a *App) lastFolder() string {
 	return a.cfg.Recent[0]
 }
 
-func (a *App) welcomeAction(icon *ui.SVG, title, detail, shortcut string, autofocus bool, fn func()) {
+func (a *App) welcomeAction(icon *ui.SVG, title, detail, shortcut string, fn func()) {
 	row := ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center), s.Radius(8), hoverBackground(func() s.Color { return colors().WelcomeHover })).Label(title)
-	if autofocus {
-		row.AutoFocus()
-	}
 	if shortcut != "" {
 		row.Tooltip(shortcut)
 	}
