@@ -507,60 +507,62 @@ func (a *App) focusTermPane(dir termFocusDir) {
 	}
 }
 
-// terminalShortcuts runs the keys a focused terminal takes, as Rex's
-// window does, and reports whether one matched. The app's own keys with
-// them are held back in shortcuts.
-func (a *App) terminalShortcuts() bool {
+// terminalShortcuts gives the panel the keys a focused terminal takes,
+// as Rex's window does. They are keys of the panel rather than window
+// shortcuts, so focus outside the terminal leaves the editor's keys alone.
+func (a *App) terminalShortcuts(panel ui.Element) {
 	tp := &a.term
-	on := func(mods ui.Modifiers, key ui.Key, fn func()) {
-		ui.Shortcut(mods, key, func() {
-			if !tp.open || tp.view != panelTerminal {
-				return
+	panel.OnKey(func(ev ui.KeyEvent) bool {
+		if !tp.open || tp.view != panelTerminal {
+			return false
+		}
+		mods, key := ev.Mods, ev.Key
+		switch {
+		case mods == ui.Cmd && key == ui.KeyT:
+			a.newTerminalTab()
+		case mods == ui.Cmd && key == ui.KeyD:
+			a.splitTerminal(false)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyD:
+			a.splitTerminal(true)
+		case mods == ui.Cmd && key == ui.KeyW:
+			if tab := tp.active; tab != nil {
+				a.closePane(tab.active)
 			}
-			fn()
-		})
-	}
-	on(ui.Cmd, ui.KeyT, func() { a.newTerminalTab() })
-	on(ui.Cmd, ui.KeyD, func() { a.splitTerminal(false) })
-	on(ui.Cmd|ui.Shift, ui.KeyD, func() { a.splitTerminal(true) })
-	on(ui.Cmd, ui.KeyW, func() {
-		if tab := tp.active; tab != nil {
-			a.closePane(tab.active)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyEnter:
+			a.toggleTermZoom()
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyW:
+			if tab := tp.active; tab != nil {
+				a.closeTermTab(tab)
+			}
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyR:
+			if tab := tp.active; tab != nil {
+				a.startTermRename(tab)
+			}
+		case mods == ui.Cmd|ui.Ctrl && key == ui.KeyEqual:
+			a.equalizeTermPanes()
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyLeft:
+			a.focusTermPane(termFocusLeft)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyRight:
+			a.focusTermPane(termFocusRight)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyUp:
+			a.focusTermPane(termFocusUp)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyDown:
+			a.focusTermPane(termFocusDown)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyBracketLeft:
+			a.cycleTermTab(-1)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyBracketRight:
+			a.cycleTermTab(1)
+		case mods == ui.Cmd && key == ui.KeyK:
+			if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
+				tab.active.term.ClearScreen()
+			}
+		case mods == ui.Cmd && key >= ui.Key1 && key <= ui.Key9:
+			a.activateTermTabNumber(int(key-ui.Key1) + 1)
+		default:
+			return false
 		}
+		return true
 	})
-	on(ui.Cmd|ui.Shift, ui.KeyEnter, func() { a.toggleTermZoom() })
-	on(ui.Cmd|ui.Shift, ui.KeyW, func() {
-		if tab := tp.active; tab != nil {
-			a.closeTermTab(tab)
-		}
-	})
-	on(ui.Cmd|ui.Shift, ui.KeyR, func() {
-		if tab := tp.active; tab != nil {
-			a.startTermRename(tab)
-		}
-	})
-	on(ui.Cmd|ui.Ctrl, ui.KeyEqual, func() { a.equalizeTermPanes() })
-	on(ui.Cmd|ui.Alt, ui.KeyLeft, func() { a.focusTermPane(termFocusLeft) })
-	on(ui.Cmd|ui.Alt, ui.KeyRight, func() { a.focusTermPane(termFocusRight) })
-	on(ui.Cmd|ui.Alt, ui.KeyUp, func() { a.focusTermPane(termFocusUp) })
-	on(ui.Cmd|ui.Alt, ui.KeyDown, func() { a.focusTermPane(termFocusDown) })
-	on(ui.Cmd|ui.Shift, ui.KeyBracketLeft, func() { a.cycleTermTab(-1) })
-	on(ui.Cmd|ui.Shift, ui.KeyBracketRight, func() { a.cycleTermTab(1) })
-	on(ui.Cmd, ui.KeyK, func() {
-		if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
-			tab.active.term.ClearScreen()
-		}
-	})
-	// Escape is never the app's while a terminal has the keyboard: it is a
-	// key of the program's own (vim's mode, a pager's quit), and asking for
-	// it here takes it from the program even when this does nothing.
-	for i := 0; i < 9; i++ {
-		idx := i + 1
-		on(ui.Cmd, ui.Key1+ui.Key(i), func() {
-			a.activateTermTabNumber(idx)
-		})
-	}
-	return false
 }
 
 func rectCenter(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }

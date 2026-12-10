@@ -139,6 +139,65 @@ func TestTerminalPanelBetaGateSwitchesLegacyAndRebuiltUI(t *testing.T) {
 	}
 }
 
+func TestTerminalPanelShortcutsActOnTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		beta bool
+	}{
+		{"legacy", false},
+		{"beta", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+			d := h.open("a.txt")
+			if tc.beta {
+				enableTerminalPanelBeta(h)
+			}
+			p := &termPane{id: 1, title: "zsh"}
+			tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+			h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
+			h.tt.Frame()
+			if err := h.tt.Focus(locales.MsgHideThePanel()); err != nil {
+				t.Fatal(err)
+			}
+			h.tt.Key(ui.Cmd, ui.KeyW)
+			if len(h.a.term.tabs) != 0 || h.a.term.open {
+				t.Fatalf("Cmd+W did not close the terminal pane: %+v", h.a.term)
+			}
+			if h.a.focus == nil || h.a.focus.active != d.path {
+				t.Fatal("Cmd+W in the terminal closed the editor")
+			}
+		})
+	}
+}
+
+func TestEditorShortcutsReturnAfterTerminalFocus(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
+	h.tt.Frame()
+	if err := h.tt.Focus(locales.MsgHideThePanel()); err != nil {
+		t.Fatal(err)
+	}
+	if !h.a.terminalFocused() {
+		t.Fatal("the panel did not have the keyboard")
+	}
+	h.a.requestGroupFocus(h.a.focus)
+	h.tt.Frame()
+	if h.a.terminalFocused() {
+		t.Fatal("the terminal kept the keyboard after the editor took it")
+	}
+	h.tt.Key(ui.Cmd, ui.KeyW)
+	if h.a.focus.active != "" {
+		t.Fatalf("Cmd+W in the editor left %q open", h.a.focus.active)
+	}
+	if !h.a.term.open {
+		t.Fatal("Cmd+W in the editor closed the terminal panel")
+	}
+}
+
 // A tab with one terminal does not repeat the tab in a pane header;
 // headers are for choosing among splits.
 func TestSingleTerminalPaneHasNoRepeatedHeader(t *testing.T) {
