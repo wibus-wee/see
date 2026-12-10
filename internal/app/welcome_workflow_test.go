@@ -25,8 +25,12 @@ func TestWelcomeActionsAndEmptyState(t *testing.T) {
 			t.Errorf("welcome is missing %q", text)
 		}
 	}
+	if h.tt.Focused("New File") {
+		t.Error("the first welcome action takes keyboard focus on open")
+	}
+	h.tt.Key(0, ui.KeyTab)
 	if !h.tt.Focused("New File") {
-		t.Error("the first welcome action is not keyboard-focused")
+		t.Error("Tab does not keyboard-focus the first welcome action")
 	}
 	texts := h.tt.Texts()
 	position := func(want string) int {
