@@ -3,7 +3,6 @@ package app
 import (
 	"runtime"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -54,16 +53,18 @@ func applyIconThemes(cfg *config.Config) {
 	applyIconThemesForPlatform(cfg, runtime.GOOS)
 }
 
+// nativeProductIcons and nativeFileIcons are the icon themes drawing now,
+// shared by every window so a settings change repaints the icons reading them.
+var nativeProductIcons = ui.NewSignal(false)
+var nativeFileIcons = ui.NewSignal(false)
+
 func applyIconThemesForPlatform(cfg *config.Config, platform string) {
-	icons.SystemSymbols = selectedIconTheme(availableIconThemes(productIconThemes, platform), cfg.ProductIconTheme).native
-	xcodeFileIcons = selectedIconTheme(availableIconThemes(fileIconThemes, platform), cfg.FileIconTheme).native
+	nativeProductIcons.Set(selectedIconTheme(availableIconThemes(productIconThemes, platform), cfg.ProductIconTheme).native)
+	nativeFileIcons.Set(selectedIconTheme(availableIconThemes(fileIconThemes, platform), cfg.FileIconTheme).native)
 }
 
 func refreshIconThemes(cfg *config.Config, platform string) {
 	applyIconThemesForPlatform(cfg, platform)
-	for _, w := range mygo.Windows() {
-		w.Invalidate()
-	}
 }
 
 func appearanceSettingsText(key string) string {
@@ -178,7 +179,7 @@ func fileIconThumbnail(native, selected bool) {
 				inset, tint = 2, pal.Folder
 			}
 			ui.Row().Style(style.Width(style.Fill), style.Height(10), style.Padding(0, 0, 0, inset), style.Gap(4), style.Align(style.Center)).Children(func() {
-				fileGlyph(icon, 10, tint, native)
+				fileGlyphForTheme(icon, 10, tint, native)
 				ui.Box().Style(style.Width(width), style.Height(2), style.Radius(1), style.Background(pal.Dim.Alpha(0.55)))
 			})
 		}

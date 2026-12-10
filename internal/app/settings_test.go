@@ -91,10 +91,9 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	path := filepath.Join(t.TempDir(), "config.json")
 	h.a.cfg = config.Load(path)
-	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
-	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	preserveIconThemeSignals(t)
 	applyIconThemesForPlatform(h.a.cfg, "darwin")
-	if icons.SystemSymbols || xcodeFileIcons {
+	if nativeProductIcons.Peek() || nativeFileIcons.Peek() {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
 	tt := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 600, 250)
@@ -109,7 +108,7 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	if err := tt.Click("Xcode"); err != nil {
 		t.Fatal(err)
 	}
-	if !icons.SystemSymbols || xcodeFileIcons {
+	if !nativeProductIcons.Peek() || nativeFileIcons.Peek() {
 		t.Fatal("switching the product theme did not apply independently")
 	}
 	checkPreview("See", false)
@@ -120,14 +119,14 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 		t.Fatal("the icon theme choices are not visible")
 	}
 	tt.ClickAt(ui.Point{X: xcode.X + xcode.W/2, Y: pierre.Y + pierre.H/2})
-	if !icons.SystemSymbols || !xcodeFileIcons {
+	if !nativeProductIcons.Peek() || !nativeFileIcons.Peek() {
 		t.Fatal("switching the file theme did not apply")
 	}
 	checkPreview("Pierre", false)
 	if err := tt.Click("See"); err != nil {
 		t.Fatal(err)
 	}
-	if icons.SystemSymbols || !xcodeFileIcons {
+	if nativeProductIcons.Peek() || !nativeFileIcons.Peek() {
 		t.Fatal("switching back to See changed the file theme")
 	}
 	checkPreview("See", true)
@@ -145,15 +144,15 @@ func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing
 		t.Fatal(err)
 	}
 	h.a.cfg = config.Load(path)
-	oldProduct, oldFile := icons.SystemSymbols, xcodeFileIcons
-	t.Cleanup(func() { icons.SystemSymbols, xcodeFileIcons = oldProduct, oldFile })
+	preserveIconThemeSignals(t)
 	for _, platform := range []string{"darwin", "linux", "windows"} {
 		t.Run(platform, func(t *testing.T) {
 			wantThemes := platform == "darwin"
-			icons.SystemSymbols, xcodeFileIcons = true, true
+			nativeProductIcons.Set(true)
+			nativeFileIcons.Set(true)
 			applyIconThemesForPlatform(h.a.cfg, platform)
-			if icons.SystemSymbols != wantThemes || xcodeFileIcons != wantThemes {
-				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", icons.SystemSymbols, xcodeFileIcons, wantThemes)
+			if nativeProductIcons.Peek() != wantThemes || nativeFileIcons.Peek() != wantThemes {
+				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", nativeProductIcons.Peek(), nativeFileIcons.Peek(), wantThemes)
 			}
 			tt := ui.NewTester(func() { h.a.appearancePaneForPlatform(platform) }, 600, 250)
 			for _, key := range []string{"productIconTheme", "fileIconTheme"} {

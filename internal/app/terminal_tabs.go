@@ -190,7 +190,7 @@ func (a *App) termTabTiles(tab *termTab) {
 	// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(w), style.Height(tileH+4), style.NoShrink(true)).Children(func() {
 		// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(w), style.Height(tileH+4)).Draw(func(pt *ui.Painter, r ui.Rect) {
+		tiles := ui.Box().Style(style.Width(w), style.Height(tileH+4)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			y := r.Y + 2
 			for i := len(back) - 1; i >= 0; i-- {
 				x := r.X + 1 + float32(step*(i+1))
@@ -201,6 +201,7 @@ func (a *App) termTabTiles(tab *termTab) {
 				a.drawTermTile(pt, ui.Rect{X: r.X + 1, Y: y, W: tileW, H: tileH}, front, true)
 			}
 		})
+		repaintOnIconTheme(tiles, nativeProductIcons)
 	})
 }
 
@@ -218,11 +219,7 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 	const s = 10
 	box := ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}
 	icon := prog.Glyph.icon()
-	if img := productSymbol(icon, icons.SystemSymbols); img != nil {
-		paintSymbolImage(pt, box, img, prog.TileFg)
-	} else {
-		pt.Icon(icon, box, prog.TileFg)
-	}
+	paintProductIcon(pt, box, icon, prog.TileFg, nativeProductIcons.Peek())
 }
 
 // termRenameField edits a tab's name in place: Enter or moving the focus

@@ -27,16 +27,15 @@ func TestXcodeFileIconsFallBackToPierre(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("macOS supplies SF Symbols")
 	}
-	old := xcodeFileIcons
-	t.Cleanup(func() { xcodeFileIcons = old })
-	xcodeFileIcons = false
+	preserveIconThemeSignals(t)
+	nativeFileIcons.Set(false)
 	view := ui.NewTester(func() {
 		folderGlyph(true, 16)
 		fileIcon("main.go", 16)
 	}, 40, 40)
 	want := bytes.Clone(view.Image().Pix)
 	menu := fileMenuIcon("lang-go", false)
-	xcodeFileIcons = true
+	nativeFileIcons.Set(true)
 	view.Frame()
 	if !bytes.Equal(view.Image().Pix, want) || fileMenuIcon("lang-go", false) != menu {
 		t.Fatal("file, folder, or language menu icons did not fall back to Pierre")

@@ -115,11 +115,6 @@ type appIconSet struct {
 	Diff     *ui.SVG
 	Expand   *ui.SVG
 	Grid     *ui.SVG
-
-	// SystemSymbols draws the set through AppKit's symbols where one is
-	// mapped: a theme of the platform's own icons turns it on. The drawn
-	// set leaves it off, so every glyph follows this file's artwork.
-	SystemSymbols bool
 }
 
 var icons = defaultAppIcons()

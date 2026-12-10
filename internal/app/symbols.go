@@ -17,7 +17,7 @@ type symbolImage struct {
 }
 
 func symbolName(icon *ui.SVG) string {
-	return symbolNameForTheme(icon, icons.SystemSymbols)
+	return symbolNameForTheme(icon, nativeProductIcons.Peek())
 }
 
 func symbolNameForTheme(icon *ui.SVG, native bool) string {
@@ -222,20 +222,36 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 	return ""
 }
 
+// repaintOnIconTheme repaints a custom-drawn icon when its theme changes.
+func repaintOnIconTheme(el ui.Element, theme *ui.Signal[bool]) ui.Element {
+	ui.Watch(theme.Get, func(_, _ bool) { el.Repaint() })
+	return el
+}
+
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
 func symbolIcon(icon *ui.SVG, size float32, color s.Color) ui.Element {
-	return symbolIconForTheme(icon, size, color, icons.SystemSymbols)
+	el := productIconBox(icon, size, color, func() bool { return nativeProductIcons.Peek() })
+	return repaintOnIconTheme(el, nativeProductIcons)
 }
 
 func symbolIconForTheme(icon *ui.SVG, size float32, color s.Color, native bool) ui.Element {
-	if img := productSymbol(icon, native); img != nil {
-		return symbolImageIcon(img, size, color)
-	}
+	return productIconBox(icon, size, color, func() bool { return native })
+}
+
+func productIconBox(icon *ui.SVG, size float32, color s.Color, native func() bool) ui.Element {
 	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		if color.A != 0 {
-			p.Icon(icon, r, color)
-		}
+		paintProductIcon(p, r, icon, color, native())
 	})
+}
+
+func paintProductIcon(p *ui.Painter, r ui.Rect, icon *ui.SVG, color s.Color, native bool) {
+	if img := productSymbol(icon, native); img != nil {
+		paintSymbolImage(p, r, img, color)
+		return
+	}
+	if color.A != 0 {
+		p.Icon(icon, r, color)
+	}
 }
 
 func productSymbol(icon *ui.SVG, native bool) *symbolImage {
@@ -258,12 +274,6 @@ func systemSymbol(name string) *symbolImage {
 		return nil
 	}
 	return img
-}
-
-func symbolImageIcon(image *symbolImage, size float32, color s.Color) ui.Element {
-	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		paintSymbolImage(p, r, image, color)
-	})
 }
 
 func paintSymbolImage(p *ui.Painter, r ui.Rect, image *symbolImage, color s.Color) {
