@@ -33,7 +33,11 @@ func localizedUpdateNotes(notes, locale string) string {
 	base, _ := tag.Base()
 	script, _ := tag.Script()
 	if err == nil && base.String() == "zh" && script.String() == "Hans" {
-		if translation := strings.TrimSpace(chinese.String()); translation != "" {
+		translation := strings.TrimSpace(chinese.String())
+		if heading, rest, _ := strings.Cut(translation, "\n"); heading == "### 简体中文" {
+			translation = strings.TrimSpace(rest)
+		}
+		if translation != "" {
 			return translation
 		}
 	}

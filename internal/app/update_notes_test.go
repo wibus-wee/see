@@ -10,7 +10,7 @@ import (
 func TestLocalizedUpdateNotes(t *testing.T) {
 	en := "### Fixed\n\n- Read the [guide](https://example.com/guide)."
 	zh := "### 修复\n\n- 阅读[指南](https://example.com/guide)。"
-	bilingual := en + "\n\n" + updateNotesChinese + "\n\n" + zh + "\n\n" + updateNotesEnd
+	bilingual := en + "\n\n" + updateNotesChinese + "\n\n### 简体中文\n\n" + zh + "\n\n" + updateNotesEnd
 	for _, tc := range []struct{ locale, input, want string }{
 		{"en", bilingual, en},
 		{"zh-Hans", bilingual, zh},
@@ -19,6 +19,7 @@ func TestLocalizedUpdateNotes(t *testing.T) {
 		{"fr", bilingual, en},
 		{"zh-Hans", en, en},
 		{"zh-Hans", en + "\n" + updateNotesChinese + "\n \n" + updateNotesEnd, en},
+		{"zh-Hans", en + "\n" + updateNotesChinese + "\n### 简体中文\n" + updateNotesEnd, en},
 		{"en", bilingual + "\n\nMore notes", en + "\n\n\nMore notes"},
 		{"zh-Hans", "", ""},
 	} {
@@ -30,7 +31,7 @@ func TestLocalizedUpdateNotes(t *testing.T) {
 
 func TestLocalizedUpdateNotesMarkdown(t *testing.T) {
 	notes := "### Fixed\n- A fix\n\n" + updateNotesChinese +
-		"\n### 修复\n\n- 阅读[指南](https://example.com/guide)。\n" + updateNotesEnd
+		"\n### 简体中文\n\n#### 修复\n\n- 阅读[指南](https://example.com/guide)。\n" + updateNotesEnd
 	doc := parser.Parse(localizedUpdateNotes(notes, "zh-Hans"))
 	if doc.Len() != 5 || doc.Block(1).Kind != parser.Heading || doc.Block(2).Kind != parser.List || doc.Block(2).Ordered {
 		t.Fatal("want a heading and an unordered list")

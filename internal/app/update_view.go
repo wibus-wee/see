@@ -91,16 +91,16 @@ func (u *updateWindow) view() {
 					u.updateHeadline(u.stage.Get())
 				})
 				ui.Dynamic(func() {
-					locale := c.Locale()
+					_ = c.Locale()
 					if release := u.release.Get(); release != nil {
-						u.updateChangelog(localizedUpdateNotes(release.Notes, locale))
+						u.updateChangelog(localizedUpdateNotes(release.Notes, i18n.Locale()))
 					} else {
 						ui.Box().Style(style.Grow(1))
 					}
 				})
 				ui.Dynamic(func() {
 					_ = c.Locale()
-					u.updateActions(c)
+					u.updateActions()
 				})
 			})
 		})
@@ -165,7 +165,7 @@ func (u *updateWindow) updateChangelog(notes string) {
 	})
 }
 
-func (u *updateWindow) updateActions(c *ui.Context) {
+func (u *updateWindow) updateActions() {
 	closeWindow := func() { u.window.Close() }
 	switch stage := u.stage.Get(); stage {
 	case updateAvailable:
@@ -197,7 +197,7 @@ func (u *updateWindow) updateActions(c *ui.Context) {
 				ui.Text(func() string {
 					percent := u.progress.Get()
 					if stage == updateDownloading && percent >= 0 {
-						return locales.Catalog.Format(c.Locale(), "updateDownloadPercent", map[string]any{"percent": percent})
+						return locales.Catalog.Format(i18n.Locale(), "updateDownloadPercent", map[string]any{"percent": percent})
 					}
 					return title
 				}).Style(style.FontSize(12), style.TextColor(mutedColor))
