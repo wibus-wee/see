@@ -1,10 +1,8 @@
 {
   "updateCheckMenu": "Check for Updates…",
   "updateWindowTitle": "Software Update",
-  "updateCurrentVersion": "Current Version",
-  "updateNewVersion": "New Version",
+  "updateCurrentVersion": "Current version {version}",
   "updateChecking": "Checking for updates…",
-  "updateAvailable": "A new version is available",
   "updateReady": "Update installed",
   "updateReadyHint": "Relaunch See to start using the new version.",
   "updateCurrent": "You’re up to date",

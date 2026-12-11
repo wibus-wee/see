@@ -1,10 +1,13 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 
 	"golang.org/x/text/language"
 )
+
+var updateNoteAttribution = regexp.MustCompile(`(?m)^([ \t]*[-*+] .+?)[ \t]*— by (?:\[@[^\n]+?\]\(https://github\.com/[^)\n]+\)|[^\[\]\n]+?)( in \[#[0-9]+\]\(https://github\.com/[^)\n]+\))?[ \t]*$`)
 
 const (
 	updateNotesChinese = "<!-- see:release-notes:zh-Hans -->"
