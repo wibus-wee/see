@@ -34,6 +34,9 @@ func (a *App) openFileDialog() {
 				} else if a.root == "" {
 					a.showWelcome.Set(false)
 					a.openFile(p, nil)
+					if mobileUI {
+						a.mobile.read.Set(true)
+					}
 				} else {
 					a.openCLIPath(p)
 				}

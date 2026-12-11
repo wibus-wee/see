@@ -8,6 +8,7 @@ import (
 	"see/internal/tasks"
 	"see/locales"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -21,9 +22,19 @@ type command struct {
 	run             func(*App)
 }
 
-var platformCommands = commandsFor(runtime.GOOS)
+var (
+	platformCommands     []command
+	platformCommandsOnce sync.Once
+)
 
-func commands() []command { return platformCommands }
+// commands builds the command table on first use. It must not be a
+// package-level value: the labels go through i18n, which asks the app
+// for its locale, and on a phone that reaches the running host — a host
+// that does not exist during package initialization.
+func commands() []command {
+	platformCommandsOnce.Do(func() { platformCommands = commandsFor(runtime.GOOS) })
+	return platformCommands
+}
 
 func commandsFor(goos string) []command {
 	backMods, forwardMods := "Ctrl+", "Ctrl+Shift+"
@@ -177,8 +188,8 @@ func commandsFor(goos string) []command {
 			}
 		}},
 		{"terminal.clear", "Clear Terminal", "Cmd+", "K", 0, 0, func(a *App) {
-			if tab := a.term.active; tab != nil && tab.active != nil && tab.active.term != nil {
-				tab.active.term.ClearScreen()
+			if tab := a.term.active; tab != nil {
+				a.clearTerminal(tab.active)
 			}
 		}},
 		{"terminal.openExternal", "Open in External Terminal", "Cmd+Shift+", "C", ui.Cmd | ui.Shift, ui.KeyC, func(a *App) { a.openExternalTerminal() }},

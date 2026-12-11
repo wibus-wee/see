@@ -17,6 +17,11 @@ func TestCommandTranslations(t *testing.T) {
 			t.Errorf("missing translation for %q", cmd.id)
 			continue
 		}
+		// Tab commands take their names from the live locale, unlike the
+		// rest of the table, which the catalog translates when shown.
+		if strings.HasPrefix(cmd.id, "tab.select") {
+			continue
+		}
 		if got := locales.Catalog.Format("en", key, nil); got != cmd.name {
 			t.Errorf("%q has English label %q", cmd.id, got)
 		}

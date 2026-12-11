@@ -4,6 +4,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Added
+
+- Run See on iPhone and iPad, with a phone shell for the welcome screen, Files, in-process Search, open Tabs, and the essential editor settings; read, edit, and save files in a folder, and come back to the same folder on the next launch when it lives in See's Documents. — by [@wibus-wee](https://github.com/wibus-wee)
+
 ### Changed
 
 - Treat the right pane as a VS Code-style right sidebar: drag navigator views into it as persistent tabs and toggle it with Cmd+Alt+B; Toggle Bookmark moves to Shift+Alt+Cmd+B. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)

@@ -1,6 +1,6 @@
-// See is a desktop source code reader: a file tree,
-// tabs, a code editor and Go to Definition through language servers, drawn
-// natively by MyGo's ui, with no web view.
+// See is a native source code reader: a file tree, tabs, a code editor and
+// Go to Definition through language servers, drawn natively by MyGo's ui,
+// with no web view. Phones take the runMobile path.
 package app
 
 import (
@@ -48,8 +48,9 @@ func Main() {
 	name := appName()
 	mygo.App.SetName(name)
 	// One See at a time, as Xcode: `see` and a second launch hand their
-	// folder to the app that runs, which opens it (OnSecondInstance).
-	if !mygo.App.RequestSingleInstanceLock() {
+	// folder to the app that runs, which opens it (OnSecondInstance). iOS
+	// runs one instance of an app itself.
+	if !platform.Mobile && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	if runtime.GOOS == "linux" {
@@ -57,8 +58,10 @@ func Main() {
 			log.Printf("see: set %s: %v", gtkUsePortalEnv, err)
 		}
 	}
-	shellpath.Start()
-	mygo.Use(updater.Plugin)
+	if !platform.Mobile {
+		shellpath.Start()
+		mygo.Use(updater.Plugin)
+	}
 	cfg := config.Load(config.Path())
 	applyIconThemes(cfg)
 	a := newApp(cfg)
@@ -72,6 +75,12 @@ func Main() {
 		a.welcomeNote.Set(note)
 	}
 	a.hasWelcome = true
+	// Light, dark, or the system's, from the start, on either shell.
+	mygo.Theme.SetSource(themeSource(cfg.Appearance))
+	if platform.Mobile {
+		a.runMobile()
+		return
+	}
 	var (
 		win, welcome   *mygo.Window
 		wins           = &windows{a: a}
@@ -124,8 +133,6 @@ func Main() {
 		quitApproved = false
 		quitting = true
 	})
-	// Light, dark, or the system's, from the start.
-	mygo.Theme.SetSource(themeSource(cfg.Appearance))
 	mygo.App.WhenReady(func() {
 		a.version = mygo.App.Version()
 		a.wakaTime = &wakaTimeIntegration{editorVersion: a.version}

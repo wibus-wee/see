@@ -1,3 +1,5 @@
+//go:build !ios
+
 package app
 
 import (
@@ -10,7 +12,6 @@ import (
 	"see/locales"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
@@ -21,88 +22,42 @@ import (
 // The bottom panel: the legacy right-strip terminal list by default, or
 // the experimental terminal tabs and split-pane chrome when its beta is
 // enabled. The terminals run with MyGo's terminal plugin, Ghostty's
-// emulator.
+// emulator; phones compile the shared panel state without that library.
 
-type panelView uint8
+// terminalHandle is the desktop's terminalEmulator, over Ghostty's.
+type terminalHandle struct{ t *terminal.Terminal }
 
-const (
-	panelTerminal panelView = iota
-	panelOutput
-	panelTasks
-	panelReferences
-	panelCalls
-)
-
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// termPanel is the bottom panel's state.
-type termPanel struct {
-	open       bool
-	view       panelView
-	maximized  bool
-	layoutRev  *ui.Signal[uint64]
-	contentRev uint64
-	tabs       []*termTab
-	active     *termTab
-	pct        float32 // the editors' share of the height, as a percentage
-	pctSig     *ui.Signal[float32]
-	nextID     int
-	loading    bool  // the emulator's library is loading
-	loadErr    error // it could not
-	focus      *termPane
-	focusSig   *ui.Signal[*termPane]
-	focusReq   *termPane  // a terminal to focus once its view is built
-	focused    bool       // a terminal had the keyboard in the last frame
-	panelOf    ui.Element // the panel's place in the tree, for its focus read live
-	wasMax     bool       // the layout the last frame drew
-	renaming   *termTab
-	rename     string
-	renameSig  *ui.Signal[string]
-	renameOff  bool // whether the field had the keyboard
+func (h *terminalHandle) Close() { h.t.Close() }
+func (h *terminalHandle) Dir() string {
+	if h == nil || h.t == nil {
+		return ""
+	}
+	return h.t.Dir()
 }
-
-func (tp *termPanel) setLayout(open, maximized bool, view panelView) {
-	tp.open, tp.maximized, tp.view = open, maximized, view
-	bumpGitView(tp.layoutRev)
+func (h *terminalHandle) ClearScreen() { h.t.ClearScreen() }
+func (h *terminalHandle) SetScrollMultiplier(m termScrollMultiplier) {
+	h.t.SetScrollMultiplier(terminal.ScrollMultiplier{Discrete: m.Discrete, Precision: m.Precision})
 }
+func (h *terminalHandle) SetFont(f termFont) { h.t.SetFont(f.native()) }
 
-func (tp *termPanel) refreshContent() {
-	tp.contentRev++
-	bumpGitView(tp.layoutRev)
+func (f termFont) native() terminal.Font {
+	return terminal.Font{Family: f.Family, Size: f.Size, Weight: f.Weight, LineHeight: f.LineHeight, Features: f.Features, Thicken: f.Thicken}
 }
-
-// termTab is a tab of the panel: one terminal, or a tree of them split
-// right and down, as Rex arranges panes.
-type termTab struct {
-	id     int
-	name   string // the user's name for it; empty follows the focused pane
-	root   *termNode
-	active *termPane
-	zoom   *termPane // the pane the tab shows alone, or nil
+func (h *terminalHandle) SetCopyOnSelect(c termCopyOnSelect) {
+	if c == termCopyOnSelectClipboard {
+		h.t.SetCopyOnSelect(terminal.CopyOnSelectClipboard)
+		return
+	}
+	h.t.SetCopyOnSelect(terminal.CopyOnSelect(0))
 }
+func (h *terminalHandle) SetMinimumContrast(v float32) { h.t.SetMinimumContrast(v) }
 
-// termNode is a pane, or two nodes split across: vertical when the first
-// is above the second. ratio is the first's share, as a percentage.
-type termNode struct {
-	id            int
-	pane          *termPane
-	first, second *termNode
-	vertical      bool
-	ratio         float32
-}
-
-// termPane is one terminal.
-type termPane struct {
-	id               int
-	term             *terminal.Terminal
-	scrollMultiplier terminal.ScrollMultiplier
-	title            string
-	attention        bool
-	closed           bool // the user closed it; late callbacks must not revive it
-	lastText         string
-	lastSeen         time.Time // the last time its program printed
-	polled           time.Time
-	bounds           ui.Rect // where the last frame drew it, to focus by direction
-	pasteImage       bool    // the last paste carried an image, for its status toast
+// terminal returns the Ghostty terminal a pane holds.
+func (p *termPane) terminal() *terminal.Terminal {
+	if h, ok := p.term.(*terminalHandle); ok {
+		return h.t
+	}
+	return nil
 }
 
 // newTerm makes a terminal running the user's shell in dir, or in the
@@ -127,7 +82,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 			}
 			return []string{a.cfg.TermShell}
 		}(),
-		Font: a.terminalFont(),
+		Font: a.terminalFont().native(),
 		Cursor: func() terminal.CursorStyle {
 			switch a.cfg.TermCursor {
 			case "bar":
@@ -248,7 +203,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 	if err != nil {
 		return err
 	}
-	p.term = t
+	p.term = &terminalHandle{t: t}
 	return nil
 }
 
@@ -343,6 +298,13 @@ func (a *App) withTerminal(fn func()) {
 }
 
 var termLoaded bool
+
+// clearTerminal clears the screen of a pane's terminal.
+func (a *App) clearTerminal(p *termPane) {
+	if p != nil && p.term != nil {
+		p.term.ClearScreen()
+	}
+}
 
 // toggleTerminal shows or hides the panel, with a terminal in it.
 func (a *App) toggleTerminal() {
@@ -997,8 +959,8 @@ func (a *App) terminalPanel() {
 	})
 }
 
-func (a *App) terminalFont() terminal.Font {
-	f := terminal.Font{Family: a.cfg.TermFontFamily, Size: float32(a.cfg.TerminalFontSize()), Weight: a.cfg.TermFontWeight, Thicken: a.cfg.TermThicken}
+func (a *App) terminalFont() termFont {
+	f := termFont{Family: a.cfg.TermFontFamily, Size: float32(a.cfg.TerminalFontSize()), Weight: a.cfg.TermFontWeight, Thicken: a.cfg.TermThicken}
 	if a.cfg.TermFontFallback != "" {
 		if f.Family == "" {
 			f.Family = "monospace"
@@ -1019,9 +981,9 @@ func (a *App) terminalFont() terminal.Font {
 
 // applyTerminalPrefs gives running terminals the Terminal pane's settings.
 func (a *App) applyTerminalPrefs() {
-	cos := terminal.CopyOnSelect(0)
+	cos := termCopyOnSelectOff
 	if a.cfg.TermCopyOnSelect {
-		cos = terminal.CopyOnSelectClipboard
+		cos = termCopyOnSelectClipboard
 	}
 	for _, tab := range a.term.tabs {
 		for _, p := range tab.panes() {

@@ -16593,3 +16593,411 @@ func MsgResizePanes() string {
 func (msgs Messages) MsgResizePanes() string {
 	return Catalog.Format(msgs.locale, "msgResizePanes", nil)
 }
+
+// MobileTagline says "Read code anywhere."
+// in the language the app shows.
+func MobileTagline() string {
+	return i18n.Say(func(l string) string { return In(l).MobileTagline() })
+}
+
+// MobileTagline says "Read code anywhere."
+// in the language of msgs.
+func (msgs Messages) MobileTagline() string {
+	return Catalog.Format(msgs.locale, "mobileTagline", nil)
+}
+
+// MobileStart says "Start"
+// in the language the app shows.
+func MobileStart() string {
+	return i18n.Say(func(l string) string { return In(l).MobileStart() })
+}
+
+// MobileStart says "Start"
+// in the language of msgs.
+func (msgs Messages) MobileStart() string {
+	return Catalog.Format(msgs.locale, "mobileStart", nil)
+}
+
+// MobileOpenFolderDetail says "Browse a project and its files."
+// in the language the app shows.
+func MobileOpenFolderDetail() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOpenFolderDetail() })
+}
+
+// MobileOpenFolderDetail says "Browse a project and its files."
+// in the language of msgs.
+func (msgs Messages) MobileOpenFolderDetail() string {
+	return Catalog.Format(msgs.locale, "mobileOpenFolderDetail", nil)
+}
+
+// MobileOpenFileDetail says "Open a document from Files."
+// in the language the app shows.
+func MobileOpenFileDetail() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOpenFileDetail() })
+}
+
+// MobileOpenFileDetail says "Open a document from Files."
+// in the language of msgs.
+func (msgs Messages) MobileOpenFileDetail() string {
+	return Catalog.Format(msgs.locale, "mobileOpenFileDetail", nil)
+}
+
+// MobileNewFileDetail says "Start an empty document."
+// in the language the app shows.
+func MobileNewFileDetail() string {
+	return i18n.Say(func(l string) string { return In(l).MobileNewFileDetail() })
+}
+
+// MobileNewFileDetail says "Start an empty document."
+// in the language of msgs.
+func (msgs Messages) MobileNewFileDetail() string {
+	return Catalog.Format(msgs.locale, "mobileNewFileDetail", nil)
+}
+
+// MobileRecent says "Recent"
+// in the language the app shows.
+func MobileRecent() string {
+	return i18n.Say(func(l string) string { return In(l).MobileRecent() })
+}
+
+// MobileRecent says "Recent"
+// in the language of msgs.
+func (msgs Messages) MobileRecent() string {
+	return Catalog.Format(msgs.locale, "mobileRecent", nil)
+}
+
+// MobileFooter says "See the code. Follow the idea."
+// in the language the app shows.
+func MobileFooter() string {
+	return i18n.Say(func(l string) string { return In(l).MobileFooter() })
+}
+
+// MobileFooter says "See the code. Follow the idea."
+// in the language of msgs.
+func (msgs Messages) MobileFooter() string {
+	return Catalog.Format(msgs.locale, "mobileFooter", nil)
+}
+
+// MobileFiles says "Files"
+// in the language the app shows.
+func MobileFiles() string {
+	return i18n.Say(func(l string) string { return In(l).MobileFiles() })
+}
+
+// MobileFiles says "Files"
+// in the language of msgs.
+func (msgs Messages) MobileFiles() string {
+	return Catalog.Format(msgs.locale, "mobileFiles", nil)
+}
+
+// MobileSearch says "Search"
+// in the language the app shows.
+func MobileSearch() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSearch() })
+}
+
+// MobileSearch says "Search"
+// in the language of msgs.
+func (msgs Messages) MobileSearch() string {
+	return Catalog.Format(msgs.locale, "mobileSearch", nil)
+}
+
+// MobileTabs says "Tabs"
+// in the language the app shows.
+func MobileTabs() string {
+	return i18n.Say(func(l string) string { return In(l).MobileTabs() })
+}
+
+// MobileTabs says "Tabs"
+// in the language of msgs.
+func (msgs Messages) MobileTabs() string {
+	return Catalog.Format(msgs.locale, "mobileTabs", nil)
+}
+
+// MobileMore says "More"
+// in the language the app shows.
+func MobileMore() string {
+	return i18n.Say(func(l string) string { return In(l).MobileMore() })
+}
+
+// MobileMore says "More"
+// in the language of msgs.
+func (msgs Messages) MobileMore() string {
+	return Catalog.Format(msgs.locale, "mobileMore", nil)
+}
+
+// MobileOpen says "Open"
+// in the language the app shows.
+func MobileOpen() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOpen() })
+}
+
+// MobileOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) MobileOpen() string {
+	return Catalog.Format(msgs.locale, "mobileOpen", nil)
+}
+
+// MobileParentFolder says "Parent Folder"
+// in the language the app shows.
+func MobileParentFolder() string {
+	return i18n.Say(func(l string) string { return In(l).MobileParentFolder() })
+}
+
+// MobileParentFolder says "Parent Folder"
+// in the language of msgs.
+func (msgs Messages) MobileParentFolder() string {
+	return Catalog.Format(msgs.locale, "mobileParentFolder", nil)
+}
+
+// MobileNoFolder says "Open a folder to browse its files."
+// in the language the app shows.
+func MobileNoFolder() string {
+	return i18n.Say(func(l string) string { return In(l).MobileNoFolder() })
+}
+
+// MobileNoFolder says "Open a folder to browse its files."
+// in the language of msgs.
+func (msgs Messages) MobileNoFolder() string {
+	return Catalog.Format(msgs.locale, "mobileNoFolder", nil)
+}
+
+// MobileSave says "Save"
+// in the language the app shows.
+func MobileSave() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSave() })
+}
+
+// MobileSave says "Save"
+// in the language of msgs.
+func (msgs Messages) MobileSave() string {
+	return Catalog.Format(msgs.locale, "mobileSave", nil)
+}
+
+// MobileSearchPlaceholder says "Search this folder"
+// in the language the app shows.
+func MobileSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSearchPlaceholder() })
+}
+
+// MobileSearchPlaceholder says "Search this folder"
+// in the language of msgs.
+func (msgs Messages) MobileSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "mobileSearchPlaceholder", nil)
+}
+
+// MobileSearchButton says "Search"
+// in the language the app shows.
+func MobileSearchButton() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSearchButton() })
+}
+
+// MobileSearchButton says "Search"
+// in the language of msgs.
+func (msgs Messages) MobileSearchButton() string {
+	return Catalog.Format(msgs.locale, "mobileSearchButton", nil)
+}
+
+// MobileWholeWord says "Word"
+// in the language the app shows.
+func MobileWholeWord() string {
+	return i18n.Say(func(l string) string { return In(l).MobileWholeWord() })
+}
+
+// MobileWholeWord says "Word"
+// in the language of msgs.
+func (msgs Messages) MobileWholeWord() string {
+	return Catalog.Format(msgs.locale, "mobileWholeWord", nil)
+}
+
+// MobileSearchEmpty says "Type a word to search the folder."
+// in the language the app shows.
+func MobileSearchEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).MobileSearchEmpty() })
+}
+
+// MobileSearchEmpty says "Type a word to search the folder."
+// in the language of msgs.
+func (msgs Messages) MobileSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "mobileSearchEmpty", nil)
+}
+
+// MobileSearchCount says "{matches} matches in {files} files"
+// in the language the app shows.
+func MobileSearchCount(matches string, files string) string {
+	return i18n.Say(func(l string) string { return In(l).MobileSearchCount(matches, files) })
+}
+
+// MobileSearchCount says "{matches} matches in {files} files"
+// in the language of msgs.
+func (msgs Messages) MobileSearchCount(matches string, files string) string {
+	return Catalog.Format(msgs.locale, "mobileSearchCount", map[string]any{"matches": matches, "files": files})
+}
+
+// MobileResultsTruncated says "Only the first matches are shown. Narrow the search to see the rest."
+// in the language the app shows.
+func MobileResultsTruncated() string {
+	return i18n.Say(func(l string) string { return In(l).MobileResultsTruncated() })
+}
+
+// MobileResultsTruncated says "Only the first matches are shown. Narrow the search to see the rest."
+// in the language of msgs.
+func (msgs Messages) MobileResultsTruncated() string {
+	return Catalog.Format(msgs.locale, "mobileResultsTruncated", nil)
+}
+
+// MobileNoTabs says "No files are open."
+// in the language the app shows.
+func MobileNoTabs() string {
+	return i18n.Say(func(l string) string { return In(l).MobileNoTabs() })
+}
+
+// MobileNoTabs says "No files are open."
+// in the language of msgs.
+func (msgs Messages) MobileNoTabs() string {
+	return Catalog.Format(msgs.locale, "mobileNoTabs", nil)
+}
+
+// MobileOpenTabs says "Open Files"
+// in the language the app shows.
+func MobileOpenTabs() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOpenTabs() })
+}
+
+// MobileOpenTabs says "Open Files"
+// in the language of msgs.
+func (msgs Messages) MobileOpenTabs() string {
+	return Catalog.Format(msgs.locale, "mobileOpenTabs", nil)
+}
+
+// MobileOpenFiles says "Open Files"
+// in the language the app shows.
+func MobileOpenFiles() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOpenFiles() })
+}
+
+// MobileOpenFiles says "Open Files"
+// in the language of msgs.
+func (msgs Messages) MobileOpenFiles() string {
+	return Catalog.Format(msgs.locale, "mobileOpenFiles", nil)
+}
+
+// MobileTab says "Tab"
+// in the language the app shows.
+func MobileTab() string {
+	return i18n.Say(func(l string) string { return In(l).MobileTab() })
+}
+
+// MobileTab says "Tab"
+// in the language of msgs.
+func (msgs Messages) MobileTab() string {
+	return Catalog.Format(msgs.locale, "mobileTab", nil)
+}
+
+// MobileWorkspaceActions says "Workspace"
+// in the language the app shows.
+func MobileWorkspaceActions() string {
+	return i18n.Say(func(l string) string { return In(l).MobileWorkspaceActions() })
+}
+
+// MobileWorkspaceActions says "Workspace"
+// in the language of msgs.
+func (msgs Messages) MobileWorkspaceActions() string {
+	return Catalog.Format(msgs.locale, "mobileWorkspaceActions", nil)
+}
+
+// MobileAppearance says "Appearance"
+// in the language the app shows.
+func MobileAppearance() string {
+	return i18n.Say(func(l string) string { return In(l).MobileAppearance() })
+}
+
+// MobileAppearance says "Appearance"
+// in the language of msgs.
+func (msgs Messages) MobileAppearance() string {
+	return Catalog.Format(msgs.locale, "mobileAppearance", nil)
+}
+
+// MobileEditor says "Editor"
+// in the language the app shows.
+func MobileEditor() string {
+	return i18n.Say(func(l string) string { return In(l).MobileEditor() })
+}
+
+// MobileEditor says "Editor"
+// in the language of msgs.
+func (msgs Messages) MobileEditor() string {
+	return Catalog.Format(msgs.locale, "mobileEditor", nil)
+}
+
+// MobileFontSize says "Font Size"
+// in the language the app shows.
+func MobileFontSize() string {
+	return i18n.Say(func(l string) string { return In(l).MobileFontSize() })
+}
+
+// MobileFontSize says "Font Size"
+// in the language of msgs.
+func (msgs Messages) MobileFontSize() string {
+	return Catalog.Format(msgs.locale, "mobileFontSize", nil)
+}
+
+// MobileWrapDetail says "Wrap long lines at the screen's width"
+// in the language the app shows.
+func MobileWrapDetail() string {
+	return i18n.Say(func(l string) string { return In(l).MobileWrapDetail() })
+}
+
+// MobileWrapDetail says "Wrap long lines at the screen's width"
+// in the language of msgs.
+func (msgs Messages) MobileWrapDetail() string {
+	return Catalog.Format(msgs.locale, "mobileWrapDetail", nil)
+}
+
+// MobileOn says "On"
+// in the language the app shows.
+func MobileOn() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOn() })
+}
+
+// MobileOn says "On"
+// in the language of msgs.
+func (msgs Messages) MobileOn() string {
+	return Catalog.Format(msgs.locale, "mobileOn", nil)
+}
+
+// MobileOff says "Off"
+// in the language the app shows.
+func MobileOff() string {
+	return i18n.Say(func(l string) string { return In(l).MobileOff() })
+}
+
+// MobileOff says "Off"
+// in the language of msgs.
+func (msgs Messages) MobileOff() string {
+	return Catalog.Format(msgs.locale, "mobileOff", nil)
+}
+
+// MobileAbout says "About"
+// in the language the app shows.
+func MobileAbout() string {
+	return i18n.Say(func(l string) string { return In(l).MobileAbout() })
+}
+
+// MobileAbout says "About"
+// in the language of msgs.
+func (msgs Messages) MobileAbout() string {
+	return Catalog.Format(msgs.locale, "mobileAbout", nil)
+}
+
+// MobileAboutDetail says "A native code reader for the files you keep close."
+// in the language the app shows.
+func MobileAboutDetail() string {
+	return i18n.Say(func(l string) string { return In(l).MobileAboutDetail() })
+}
+
+// MobileAboutDetail says "A native code reader for the files you keep close."
+// in the language of msgs.
+func (msgs Messages) MobileAboutDetail() string {
+	return Catalog.Format(msgs.locale, "mobileAboutDetail", nil)
+}

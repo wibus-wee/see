@@ -268,9 +268,15 @@ func (a *App) runFind() {
 		f.rg, f.rgErr = findRipgrep(a.root)
 	}
 	if f.rgErr != nil {
-		f.err = f.rgErr
-		f.running = false
-		return
+		if mobileUI && errors.Is(f.rgErr, search.ErrNoRipgrep) {
+			// A phone has no ripgrep to start: the in-process search reads
+			// the folder instead.
+			f.rg, f.rgErr = "", nil
+		} else {
+			f.err = f.rgErr
+			f.running = false
+			return
+		}
 	}
 	seq, gen, opts, rg := f.seq, a.gen, f.opts, f.rg
 	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
@@ -310,7 +316,16 @@ func (a *App) runFind() {
 			if rootOpts.MaxMatches <= 0 {
 				break
 			}
-			st, err := search.Run(ctx, rg, root, rootOpts, append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...), func(file search.File) {
+			extra := append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...)
+			run := func(emit func(search.File)) (search.Stats, error) {
+				return search.Run(ctx, rg, root, rootOpts, extra, emit)
+			}
+			if rg == "" {
+				run = func(emit func(search.File)) (search.Stats, error) {
+					return search.RunWalk(ctx, root, rootOpts, extra, emit)
+				}
+			}
+			st, err := run(func(file search.File) {
 				if rel, relErr := filepath.Rel(root, file.Path); relErr == nil && excludedByRules(excludePatterns, root, filepath.ToSlash(rel)) {
 					return
 				}

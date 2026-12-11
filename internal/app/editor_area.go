@@ -682,7 +682,7 @@ func (a *App) document(g *group, d *doc) {
 			ui.Show(func() bool {
 				a.editorSettingsRevision.Get()
 				room := rowSize.Get().Width
-				return !a.cfg.HideMinimap && (room == 0 || room >= minimapMinEditor+minimapWidth)
+				return !mobileUI && !a.cfg.HideMinimap && (room == 0 || room >= minimapMinEditor+minimapWidth)
 			}, func() {
 				a.minimap(g, d, st)
 			})

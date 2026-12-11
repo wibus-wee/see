@@ -125,6 +125,11 @@ func newMultiRootHarnessWithConfig(t *testing.T, root string, cfg *config.Config
 
 func newHarnessWithConfig(t *testing.T, root string, cfg *config.Config) *harness {
 	t.Helper()
+	return newHarnessSized(t, root, cfg, harnessWidth, harnessHeight)
+}
+
+func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, height int) *harness {
+	t.Helper()
 	if cfg.GitAutoFetch == nil {
 		cfg.SetGitAutoFetch(false)
 	}
@@ -146,7 +151,7 @@ func newHarnessWithConfig(t *testing.T, root string, cfg *config.Config) *harnes
 			return h.fc, nil
 		}
 	}
-	h.tt = ui.NewTester(h.a.view, harnessWidth, harnessHeight)
+	h.tt = ui.NewTester(h.a.view, float32(width), float32(height))
 	h.installFeedbackLog()
 	if root != "" {
 		h.a.openWorkspace(root)
