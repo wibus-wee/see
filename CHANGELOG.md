@@ -14,6 +14,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ### Fixed
 
+- Keep code in place as the caret moves into and out of documentation comments, including wrapped comments.
 - Keep the sidebar still: its width no longer changes with the selected navigator, and showing or hiding it no longer slides it. — by [@wibus-wee](https://github.com/wibus-wee)
 - Jump to and select line ranges in document file links and terminal file URLs. — by [@wibus-wee](https://github.com/wibus-wee)
 
