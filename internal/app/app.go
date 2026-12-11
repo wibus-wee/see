@@ -233,6 +233,7 @@ type App struct {
 	term          termPanel
 	logs          logs.Store
 	settings      settingsState
+	updates       *updateWindow
 	find          findState
 	problems      problemsState
 	problemGroups problemGroups // the Problems navigator's rows of the frame being built
@@ -461,6 +462,7 @@ func newApp(cfg *config.Config) *App {
 		standaloneSessionDocs:  make(map[string]struct{}),
 		discardedSessionDocs:   make(map[string]struct{}),
 	}
+	a.updates = newUpdateWindow(a)
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
 	}

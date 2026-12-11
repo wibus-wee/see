@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/platform"
@@ -60,7 +59,6 @@ func Main() {
 	}
 	if !platform.Mobile {
 		shellpath.Start()
-		mygo.Use(updater.Plugin)
 	}
 	cfg := config.Load(config.Path())
 	applyIconThemes(cfg)
@@ -121,6 +119,11 @@ func Main() {
 		openFromSystem(path)
 	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if a.updates.installing() {
+			e.PreventDefault()
+			a.updates.open()
+			return
+		}
 		if !quitApproved {
 			for _, project := range projects {
 				if len(project.app.dirtyDocs()) > 0 {
@@ -135,6 +138,13 @@ func Main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.version = mygo.App.Version()
+		a.updates.relaunch = func() {
+			approveProjectQuit(append([]*projectWindow(nil), projects...), func() {
+				quitApproved = true
+				mygo.App.Relaunch()
+			})
+		}
+		a.updates.start()
 		a.wakaTime = &wakaTimeIntegration{editorVersion: a.version}
 		// A validation finishing off the UI thread redraws the windows so
 		// the settings pane shows the answer it waited for. The integration's
@@ -264,6 +274,7 @@ func Main() {
 				}
 			}
 			child := newApp(cfg)
+			child.updates = a.updates
 			child.wakaTime = a.wakaTime
 			child.trustChanged = a.trustChanged
 			child.editorPrefsChanged = refreshEditorPrefs
@@ -711,7 +722,7 @@ func appearanceMenu(a *App) []*mygo.MenuItem {
 func appMenu(a *App) *mygo.MenuItem {
 	return &mygo.MenuItem{Label: appName(), Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout},
-		updater.MenuItem(),
+		{Label: updateText("updateCheckMenu"), Click: func(*mygo.MenuItem, *mygo.Window) { a.updates.check(true) }},
 		mygo.Separator(),
 		{Label: locales.MsgSettings(), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.host.OpenSettings() }},
 		mygo.Separator(),

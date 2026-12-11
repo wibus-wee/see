@@ -2,11 +2,14 @@
 
 User-facing changes are grouped by release. Earlier releases are documented on the [Releases page](https://github.com/wibus-wee/see/releases).
 
+To translate update notes, add the Simplified Chinese Markdown within the same version section, between standalone `<!-- see:release-notes:zh-Hans -->` and `<!-- see:release-notes:end -->` lines. Use `###` or smaller headings inside both languages: MyGo uses `##` to delimit versions. See shows only the matching notes; older releases and releases without a translation fall back to English. Both languages remain visible on the GitHub release page.
+
 ## Unreleased
 
 ### Added
 
 - Run See on iPhone and iPad, with a phone shell for the welcome screen, Files, in-process Search, open Tabs, and the essential editor settings; read, edit, and save files in a folder, and come back to the same folder on the next launch when it lives in See's Documents. — by [@wibus-wee](https://github.com/wibus-wee)
+- Read release notes in a Settings-style update window, with Simplified Chinese notes when available. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
 
 ### Changed
 
@@ -21,6 +24,30 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 - Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#262](https://github.com/wibus-wee/see/pull/262)
 - Keep the right sidebar fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
 - Toggle the right sidebar independently in each window and restore its visibility, width, and selected tab when reopening a workspace. — by [@wibus-wee](https://github.com/wibus-wee) in [#268](https://github.com/wibus-wee/see/pull/268)
+
+<!-- see:release-notes:zh-Hans -->
+
+### 简体中文
+
+#### 新增
+
+- 在 iPhone 和 iPad 上使用 See：从欢迎页打开文件夹，浏览、搜索、编辑和保存文件，并使用标签页和常用编辑器设置。文件夹位于 See 的「文稿」中时，下次启动可继续工作。— by [@wibus-wee](https://github.com/wibus-wee)
+- 在与设置窗口风格一致的更新窗口中查看发行说明；应用使用简体中文时优先显示中文说明。— by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
+#### 改进
+
+- 将导航器视图拖到右侧边栏即可固定为标签页。按 Cmd+Alt+B 显示或隐藏右侧边栏；切换书签的快捷键改为 Shift+Alt+Cmd+B。— by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
+#### 修复
+
+- 切换导航器不再改变边栏宽度，显示或隐藏边栏时也不再滑动。— by [@wibus-wee](https://github.com/wibus-wee)
+- 点击文档文件链接或终端里的文件 URL，可跳转并选中指定行范围。— by [@wibus-wee](https://github.com/wibus-wee)
+- 在设置 → 高级中查看实际数据目录，并在 See 的编辑器标签页中打开配置文件。— by Wibus
+- 查找结果和调用层级的行高与字号现在和文件树一致。— by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#262](https://github.com/wibus-wee/see/pull/262)
+- 分栏编辑器或底部面板空间不足时，右侧边栏仍会完整显示。— by [@wibus-wee](https://github.com/wibus-wee)
+- 各窗口可独立显示或隐藏右侧边栏，重新打开工作区时会恢复其可见性、宽度和所选标签页。— by [@wibus-wee](https://github.com/wibus-wee) in [#268](https://github.com/wibus-wee/see/pull/268)
+
+<!-- see:release-notes:end -->
 
 ## 0.3.19
 

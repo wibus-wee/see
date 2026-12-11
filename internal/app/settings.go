@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -970,12 +969,9 @@ func (a *App) generalPane() {
 	card(
 		func() {
 			labeled(locales.MsgAutomaticChecks(), locales.MsgCheckForNewVersionsInTheBackground())
-			auto := updater.AutomaticChecks()
-			on := ui.NewSignal(auto)
+			on := a.updates.automatic
 			settingsSwitch(on, locales.MsgAutomaticChecks()).OnChange(func() {
-				auto = on.Get()
-				updater.SetAutomaticChecks(auto)
-				a.settingsChanged()
+				a.updates.setAutomatic(on.Get())
 			})
 		},
 	)
