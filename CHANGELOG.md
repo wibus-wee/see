@@ -4,23 +4,33 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.0
+
 ### Added
 
-- Run See on iPhone and iPad, with a phone shell for the welcome screen, Files, in-process Search, open Tabs, and the essential editor settings; read, edit, and save files in a folder, and come back to the same folder on the next launch when it lives in See's Documents. — by [@wibus-wee](https://github.com/wibus-wee)
+- Run See on iPhone and iPad, with a phone shell for the welcome screen, Files, in-process Search, open Tabs, and the essential editor settings; read, edit, and save files in a folder, and come back to the same folder on the next launch when it lives in See's Documents. — by [@wibus-wee](https://github.com/wibus-wee) in [#281](https://github.com/wibus-wee/see/pull/281)
+- Open a file without its folder in a standalone document window, with the active file in the toolbar and jump bar instead of an empty workspace root. — by [@wibus-wee](https://github.com/wibus-wee) in [#266](https://github.com/wibus-wee/see/pull/266)
 
 ### Changed
 
-- Treat the right pane as a VS Code-style right sidebar: drag navigator views into it as persistent tabs and toggle it with Cmd+Alt+B; Toggle Bookmark moves to Shift+Alt+Cmd+B. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+- Rebuild the desktop interface on MyGo 1.0's retained, signal-based views. — by [@wibus-wee](https://github.com/wibus-wee) in [#272](https://github.com/wibus-wee/see/pull/272)
+- Require GTK 4.14 or later on Linux (Ubuntu 24.04+); the beta Mermaid preview is removed, and the saved editor font-smoothing setting no longer changes rendering under MyGo 1.0. — by [@wibus-wee](https://github.com/wibus-wee) in [#272](https://github.com/wibus-wee/see/pull/272)
+- Treat the right pane as a VS Code-style right sidebar: drag navigator views into it as persistent tabs and toggle it with Cmd+Alt+B; Toggle Bookmark moves to Shift+Alt+Cmd+B. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#278](https://github.com/wibus-wee/see/pull/278)
 
 ### Fixed
 
-- Keep code in place as the caret moves into and out of documentation comments, including wrapped comments.
-- Keep the sidebar still: its width no longer changes with the selected navigator, and showing or hiding it no longer slides it. — by [@wibus-wee](https://github.com/wibus-wee)
-- Jump to and select line ranges in document file links and terminal file URLs. — by [@wibus-wee](https://github.com/wibus-wee)
-
-- Open the config file in a See editor tab from Settings → Advanced and show the actual data folder path. — by Wibus
-- Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#262](https://github.com/wibus-wee/see/pull/262)
-- Keep the right sidebar fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee)
+- Keep code in place as the caret moves into and out of documentation comments, including wrapped comments. — by [@OiAnthony](https://github.com/OiAnthony) in [#283](https://github.com/wibus-wee/see/pull/283)
+- Navigate reading history with the mouse Back and Forward side buttons without stealing terminal input. — by [@xixijay1988](https://github.com/xixijay1988) in [#280](https://github.com/wibus-wee/see/pull/280)
+- Keep Ctrl+W closing the current tab on Windows instead of letting the native window menu close the window first. — by [@xixijay1988](https://github.com/xixijay1988) in [#271](https://github.com/wibus-wee/see/pull/271)
+- Keep large Git diff work off the UI thread and bound large embedded patches, so commit details and branch comparisons stay responsive. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#275](https://github.com/wibus-wee/see/pull/275)
+- Restore terminal split, close, zoom, clear, and tab-switching shortcuts while a terminal is focused, without capturing editor shortcuts after focus returns. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#277](https://github.com/wibus-wee/see/pull/277)
+- Repaint product and file icons when their theme settings change. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#276](https://github.com/wibus-wee/see/pull/276)
+- Open the welcome window without focusing **New File** or showing its shortcut tooltip before keyboard navigation. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#273](https://github.com/wibus-wee/see/pull/273)
+- Keep the sidebar still: its width no longer changes with the selected navigator, and showing or hiding it no longer slides it. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration) in [#274](https://github.com/wibus-wee/see/pull/274)
+- Jump to and select line ranges in document file links and terminal file URLs. — by [@wibus-wee](https://github.com/wibus-wee) in [#269](https://github.com/wibus-wee/see/pull/269)
+- Open the config file in a See editor tab from Settings → Advanced and show the actual data folder path. — by Wibus Wu
+- Match Find results and Call Hierarchy rows to the file tree's row height and font size. — by [@wibus-wee](https://github.com/wibus-wee) in [#262](https://github.com/wibus-wee/see/pull/262)
+- Keep the right sidebar fully visible when split editors or the bottom panel run out of horizontal space. — by [@wibus-wee](https://github.com/wibus-wee) in [#263](https://github.com/wibus-wee/see/pull/263)
 - Toggle the right sidebar independently in each window and restore its visibility, width, and selected tab when reopening a workspace. — by [@wibus-wee](https://github.com/wibus-wee) in [#268](https://github.com/wibus-wee/see/pull/268)
 
 ## 0.3.19
