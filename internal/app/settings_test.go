@@ -156,11 +156,14 @@ func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing
 			}
 			tt := ui.NewTester(func() { h.a.appearancePaneForPlatform(platform) }, 600, 250)
 			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
-				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint"), "Xcode"} {
+				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint")} {
 					if _, found := tt.Find(label); found != wantThemes {
 						t.Errorf("found %q = %v, want %v", label, found, wantThemes)
 					}
 				}
+			}
+			if _, found := tt.AccessByRole(ui.RoleToggleButton, "Xcode"); found != wantThemes {
+				t.Errorf("Xcode icon theme available = %v, want %v", found, wantThemes)
 			}
 			if _, found := tt.Find(locales.Dark()); !found {
 				t.Error("color appearance controls should remain visible")

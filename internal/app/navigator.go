@@ -297,14 +297,7 @@ func (a *App) projectNavigatorContent() {
 	}
 }
 
-// treeHeading is the navigator's title, as a source list's section: small
-// and muted, with what the filter matches at its side, and the actions on
-// the tree at its end.
-const (
-	workspaceTreeFontSize  float32 = 12
-	workspaceTreeRowHeight float32 = 26
-)
-
+// treeHeading is the navigator's title, with the filter count and tree actions.
 func (a *App) treeHeading() {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 12, 4, sidebarInset+6), style.Gap(6), style.Align(style.Center)).Children(func() {
 		if a.isCodeWorkspace() || len(a.workspaceFolders) > 1 {
@@ -312,7 +305,7 @@ func (a *App) treeHeading() {
 		} else {
 			folderGlyph(true, 15)
 		}
-		ui.Text(a.workspaceTitle()).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(a.workspaceTitle()).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		if a.filtering() {
 			detail := fmt.Sprintf("%d of %d", a.filter.matches, len(a.quick.files))
 			if a.quick.files == nil {
@@ -548,7 +541,9 @@ func (a *App) treeItem(p string) {
 		}
 		return
 	case strings.HasSuffix(p, loadingSuffix):
-		ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor), style.FontSize(12))
+		ui.Row().Style(style.Height(a.sidebarRowHeight), style.Align(style.Center)).Children(func() {
+			ui.Text(locales.MsgLoading()).Style(style.TextColor(mutedColor), style.FontSize(a.sidebarFontSize))
+		})
 		return
 	case strings.HasSuffix(p, errorSuffix):
 		dir := strings.TrimSuffix(p, errorSuffix)
@@ -556,8 +551,8 @@ func (a *App) treeItem(p string) {
 		if d := a.dirs[dir]; d != nil && d.err != nil {
 			msg += ": " + describeErr(d.err)
 		}
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Text(msg).Style(style.TextColor(errColor), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Row().Style(style.Height(a.sidebarRowHeight), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(msg).Style(style.TextColor(errColor), style.FontSize(a.sidebarFontSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			ui.Button(locales.Retry()).Style(style.Padding(0, 6)).OnClick(func() {
 				a.retryDir(dir)
 			})
@@ -581,19 +576,19 @@ func (a *App) treeItem(p string) {
 		name = filepath.Base(p)
 	}
 	dim := a.gitIgnores(p)
-	row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Align(style.Center), style.Gap(6), style.Padding(3, 0))
+	row := ui.Row().Style(style.Grow(1), style.Height(a.sidebarRowHeight), style.Align(style.Center), style.Gap(6))
 	row.Children(func() {
 		if a.renameEntry != nil && a.renameEntry.path == p {
-			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), a.sidebarIconSize()) })
 			a.renameField(a.renameEntry)
 			return
 		}
 		if isWorkspaceRoot {
-			symbolIcon(icons.Related, 16, colors().Muted)
+			ui.Dynamic(func() { symbolIcon(icons.Related, a.sidebarIconSize(), colors().Muted) })
 		} else {
-			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), 16) })
+			ui.Dynamic(func() { treeIcon(name, e.Dir, a.treeOpen.Has(p), a.sidebarIconSize()) })
 		}
-		t := ui.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.FontSize(workspaceTreeFontSize)).TruncateMiddle()
+		t := ui.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.FontSize(a.sidebarFontSize)).TruncateMiddle()
 		if dim {
 			t.Style(style.TextColor(dimColor))
 		}
@@ -954,21 +949,21 @@ func (a *App) findRow(k findKey) {
 		return
 	}
 	if k.match < 0 {
-		row := ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Gap(6), style.Align(style.Center))
+		row := ui.Row().Style(style.Grow(1), style.Height(a.sidebarRowHeight), style.Gap(6), style.Align(style.Center))
 		row.Children(func() {
-			fileIcon(filepath.Base(k.path), 14)
-			ui.Text(filepath.Base(k.path)).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true)).TruncateMiddle()
+			ui.Dynamic(func() { fileIcon(filepath.Base(k.path), a.sidebarIconSize()) })
+			ui.Text(filepath.Base(k.path)).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true)).TruncateMiddle()
 			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
-				ui.Text(dir).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				ui.Text(dir).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 			}
 			ui.Box().Style(style.Grow(1))
-			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(11), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
+			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
 		})
 		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFile(k.path) })
 		return
 	}
 	m := file.Matches[k.match]
-	ui.Row().Style(style.Grow(1), style.Height(workspaceTreeRowHeight), style.Gap(3), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Grow(1), style.Height(a.sidebarRowHeight), style.Gap(3), style.Align(style.Center)).Children(func() {
 		a.findMatchText(k, m)
 		if a.find.showReplace {
 			label := locales.MsgReplaceThisMatch()
@@ -977,7 +972,7 @@ func (a *App) findRow(k findKey) {
 			if protected {
 				tip = locales.MsgReplaceProtected(filepath.Base(k.path))
 			}
-			b := ui.ButtonBase().Label(label).Tooltip(tip).Style(style.Width(23), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+			b := ui.ButtonBase().Label(label).Tooltip(tip).Style(style.Width(23), style.Height(func() float32 { return min(22, a.sidebarRowHeight()) }), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Disabled(!a.find.canReplace() || a.find.confirm || protected).OnClick(func() { a.replaceFind(&k) })
 			b.Style(hoverBackground(pillColor))
 			b.Children(func() { symbolIcon(icons.ReplaceMatch, 14, colors().Muted) })
@@ -994,15 +989,15 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 		// A text drops the spaces at its ends: the joins get them as room.
 		gap := func(n int) {
 			if n > 0 {
-				ui.Box().Style(style.Width(float32(n)*3.5), style.NoShrink(true))
+				ui.Box().Style(style.Width(func() float32 { return float32(n) * a.sidebarFontSize() * 0.29 }), style.NoShrink(true))
 			}
 		}
 		pre, post := m.Preview[:m.PreStart], m.Preview[m.PreEnd:]
 		trimmed := strings.TrimRight(pre, " \t")
-		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(trimmed).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		gap(len(pre) - len(trimmed))
 
-		match := ui.Text(before).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(style.Bold), style.Background(colors().Match), style.Radius(3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		match := ui.Text(before).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(style.Bold), style.Background(colors().Match), style.Radius(3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		if replacing && before != replacement {
 			match.Style(style.Strikethrough(true))
 			ui.Text(" → ").Style(style.FontSize(11), style.Padding(0, 3), style.NoShrink(true))
@@ -1010,11 +1005,11 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 			if label == "" {
 				label = locales.MsgReplaceDeleteMatch()
 			}
-			ui.Text(label).Style(style.FontSize(workspaceTreeFontSize), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(label).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
 		trimmed = strings.TrimLeft(post, " \t")
 		gap(len(post) - len(trimmed))
-		ui.Text(trimmed).Style(style.FontSize(workspaceTreeFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(trimmed).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 	})
 	tip := fmt.Sprintf(locales.MsgLineD(), m.Line+1)
 	if replacing {

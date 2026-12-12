@@ -177,7 +177,7 @@ func (a *App) gitWorkingCopiesNavigator() {
 		a.gitHistoryHeader()
 		if !a.git.historyClosed {
 			if a.git.root == "" {
-				ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(8, sidebarInset))
+				ui.Text(locales.GitSelectRepositoryToSeeChanges()).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(8, sidebarInset))
 			} else {
 				a.historyNavigator()
 			}
@@ -255,14 +255,14 @@ func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, leve
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if workingCopy.loading && len(workingCopy.changes) == 0 {
-			ui.Row().Style(s.Height(gitSidebarRowHeight), s.Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.Gap(5)).Children(func() {
+			ui.Row().Style(s.Height(a.sidebarRowHeight), s.Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.Gap(5)).Children(func() {
 				ui.Spinner().Style(s.FontSize(10))
-				ui.Text(locales.GitRefreshingChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor))
+				ui.Text(locales.GitRefreshingChanges()).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor))
 			})
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(workingCopy.changes) == 0 && !workingCopy.loading && workingCopy.err == "" {
-			ui.Text(locales.MsgNoChanges()).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			ui.Text(locales.MsgNoChanges()).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}
 		busy := workingCopy.busy || root == a.git.root && a.git.busy
 		rowInset := gitFoldRowInset(level + 1)

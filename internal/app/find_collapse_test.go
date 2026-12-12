@@ -75,6 +75,7 @@ func TestFindNavigatorResultRowHeight(t *testing.T) {
 
 func assertWorkspaceTreeRowHeights(t *testing.T, h *harness, label string, wantCount int) {
 	t.Helper()
+	wantHeight := float32(h.a.cfg.SidebarMetrics(h.a.cfg.SidebarPreset()).RowHeight)
 	tree, ok := h.tt.AccessByRole(ui.RoleTree, label)
 	if !ok {
 		t.Fatalf("missing %q tree", label)
@@ -87,8 +88,8 @@ func assertWorkspaceTreeRowHeights(t *testing.T, h *harness, label string, wantC
 			continue
 		}
 		count++
-		if math.Abs(float64(b.H-workspaceTreeRowHeight)) > 0.01 {
-			t.Errorf("row %q height = %g, want %g", row.Name, row.Bounds.H, workspaceTreeRowHeight)
+		if math.Abs(float64(b.H-wantHeight)) > 0.01 {
+			t.Errorf("row %q height = %g, want %g", row.Name, row.Bounds.H, wantHeight)
 		}
 	}
 	if count != wantCount {
