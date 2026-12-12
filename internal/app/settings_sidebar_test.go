@@ -11,6 +11,29 @@ import (
 	"see/locales"
 )
 
+func TestDefaultSettingsWindowFitsCustomSidebarDensity(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.a.cfg.SidebarDensity = config.SidebarCustom
+	h.a.cfg.SidebarFontSize = config.MaxSidebarFontSize
+	h.a.cfg.SidebarRowHeight = config.MaxSidebarRowHeight
+	h.a.settings.pane = "appearance"
+	settings := ui.NewTester(h.a.settingsView, settingsWindowWidth, settingsWindowHeight)
+	settings.Frame()
+
+	for _, label := range []string{"Sidebar Density: Xcode", "Sidebar Density: VS Code", "Sidebar Density: Custom"} {
+		card, ok := settings.AccessByRole(ui.RoleToggleButton, label)
+		if !ok || card.Bounds.W < 200 {
+			t.Errorf("%q should have at least 200 DIPs for its preview card, got %v", label, card.Bounds)
+		}
+	}
+	for _, label := range []string{"Font Size", "Row Height"} {
+		stepper, ok := settings.AccessByRole(ui.RoleStepper, label)
+		if !ok || stepper.Offscreen || stepper.Bounds.H == 0 || stepper.Bounds.Y+stepper.Bounds.H >= settingsWindowHeight {
+			t.Errorf("%q stepper should be fully visible without scrolling, got %v", label, stepper.Bounds)
+		}
+	}
+}
+
 func TestSidebarDensityPreviewShowsProjectTreeAtPresetSpacing(t *testing.T) {
 	for _, metrics := range []config.SidebarMetrics{
 		{FontSize: 13, RowHeight: 22},
