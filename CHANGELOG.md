@@ -8,6 +8,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 - Choose a sidebar density preset or customize sidebar text size and row height in Settings → Appearance. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
 
+### Changed
+
+- Open Settings in a larger window so the sidebar density previews and custom controls have more room. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
 ## 0.4.0
 
 ### Added

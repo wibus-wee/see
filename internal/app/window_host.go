@@ -179,6 +179,11 @@ func (h *windowHost) RefreshMenu() {
 	}
 }
 
+const (
+	settingsWindowWidth  = 960
+	settingsWindowHeight = 720
+)
+
 // settingsWindow is an app's settings window, one at a time, its sidebar
 // over the desktop's material, as macOS's System Settings, and the font
 // popover over it.
@@ -204,8 +209,8 @@ func (s *settingsWindow) OpenSettings() {
 	a.settings = settingsState{}
 	s.w = mygo.NewWindow(mygo.WindowOptions{
 		Title:                locales.Settings(),
-		Width:                760,
-		Height:               600,
+		Width:                settingsWindowWidth,
+		Height:               settingsWindowHeight,
 		MinWidth:             620,
 		MinHeight:            400,
 		TitleBarStyle:        mygo.TitleBarHidden,
