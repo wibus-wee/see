@@ -118,7 +118,7 @@ func (a *App) gitRepositories() {
 				}
 				if len(repo.Branches) == 0 {
 					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					repoEmpty(1, locales.GitNoBranches())
+					a.repoEmpty(1, locales.GitNoBranches())
 				}
 			}
 			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
@@ -140,7 +140,7 @@ func (a *App) gitRepositories() {
 				}
 				if len(repo.Tags) == 0 {
 					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					repoEmpty(1, locales.GitNoTags())
+					a.repoEmpty(1, locales.GitNoTags())
 				}
 			}
 			a.gitWorktreesNavigator()
@@ -171,13 +171,13 @@ func (a *App) gitRepositories() {
 						}
 						if len(remote.Branches) == 0 {
 							// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-							repoEmpty(2, locales.GitNoRemoteBranches())
+							a.repoEmpty(2, locales.GitNoRemoteBranches())
 						}
 					}
 				}
 				if len(repo.Remotes) == 0 {
 					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					repoEmpty(1, locales.GitNoRemotes())
+					a.repoEmpty(1, locales.GitNoRemotes())
 				}
 			}
 		})
@@ -188,7 +188,7 @@ func (a *App) gitRepositoryChoice(root string) {
 	label := a.gitRepositoryLabel(root)
 	selected := root == a.git.root
 	gitInsetRow(sidebarInset, func() {
-		row := ui.ButtonBase().Key("repository:"+root).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6)).Label(label).Tooltip(root).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
+		row := ui.ButtonBase().Key("repository:"+root).Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6)).Label(label).Tooltip(root).KeepFocus().OnClick(func() { a.selectGitRepository(root) })
 		if selected {
 			row.Style(s.Background(s.Palette.Accent.Alpha(0.12)))
 		} else {
@@ -196,7 +196,7 @@ func (a *App) gitRepositoryChoice(root string) {
 		}
 		row.Children(func() {
 			symbolIcon(icons.Git, 13, colors().Muted)
-			ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.Ellipsis("…"))
 			if selected {
 				symbolIcon(icons.GitCurrent, 13, s.Palette.Accent)
 			}
@@ -328,8 +328,8 @@ func (a *App) repoDisclosure(level int, title string, icon *ui.SVG, closed bool,
 	})
 }
 
-func repoEmpty(level int, label string) {
-	ui.Text(label).Style(s.Height(gitSidebarRowHeight), s.FontSize(12), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
+func (a *App) repoEmpty(level int, label string) {
+	ui.Text(label).Style(s.Height(a.sidebarRowHeight), s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
 }
 
 func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, menu func(*ui.Menu)) {
@@ -339,7 +339,7 @@ func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, 
 		label = locales.GitCurrentBranch(ref.Name)
 	}
 	gitInsetRow(gitFoldRowInset(level), func() {
-		row := ui.ButtonBase().Key(ref.FullName).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(label).KeepFocus().
+		row := ui.ButtonBase().Key(ref.FullName).Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(label).KeepFocus().
 			OnClick(func() {
 				if h := &a.git.history; !current && !h.all {
 					h.all, h.stale = true, true
@@ -356,7 +356,7 @@ func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, 
 		}
 		row.Children(func() {
 			symbolIcon(icon, 13, color)
-			ui.Text(ref.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Text(ref.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.Ellipsis("…"))
 			if current {
 				symbolIcon(icons.GitCurrent, 13, color)
 			}

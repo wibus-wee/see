@@ -125,15 +125,15 @@ func (a *App) branchDiffNavigator() {
 			ui.Text(branchDiffText("gitReadingBranchDiff")).Style(s.FontSize(gitSidebarGroupLabelSize), s.TextColor(mutedColor))
 		})
 	case v.err != "":
-		ui.Text(v.err).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(errColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(v.err).Style(s.FontSize(a.sidebarFontSize), s.TextColor(errColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	case v.result == nil:
-		ui.Text(branchDiffText("gitChooseBaseBranch")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(branchDiffText("gitChooseBaseBranch")).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	case len(v.files) == 0:
-		ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(gitSidebarRowLabelSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(gitSidebarStatusInset, sidebarInset+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	default:
 		list := func(files []branchDiffFile) {
 			for _, f := range files {
-				row := ui.Row().Key(f.Path).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent), s.Gap(gitSidebarColumnGap), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(f.Path).Tooltip(branchDiffRowTooltip(f.Path, f.OldPath))
+				row := ui.Row().Key(f.Path).Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent), s.Gap(gitSidebarColumnGap), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(f.Path).Tooltip(branchDiffRowTooltip(f.Path, f.OldPath))
 				if v.selectedPath == f.Path {
 					row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 				} else {
@@ -142,7 +142,7 @@ func (a *App) branchDiffNavigator() {
 				row.OnClick(func() { a.openBranchDiff(a.focus, v.baseRef, v.baseName, f.Path) })
 				row.Children(func() {
 					fileIcon(filepath.Base(f.Path), gitSidebarIconColumn)
-					gitFileNameAndPath(f.Path, f.OldPath, gitSidebarRowLabelSize)
+					gitFileNameAndPath(f.Path, f.OldPath, a.sidebarFontSize)
 					if f.Added < 0 {
 						ui.Text(branchDiffText("gitBinary")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 					} else {

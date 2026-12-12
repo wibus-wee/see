@@ -1447,7 +1447,7 @@ func (a *App) gitNavigatorContent() {
 							a.branchDiffNavigator()
 						} else {
 							if len(a.git.changes) == 0 {
-								ui.Text(locales.MsgNoChanges()).Style(style.FontSize(gitSidebarRowLabelSize), style.TextColor(mutedColor), style.Padding(gitSidebarEmptyInset, gitSidebarTextInset), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+								ui.Text(locales.MsgNoChanges()).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.Padding(gitSidebarEmptyInset, gitSidebarTextInset), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 							}
 							if conflicts > 0 {
 								a.gitSection("git-section:conflicted", gitConflictText("gitConflictedFiles"), conflicts, &a.git.conflictedClosed, 1, nil)
@@ -1665,7 +1665,7 @@ func (a *App) toggleGitChangeFolder(workingCopy *gitWorkingCopy, key string) {
 
 func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, closed, busy bool, discard, toggle func()) {
 	gitInsetRow(treeInset(rowInset, depth), func() {
-		row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(4), style.Radius(4), style.Align(style.Center))
+		row := ui.Row().Key(key).Style(style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Gap(4), style.Radius(4), style.Align(style.Center))
 		row.Style(hoverBackground(pillColor))
 		hovered := ui.NewSignal(false)
 		row.OnHover(hovered.Set)
@@ -1677,7 +1677,9 @@ func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, 
 				Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.Start), style.Gap(4), style.Padding(0)).KeepFocus().OnClick(toggle)
 			b.Children(func() {
 				treeChevron(!closed)
-				treeLabel(treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+				ui.Dynamic(func() {
+					treeLabel(treeLabelOptions{Name: name, Dir: true, Open: !closed, IconSize: a.sidebarIconSize(), FontSize: a.sidebarFontSize()})
+				})
 			})
 			ui.Show(func() bool { return hovered.Get() && discard != nil }, func() {
 				glyphButton(icons.GitDiscard, locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": path}), locales.DiscardChanges(), false, busy).OnClick(func() {
@@ -1688,7 +1690,7 @@ func (a *App) gitFolderRow(key, name, path string, rowInset float32, depth int, 
 	})
 }
 
-func gitFileNameAndPath(path, oldPath string, fontSize float32) {
+func gitFileNameAndPath(path, oldPath string, fontSize func() float32) {
 	ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		if oldPath != "" {
 			ui.Text(filepath.Base(oldPath)).Style(style.FontSize(fontSize), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
@@ -1698,7 +1700,7 @@ func gitFileNameAndPath(path, oldPath string, fontSize float32) {
 			100)), style.NoShrink(true)).TruncateMiddle()
 
 		if dir := filepath.Dir(path); dir != "." {
-			ui.Text("\u00a0"+filepath.ToSlash(dir)).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			ui.Text("\u00a0"+filepath.ToSlash(dir)).Style(style.FontSize(fontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 		}
 	})
 }
@@ -1764,7 +1766,7 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 	changeKey := gitChangeKey(staged, ch.Path)
 	tabKey := a.gitChangeTabKey(root, ch, staged)
 	gitInsetRow(treeInset(rowInset, depth), func() {
-		container := ui.Row().Key(fmt.Sprintf("%t:%s", staged, ch.Path)).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(2), style.Radius(4), style.Align(style.Center))
+		container := ui.Row().Key(fmt.Sprintf("%t:%s", staged, ch.Path)).Style(style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Gap(2), style.Radius(4), style.Align(style.Center))
 		hovered := ui.NewSignal(false)
 		container.OnHover(hovered.Set)
 		if selected[changeKey] {
@@ -1781,10 +1783,12 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, 
 				ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 					if showPath {
 						fileIcon(name, 15)
-						gitFileNameAndPath(ch.Path, "", gitSidebarRowLabelSize)
+						gitFileNameAndPath(ch.Path, "", a.sidebarFontSize)
 					} else {
 						treeArrowSpace()
-						treeLabel(treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+						ui.Dynamic(func() {
+							treeLabel(treeLabelOptions{Name: name, IconSize: a.sidebarIconSize(), FontSize: a.sidebarFontSize()})
+						})
 					}
 				})
 			})

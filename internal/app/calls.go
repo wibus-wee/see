@@ -602,7 +602,7 @@ func (a *App) callRow(k int) {
 		a.callStatusRow(k)
 		return
 	}
-	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
+	row := ui.Row().Style(s.Grow(1), s.Height(a.sidebarRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
 		a.callItemRow(n)
 	})
@@ -628,20 +628,20 @@ func (a *App) callRow(k int) {
 func (a *App) callStatusRow(k int) {
 	cs := &a.calls
 	parent := &cs.nodes[cs.nodes[k].parent]
-	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
+	row := ui.Row().Style(s.Grow(1), s.Height(a.sidebarRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
 		switch {
 		case parent.pending:
 			ui.Spinner()
-			ui.Text(a.hierarchyText("Loading")).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
+			ui.Text(a.hierarchyText("Loading")).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		case parent.err != nil:
-			ui.Text(a.callErrorText(parent)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(errColor), s.SingleLine(true), s.Shrink(1))
+			ui.Text(a.callErrorText(parent)).Style(s.FontSize(a.sidebarFontSize), s.TextColor(errColor), s.SingleLine(true), s.Shrink(1))
 			ui.Button(locales.Retry()).Style(s.Padding(0, 6)).OnClick(func() {
 				parent.err = nil
 				a.expandCall(cs.nodes[k].parent)
 			})
 		default:
-			ui.Text(a.callEmptyText(cs.dir)).Style(s.FontSize(workspaceTreeFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
+			ui.Text(a.callEmptyText(cs.dir)).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 		}
 	})
 }
@@ -673,16 +673,16 @@ func (a *App) callEmptyText(dir callDir) string {
 // root reads as one more row, as the spec asks.
 func (a *App) callItemRow(n *callNode) {
 	kind, color := symbolKind(n.item.Kind)
-	ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+	ui.Box().Style(s.Width(a.sidebarIconSize), s.Height(a.sidebarIconSize), s.Radius(4), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Text(kind).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 	})
 	name := n.item.Name
 	if a.calls.types {
 		name = hierarchyTypeName(n.item)
 	}
-	ui.Text(name).Style(s.FontSize(workspaceTreeFontSize), s.SingleLine(true), s.NoShrink(true))
+	ui.Text(name).Style(s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.NoShrink(true))
 	if label := a.callItemPlace(n); label != "" {
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
+		ui.Text(label).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Shrink(1))
 	}
 }
 

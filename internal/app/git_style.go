@@ -20,10 +20,8 @@ const (
 	gitSidebarRepositoryGap     = 8
 	gitSidebarMainHeaderHeight  = 28
 	gitSidebarGroupHeaderHeight = 26
-	gitSidebarRowHeight         = 26
 	gitSidebarMainLabelSize     = 12
 	gitSidebarGroupLabelSize    = 11
-	gitSidebarRowLabelSize      = 12
 	gitSidebarBadgeFontSize     = 10
 	// gitSidebarSectionTop is how far a section of the navigator starts
 	// under the split's divider, and gitSidebarSectionListTop how far a

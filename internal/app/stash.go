@@ -48,7 +48,7 @@ func (a *App) stashBar(level int) {
 			message := ui.NewSignal(a.git.stashMessage)
 			in := ui.TextInput(message).OnChange(func() { a.git.stashMessage = message.Get() }).Placeholder(locales.MsgStashMessageOptional())
 			in.Key("git-stash-message").Label(locales.MsgStashMessage()).
-				Style(style.FontSize(gitSidebarRowLabelSize), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).AutoFocus()
+				Style(style.FontSize(a.sidebarFontSize), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).AutoFocus()
 			in.OnSubmit(stash)
 			in.OnShortcut(0, ui.KeyEscape, a.endStash)
 			glyphButton(icons.Close, locales.MsgCancelStash(), locales.Cancel(), false, false).OnClick(func() {
@@ -86,7 +86,7 @@ func (a *App) stashRows(level int) {
 func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 	c := ui.Current()
 	gitInsetRow(gitFoldRowInset(level), func() {
-		row := ui.Row().Key("stash:"+s.EntryKey()).Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Radius(4), style.Align(style.Center))
+		row := ui.Row().Key("stash:"+s.EntryKey()).Style(style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Radius(4), style.Align(style.Center))
 		hovered := ui.NewSignal(false)
 		row.OnHover(hovered.Set)
 		if a.focus.active == commitTab(s.Hash) {
@@ -125,14 +125,14 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 			b.Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(gitSidebarColumnGap), style.Align(style.Center)).Children(func() {
 					symbolIcon(icons.Stash, gitSidebarIconColumn, colors().Muted)
-					ui.Text(s.Message).Style(style.FontSize(gitSidebarRowLabelSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+					ui.Text(s.Message).Style(style.FontSize(a.sidebarFontSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 				})
 			})
 			b.OnClick(func() { a.openStash(s) })
-			ui.Box().Style(style.Width(gitSidebarStashActionWidth), style.Height(gitSidebarRowHeight), style.NoShrink(true)).Children(func() {
+			ui.Box().Style(style.Width(gitSidebarStashActionWidth), style.Height(a.sidebarRowHeight), style.NoShrink(true)).Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(hovered, func() {
-					ui.Row().Style(style.Width(style.Fill), style.Height(gitSidebarRowHeight), style.Gap(2), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Gap(2), style.Align(style.Center)).Children(func() {
 						glyphButton(icons.Stash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).OnClick(func() {
 							a.applyStash(s, false)
 						})

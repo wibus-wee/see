@@ -30,6 +30,10 @@ type Config struct {
 
 	HideInlineDiagnostics bool `json:"hideInlineDiagnostics,omitempty"`
 
+	SidebarDensity   string `json:"sidebarDensity,omitempty"`
+	SidebarFontSize  int    `json:"sidebarFontSize,omitempty"`
+	SidebarRowHeight int    `json:"sidebarRowHeight,omitempty"`
+
 	HideWhitespaceChanges bool `json:"hideWhitespaceChanges,omitempty"`
 
 	LastWorkspace        string               `json:"lastWorkspace,omitempty"`
@@ -426,6 +430,12 @@ func validate(key string, v reflect.Value) string {
 		return in("see", "xcode")
 	case "fileIconTheme":
 		return in("pierre", "xcode")
+	case "sidebarDensity":
+		return in(SidebarXcode, SidebarVSCode, SidebarCustom)
+	case "sidebarFontSize":
+		return inIntRange(MinSidebarFontSize, MaxSidebarFontSize)
+	case "sidebarRowHeight":
+		return inIntRange(MinSidebarRowHeight, MaxSidebarRowHeight)
 	case "terminalCursor":
 		return in("block", "bar", "underline")
 	case "terminalRightClick":

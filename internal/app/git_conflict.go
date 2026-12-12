@@ -46,7 +46,7 @@ func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, ch git.
 	tabKey := a.gitConflictTabKey(root, ch.Path)
 	gitInsetRow(treeInset(rowInset, depth), func() {
 		row := ui.ButtonBase().Key(tabKey).Label(label).
-			Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Radius(4))
+			Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Radius(4))
 		if a.focus.active == tabKey {
 			row.Style(s.Background(func() s.Color { return colors().SelectedRow }))
 		} else {
@@ -56,10 +56,12 @@ func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, ch git.
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 				if showPath {
 					fileIcon(name, 15)
-					gitFileNameAndPath(ch.Path, "", gitSidebarRowLabelSize)
+					gitFileNameAndPath(ch.Path, "", a.sidebarFontSize)
 				} else {
 					treeArrowSpace()
-					treeLabel(treeLabelOptions{Name: name, IconSize: 15, FontSize: gitSidebarRowLabelSize})
+					ui.Dynamic(func() {
+						treeLabel(treeLabelOptions{Name: name, IconSize: a.sidebarIconSize(), FontSize: a.sidebarFontSize()})
+					})
 				}
 				ui.Box().Style(s.Grow(1))
 				ui.Text("!").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(a.gitStatusColor('!')), s.Padding(0, 3), s.NoShrink(true))
