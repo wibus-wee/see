@@ -47,7 +47,8 @@ func TestSidebarDensitySettingsResizeMountedTree(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	h.a.cfg = config.Load(path)
 	h.tt.Frame()
-	settings := ui.NewTester(h.a.sidebarDensitySettings, 580, 400)
+	const settingsHeight = 600
+	settings := ui.NewTester(h.a.sidebarDensitySettings, 580, settingsHeight)
 	settings.Frame()
 
 	check := func(preset, name string, height float32) {
@@ -87,7 +88,11 @@ func TestSidebarDensitySettingsResizeMountedTree(t *testing.T) {
 			t.Fatalf("missing %s stepper", label)
 		}
 		b := stepper.Bounds
-		settings.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/4})
+		increment := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/4}
+		if increment.Y < 0 || increment.Y >= settingsHeight {
+			t.Fatalf("%s stepper increment is outside the test viewport: %v", label, b)
+		}
+		settings.ClickAt(increment)
 		settings.Frame()
 	}
 	check(config.SidebarCustom, "Custom", 27)
