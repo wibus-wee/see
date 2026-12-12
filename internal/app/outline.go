@@ -430,7 +430,7 @@ func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
 	kind, color := symbolKind(node.kind)
 	line := fmt.Sprint(node.line)
 	label := node.name + " — " + outlineKindName(node.kind) + ", " + locales.Catalog.Format(i18n.Locale(), "outlineLine", map[string]any{"line": line})
-	row := ui.ButtonBase().Style(style.Grow(1), style.Width(style.Fill), style.Padding(4, 6, 4, 6), style.Radius(5)).Label(label).Tooltip(node.name + " " + node.detail)
+	row := ui.ButtonBase().Style(style.Grow(1), style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Padding(0, 6), style.Radius(5)).Label(label).Tooltip(node.name + " " + node.detail)
 	if node.symbolIndex >= 0 && node.symbolIndex == current {
 		row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
 	} else {
@@ -440,15 +440,15 @@ func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
 	row.OnClick(func() { a.openOutlineSymbol(index) })
 	row.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(16), style.Height(16), style.Radius(4), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(a.sidebarIconSize), style.Height(a.sidebarIconSize), style.Radius(4), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				ui.Text(kind).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 			})
-			ui.Text(node.name).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Text(node.name).Style(style.FontSize(a.sidebarFontSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			if node.detail != "" && !strings.Contains(node.detail, "\n") && !callableKind(node.kind) {
-				ui.Text(node.detail).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
+				ui.Text(node.detail).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
 			}
 			ui.Box().Style(style.Grow(1))
-			ui.Text(line).Style(style.FontSize(10), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(line).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
 }

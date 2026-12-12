@@ -595,12 +595,12 @@ func (a *App) problemFileRow(path string) {
 	rel := a.workspacePath(path)
 	name := filepath.Base(rel)
 	dir := filepath.Dir(rel)
-	row := ui.Row().Style(s.Grow(1), s.Height(workspaceTreeRowHeight), s.Align(s.Center), s.Gap(6))
+	row := ui.Row().Style(s.Grow(1), s.Height(a.sidebarRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		fileIcon(name, 15)
-		ui.Text(name).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.NoShrink(true)).TruncateMiddle()
+		ui.Dynamic(func() { fileIcon(name, a.sidebarIconSize()) })
+		ui.Text(name).Style(s.FontSize(a.sidebarFontSize), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.NoShrink(true)).TruncateMiddle()
 		if dir != "." {
-			ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(11), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+			ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(a.sidebarFontSize), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 		}
 		ui.Box().Style(s.Grow(1))
 		// Errors, warnings and lesser diagnostics count apart, each in its
@@ -622,7 +622,7 @@ func (a *App) problemFileRow(path string) {
 				}
 				ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					symbolIcon(problemSeverityGlyph(severity), 10, a.problemSeverityColor(severity))
-					ui.Text(fmt.Sprint(n)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(fmt.Sprint(n)).Style(s.FontSize(a.sidebarFontSize), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 				})
 			}
 		}
@@ -638,30 +638,27 @@ func (a *App) problemFileRow(path string) {
 }
 
 // problemDiagnosticRow is a diagnostic's row: its severity's glyph and
-// color, the message over the position and source in smaller, quieter
-// text. A click goes to the diagnostic.
+// color, the message and its position. A click goes to the diagnostic.
 func (a *App) problemDiagnosticRow(p problemLocation, key problemKey, choose func()) {
 	severity := problemSeverityGlyph(p.diagnostic.Severity)
 	color := a.problemSeverityColor(p.diagnostic.Severity)
 	position := fmt.Sprintf("%d:%d", p.pos.Line+1, p.pos.Col+1)
 	location := fmt.Sprintf("%s:%d:%d", a.workspacePath(p.path), p.pos.Line+1, p.pos.Col+1)
 	label := problemSeverityLabel(p.diagnostic.Severity) + ": " + p.diagnostic.Message + " — " + location
-	row := ui.Row().Style(s.Grow(1), s.Align(s.Start), s.Gap(6), s.Padding(4, 0))
+	tip := label
+	if p.diagnostic.Source != "" {
+		tip += " · " + p.diagnostic.Source
+	}
+	row := ui.Row().Style(s.Grow(1), s.Height(a.sidebarRowHeight), s.Align(s.Center), s.Gap(6))
 	row.Children(func() {
-		ui.Row().Style(s.Height(15), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			symbolIcon(severity, 12, color)
-		})
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(p.diagnostic.Message).Style(s.FontSize(13), s.Width(s.Fill), s.Ellipsis("…"), s.MinWidth(0))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Text(position).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
-				if p.diagnostic.Source != "" {
-					ui.Text(p.diagnostic.Source).Style(s.FontSize(11), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-				}
-			})
-		})
+		ui.Dynamic(func() { symbolIcon(severity, a.sidebarIconSize(), color) })
+		ui.Text(p.diagnostic.Message).Style(s.FontSize(a.sidebarFontSize), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		ui.Text(position).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
+		if p.diagnostic.Source != "" {
+			ui.Text(p.diagnostic.Source).Style(s.FontSize(a.sidebarFontSize), s.TextColor(dimColor), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(s.Percent(25)), s.MinWidth(0))
+		}
 	})
-	row.Label(label).Tooltip(label)
+	row.Label(label).Tooltip(tip)
 	row.OnClick(func() {
 		rows := a.problemGroups.items[key.path]
 		if key.item < len(rows) {

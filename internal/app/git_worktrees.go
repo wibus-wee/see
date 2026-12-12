@@ -104,13 +104,13 @@ func (a *App) gitWorktreesNavigator() {
 	case w.err != "":
 		ui.Text(w.err).Style(s.FontSize(11), s.TextColor(errColor), s.Padding(2, gitLeafInset(1)), s.SingleLine(true), s.Ellipsis("…"))
 	case w.loading && len(w.list) == 0:
-		ui.Row().Style(s.Height(gitSidebarRowHeight), s.Padding(2, gitLeafInset(1)), s.Gap(5)).Children(func() {
+		ui.Row().Style(s.Height(a.sidebarRowHeight), s.Padding(2, gitLeafInset(1)), s.Gap(5)).Children(func() {
 			ui.Spinner().Style(s.FontSize(10))
 			ui.Text(locales.GitScanningWorktrees()).Style(s.FontSize(11), s.TextColor(mutedColor))
 		})
 	case len(w.list) == 0:
 		// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-		repoEmpty(1, locales.GitNoWorktrees())
+		a.repoEmpty(1, locales.GitNoWorktrees())
 	default:
 		for _, worktree := range w.list {
 			a.gitWorktreeRow(worktree)
@@ -133,7 +133,7 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 		label += " " + branch
 	}
 	gitInsetRow(gitFoldRowInset(1), func() {
-		row := ui.ButtonBase().Key("worktree:"+worktree.Path).Style(s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(worktree.Path).
+		row := ui.ButtonBase().Key("worktree:"+worktree.Path).Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Radius(5), s.Padding(0, 6, 0, 5)).Label(label).Tooltip(worktree.Path).
 			KeepFocus()
 		switch {
 		case current:
@@ -173,10 +173,10 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 			})
 		})
 		row.Children(func() {
-			symbolIcon(icons.Worktree, 13, colors().Muted)
-			ui.Text(name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+			ui.Dynamic(func() { symbolIcon(icons.Worktree, a.sidebarIconSize(), colors().Muted) })
+			ui.Text(name).Style(s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
 			if branch != "" {
-				ui.Text(branch).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
+				ui.Text(branch).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2)).TruncateMiddle()
 			}
 			ui.Box().Style(s.Grow(1))
 			switch {

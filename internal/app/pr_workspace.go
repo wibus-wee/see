@@ -211,7 +211,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 			if selected == "" && len(files) > 0 {
 				selected = files[0].path
 			}
-			row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(gitSidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
+			row := ui.ButtonBase().Key(item.path).Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Gap(5), s.Align(s.Center), s.Justify(s.Start), s.Padding(0, 8, 0, treeInset(7, min(depth, 6))), s.Radius(5)).Label(item.path).Tooltip(item.path)
 			if !isDir && selected == item.path {
 				row.Style(s.Background(p.SelectedRow))
 			} else {
@@ -223,7 +223,9 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 				} else {
 					treeArrowSpace()
 				}
-				treeLabel(treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: 14, FontSize: 12})
+				ui.Dynamic(func() {
+					treeLabel(treeLabelOptions{Name: name, Dir: isDir, Open: open, IconSize: a.sidebarIconSize(), FontSize: a.sidebarFontSize()})
+				})
 				if !isDir {
 					ui.Box().Style(s.Grow(1))
 					f := item.item

@@ -73,6 +73,9 @@ func appearanceSettingsText(key string) string {
 
 func appearanceSearchTerms(platform string) []string {
 	terms := []string{locales.System(), locales.Light(), locales.Dark(), "color theme light mode dark mode"}
+	for _, key := range []string{"sidebarDensity", "sidebarDensityXcode", "sidebarDensityVSCode", "sidebarDensityCustom", "sidebarDensityFontSize", "sidebarDensityRowHeight"} {
+		terms = append(terms, appearanceSettingsText(key))
+	}
 	for _, group := range []struct {
 		key    string
 		themes []iconThemeChoice
@@ -117,6 +120,7 @@ func (a *App) appearancePaneForPlatform(platform string) {
 		})
 	})
 	a.iconThemeSettings(platform)
+	a.sidebarDensitySettings()
 }
 
 func (a *App) iconThemeSettings(platform string) {

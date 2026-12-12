@@ -124,17 +124,18 @@ func (a *App) bookmarksRows() {
 			}
 		}
 		location := fmt.Sprintf("%s:%d", a.workspacePath(bm.Path), bm.Line+1)
-		row := ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(7, 10), s.Align(s.Start)).Label(location + " — " + preview).Tooltip(location)
+		label := location
+		if preview != "" {
+			label += " — " + preview
+		}
+		row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Padding(0, 10), s.Align(s.Center)).Label(label).Tooltip(label)
 		row.OnClick(func() { a.openBookmark(bm) })
 		row.Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					symbolIcon(icons.Bookmark, 12, s.Palette.Accent)
-					ui.Text(filepath.Base(bm.Path)).Style(s.FontSize(12), s.Padding(4, 0, 0, 0), s.Width(s.Fill))
-					ui.Text(fmt.Sprintf(":%d", bm.Line+1)).Style(s.FontSize(11), s.TextColor(mutedColor))
-				})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Dynamic(func() { symbolIcon(icons.Bookmark, a.sidebarIconSize(), s.Palette.Accent) })
+				ui.Text(fmt.Sprintf("%s:%d", filepath.Base(bm.Path), bm.Line+1)).Style(s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.Ellipsis("…")).TruncateMiddle()
 				if preview != "" {
-					ui.Text(preview).Style(s.FontSize(11), s.TextColor(mutedColor), s.Width(s.Fill), s.NoWrap(true))
+					ui.Text(preview).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.MinWidth(0), s.Shrink(2), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
 		})

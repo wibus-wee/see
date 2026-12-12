@@ -2025,6 +2025,7 @@ func (a *App) advancedPane() {
 				a.settings.termWheelRows, a.settings.termTrackpadScale = 0, 0
 				a.settings.termFeaturesDraft, a.settings.editorFeaturesDraft = "", ""
 				refreshIconThemes(a.cfg, runtime.GOOS)
+				refreshSidebarDensity()
 				a.applyEditorPrefsAcrossWindows()
 				a.vibrancySettingChanged()
 			})
