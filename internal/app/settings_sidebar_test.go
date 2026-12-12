@@ -4,11 +4,43 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
 	"see/locales"
 )
+
+func TestSidebarDensityPreviewShowsProjectTreeAtPresetSpacing(t *testing.T) {
+	for _, metrics := range []config.SidebarMetrics{
+		{FontSize: 13, RowHeight: 22},
+		{FontSize: 13, RowHeight: 26},
+		{FontSize: 15, RowHeight: 30},
+	} {
+		preview := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill)).Children(func() { sidebarDensityPreview(metrics) })
+		}, 150, sidebarDensityPreviewHeight)
+		preview.Frame()
+
+		var last ui.Rect
+		for i, name := range []string{"Project", "src", "main.go", "app.go", "docs", "tests", "README.md"} {
+			row, ok := preview.Find(name)
+			if !ok {
+				t.Fatalf("missing preview row %q at %+v", name, metrics)
+			}
+			if i > 0 && row.Y-last.Y != float32(metrics.RowHeight) {
+				t.Errorf("preview row %q pitch = %g, want %d", name, row.Y-last.Y, metrics.RowHeight)
+			}
+			last = row
+		}
+		root, _ := preview.Find("Project")
+		src, _ := preview.Find("src")
+		main, _ := preview.Find("main.go")
+		if !(root.X < src.X && src.X < main.X) {
+			t.Errorf("preview labels do not indent by depth: root %g, src %g, main.go %g", root.X, src.X, main.X)
+		}
+	}
+}
 
 func TestSidebarDensitySettingsResizeMountedTree(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"main.go": "package main", "README.md": "Read me"}))

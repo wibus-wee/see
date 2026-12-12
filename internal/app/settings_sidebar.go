@@ -9,6 +9,8 @@ import (
 	"see/locales"
 )
 
+const sidebarDensityPreviewHeight = 7*30 + 6
+
 func sidebarDensityText(key string, values map[string]any) string {
 	return locales.Catalog.Format(i18n.Locale(), "sidebarDensity"+key, values)
 }
@@ -61,8 +63,8 @@ func (a *App) sidebarDensityCard(preset, label string) {
 	button.Style(hoverBackground(pillColor))
 	button.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5)).Children(func() {
-			ui.Box().Style(style.Width(style.Fill), style.Height(2*config.MaxSidebarRowHeight+6), style.Padding(3), style.Radius(5),
-				style.Background(func() style.Color { return colors().Sidebar }), style.Justify(style.Center)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(sidebarDensityPreviewHeight), style.Padding(3), style.Radius(5),
+				style.Background(func() style.Color { return colors().Sidebar }), style.Overflow(style.Clip)).Children(func() {
 				ui.Dynamic(func() { sidebarDensityPreview(metrics()) })
 			})
 			ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
@@ -76,15 +78,34 @@ func (a *App) sidebarDensityCard(preset, label string) {
 
 func sidebarDensityPreview(m config.SidebarMetrics) {
 	size := sidebarIconSize(m)
-	for i, name := range []string{"src", "main.go"} {
-		row := ui.Row().Key(name).Style(style.Width(style.Fill), style.Height(float32(m.RowHeight)), style.NoShrink(true), style.Gap(4),
-			style.Align(style.Center), style.Radius(4), style.Padding(0, 4, 0, 4+float32(i)*8))
-		if i == 1 {
+	for _, item := range [...]struct {
+		name      string
+		depth     int
+		dir, open bool
+		selected  bool
+	}{
+		{name: "Project", dir: true, open: true},
+		{name: "src", depth: 1, dir: true, open: true},
+		{name: "main.go", depth: 2, selected: true},
+		{name: "app.go", depth: 2},
+		{name: "docs", depth: 1, dir: true},
+		{name: "tests", depth: 1, dir: true},
+		{name: "README.md", depth: 1},
+	} {
+		row := ui.Row().Key(item.name).Style(style.Width(style.Fill), style.Height(float32(m.RowHeight)), style.NoShrink(true), style.Gap(4),
+			style.Align(style.Center), style.Radius(4), style.Padding(0, 4, 0, treeInset(4, item.depth)))
+		if item.selected {
 			row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
 		}
 		row.Children(func() {
-			treeIcon(name, i == 0, true, size)
-			ui.Text(name).Style(style.FontSize(float32(m.FontSize)), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"))
+			if item.dir {
+				treeChevron(item.open)
+			} else {
+				treeArrowSpace()
+			}
+			treeLabel(treeLabelOptions{
+				Name: item.name, Dir: item.dir, Open: item.open, IconSize: size, FontSize: float32(m.FontSize),
+			})
 		})
 	}
 }
