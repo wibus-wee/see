@@ -5,8 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"see/internal/config"
 	"see/internal/doccomment"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -56,20 +58,6 @@ func TestReaderRawSelections(t *testing.T) {
 	}
 }
 
-func TestReaderReplacementMerge(t *testing.T) {
-	colors := []editor.Replacement{{Start: 5, End: 6}}
-	reader := []editor.Replacement{{Start: 0, End: 10}, {Start: 10, End: 20}}
-	if got := mergeReaderReplacements(colors, reader); len(got) != 2 || got[1].Start != 10 {
-		t.Fatalf("%+v", got)
-	}
-	if got := mergeReaderReplacements(nil, nil); len(got) != 0 {
-		t.Fatal(got)
-	}
-	if got := mergeReaderReplacements(nil, reader); len(got) != 2 {
-		t.Fatal(got)
-	}
-}
-
 func TestReaderModeCommand(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"main.go": "package main\n"}))
 	a := h.a
@@ -91,33 +79,48 @@ func TestReaderModeCommand(t *testing.T) {
 	}
 }
 
-func TestReaderModeEditorRevealAndToggle(t *testing.T) {
-	text := "package example\n\n// Description with `code`.\n// More details.\nfunc f() {}\n"
-	h := newHarness(t, writeTree(t, map[string]string{"main.go": text}))
-	d := h.open("main.go")
+func TestReaderModeRail(t *testing.T) {
+	text := "const x = 1;\n/**\n * **Example** with `code`.\n */\nfunction f() {}\n"
+	h := newHarness(t, writeTree(t, map[string]string{"example.ts": text}))
+	d := h.open("example.ts")
 	st := h.a.activeEditor()
+	code := strings.Index(text, "function")
+	st.Select(code, code)
 	h.tt.Frame()
-	if got := st.Replacements(); len(got) != 2 {
-		t.Fatalf("rendered replacements: %+v", got)
-	}
-	st.SetSelections(editor.Selection{Anchor: strings.Index(text, "Description"), Head: strings.Index(text, "Description")})
 	h.tt.Frame()
-	if got := st.Replacements(); len(got) != 0 {
-		t.Fatalf("caret did not reveal block: %+v", got)
+	bounds := h.a.focus.textFocusHandle.Bounds()
+	x := int(bounds.X + st.TextX() + 1)
+	top := bounds.Y + float32(st.LineTop(1)-st.ScrollY())
+	bottom := bounds.Y + float32(st.LineTop(4)-st.ScrollY())
+	rowHeight := float32(st.LineTop(2) - st.LineTop(1))
+	reading := h.tt.Image()
+	background := reading.At(x+5, int(top+rowHeight/2))
+	for y := int(top) + 1; y < int(bottom); y++ {
+		if reading.At(x, y) == background {
+			t.Fatalf("rail has a gap at y=%d (block %g–%g)", y, top, bottom)
+		}
 	}
-	st.SetSelections(editor.Selection{})
+	offset := strings.Index(text, "Example")
+	caret, _ := st.Rect(offset)
+	h.tt.ClickAt(ui.Point{X: bounds.X + caret.X, Y: bounds.Y + caret.Y + caret.H/2})
 	h.tt.Frame()
-	if got := st.Replacements(); len(got) != 2 {
-		t.Fatalf("moving out did not render: %+v", got)
+	edited := h.tt.Image()
+	y := int(top + rowHeight*1.5)
+	if edited.At(x, y) == reading.At(x, y) {
+		t.Fatal("reader rail remained visible in source mode")
 	}
-	h.a.cfg.HideDocComments = true
-	h.a.settingsChanged()
+	if !st.Focused() || st.Cursor() != offset {
+		t.Fatalf("click left focus=%v, caret=%d, want %d", st.Focused(), st.Cursor(), offset)
+	}
+	h.tt.Type("x")
+	if want := text[:offset] + "x" + text[offset:]; d.buf.String() != want {
+		t.Fatal("typing did not edit the comment source at the caret")
+	}
+	caret, _ = st.Rect(code + 1)
+	h.tt.ClickAt(ui.Point{X: bounds.X + caret.X, Y: bounds.Y + caret.Y + caret.H/2})
 	h.tt.Frame()
-	if got := st.Replacements(); len(got) != 0 {
-		t.Fatalf("toggle did not reveal source: %+v", got)
-	}
-	if d.buf.String() != text {
-		t.Fatal("reader mode changed source")
+	if h.tt.Image().At(x, y) != reading.At(x, y) {
+		t.Fatal("reader rail did not return when the caret left the comment")
 	}
 }
 
@@ -152,70 +155,84 @@ void unmount(void) {}
 	st := h.a.activeEditor()
 	st.Select(len(text), len(text))
 	h.tt.Frame()
-	got := st.Replacements()
-	if len(got) != 1 || got[0].Start != strings.Index(text, "///") || got[0].Label != "Unmount the filesystem." {
-		t.Fatalf("expected only the explicit doc comment to render: %+v", got)
+	h.tt.Frame()
+	reading := h.tt.Image()
+	bounds := h.a.focus.textFocusHandle.Bounds()
+	line := d.buf.Snapshot().LineOf(strings.Index(text, "///"))
+	x := int(bounds.X + st.TextX() + 1)
+	rowMiddle := func(line int) int {
+		return int(bounds.Y + float32((st.LineTop(line)+st.LineTop(line+1))/2-st.ScrollY()))
+	}
+	h.a.cfg.HideDocComments = true
+	h.a.settingsChanged()
+	h.tt.Frame()
+	h.tt.Frame()
+	source := h.tt.Image()
+	if y := rowMiddle(0); reading.At(x, y) != source.At(x, y) {
+		t.Fatal("commented-out code was formatted as documentation")
+	}
+	if y := rowMiddle(line); reading.At(x, y) == source.At(x, y) {
+		t.Fatal("explicit documentation comment was not formatted")
 	}
 	if d.buf.String() != text {
 		t.Fatal("reader mode changed source")
 	}
 }
 
-func TestReaderDelimiterRowsCollapse(t *testing.T) {
+func TestReaderModePreservesRows(t *testing.T) {
 	for _, test := range []struct {
-		name, text      string
-		hidden, spacers []int
+		name, text    string
+		comment, code string
+		wrap          bool
 	}{
-		{"example.ts", "const x = 1;\n\n/**\n * First.\n *\n * Second.\n */\nfunction f() {}\n", []int{2, 6}, []int{1, 4}},
-		{"example.py", "value = 1\n\ndef f():\n    \"\"\"\n    First.\n\n    Second.\n    \"\"\"\n    pass\n", []int{3, 7}, []int{1, 5}},
-		{"module.py", "\"\"\"\nFirst.\n\nSecond.\n\"\"\"\n\nvalue = 1\n", []int{0, 4}, []int{2, 5}},
-		{"empty.ts", "const x = 1;\n\n/**   */\nfunction f() {}\n", []int{2}, []int{1}},
-		{"empty.py", "def f():\n    '''   '''\n    pass\n", []int{1}, nil},
-		{"crlf.ts", "const x = 1;\r\n\r\n\t/**\r\n\t * First.\r\n\t *\r\n\t */\r\nfunction f() {}\r\n", []int{2, 5}, []int{1, 4}},
-		{"example.go", "package p\n\n// First.\n//\n// Second.\nfunc f() {}\n", nil, []int{1, 3}},
+		{"example.ts", "const x = 1;\n\n/**\n * First.\n *\n * Second.\n */\nfunction f() {}\n", "/**", "function f", false},
+		{"wrapped.ts", "const x = 1;\n\n/**\n * " + strings.Repeat("**Bold** [label](https://example.com) ", 18) + "\n */\nfunction f() {}\n", "**Bold**", "function f", true},
+		{"module.py", "\"\"\"\nFirst.\n\nSecond.\n\"\"\"\n\nvalue = 1\n", "First.", "value = 1", false},
+		{"empty.ts", "const x = 1;\n\n/**   */\nfunction f() {}\n", "/**", "function f", false},
+		{"crlf.ts", "const x = 1;\r\n\r\n\t/**\r\n\t * First.\r\n\t */\r\nfunction f() {}\r\n", "First.", "function f", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := newHarness(t, writeTree(t, map[string]string{test.name: test.text}))
+			h := newHarnessSized(t, writeTree(t, map[string]string{test.name: test.text}), &config.Config{SoftWrap: test.wrap}, 640, 950)
 			d := h.open(test.name)
 			source := d.buf.String()
+			snap := d.buf.Snapshot()
 			st := h.a.activeEditor()
-			st.Select(len(source)-2, len(source)-2)
-			st.Refresh()
+			code := strings.Index(source, test.code)
+			st.Select(code, code)
 			h.tt.Frame()
-			for _, line := range test.hidden {
-				if height := st.LineTop(line+1) - st.LineTop(line); height != 0 {
-					t.Errorf("delimiter line %d still has height %g", line+1, height)
+			h.tt.Frame()
+			before, ok := st.Rect(code)
+			if !ok {
+				t.Fatal("code has no layout")
+			}
+			scroll := st.ScrollY()
+			comment := strings.Index(source, test.comment)
+			caret, ok := st.Rect(comment)
+			if !ok {
+				t.Fatal("comment has no layout")
+			}
+			bounds := h.a.focus.textFocusHandle.Bounds()
+			h.tt.ClickAt(ui.Point{X: bounds.X + caret.X, Y: bounds.Y + caret.Y + caret.H/2})
+			h.tt.Frame()
+			if !st.Focused() || st.Cursor() != comment {
+				t.Fatalf("click left focus=%v, caret=%d, want %d", st.Focused(), st.Cursor(), comment)
+			}
+			h.tt.Frame()
+			if test.wrap {
+				row := snap.LineOf(comment)
+				if st.LineTop(row+1)-st.LineTop(row) <= float64(st.Font.Size*st.LineHeight) {
+					t.Fatal("fixture did not wrap")
 				}
 			}
-			for _, line := range test.spacers {
-				if height := st.LineTop(line+1) - st.LineTop(line); height <= 0 {
-					t.Errorf("spacer line %d lost its height", line+1)
-				}
+			after, ok := st.Rect(code)
+			if !ok || after.Y != before.Y || st.ScrollY() != scroll {
+				t.Fatalf("entering source moved code: rect Y %g → %g, scroll %g → %g", before.Y, after.Y, scroll, st.ScrollY())
 			}
-			replacements := st.Replacements()
-			for i, r := range replacements {
-				if i > 0 && replacements[i-1].End > r.Start {
-					t.Fatalf("overlapping replacements: %+v", replacements)
-				}
-				if r.Content == nil {
-					if r.Text != "" || source[r.End-1] != '\n' {
-						t.Fatalf("delimiter must hide the whole row: %+v", r)
-					}
-					color := editor.Replacement{Start: r.Start, End: r.Start + 1, Text: "color"}
-					merged := mergeReaderReplacements([]editor.Replacement{color}, replacements)
-					if len(merged) != len(replacements) {
-						t.Fatalf("color overlap did not drop exactly one hidden range: %+v", merged)
-					}
-				}
-			}
-			for _, line := range test.hidden {
-				offset := d.buf.Snapshot().LineStart(line)
-				st.Select(offset, offset)
-				st.Refresh()
-				h.tt.Frame()
-				if len(st.Replacements()) != 0 || st.LineTop(line+1) <= st.LineTop(line) {
-					t.Fatalf("caret on hidden delimiter line %d did not restore source", line+1)
-				}
+			h.tt.ClickAt(ui.Point{X: bounds.X + after.X, Y: bounds.Y + after.Y + after.H/2})
+			h.tt.Frame()
+			after, ok = st.Rect(code)
+			if !ok || after.Y != before.Y || st.ScrollY() != scroll {
+				t.Fatalf("returning to reading moved code: rect Y %g → %g, scroll %g → %g", before.Y, after.Y, scroll, st.ScrollY())
 			}
 			if d.buf.String() != source {
 				t.Fatal("reader mode changed source")

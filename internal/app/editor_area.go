@@ -634,7 +634,7 @@ func (a *App) document(g *group, d *doc) {
 			if preview := g.colorPreview; preview != nil && preview.path == d.path && preview.version != version {
 				g.dismissColorPreview()
 			}
-			replacements := mergeReaderReplacements(a.colorReplacements(g, d, st), a.readerReplacements(d, st))
+			replacements := a.colorReplacements(g, d, st)
 			if previousVersion == version && previousFont == st.Font && slices.EqualFunc(previousReplacements, replacements, func(a, b editor.Replacement) bool {
 				return a.Start == b.Start && a.End == b.End && a.Width == b.Width && a.Label == b.Label &&
 					(a.Content == nil) == (b.Content == nil)
@@ -831,7 +831,8 @@ func (a *App) document(g *group, d *doc) {
 			scroll float64
 		}
 		layout := ui.NewSignal(signatureLayout{})
-		ed.DrawOver(func(*ui.Painter, ui.Rect) {
+		ed.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			a.paintReader(p, r, d, st, previousReplacements)
 			a.syncInlayHints(d, st)
 			cs := a.completionFor(g)
 			refreshCompletionsAfterDeletion(st, cs)
@@ -840,6 +841,10 @@ func (a *App) document(g *group, d *doc) {
 			}
 			a.syncSignature(g, d, st)
 			layout.Set(signatureLayout{ed.LayoutBounds(), st.ScrollY()})
+		})
+		ui.Effect(func() {
+			a.editorSettingsRevision.Get()
+			ed.Repaint()
 		})
 		ui.Dynamic(func() {
 			a.signature.revision.Get()
