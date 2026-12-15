@@ -196,6 +196,32 @@ func TestOpenRequestResolvesRelativePaths(t *testing.T) {
 	}
 }
 
+func TestOpenRequestReadsABarePath(t *testing.T) {
+	// The app started with a path, as a desktop launcher or another app
+	// spawning the executable does: no handoff marker names it.
+	wd := t.TempDir()
+	absolute := filepath.Join(wd, "absolute")
+	for _, tc := range []struct {
+		args []string
+		want Request
+		ok   bool
+	}{
+		{[]string{absolute}, Request{Path: absolute}, true},
+		{[]string{"rel"}, Request{Path: filepath.Join(wd, "rel")}, true},
+		{[]string{"--new-window", absolute}, Request{Path: absolute, NewWindow: true}, true},
+		{[]string{absolute, "--new-window"}, Request{Path: absolute, NewWindow: true}, true},
+		{[]string{"-psn_0_1"}, Request{}, false},
+		{[]string{"--bogus"}, Request{}, false},
+		{[]string{absolute, filepath.Join(wd, "other")}, Request{}, false},
+		{nil, Request{}, false},
+	} {
+		got, ok := OpenRequest(tc.args, wd)
+		if ok != tc.ok || (ok && got != tc.want) {
+			t.Errorf("OpenRequest(%q) = %+v, %v; want %+v, %v", tc.args, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 func TestWriteStdinKeepsThePipe(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "in")
 	if err := writeStdin(path, strings.NewReader("piped\n")); err != nil {

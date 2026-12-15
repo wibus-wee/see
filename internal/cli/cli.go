@@ -299,9 +299,11 @@ func resolve(path, wd string) (string, bool) {
 }
 
 // OpenRequest reads what the app process is asked to do by the arguments
-// the command line started it with: the diff OpenDiffArg names, the
-// standard input OpenStdinArg kept in a file, or the path OpenArg names.
-// Flags the invocation knew follow the argument and fill the Request.
+// it was started with: the diff OpenDiffArg names, the standard input
+// OpenStdinArg kept in a file, or the path OpenArg names, as the command
+// line hands them over; a path on its own, as a desktop launcher or an
+// app spawning the executable passes it, means the same. Flags the
+// invocation knew follow the argument and fill the Request.
 func OpenRequest(args []string, wd string) (Request, bool) {
 	var req Request
 	var rest []string
@@ -344,7 +346,25 @@ func OpenRequest(args []string, wd string) (Request, bool) {
 		}
 		req.Path, req.Stdin = path, stdin
 	default:
-		return req, false
+		// No handoff marker: one positional argument is a path, as
+		// `open --args` and other apps starting the executable pass it.
+		var positional []string
+		for _, arg := range args {
+			switch {
+			case arg == "--new-window":
+				req.NewWindow = true
+			case !strings.HasPrefix(arg, "-"):
+				positional = append(positional, arg)
+			}
+		}
+		if len(positional) != 1 {
+			return req, false
+		}
+		path, ok := resolve(positional[0], wd)
+		if !ok {
+			return req, false
+		}
+		req.Path = path
 	}
 	return req, true
 }
