@@ -65,12 +65,12 @@ func TestFocusTermPaneByDirection(t *testing.T) {
 	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: left}
 	tab.root = &termNode{id: 1, first: &termNode{id: 1, pane: left}, second: &termNode{id: 2, first: &termNode{id: 2, pane: right}, second: &termNode{id: 3, pane: below}, vertical: true}, ratio: 50}
 	h.a.focusTermPane(termFocusRight)
-	if tab.active != right || h.a.term.focus != right {
+	if tab.active != right || h.a.term.focus != right || h.a.term.focusSig.Get() != right {
 		t.Fatalf("right moved to %p", tab.active)
 	}
 	tab.active, h.a.term.focus = left, left
 	h.a.focusTermPane(termFocusDown)
-	if tab.active != below || h.a.term.focus != below {
+	if tab.active != below || h.a.term.focus != below || h.a.term.focusSig.Get() != below {
 		t.Fatalf("down moved to %p", tab.active)
 	}
 }

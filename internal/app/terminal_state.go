@@ -82,6 +82,16 @@ type termPanel struct {
 	renameOff  bool // whether the field had the keyboard
 }
 
+// focusSignal is the signal every terminal view binds its focus to. It
+// always holds the pane with the keyboard, or nil when keyboard focus is
+// outside the terminals.
+func (tp *termPanel) focusSignal() *ui.Signal[*termPane] {
+	if tp.focusSig == nil {
+		tp.focusSig = ui.NewSignal(tp.focus)
+	}
+	return tp.focusSig
+}
+
 func (tp *termPanel) setLayout(open, maximized bool, view panelView) {
 	tp.open, tp.maximized, tp.view = open, maximized, view
 	bumpGitView(tp.layoutRev)

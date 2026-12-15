@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"image/color"
 	"testing"
 
@@ -226,6 +227,71 @@ func TestZoomTermPaneToggles(t *testing.T) {
 	if t1.zoom != nil {
 		t.Fatalf("unzoom kept %p", t1.zoom)
 	}
+}
+
+// The outline of a split pane follows the terminal that has the
+// keyboard, not whichever pane was active when the cards were built,
+// and clicking a pane's header moves the keyboard there.
+func TestSplitPaneFocusMovesOutline(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	enableTerminalPanelBeta(h)
+	left := &termPane{id: 1, title: "vim"}
+	right := &termPane{id: 2, title: "node"}
+	root := &termNode{id: 1, first: &termNode{id: 1, pane: left}, second: &termNode{id: 2, pane: right}, ratio: 50}
+	tab := &termTab{id: 1, name: "main", root: root, active: right}
+	focusSig := ui.NewSignal[*termPane](right)
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: right, focusSig: focusSig})
+	h.tt.Frame()
+
+	vimRect, ok := h.tt.Find("vim")
+	if !ok {
+		t.Fatalf("left pane header missing: %v", h.tt.Texts())
+	}
+	nodeRect, ok := h.tt.Find("node")
+	if !ok {
+		t.Fatalf("right pane header missing: %v", h.tt.Texts())
+	}
+	rightFocused := h.tt.Image()
+	mid := int((vimRect.X + nodeRect.X + nodeRect.W) / 2)
+	y0 := int(vimRect.Y) - 12
+	y1 := int(vimRect.Y+vimRect.H) + 12
+
+	focusSig.Set(left)
+	h.tt.Frame()
+	leftFocused := h.tt.Image()
+	if n := changedPixels(rightFocused, leftFocused, 0, y0, mid, y1); n == 0 {
+		t.Fatal("left pane outline stayed unfocused after its terminal took the keyboard")
+	}
+	if n := changedPixels(rightFocused, leftFocused, mid, y0, rightFocused.Bounds().Dx(), y1); n == 0 {
+		t.Fatal("right pane outline stayed focused after its terminal lost the keyboard")
+	}
+
+	if err := h.tt.Click("node"); err != nil {
+		t.Fatal(err)
+	}
+	if focusSig.Get() != right || tab.active != right {
+		t.Fatalf("header click left focus %p active %p, want right pane %p", focusSig.Get(), tab.active, right)
+	}
+	afterClick := h.tt.Image()
+	if n := changedPixels(leftFocused, afterClick, 0, y0, mid, y1); n == 0 {
+		t.Fatal("left pane outline stayed focused after the right header was clicked")
+	}
+	if n := changedPixels(leftFocused, afterClick, mid, y0, afterClick.Bounds().Dx(), y1); n == 0 {
+		t.Fatal("right pane outline did not light after its header was clicked")
+	}
+}
+
+func changedPixels(a, b *image.RGBA, x0, y0, x1, y1 int) int {
+	n := 0
+	for y := max(y0, 0); y < min(y1, b.Bounds().Dy()); y++ {
+		for x := max(x0, 0); x < min(x1, b.Bounds().Dx()); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // A zoomed pane says how many panes it hides, and the chip brings them
