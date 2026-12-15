@@ -118,6 +118,7 @@ type App struct {
 	calls               calls
 	treeRow             int
 	reveal              string // a path to choose in the tree once its row shows
+	suppressReveal      int    // >0 while opening from the tree itself: its row is already in view, so activating it must not reveal (scroll) the tree again
 	filter              treeFilter
 	watchErr            error
 	watching            bool
@@ -1352,6 +1353,9 @@ func (a *App) refreshAll() {
 
 // revealInTree opens the directories above p and chooses its row.
 func (a *App) revealInTree(p string) {
+	if a.suppressReveal > 0 {
+		return
+	}
 	if a.root == "" || !a.withinWorkspace(p) || a.isWorkspaceFolder(p) {
 		return
 	}

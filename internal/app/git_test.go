@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1641,6 +1642,56 @@ func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
 	h.settle(func() bool { return h.a.ignored != nil })
 	if !h.a.gitIgnores(filepath.Join(root, "x.log")) || !h.a.gitIgnores(filepath.Join(root, "out")) || h.a.gitIgnores(filepath.Join(root, "a.go")) {
 		t.Fatal("the tree dims the wrong entries")
+	}
+}
+
+// Activating a change must not move the Changes list: the row's click
+// redraws the whole navigator (it defers a view bump), and a list
+// redrawn without a tracked scroll state starts back at its top.
+// (Regression: with thousands of changes, clicking one far down the
+// list threw the list back to the first folder.)
+func TestGitChangesActivationKeepsScroll(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("src/F%02d.txt", i)] = "base\n"
+	}
+	root := gitRepo(t, files)
+	for i := range 100 {
+		writeFile(t, root, fmt.Sprintf("src/F%02d.txt", i), "changed\n")
+	}
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.tt.Frame()
+	h.tt.Frame()
+	header, ok := h.tt.Find(locales.MsgChanges())
+	if !ok {
+		t.Fatal("missing Changes header")
+	}
+	h.tt.Scroll(ui.Point{X: header.X + 60, Y: header.Y + 200}, 0, 300)
+	h.tt.Frame()
+	h.tt.Frame()
+	before, ok := h.tt.Find("F20.txt")
+	if !ok || before.Y < 0 || before.Y > harnessHeight {
+		t.Fatalf("test did not scroll F20.txt into view: %+v (%v)", before, ok)
+	}
+	// Enter on the focused row runs the same OnClick a click does.
+	if err := h.tt.Focus("Unstaged diff: src/F20.txt"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.git.selected[gitChangeKey(false, "src/F20.txt")] {
+		t.Fatalf("activation did not select the change: %v", h.a.git.selected)
+	}
+	after, ok := h.tt.Find("F20.txt")
+	if !ok {
+		t.Fatal("F20.txt row went missing after activation")
+	}
+	if after.Y != before.Y {
+		t.Fatalf("activating a change scrolled the Changes list: its row moved from y=%v to y=%v", before.Y, after.Y)
 	}
 }
 

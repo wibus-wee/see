@@ -161,7 +161,7 @@ func (a *App) gitWorkingCopiesNavigator() {
 			if a.git.changesClosed {
 				return
 			}
-			ui.ScrollView().Key("git-changes-tree").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.ScrollView().Key("git-changes-tree").Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(a.gitChangesScroll()).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(gitSidebarRepositoryGap)).Children(func() {
 					for _, root := range a.workingCopyRoots() {
 						workingCopy := a.workingCopyAt(root)
