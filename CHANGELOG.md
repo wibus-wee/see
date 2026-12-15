@@ -15,6 +15,7 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 ### Fixed
 
 - Make Go to Definition, Peek Definition, Find, Save, and the inspector act on the editor group the user clicked into, rather than the group the keyboard had left. — by [@wibus-wee](https://github.com/wibus-wee)
+- Keep Cmd+click and the context menu's definition actions in the group a tab was dragged or moved to, instead of opening the definition in the group the tab came from. — by [@wibus-wee](https://github.com/wibus-wee)
 
 ## 0.4.0
 

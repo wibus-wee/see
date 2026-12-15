@@ -1923,18 +1923,26 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
 	}
+	a.bindEditor(g, d, st)
+	a.loadGitBase(d)
+	return st
+}
+
+// bindEditor points an editor's callbacks at g, the group that shows it.
+// An editor travels with its tab when the tab moves to another group, so
+// the callbacks must be bound again there: otherwise Cmd+click, the
+// context menu and completions act on the group the tab came from.
+func (a *App) bindEditor(g *group, d *doc, st *editor.State) {
 	st.OnDefinition = func(offset int) {
 		a.observeFocusedGroup(g)
 		a.goToDefinition(g, d, offset)
 	}
 	st.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(g, d, st, req) }
-	a.loadGitBase(d)
 	st.ContextMenu = func(menu *ui.Menu) { a.editorContextMenu(menu, g, d, st) }
 	st.OnHover = func(r editor.HoverRequest) { a.hoverAt(d, st, r) }
 	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
 		a.renderHover(st, panel, h)
 	}
-	return st
 }
 
 // ----- Navigation -----

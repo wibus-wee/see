@@ -242,3 +242,54 @@ func TestEditorGroupFollowsKeyboardIntoAnotherGroup(t *testing.T) {
 		t.Fatal("clicking the left editor did not move the focus back")
 	}
 }
+
+// Dragging a tab into another group takes its editor with it. The editor's
+// Cmd+click must follow the tab, not stay bound to the group it came from:
+// otherwise the definition opens in that group and the group holding the
+// tab never moves.
+func TestMovedTabDefinitionFollowsItsNewGroup(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"a.go": "package a\n\nfunc helper() int { return 1 }\n\nfunc caller() int {\n\treturn helper()\n}\n",
+		"c.go": "package a\n\nvar c int\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.fc.def = func(_ context.Context, _ string, _ lsp.Position) ([]lsp.Location, error) {
+		return []lsp.Location{{URI: uri.FromPath(filepath.Join(root, "a.go")), Range: lsp.Range{
+			Start: lsp.Position{Line: 2, Character: 5}, End: lsp.Position{Line: 2, Character: 11},
+		}}}, nil
+	}
+	a := h.open("a.go")
+	h.open("c.go")
+	left := h.a.focus
+	right := h.a.splitBeside(left, sideRight)
+	h.settle(func() bool { return h.a.layout.find(right) != nil })
+	h.a.moveTab(left, a.path, right, sideNone, 0)
+	h.settle(func() bool { return right.eds[a.path] != nil })
+	if left.has(a.path) || !right.has(a.path) {
+		t.Fatalf("move left=%v right=%v", left.has(a.path), right.has(a.path))
+	}
+
+	h.a.requestGroupFocus(right)
+	right.eds[a.path].GoTo(a.buf.Pos(strings.LastIndex(a.buf.String(), "helper") + 2))
+	h.tt.Frame()
+	h.tt.Frame()
+	caret, ok := h.tt.TextCaret()
+	if !ok {
+		t.Fatal("caret is not available")
+	}
+	clickAtWith(h.tt, ui.Cmd, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
+	h.settle(func() bool {
+		return right.eds[a.path].CursorPos().Line == 2 || left.has(a.path)
+	})
+	h.tt.Frame()
+	if right.active != a.path || right.eds[a.path].CursorPos().Line != 2 {
+		t.Fatalf("the moved editor did not go to the definition: %q at line %d", right.active, right.eds[a.path].CursorPos().Line)
+	}
+	if left.has(a.path) {
+		t.Fatalf("the definition opened in the group the tab left: %v", left.order)
+	}
+	if h.a.focus != right {
+		t.Fatal("the group holding the moved tab lost the focus")
+	}
+}
