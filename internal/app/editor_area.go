@@ -150,6 +150,7 @@ func (a *App) groupView(g *group) {
 		Ref(&g.focusHandle).
 		Label(fmt.Sprintf("%s %d", locales.Catalog.Format(i18n.Locale(), "editorGroup", nil), g.id))
 	paneSize := col.Size()
+	a.followKeyboardFocus(g)
 
 	if !a.groupHasFocusTarget(g) {
 		col.Focusable()

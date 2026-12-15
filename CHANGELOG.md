@@ -12,6 +12,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 - Open Settings in a larger window so the sidebar density previews and custom controls have more room. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
 
+### Fixed
+
+- Make Go to Definition, Peek Definition, Find, Save, and the inspector act on the editor group the user clicked into, rather than the group the keyboard had left. — by [@wibus-wee](https://github.com/wibus-wee)
+
 ## 0.4.0
 
 ### Added

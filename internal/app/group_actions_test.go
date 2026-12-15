@@ -2,11 +2,18 @@ package app
 
 import (
 	"bytes"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+	"context"
 	"image"
 	"image/png"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"see/internal/lsp"
+	"see/internal/uri"
 )
 
 func TestEditorGroupKeyboardNavigation(t *testing.T) {
@@ -165,5 +172,73 @@ func TestEditorGroupFocusNonTextViews(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A click into another group's editor gives it the keyboard; the app's
+// focused group must follow, or a command that asks the app — Go to
+// Definition from the menu or palette, Find, Save — acts on the editor
+// the keyboard left while the user works in the one they clicked.
+func TestEditorGroupFollowsKeyboardIntoAnotherGroup(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"a.go": "package a\n\nfunc helper() int { return 1 }\n",
+		"b.go": "package a\n\nfunc caller() int {\n\treturn helper()\n}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.fc.def = func(_ context.Context, _ string, _ lsp.Position) ([]lsp.Location, error) {
+		return []lsp.Location{{URI: uri.FromPath(filepath.Join(root, "a.go")), Range: lsp.Range{
+			Start: lsp.Position{Line: 2, Character: 5}, End: lsp.Position{Line: 2, Character: 11},
+		}}}, nil
+	}
+	a := h.open("a.go")
+	left := h.a.focus
+	h.a.splitActive(sideRight)
+	right := h.a.focus
+	b := h.open("b.go")
+	h.settle(func() bool { return right.eds[b.path] != nil && right.eds[b.path] != left.eds[a.path] })
+	bounds := right.textFocusHandle.Bounds()
+	if bounds.W <= 0 || bounds.H <= 0 {
+		t.Fatalf("right editor bounds = %+v", bounds)
+	}
+	h.a.requestGroupFocus(left)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != left {
+		t.Fatal("setup did not focus the left group")
+	}
+
+	h.tt.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != right {
+		t.Fatalf("clicking the right editor left the app focused on group %d, want %d", h.a.focus.id, right.id)
+	}
+	if h.a.activePath() != b.path || h.a.activeEditor() != right.eds[b.path] {
+		t.Fatalf("active document = %q, want %q in the clicked group", h.a.activePath(), b.path)
+	}
+
+	// The command the menu's Go to Definition runs asks the app for the
+	// active editor; it must reach the group the pointer went to.
+	right.eds[b.path].GoTo(b.buf.Pos(strings.Index(b.buf.String(), "helper")))
+	for _, cmd := range commands() {
+		if cmd.id == "definition.goto" {
+			cmd.run(h.a)
+		}
+	}
+	h.settle(func() bool { return right.active == filepath.Join(root, "a.go") })
+	if right.eds[a.path] == nil || right.eds[a.path].CursorPos().Line != 2 {
+		t.Fatalf("Go to Definition did not land in the clicked group: %+v", right.active)
+	}
+	if left.active != a.path || left.eds[a.path].CursorPos().Line != 0 {
+		t.Fatalf("Go to Definition moved the group the keyboard left: %q at line %d", left.active, left.eds[a.path].CursorPos().Line)
+	}
+
+	leftBounds := left.textFocusHandle.Bounds()
+	h.tt.ClickAt(ui.Point{X: leftBounds.X + leftBounds.W/2, Y: leftBounds.Y + leftBounds.H/2})
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != left {
+		t.Fatal("clicking the left editor did not move the focus back")
 	}
 }
