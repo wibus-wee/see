@@ -11,6 +11,7 @@ import (
 	"see/internal/lsp"
 	"see/internal/nav"
 	"see/internal/uri"
+	"see/locales"
 )
 
 func TestNavigationCommands(t *testing.T) {
@@ -131,6 +132,56 @@ func TestMouseSideButtonsNavigateHistory(t *testing.T) {
 	}
 	if got := h.a.activeEditor().Cursor(); got != 4 {
 		t.Fatalf("mouse forward cursor=%d, want 4", got)
+	}
+}
+
+// The terminal panel being open must not block history navigation once
+// the editor has the keyboard back. Regression: terminalFocused read a
+// snapshot taken when the panel was last built while the terminal had
+// the keyboard; clicking the editor does not rebuild the panel, so the
+// snapshot stayed true and Alt+Left / mouse Back / Forward did nothing
+// until the panel was closed.
+func TestHistoryNavigationReturnsAfterTerminalPanelFocus(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "first file\n", "b.txt": "second file\n"}))
+	b := h.open("b.txt")
+	h.a.hist.Push(nav.Entry{Path: b.path, Line: 0, ByteColumn: 0})
+	a := h.open("a.txt")
+	h.a.activeEditor().GoTo(a.buf.Pos(4))
+
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
+	h.tt.Frame()
+	if err := h.tt.Focus(locales.MsgHideThePanel()); err != nil {
+		t.Fatal(err)
+	}
+	if !h.a.terminalFocused() {
+		t.Fatal("the panel did not have the keyboard")
+	}
+	h.tt.Key(0, ui.KeyBack)
+	h.tt.Frame()
+	if h.a.activePath() != a.path {
+		t.Fatalf("mouse back while the panel has the keyboard moved to %q, want %q", h.a.activePath(), a.path)
+	}
+
+	h.a.requestGroupFocus(h.a.focus)
+	h.tt.Frame()
+	if h.a.terminalFocused() {
+		t.Fatal("the terminal kept the keyboard after the editor took it")
+	}
+	h.tt.Key(0, ui.KeyBack)
+	h.tt.Frame()
+	if h.a.activePath() != b.path {
+		t.Fatalf("mouse back after editor refocus: active path=%q, want %q", h.a.activePath(), b.path)
+	}
+	if got := h.a.activeEditor().Cursor(); got != 0 {
+		t.Fatalf("mouse back cursor=%d, want 0", got)
+	}
+
+	h.tt.Key(0, ui.KeyForward)
+	h.tt.Frame()
+	if h.a.activePath() != a.path {
+		t.Fatalf("mouse forward after editor refocus: active path=%q, want %q", h.a.activePath(), a.path)
 	}
 }
 

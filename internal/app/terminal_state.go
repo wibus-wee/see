@@ -73,7 +73,6 @@ type termPanel struct {
 	focus      *termPane
 	focusSig   *ui.Signal[*termPane]
 	focusReq   *termPane  // a terminal to focus once its view is built
-	focused    bool       // a terminal had the keyboard in the last frame
 	panelOf    ui.Element // the panel's place in the tree, for its focus read live
 	wasMax     bool       // the layout the last frame drew
 	renaming   *termTab

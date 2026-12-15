@@ -288,10 +288,11 @@ func (a *App) deleteConfirmDialog(q *confirmation) {
 }
 
 // terminalFocused reports whether a terminal has the keyboard. The panel's
-// focus is read live: the click that moves the keyboard into a terminal
-// has not yet told the terminal.
+// focus is read live, both ways: a snapshot taken when the panel was built
+// goes stale when the keyboard leaves for the editor without a rebuild,
+// and would keep blocking the editor's keys while the terminal is open.
 func (a *App) terminalFocused() bool {
-	return a.term.open && (a.term.focused || a.term.panelOf.FocusWithin())
+	return a.term.open && a.term.panelOf.FocusWithin()
 }
 
 // shortcuts registers the app's keys wherever the focus is. While a
