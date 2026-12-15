@@ -916,7 +916,10 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 			to.eds[path] = ed
 		}
 		if d := a.docs[path]; d != nil {
-			ed.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(to, d, ed, req) }
+			// The editor goes with the tab, so its callbacks must name the
+			// group it shows in now: Cmd+click and the context menu would
+			// otherwise act where the tab came from.
+			a.bindEditor(to, d, ed)
 		}
 	}
 	if hasPend {

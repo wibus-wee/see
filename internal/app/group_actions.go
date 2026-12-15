@@ -1,8 +1,11 @@
 package app
 
 import (
-	"see/internal/workspace"
 	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"see/internal/workspace"
 )
 
 func (a *App) cycleEditorGroup(dir int) {
@@ -52,6 +55,28 @@ func (a *App) requestGroupFocus(g *group) {
 	} else {
 		g.touch()
 	}
+}
+
+// followKeyboardFocus keeps the focused group the one holding the keyboard:
+// a click into another group's editor, or a Tab to one of its controls, moves
+// a.focus there. Commands that ask the app rather than the editor — Go to
+// Definition from the menu or palette, Peek Definition, Find, Save, the
+// inspector — act on that group, so it must not be the one the keyboard left.
+func (a *App) followKeyboardFocus(g *group) {
+	ui.Effect(func() {
+		if !g.focusHandle.FocusWithin() {
+			return
+		}
+		if a.focusGroupTarget != nil && a.focusGroupTarget != g {
+			// The keyboard went where it was not sent.
+			a.focusGroupTarget = nil
+		}
+		if a.focus == g {
+			return
+		}
+		a.setFocusedGroup(g)
+		a.recordActiveTab(g)
+	})
 }
 
 func (a *App) toggleMaximizeEditor() {

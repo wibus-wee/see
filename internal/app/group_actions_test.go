@@ -2,11 +2,18 @@ package app
 
 import (
 	"bytes"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+	"context"
 	"image"
 	"image/png"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"see/internal/lsp"
+	"see/internal/uri"
 )
 
 func TestEditorGroupKeyboardNavigation(t *testing.T) {
@@ -165,5 +172,124 @@ func TestEditorGroupFocusNonTextViews(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A click into another group's editor gives it the keyboard; the app's
+// focused group must follow, or a command that asks the app — Go to
+// Definition from the menu or palette, Find, Save — acts on the editor
+// the keyboard left while the user works in the one they clicked.
+func TestEditorGroupFollowsKeyboardIntoAnotherGroup(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"a.go": "package a\n\nfunc helper() int { return 1 }\n",
+		"b.go": "package a\n\nfunc caller() int {\n\treturn helper()\n}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.fc.def = func(_ context.Context, _ string, _ lsp.Position) ([]lsp.Location, error) {
+		return []lsp.Location{{URI: uri.FromPath(filepath.Join(root, "a.go")), Range: lsp.Range{
+			Start: lsp.Position{Line: 2, Character: 5}, End: lsp.Position{Line: 2, Character: 11},
+		}}}, nil
+	}
+	a := h.open("a.go")
+	left := h.a.focus
+	h.a.splitActive(sideRight)
+	right := h.a.focus
+	b := h.open("b.go")
+	h.settle(func() bool { return right.eds[b.path] != nil && right.eds[b.path] != left.eds[a.path] })
+	bounds := right.textFocusHandle.Bounds()
+	if bounds.W <= 0 || bounds.H <= 0 {
+		t.Fatalf("right editor bounds = %+v", bounds)
+	}
+	h.a.requestGroupFocus(left)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != left {
+		t.Fatal("setup did not focus the left group")
+	}
+
+	h.tt.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != right {
+		t.Fatalf("clicking the right editor left the app focused on group %d, want %d", h.a.focus.id, right.id)
+	}
+	if h.a.activePath() != b.path || h.a.activeEditor() != right.eds[b.path] {
+		t.Fatalf("active document = %q, want %q in the clicked group", h.a.activePath(), b.path)
+	}
+
+	// The command the menu's Go to Definition runs asks the app for the
+	// active editor; it must reach the group the pointer went to.
+	right.eds[b.path].GoTo(b.buf.Pos(strings.Index(b.buf.String(), "helper")))
+	for _, cmd := range commands() {
+		if cmd.id == "definition.goto" {
+			cmd.run(h.a)
+		}
+	}
+	h.settle(func() bool { return right.active == filepath.Join(root, "a.go") })
+	if right.eds[a.path] == nil || right.eds[a.path].CursorPos().Line != 2 {
+		t.Fatalf("Go to Definition did not land in the clicked group: %+v", right.active)
+	}
+	if left.active != a.path || left.eds[a.path].CursorPos().Line != 0 {
+		t.Fatalf("Go to Definition moved the group the keyboard left: %q at line %d", left.active, left.eds[a.path].CursorPos().Line)
+	}
+
+	leftBounds := left.textFocusHandle.Bounds()
+	h.tt.ClickAt(ui.Point{X: leftBounds.X + leftBounds.W/2, Y: leftBounds.Y + leftBounds.H/2})
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.focus != left {
+		t.Fatal("clicking the left editor did not move the focus back")
+	}
+}
+
+// Dragging a tab into another group takes its editor with it. The editor's
+// Cmd+click must follow the tab, not stay bound to the group it came from:
+// otherwise the definition opens in that group and the group holding the
+// tab never moves.
+func TestMovedTabDefinitionFollowsItsNewGroup(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"a.go": "package a\n\nfunc helper() int { return 1 }\n\nfunc caller() int {\n\treturn helper()\n}\n",
+		"c.go": "package a\n\nvar c int\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.fc.def = func(_ context.Context, _ string, _ lsp.Position) ([]lsp.Location, error) {
+		return []lsp.Location{{URI: uri.FromPath(filepath.Join(root, "a.go")), Range: lsp.Range{
+			Start: lsp.Position{Line: 2, Character: 5}, End: lsp.Position{Line: 2, Character: 11},
+		}}}, nil
+	}
+	a := h.open("a.go")
+	h.open("c.go")
+	left := h.a.focus
+	right := h.a.splitBeside(left, sideRight)
+	h.settle(func() bool { return h.a.layout.find(right) != nil })
+	h.a.moveTab(left, a.path, right, sideNone, 0)
+	h.settle(func() bool { return right.eds[a.path] != nil })
+	if left.has(a.path) || !right.has(a.path) {
+		t.Fatalf("move left=%v right=%v", left.has(a.path), right.has(a.path))
+	}
+
+	h.a.requestGroupFocus(right)
+	right.eds[a.path].GoTo(a.buf.Pos(strings.LastIndex(a.buf.String(), "helper") + 2))
+	h.tt.Frame()
+	h.tt.Frame()
+	caret, ok := h.tt.TextCaret()
+	if !ok {
+		t.Fatal("caret is not available")
+	}
+	clickAtWith(h.tt, ui.Cmd, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
+	h.settle(func() bool {
+		return right.eds[a.path].CursorPos().Line == 2 || left.has(a.path)
+	})
+	h.tt.Frame()
+	if right.active != a.path || right.eds[a.path].CursorPos().Line != 2 {
+		t.Fatalf("the moved editor did not go to the definition: %q at line %d", right.active, right.eds[a.path].CursorPos().Line)
+	}
+	if left.has(a.path) {
+		t.Fatalf("the definition opened in the group the tab left: %v", left.order)
+	}
+	if h.a.focus != right {
+		t.Fatal("the group holding the moved tab lost the focus")
 	}
 }
