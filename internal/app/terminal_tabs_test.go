@@ -48,8 +48,8 @@ func TestTerminalTabsBarSelectsTabs(t *testing.T) {
 	if err := h.tt.Click("build server"); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.term.active != t2 || h.a.term.focus != t2.active {
-		t.Fatalf("click selected tab %p focus %p", h.a.term.active, h.a.term.focus)
+	if h.a.term.active != t2 || h.a.term.focus != t2.active || h.a.term.focusSig.Get() != t2.active {
+		t.Fatalf("click selected tab %p focus %p signal %p", h.a.term.active, h.a.term.focus, h.a.term.focusSig.Get())
 	}
 	_ = t1
 }
@@ -220,12 +220,12 @@ func TestSingleTerminalPaneHasNoRepeatedHeader(t *testing.T) {
 func TestZoomTermPaneToggles(t *testing.T) {
 	h, t1, _ := termTabsHarness(t)
 	h.a.toggleTermZoom()
-	if t1.zoom != t1.active {
+	if t1.zoom != t1.active || h.a.term.focusSig.Get() != t1.zoom {
 		t.Fatalf("zoom %p want %p", t1.zoom, t1.active)
 	}
 	h.a.toggleTermZoom()
-	if t1.zoom != nil {
-		t.Fatalf("unzoom kept %p", t1.zoom)
+	if t1.zoom != nil || h.a.term.focusSig.Get() != t1.active {
+		t.Fatalf("unzoom kept %p, focus signal %p", t1.zoom, h.a.term.focusSig.Get())
 	}
 }
 

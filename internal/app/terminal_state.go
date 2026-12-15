@@ -92,6 +92,15 @@ func (tp *termPanel) focusSignal() *ui.Signal[*termPane] {
 	return tp.focusSig
 }
 
+// requestFocus makes p the pane the keyboard goes to. The focus signal
+// is what the terminal views bind to, so writing it before a rebuild
+// lets the new pane take the keyboard when it mounts; nil takes the
+// keyboard out of the terminals.
+func (tp *termPanel) requestFocus(p *termPane) {
+	tp.focus, tp.focusReq = p, p
+	tp.focusSignal().Set(p)
+}
+
 func (tp *termPanel) setLayout(open, maximized bool, view panelView) {
 	tp.open, tp.maximized, tp.view = open, maximized, view
 	bumpGitView(tp.layoutRev)

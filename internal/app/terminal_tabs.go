@@ -74,10 +74,11 @@ func (a *App) termTabItem(tab *termTab) {
 	})
 	e.OnClick(func() {
 		if active {
-			tp.focusReq = tab.active
+			target := tab.active
 			if tab.zoom != nil {
-				tp.focusReq = tab.zoom
+				target = tab.zoom
 			}
+			tp.requestFocus(target)
 		} else {
 			a.selectTermTab(tab)
 		}
