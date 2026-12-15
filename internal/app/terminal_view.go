@@ -52,13 +52,14 @@ func (a *App) termViewBar() {
 				maxIcon, maxLabel = icons.Restore, locales.MsgRestoreThePanel()
 			}
 			icon(maxIcon, maxLabel, func() {
-				tp.setLayout(tp.open, !tp.maximized, tp.view)
 				if tp.view == panelTerminal && tp.active != nil {
-					tp.focusReq = tp.active.active
+					target := tp.active.active
 					if tp.active.zoom != nil {
-						tp.focusReq = tp.active.zoom
+						target = tp.active.zoom
 					}
+					tp.requestFocus(target)
 				}
+				tp.setLayout(tp.open, !tp.maximized, tp.view)
 			})
 			icon(icons.Close, locales.MsgHideThePanel(), func() {
 				tp.setLayout(false, false, tp.view)
@@ -147,18 +148,16 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 		p.term.SetScrollMultiplier(scroll)
 		p.scrollMultiplier = scroll
 	}
-	if tp.focusSig == nil {
-		tp.focusSig = ui.NewSignal(tp.focus)
-	}
+	sig := tp.focusSignal()
 	ui.Watch(func() uint64 { return tp.layoutRev.Get() }, func(_, _ uint64) {
-		if tp.focusSig.Peek() != tp.focus {
-			tp.focusSig.Set(tp.focus)
+		if sig.Peek() != tp.focus {
+			sig.Set(tp.focus)
 		}
 	})
 	ui.Effect(func() {
-		tp.focus = tp.focusSig.Get()
+		tp.focus = sig.Get()
 	})
-	v := terminal.View(t).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(tp.focusSig, p)
+	v := terminal.View(t).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(sig, p)
 	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
 		tp.focus, tp.focusReq = p, nil
 		v.Focus()
@@ -256,21 +255,35 @@ func (a *App) termDivider(n *termNode, bounds ui.Rect) {
 func (a *App) termPaneCard(tab *termTab, p *termPane) {
 	tp := &a.term
 	pal := colors()
-	focused := tab.active == p && p != nil
-	card := ui.Column().Key(p.id).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(9), s.Overflow(s.Clip), s.Background(pal.Sidebar), s.BorderWidth(1), s.BorderColor(pal.Hairline))
-	if focused {
-		card.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.55)))
-	}
+	sig := tp.focusSignal()
+	focused := func() bool { return sig.Get() == p }
+	card := ui.Column().Key(p.id).Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Radius(9), s.Overflow(s.Clip), s.Background(pal.Sidebar),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			if focused() {
+				return s.BorderColor(s.Palette.Accent.Alpha(0.55))
+			}
+			return s.BorderColor(pal.Hairline)
+		}),
+	)
 	hovered := ui.NewSignal(false)
 	card.OnHover(func(in bool) { hovered.Set(in) })
 	card.Children(func() {
-		h := ui.Row().Style(s.Width(s.Fill), s.Height(termHeaderH), s.NoShrink(true), s.Padding(0, 5, 0, 8), s.Gap(7), s.Align(s.Center))
-		if focused {
-			h.Style(s.Background(s.Palette.Accent.Alpha(0.08)))
-		}
+		h := ui.Row().Style(
+			s.Width(s.Fill), s.Height(termHeaderH), s.NoShrink(true),
+			s.Padding(0, 5, 0, 8), s.Gap(7), s.Align(s.Center),
+			s.Dynamic(func() s.Attr {
+				if focused() {
+					return s.Background(s.Palette.Accent.Alpha(0.08))
+				}
+				return s.Background(pal.Sidebar)
+			}),
+		)
 		h.OnClick(func() {
 			tab.active = p
-			tp.focus, tp.focusReq = p, p
+			tp.requestFocus(p)
 		})
 		h.OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
@@ -288,7 +301,7 @@ func (a *App) termPaneCard(tab *termTab, p *termPane) {
 
 // termPaneHeader draws a pane's program, title and directory, its
 // activity, and its buttons.
-func (a *App) termPaneHeader(tab *termTab, p *termPane, focused bool, hovered *ui.Signal[bool]) {
+func (a *App) termPaneHeader(tab *termTab, p *termPane, focused func() bool, hovered *ui.Signal[bool]) {
 	pal := colors()
 	a.sampleTermPane(p)
 	prog := termProgramFor(p.title, a.shellTitle())
@@ -310,18 +323,20 @@ func (a *App) termPaneHeader(tab *termTab, p *termPane, focused bool, hovered *u
 		}
 	}
 	ui.Box().Style(s.Grow(1))
-	showButtons := func() bool { return focused || hovered.Get() }
+	showButtons := func() bool { return focused() || hovered.Get() }
 	ui.Show(showButtons, func() {
 		ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			button := func(icon *ui.SVG, label string, fn func()) {
 				termIconButton(icon, label, 24, 15).OnClick(fn)
 			}
 			button(icons.SplitH, locales.MsgSplitTerminal(), func() {
-				tab.active, a.term.focus = p, p
+				tab.active = p
+				a.term.requestFocus(p)
 				a.splitTerminal(false)
 			})
 			button(icons.SplitV, commandLabel("terminal.splitDown"), func() {
-				tab.active, a.term.focus = p, p
+				tab.active = p
+				a.term.requestFocus(p)
 				a.splitTerminal(true)
 			})
 			zoomIcon, zoomLabel := icons.Expand, commandLabel("terminal.zoom")
@@ -334,7 +349,8 @@ func (a *App) termPaneHeader(tab *termTab, p *termPane, focused bool, hovered *u
 				zoomButton.Style(s.Background(s.Palette.Accent.Alpha(0.16)))
 			}
 			zoomButton.OnClick(func() {
-				tab.active, a.term.focus = p, p
+				tab.active = p
+				a.term.requestFocus(p)
 				a.toggleTermZoom()
 			})
 			button(icons.Close, commandLabel("terminal.closePane"), func() {
@@ -353,7 +369,8 @@ func (a *App) termHiddenPanesChip(tab *termTab, p *termPane, hidden int) {
 	chip := ui.Row().Style(s.Height(18), s.Padding(0, 7), s.Gap(4), s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Background(accent.Alpha(0.14)), s.Hover(s.Background(accent.Alpha(0.22)))).Label(label)
 	chip.OnClick(func() {
 		tab.zoom = nil
-		tab.active, a.term.focus, a.term.focusReq = p, p, p
+		tab.active = p
+		a.term.requestFocus(p)
 		a.term.refreshContent()
 	})
 	chip.Children(func() {
@@ -507,7 +524,7 @@ func (a *App) focusTermPane(dir termFocusDir) {
 	})
 	if best != nil {
 		tab.active = best
-		a.term.focus, a.term.focusReq = best, best
+		a.term.requestFocus(best)
 	}
 }
 

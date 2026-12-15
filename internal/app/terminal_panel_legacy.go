@@ -125,13 +125,14 @@ func (a *App) legacyTermList() {
 				b.OnClick(fn)
 			}
 			compact(maxIcon, maxTip, maxTip, func() {
-				tp.setLayout(tp.open, !tp.maximized, tp.view)
 				if tp.view == panelTerminal && tp.active != nil {
-					tp.focusReq = tp.active.active
+					target := tp.active.active
 					if tp.active.zoom != nil {
-						tp.focusReq = tp.active.zoom
+						target = tp.active.zoom
 					}
+					tp.requestFocus(target)
 				}
+				tp.setLayout(tp.open, !tp.maximized, tp.view)
 			})
 			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() {
 				tp.setLayout(false, false, tp.view)
@@ -196,8 +197,8 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 		tp.active = tab
 		tab.active = p
 		tab.zoom = nil
+		tp.requestFocus(p)
 		tp.setLayout(tp.open, tp.maximized, panelTerminal)
-		tp.focus, tp.focusReq = p, p
 	})
 	row.Children(func() {
 		if nested {
@@ -226,7 +227,6 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 			split.Children(func() { symbolIcon(icons.SplitH, 16, colors().Muted) })
 			split.OnClick(func() {
 				tp.active, tab.active = tab, p
-				tp.setLayout(tp.open, tp.maximized, panelTerminal)
 				a.splitTerminal(false)
 			})
 			cl := ui.ButtonBase().Label(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Tooltip(fmt.Sprintf(locales.MsgCloseTerminalDD(), i+1, j+1)).Style(s.Width(20), s.Height(20), s.Radius(3), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()

@@ -323,11 +323,11 @@ func (a *App) toggleTerminal() {
 	if len(tp.tabs) == 0 {
 		a.newTerminalTab()
 	} else if tp.active != nil {
-		tp.focus = tp.active.active
+		target := tp.active.active
 		if tp.active.zoom != nil {
-			tp.focus = tp.active.zoom
+			target = tp.active.zoom
 		}
-		tp.focusReq = tp.focus
+		tp.requestFocus(target)
 	}
 }
 
@@ -350,7 +350,8 @@ func (a *App) newTerminalTabAt(dir string) {
 		tp.nextID++
 		tab := &termTab{id: tp.nextID, root: &termNode{id: p.id, pane: p}, active: p}
 		tp.tabs = append(tp.tabs, tab)
-		tp.active, tp.focus, tp.focusReq = tab, p, p
+		tp.active = tab
+		tp.requestFocus(p)
 		tp.refreshContent()
 	})
 }
@@ -385,22 +386,29 @@ func (a *App) splitTerminal(vertical bool) {
 		return
 	}
 	a.withTerminal(func() {
-		tp := &a.term
 		p, ok := a.spawnTermPane(a.paneDir(anchor), a.shellTitle())
 		if !ok {
 			return
 		}
-		tp.nextID++
-		if !tab.root.split(anchor, p, vertical, tp.nextID) {
-			if p.term != nil {
-				p.term.Close()
-			}
-			return
+		if !a.addSplitPane(tab, anchor, p, vertical) && p.term != nil {
+			p.term.Close()
 		}
-		tab.active, tp.focus, tp.focusReq = p, p, p
-		tp.refreshContent()
-		tp.setLayout(true, tp.maximized, panelTerminal)
 	})
+}
+
+// addSplitPane puts p beside anchor and gives it the keyboard, as Cmd+D
+// does: its outline lights and keys typed next reach it.
+func (a *App) addSplitPane(tab *termTab, anchor, p *termPane, vertical bool) bool {
+	tp := &a.term
+	tp.nextID++
+	if !tab.root.split(anchor, p, vertical, tp.nextID) {
+		return false
+	}
+	tab.active = p
+	tp.requestFocus(p)
+	tp.refreshContent()
+	tp.setLayout(true, tp.maximized, panelTerminal)
+	return true
 }
 
 // closePane closes a terminal: its split goes with it, its tab with its
@@ -437,16 +445,16 @@ func (a *App) closePane(p *termPane) {
 			tab.active = left[min(i, len(left)-1)]
 		}
 		if tp.focus == p {
-			tp.focus = nil
+			var next *termPane
 			if tp.active != nil {
-				tp.focus = tp.active.active
+				next = tp.active.active
 				if tp.active.zoom != nil {
-					tp.focus = tp.active.zoom
+					next = tp.active.zoom
 				}
-				tp.focusReq = tp.focus
 			} else if a.focus != nil {
 				a.focusEditor = a.focus.eds[a.focus.active]
 			}
+			tp.requestFocus(next)
 		}
 		if len(tp.tabs) == 0 {
 			tp.setLayout(false, false, tp.view)
@@ -469,13 +477,12 @@ func (a *App) selectTermTab(tab *termTab) {
 	}
 	tp := &a.term
 	tp.active = tab
-	tp.setLayout(tp.open, tp.maximized, panelTerminal)
+	target := tab.active
 	if tab.zoom != nil {
-		tp.focus = tab.zoom
-	} else {
-		tp.focus = tab.active
+		target = tab.zoom
 	}
-	tp.focusReq = tp.focus
+	tp.requestFocus(target)
+	tp.setLayout(tp.open, tp.maximized, panelTerminal)
 	tp.refreshContent()
 }
 
@@ -567,11 +574,11 @@ func (a *App) toggleTermZoom() {
 	} else {
 		tab.zoom = tab.active
 	}
+	target := tab.active
 	if tab.zoom != nil {
-		a.term.focusReq = tab.zoom
-	} else {
-		a.term.focusReq = tab.active
+		target = tab.zoom
 	}
+	a.term.requestFocus(target)
 	a.term.refreshContent()
 }
 
@@ -726,6 +733,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 			if tp.active.zoom != nil {
 				tp.focus = tp.active.zoom
 			}
+			tp.requestFocus(tp.focus)
 		}
 		if len(tp.tabs) == 0 {
 			tp.setLayout(false, tp.maximized, tp.view)
