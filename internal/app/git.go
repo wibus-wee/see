@@ -21,7 +21,12 @@ import (
 )
 
 type gitState struct {
-	viewRevision           *ui.Signal[uint64]
+	viewRevision *ui.Signal[uint64]
+	// changesScroll keeps where the Changes list is scrolled across
+	// its rebuilds: clicking a change bumps viewRevision, which redraws
+	// the whole navigator, and a ScrollView redrawn without a tracked
+	// state starts back at its top.
+	changesScroll          *ui.ScrollState
 	root, branch, message  string
 	repositories           []string
 	repositoryLabels       map[string]string
@@ -1335,6 +1340,15 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 	}()
 }
 
+// gitChangesScroll is the Changes list's scroll state, made on first
+// use so a repository switch (which nils it) starts at the top again.
+func (a *App) gitChangesScroll() *ui.ScrollState {
+	if a.git.changesScroll == nil {
+		a.git.changesScroll = ui.NewScrollState()
+	}
+	return a.git.changesScroll
+}
+
 func (a *App) gitViewRevision() *ui.Signal[uint64] {
 	if a.git.viewRevision == nil {
 		a.git.viewRevision = ui.NewSignal(uint64(0))
@@ -1430,7 +1444,7 @@ func (a *App) gitNavigatorContent() {
 	changes := func() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
 			a.gitChangesHeader()
-			ui.ScrollView().Key("git-changes-tree").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+			ui.ScrollView().Key("git-changes-tree").Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(a.gitChangesScroll()).Children(func() {
 				ui.Column().Style(style.Width(style.Fill)).Children(func() {
 					if !a.git.changesClosed {
 						if a.git.stashing {

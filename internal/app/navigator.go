@@ -485,13 +485,20 @@ func (a *App) fileTree(roots []string) {
 }
 
 // The chosen row is already visible, so opening it need not reposition the tree.
+// Opening activates the tab, which would otherwise reveal the file in
+// the tree (expand, rebuild, and scroll it to the centre) from inside
+// the open; suppress that reveal for the duration, because clearing
+// a.reveal afterwards is too late: the rebuild it triggers has
+// already run by then.
 func (a *App) openFromTree(path string, preview bool) {
 	a.git.diffSeq++
+	a.suppressReveal++
 	if preview {
 		a.previewOpen(path)
 	} else {
 		a.userOpen(path)
 	}
+	a.suppressReveal--
 	if a.filter.selected != nil {
 		a.filter.selected.Set(path)
 	}

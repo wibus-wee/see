@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,6 +90,40 @@ func TestRevealInProjectNavigatorWithNoProjectFile(t *testing.T) {
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
 	if h.a.navigator.Get() != navProblems {
 		t.Fatal("reveal changed the navigator with no project file to select")
+	}
+}
+
+// Clicking a file in the tree must not move the tree: the row is
+// already in view, so opening it needs no reveal. (Regression: the
+// open activated the tab, which revealed the file, and the reveal
+// scrolled the tree to centre the row or, as the tree rebuilt under
+// it, back to its top.)
+func TestTreeClickKeepsScrollPosition(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("F%02d.txt", i)] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	p50 := filepath.Join(a.root, "F50.txt")
+	h.settleFrames(func() bool { return h.treeHas(p50) })
+	a.filter.list.ScrollTo(30, style.Start)
+	h.tt.Frame()
+	before, _ := a.filter.list.Visible()
+	if before != 30 {
+		t.Fatalf("test did not scroll the tree to row 30: first visible %d", before)
+	}
+	if err := h.tt.Click("F50.txt"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleFrames(func() bool { d := a.docs[p50]; return d != nil && !d.loading })
+	h.tt.Frame()
+	after, _ := a.filter.list.Visible()
+	if after != before {
+		t.Fatalf("clicking a visible tree row scrolled the tree from row %d to %d", before, after)
+	}
+	if a.treeRow < 0 || a.treeRow >= len(a.filter.rows) || a.filter.rows[a.treeRow] != p50 {
+		t.Fatalf("click did not select F50.txt: row %d of %q", a.treeRow, a.filter.rows)
 	}
 }
 
