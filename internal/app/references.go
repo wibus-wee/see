@@ -208,7 +208,7 @@ func (a *App) pinReferences(ch *defChoices) {
 	})
 	a.term.focus = nil
 	a.term.setLayout(true, a.term.maximized, panelReferences)
-	a.choices = nil
+	a.setChoices(nil)
 }
 
 // pinReferencesCommand runs Pin References: the references list the

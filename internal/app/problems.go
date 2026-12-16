@@ -226,10 +226,10 @@ func (a *App) openProblem(p problemLocation) {
 // the row's click cannot take the keys to the editor the way opening
 // with a position does. A file without an editor does not open on a
 // click, as a preview neither.
-func (a *App) previewProblem(p problemLocation) {
+func (a *App) previewProblem(p problemLocation) bool {
 	g := a.focus
 	if g == nil {
-		return
+		return false
 	}
 	path := a.docPath(p.path)
 	if d := a.docs[path]; d != nil {
@@ -238,7 +238,7 @@ func (a *App) previewProblem(p problemLocation) {
 	st := g.eds[path]
 	d := a.docs[path]
 	if st == nil || d == nil || d.buf == nil {
-		return
+		return false
 	}
 	// The cursor moving to the diagnostic is a jump Go Back undoes; the
 	// keyboard is the preview's only difference from opening, staying
@@ -251,6 +251,7 @@ func (a *App) previewProblem(p problemLocation) {
 	d.previewOpened = true
 	a.activateIn(g, path)
 	a.focusPreview = ""
+	return true
 }
 
 func (a *App) showProblems() {
@@ -662,7 +663,9 @@ func (a *App) problemDiagnosticRow(p problemLocation, key problemKey, choose fun
 	row.OnClick(func() {
 		rows := a.problemGroups.items[key.path]
 		if key.item < len(rows) {
-			a.previewProblem(rows[key.item])
+			if !a.previewProblem(rows[key.item]) {
+				a.openProblem(rows[key.item])
+			}
 			choose()
 		}
 	})

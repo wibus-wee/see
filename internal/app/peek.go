@@ -65,9 +65,10 @@ func (a *App) peekFound(g *group, from nav.Entry, targets []target, enc string, 
 	default:
 		// A symbol with several definitions gets the choice list, as Go
 		// to Definition gives it.
-		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
+		ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
+		a.setChoices(ch)
 		a.setGitPeek(nil)
-		a.loadRelatedPreviews(a.choices)
+		a.loadRelatedPreviews(ch)
 	}
 }
 
@@ -91,9 +92,9 @@ func (a *App) peekDefinitionFound(g *group, from nav.Entry, t target, enc string
 			p.preview.TextBackgrounds = []editor.TextBackground{{Start: buf.Offset(editor.Pos{Line: line, Col: col}), End: buf.Offset(editor.Pos{Line: line, Col: end}), Color: a.colors().Match}}
 		}
 	}
-	a.choices = nil
+	a.setChoices(nil)
 	a.setGitPeek(nil)
-	a.peek = p
+	a.setPeek(p)
 }
 
 // peekTitle is the header of a definition peek: the file it is in and

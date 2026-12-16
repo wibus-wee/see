@@ -98,7 +98,7 @@ func (a *App) navigatorDropPane() {
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().Sidebar), style.Radius(6))
 	over := ui.NewSignal(false)
 	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
-	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag) })
 	pane.Children(func() {
 		ui.Show(over, func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(colors().DropZone), style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(6)).PassThrough(true)
@@ -449,8 +449,8 @@ func (a *App) groupContent(g *group) {
 		if v.rev != "" {
 			// A commit's file: the diff over a bar with its permalink,
 			// as the revision comparison's.
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-				view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
+				view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 				a.diffActivity(view, a.tabFile(g, g.active))
 				if a.focusGroupTarget == g {
 					view.Focus()
@@ -790,35 +790,43 @@ func (a *App) document(g *group, d *doc) {
 			edSize.Get()
 			a.gitPeekView(g, d, st, g.textFocusHandle.Bounds())
 		})
-		if p := a.peek; p != nil && p.group == g && p.doc == d {
-			openDef := &peekAction{
-				icon:  icons.OpenInTab,
-				label: commandLabel("definition.goto"),
-				tip:   commandLabel("definition.goto"),
-				do: func() {
-					a.jump(p.group, p.from, p.t, p.enc)
-					a.peek = nil
-				},
+		ui.Dynamic(func() {
+			a.overlayRevision().Get()
+			edSize.Get()
+			peekBounds := g.textFocusHandle.Bounds()
+			if peekBounds.W <= 0 || peekBounds.H <= 0 {
+				return
 			}
-			a.editorPeekAction(bounds, st, p.from.Line, a.peekTitle(p.t), locales.PeekDefinitionClose(), peekContentHeight(st, p), false, openDef, func() { a.peek = nil }, func() {
-				a.peekView(p)
-			})
-		}
-		if ch := a.choices; ch != nil && ch.g == g && ch.from.Path == d.path {
-			closeLabel := locales.MsgCloseReferencesPreview()
-			if ch.title == "definitions" {
-				closeLabel = locales.MsgCloseDefinitionsPreview()
+			if p := a.peek; p != nil && p.group == g && p.doc == d {
+				openDef := &peekAction{
+					icon:  icons.OpenInTab,
+					label: commandLabel("definition.goto"),
+					tip:   commandLabel("definition.goto"),
+					do: func() {
+						a.jump(p.group, p.from, p.t, p.enc)
+						a.setPeek(nil)
+					},
+				}
+				a.editorPeekAction(peekBounds, st, p.from.Line, a.peekTitle(p.t), locales.PeekDefinitionClose(), peekContentHeight(st, p), false, openDef, func() { a.setPeek(nil) }, func() {
+					a.peekView(p)
+				})
 			}
-			if ch.navigation != "" {
-				closeLabel = navigationText(ch.navigation, "Close")
+			if ch := a.choices; ch != nil && ch.g == g && ch.from.Path == d.path {
+				closeLabel := locales.MsgCloseReferencesPreview()
+				if ch.title == "definitions" {
+					closeLabel = locales.MsgCloseDefinitionsPreview()
+				}
+				if ch.navigation != "" {
+					closeLabel = navigationText(ch.navigation, "Close")
+				}
+				var pin *peekAction
+				if ch.title == "references" {
+					pin = &peekAction{icon: icons.Pin, label: commandLabel("references.pin"), tip: commandLabel("references.pin"), do: func() { a.pinReferences(ch) }}
+				}
+				a.editorPeekAction(peekBounds, st, ch.from.Line, fmt.Sprintf("%d %s", len(ch.locs), referenceTitle(ch.title)), closeLabel, 264, false,
+					pin, func() { a.setChoices(nil) }, func() { a.relatedView(ch) })
 			}
-			var pin *peekAction
-			if ch.title == "references" {
-				pin = &peekAction{icon: icons.Pin, label: commandLabel("references.pin"), tip: commandLabel("references.pin"), do: func() { a.pinReferences(ch) }}
-			}
-			a.editorPeekAction(bounds, st, ch.from.Line, fmt.Sprintf("%d %s", len(ch.locs), referenceTitle(ch.title)), closeLabel, 264, false,
-				pin, func() { a.choices = nil }, func() { a.relatedView(ch) })
-		}
+		})
 		line := d.buf.Line(pos.Line)
 		prefix := strings.ReplaceAll(line[:min(pos.Col, len(line))], "\t", "    ")
 		width := c.ShapeText(prefix, style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width

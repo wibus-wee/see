@@ -10,7 +10,9 @@ import (
 	"see/internal/lsp"
 	"see/internal/theme"
 	"see/internal/uri"
+	"see/locales"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -202,5 +204,52 @@ func TestSecondPinKeepsRecent(t *testing.T) {
 	}
 	if len(rl.runs) != maxReferenceRuns {
 		t.Fatalf("recents cap: %d", len(rl.runs))
+	}
+}
+
+// Find References shows its list over the editor without opening the
+// bottom panel, at the editor's size, and its close button and Escape close
+// it; the peek is remade for the list the request returns.
+func TestReferencesPeekAppearsOverTheEditorAndCloses(t *testing.T) {
+	root := writeTree(t, referencesFixture())
+	h := newHarness(t, root)
+	defer h.a.lsp.StopWait(5e9)
+	d := h.open("a.go")
+	findReferencesOf(t, h, d)
+	h.tt.Frame()
+
+	title := fmt.Sprintf("%d %s", 3, referenceTitle("references"))
+	closeLabel := locales.MsgCloseReferencesPreview()
+	closeInfo, ok := h.tt.AccessByRole(ui.RoleButton, closeLabel)
+	if !ok {
+		t.Fatalf("references peek close button %q missing: %q", closeLabel, h.tt.Texts())
+	}
+	if !h.tt.HasText(title) {
+		t.Fatalf("references peek %q missing: %q", title, h.tt.Texts())
+	}
+	if h.a.term.open {
+		t.Fatal("references peek opened the bottom panel")
+	}
+	if closeInfo.Bounds.X <= h.a.sidebarW.Peek()+100 {
+		t.Fatalf("references peek collapsed to %+v instead of the editor's width", closeInfo.Bounds)
+	}
+
+	if err := h.tt.Click(closeLabel); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.choices != nil || h.tt.HasText(title) {
+		t.Fatalf("close button left the references peek: choices=%v texts=%q", h.a.choices, h.tt.Texts())
+	}
+
+	findReferencesOf(t, h, d)
+	h.tt.Frame()
+	if !h.tt.HasText(title) {
+		t.Fatalf("references peek did not return: %q", h.tt.Texts())
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.a.choices != nil || h.tt.HasText(title) {
+		t.Fatalf("Escape left the references peek: choices=%v texts=%q", h.a.choices, h.tt.Texts())
 	}
 }

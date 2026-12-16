@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +136,45 @@ func TestGitLogSplitDrags(t *testing.T) {
 	h.a.captureSession()
 	if got := h.a.cfg.Workspaces[h.a.root].GitLogSplit; got != h.a.git.logSplit {
 		t.Fatalf("session keeps %v, not %v", got, h.a.git.logSplit)
+	}
+}
+
+// Choosing a commit in a scrolled log keeps the rows where they are: the
+// row chosen and the chosen commit's detail follow without jumping to the
+// top of the history.
+func TestGitLogClickKeepsScrollPosition(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
+	for i := 0; i < 30; i++ {
+		gitRun(t, root, "commit", "--allow-empty", "-qm", fmt.Sprintf("Commit %02d", i))
+	}
+	h := newHarness(t, root)
+	h.a.sidebarOff.Set(true)
+	h.readGit()
+	h.a.openGitLog()
+	h.settle(func() bool { return !h.a.git.history.loading })
+	v := h.a.focus.diffs[gitLogTab].log
+	h.settle(func() bool { return v.detail != nil && !v.detail.loading })
+	h.tt.Frame()
+	h.tt.Frame()
+	table, ok := h.tt.Find("Commit table")
+	if !ok {
+		t.Fatalf("missing commit table: %q", h.tt.Texts())
+	}
+	h.tt.Scroll(ui.Point{X: table.X + 200, Y: table.Y + 100}, 0, 300)
+	h.tt.Frame()
+	before := v.scroll.Y()
+	if before <= 0 {
+		t.Fatalf("commit table did not scroll: %v", before)
+	}
+	if err := h.tt.Click("Commit 15"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	h.tt.Frame()
+	if v.scroll.Y() != before {
+		t.Fatalf("choosing a commit moved the table from %v to %v", before, v.scroll.Y())
+	}
+	if v.detail == nil || v.detail.commit.Subject != "Commit 15" {
+		t.Fatalf("chosen commit detail = %+v", v.detail)
 	}
 }

@@ -218,7 +218,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 // which moves the navigator to the right sidebar.
 func (a *App) takesNavigatorDrop(el ui.Element) ui.Element {
 	return el.OnDragOver(func(*navigatorDrag, bool) {}).OnDrop(func(drag *navigatorDrag, _ ui.Point) {
-		a.queueNavigatorDrop(drag.navigator)
+		a.queueNavigatorDrop(drag)
 	})
 }
 

@@ -25,8 +25,13 @@ import (
 // there is one: the navigator selector bar, then the navigator chosen.
 func (a *App) navigatorPane(vibrant ui.Reader[bool]) {
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(func() style.Color { return sidebarColor(vibrant.Get()) }))
+	pane.OnDragOver(func(_ *navigatorDrag, _ bool) {})
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorLeftDrop(drag) })
 	pane.Children(func() {
-		a.navigatorBar()
+		ui.DynamicOn(func() int {
+			a.rightNavigatorRevision().Get()
+			return a.rightNavigator
+		}, func(int) { a.navigatorBar() })
 		ui.DynamicOn(a.navigator.Get, a.navigatorContent)
 	})
 }
@@ -106,21 +111,48 @@ func navigatorCountBadge(count int) {
 	})
 }
 
-// navigatorDrag is a whole sidebar view being moved to the secondary
-// sidebar, rather than a row inside that view.
+// navigatorDrag is a whole sidebar view being moved between the primary
+// sidebar and the secondary one, rather than a row inside that view.
+// fromRight marks a view dragged out of the right sidebar to move back.
 type navigatorDrag struct {
 	navigator int
+	fromRight bool
 }
 
-func (a *App) queueNavigatorDrop(navigator int) {
-	a.queueDropAction(func() { a.moveNavigatorRight(navigator) })
+func (a *App) rightNavigatorRevision() *ui.Signal[uint64] {
+	if a.rightNavRev == nil {
+		a.rightNavRev = ui.NewSignal(uint64(0))
+	}
+	return a.rightNavRev
 }
 
-func (a *App) moveNavigatorRight(navigator int) {
-	if navigator < navFiles || navigator > navBookmarks {
+func (a *App) setRightNavigator(navigator int) {
+	if a.rightNavigator == navigator {
 		return
 	}
 	a.rightNavigator = navigator
+	bumpGitView(a.rightNavigatorRevision())
+}
+
+func (a *App) queueNavigatorDrop(drag *navigatorDrag) {
+	if drag == nil || drag.fromRight {
+		return
+	}
+	a.queueDropAction(func() { a.moveNavigatorRight(drag.navigator) })
+}
+
+func (a *App) queueNavigatorLeftDrop(drag *navigatorDrag) {
+	if drag == nil || !drag.fromRight {
+		return
+	}
+	a.queueDropAction(func() { a.moveNavigatorLeft(drag.navigator) })
+}
+
+func (a *App) moveNavigatorRight(navigator int) {
+	if navigator < navFiles || navigator > navBookmarks || navigator == a.rightNavigator {
+		return
+	}
+	a.setRightNavigator(navigator)
 	bumpGitView(a.rightSidebarLayoutRev)
 	a.setRightSidebarOpen(true)
 	a.setRightSidebarTab(rightSidebarNavigatorTab)
@@ -134,6 +166,50 @@ func (a *App) moveNavigatorRight(navigator int) {
 	}
 }
 
+// moveNavigatorLeft returns the view moved into the right sidebar to the
+// primary sidebar and shows it there.
+func (a *App) moveNavigatorLeft(navigator int) {
+	if navigator != a.rightNavigator || navigator < navFiles || navigator > navBookmarks {
+		return
+	}
+	a.setRightNavigator(navNone)
+	if a.rightSidebar.layout.Tab == rightSidebarNavigatorTab {
+		a.setRightSidebarTab("quickhelp")
+	} else {
+		a.saveRightSidebarSoon()
+	}
+	bumpGitView(a.rightSidebarLayoutRev)
+	a.navigator.Set(navigator)
+	a.sidebarOff.Set(false)
+	switch navigator {
+	case navGit:
+		a.refreshGitForUser()
+	case navProblems:
+		a.startProjectDiagnostics()
+	}
+}
+
+// navigatorBarIDs are the views the primary selector shows: every
+// navigator but the one moved to the right sidebar.
+func (a *App) navigatorBarIDs() []int {
+	ids := make([]int, 0, navBookmarks+1)
+	for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+		if navigator != a.rightNavigator {
+			ids = append(ids, navigator)
+		}
+	}
+	return ids
+}
+
+func navigatorBarIndex(ids []int, navigator int) int {
+	for i, id := range ids {
+		if id == navigator {
+			return i
+		}
+	}
+	return 0
+}
+
 // thumbSpring moves the navigator bar's thumb: quick, with a little
 // bounce at the end.
 var thumbSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.2}}
@@ -141,12 +217,13 @@ var thumbSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Mil
 // navigatorBar switches between sidebar navigators.
 func (a *App) navigatorBar() {
 	c := ui.Current()
+	ids := a.navigatorBarIDs()
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 10, 10, 10)).Children(func() {
 		const segW, segGap = 38, 2
-		segments := make([]navigatorSegment, 0, navBookmarks+1)
-		for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+		segments := make([]navigatorSegment, len(ids))
+		for i, navigator := range ids {
 			icon, label := navigatorViewSpec(navigator)
-			segments = append(segments, navigatorSegment{icon: icon, label: label})
+			segments[i] = navigatorSegment{icon: icon, label: label}
 		}
 
 		pill := ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Radius(15), style.Overflow(style.Clip), style.Background(style.Palette.Text.Alpha(0.06)))
@@ -164,8 +241,14 @@ func (a *App) navigatorBar() {
 				index int
 				width float32
 			}
+			// selected is the index of chosen among the shown segments;
+			// a moved view has none, so the bar's order shifts with it.
+			selected := ui.NewSignal(navigatorBarIndex(ids, a.navigator.Peek()))
+			ui.Watch(func() int {
+				return navigatorBarIndex(ids, a.navigator.Get())
+			}, func(index, _ int) { selected.Set(index) })
 			ui.Watch(func() selectionLayout {
-				return selectionLayout{a.navigator.Get(), size.Get().Width}
+				return selectionLayout{selected.Get(), size.Get().Width}
 			}, func(current, _ selectionLayout) {
 				if current.width <= 0 {
 					return
@@ -179,31 +262,36 @@ func (a *App) navigatorBar() {
 				}
 			})
 			view.Children(func() {
-				parts := ui.SegmentedBase(a.navigator)
+				parts := ui.SegmentedBase(selected)
 
 				parts.Group.Key("navigator").Style(style.Height(30), style.Padding(3), style.Gap(segGap)).Label(locales.MsgNavigator())
 
-				at := ui.AnimateTo(func() float32 { return float32(a.navigator.Get()) }, thumbSpring)
+				at := ui.AnimateTo(func() float32 { return float32(selected.Get()) }, thumbSpring)
 				parts.Group.Children(func() {
 					ui.Box().Key("navigator-thumb").Style(style.Position(style.Absolute), style.InsetStart(func() float32 { return 3 + at.Get()*(segW+segGap) }), style.Top(3), style.Width(segW), style.Height(24), style.Radius(12), style.ZIndex(-1)).Material(glass.Glass{Interactive: true}).PassThrough(true)
-					counts := make([]int, len(segments))
-					counts[navGit] = a.gitUncommittedCount()
+					counts := make([]int, len(ids))
+					for i, navigator := range ids {
+						if navigator == navGit {
+							counts[i] = a.gitUncommittedCount()
+						}
+					}
 					for i, s := range segments {
 						i, s := i, s
+						navigator := ids[i]
 
 						seg := parts.Segment().Style(style.Width(segW), style.Height(24), style.Radius(12), style.Justify(style.Center)).Label(s.label).Tooltip(s.label)
-						seg.Drag(&navigatorDrag{navigator: i}).OnDragging(func(dragging bool) {
+						seg.Drag(&navigatorDrag{navigator: navigator}).OnDragging(func(dragging bool) {
 							a.navigatorDragging = dragging
 							bumpGitView(a.rightSidebarLayoutRev)
 						})
 						seg.Children(func() {
 							ui.Dynamic(func() {
 								color := colors().Muted
-								if i == a.navigator.Get() {
+								if selected.Get() == i {
 									color = colors().Text
 								}
 								symbolIcon(s.icon, 14, color)
-								if i == navGit && counts[i] > 0 {
+								if navigator == navGit && counts[i] > 0 {
 									navigatorCountBadge(counts[i])
 								}
 							})
@@ -212,14 +300,13 @@ func (a *App) navigatorBar() {
 				})
 
 				parts.Group.OnChange(func() {
-					if a.navigator.Get() == a.rightNavigator {
-						a.rightNavigator = navNone
-						bumpGitView(a.rightSidebarLayoutRev)
-						if a.rightSidebar.layout.Tab == rightSidebarNavigatorTab {
-							a.setRightSidebarTab("quickhelp")
-						}
+					i := selected.Peek()
+					if i < 0 || i >= len(ids) {
+						return
 					}
-					switch a.navigator.Get() {
+					navigator := ids[i]
+					a.navigator.Set(navigator)
+					switch navigator {
 					case navGit:
 						a.refreshGitForUser()
 					case navProblems:

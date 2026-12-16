@@ -7,6 +7,7 @@ import (
 
 	"see/internal/git"
 	"see/internal/workspace"
+	"see/locales"
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
@@ -24,7 +25,9 @@ type inspectorFileHistory struct {
 	path    string // relative to git.root
 	head    string // HEAD when the page was read
 	commits []git.Commit
+	root    string
 	loading bool
+	loaded  bool
 	err     string
 	seq     uint64
 	scroll  *ui.ScrollState // made as the page first shows
@@ -90,8 +93,9 @@ func (a *App) setRightSidebarTabIdx(i int) {
 }
 
 type rightSidebarSegment struct {
-	icon  *ui.SVG
-	label string
+	icon      *ui.SVG
+	label     string
+	navigator int // the moved navigator, or navNone for an inspector page
 }
 
 // rightSidebarTabs switches the pane's pages with the same icon-only glass
@@ -108,13 +112,13 @@ func (a *App) rightSidebarTabs() {
 	thumb := ui.AnimateTo(func() float32 { return float32(tab.Get()) }, thumbSpring)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
 		segments := []rightSidebarSegment{
-			{icons.Page, rightSidebarText("inspectorFileTip")},
-			{icons.Clock, rightSidebarText("inspectorHistoryTip")},
-			{icons.Question, rightSidebarText("inspectorQuickHelpTip")},
+			{icon: icons.Page, label: rightSidebarText("inspectorFileTip"), navigator: navNone},
+			{icon: icons.Clock, label: rightSidebarText("inspectorHistoryTip"), navigator: navNone},
+			{icon: icons.Question, label: rightSidebarText("inspectorQuickHelpTip"), navigator: navNone},
 		}
 		if a.rightNavigator != navNone {
 			icon, label := navigatorViewSpec(a.rightNavigator)
-			segments = append(segments, rightSidebarSegment{icon: icon, label: label})
+			segments = append(segments, rightSidebarSegment{icon: icon, label: label, navigator: a.rightNavigator})
 		}
 		count := float32(len(segments))
 		segW := func() float32 { return (a.reactiveRightSidebarW() - 26 - (count-1)*segGap) / count }
@@ -133,12 +137,21 @@ func (a *App) rightSidebarTabs() {
 				style.InsetStart(func() float32 { return thumb.Get() * (segW() + segGap) })).
 				Material(glass.Glass{Interactive: true}).PassThrough(true)
 			for i, seg := range segments {
-				parts.Segment().Label(seg.label).Tooltip(seg.label).
-					Style(style.Grow(1), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center)).
-					Children(func() {
-						symbolIcon(seg.icon, 14, colors().Text).Hidden(func() bool { return tab.Get() != i })
-						symbolIcon(seg.icon, 14, colors().Muted).Hidden(func() bool { return tab.Get() == i })
+				segEl := parts.Segment().Label(seg.label).Tooltip(seg.label).
+					Style(style.Grow(1), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center))
+				if seg.navigator != navNone {
+					segEl.Drag(&navigatorDrag{navigator: seg.navigator, fromRight: true}).OnDragging(func(dragging bool) {
+						a.navigatorDragging = dragging
+						bumpGitView(a.rightSidebarLayoutRev)
 					})
+					segEl.ContextMenu(func(m *ui.Menu) {
+						m.Item(locales.MsgMoveLeft()).OnClick(func() { a.moveNavigatorLeft(seg.navigator) })
+					})
+				}
+				segEl.Children(func() {
+					symbolIcon(seg.icon, 14, colors().Text).Hidden(func() bool { return tab.Get() != i })
+					symbolIcon(seg.icon, 14, colors().Muted).Hidden(func() bool { return tab.Get() == i })
+				})
 			}
 		})
 	})
@@ -171,11 +184,42 @@ func (a *App) inspectorFileDoc() *doc {
 	return a.docs[tabPath(g.active)]
 }
 
+// fileRevision is the signal that remakes the File and History pages as
+// the file they inspect changes.
+func (in *rightSidebarState) fileRevision() *ui.Signal[uint64] {
+	if in.fileRev == nil {
+		in.fileRev = ui.NewSignal(uint64(0))
+	}
+	return in.fileRev
+}
+
+// syncInspectorFilePage notices the focused file changing, or the commit
+// it is read against, and remakes the File and History pages for it.
+func (a *App) syncInspectorFilePage() {
+	in := &a.rightSidebar
+	key := ""
+	if d := a.inspectorFileDoc(); d != nil {
+		key = d.path + "\x00" + a.git.root + "\x00" + a.git.head
+	}
+	if key == in.inspected {
+		return
+	}
+	in.inspected = key
+	bumpGitView(in.fileRevision())
+}
+
 // inspectorFilePage is Xcode's File inspector: what the file is, where
 // it is, and how it is read — name, type, size and modified, the path
 // that opens the file manager, encoding and line endings, and the file's
 // source control status.
 func (a *App) inspectorFilePage() {
+	ui.Dynamic(func() {
+		a.rightSidebar.fileRevision().Get()
+		a.inspectorFilePageContent()
+	})
+}
+
+func (a *App) inspectorFilePageContent() {
 	d := a.inspectorFileDoc()
 	if d == nil || d.untitled || strings.HasPrefix(d.path, diffTabPrefix) {
 		a.inspectorPlaceholder(icons.Page, rightSidebarText("inspectorNoFile"))
@@ -355,12 +399,18 @@ func inspectorGitStatus(a *App, d *doc) (string, string) {
 // touched the file the focused editor shows, newest first, each opening
 // its commit view.
 func (a *App) inspectorHistoryPage() {
+	ui.Dynamic(func() {
+		a.rightSidebar.fileRevision().Get()
+		a.inspectorHistoryPageContent()
+	})
+}
+
+func (a *App) inspectorHistoryPageContent() {
 	h := &a.rightSidebar.history
 	a.syncInspectorHistory()
 	if h.scroll == nil {
 		h.scroll = ui.NewScrollState()
 	}
-	// TODO(mygo 1.0): the page is made once; the inspector pane (quickhelp.go) must rebuild it, in a ui.Dynamic, as the focused file and its history change
 	switch {
 	case a.git.root == "":
 		a.inspectorPlaceholder(icons.Clock, rightSidebarText("inspectorNotRepo"))
@@ -413,36 +463,37 @@ func (a *App) inspectorHistoryPage() {
 // file: it reads them when the file, HEAD, or the page changed.
 func (a *App) syncInspectorHistory() {
 	h := &a.rightSidebar.history
-	var rel string
+	var root, rel string
 	if d := a.inspectorFileDoc(); d != nil && !d.untitled && !strings.HasPrefix(d.path, diffTabPrefix) && a.git.root != "" {
-		if r, err := filepath.Rel(a.git.root, d.path); err == nil && !strings.HasPrefix(r, "..") {
-			rel = r
+		if r, ok := a.gitRelPath(d.path); ok {
+			root, rel = a.git.root, r
 		}
 	}
-	if h.path == rel && h.head == a.git.head && (h.loading || h.err != "" || h.commits != nil || rel == "") {
+	if h.path == rel && h.root == root && h.head == a.git.head && h.loaded {
 		return
 	}
 	h.seq++
-	h.path, h.head, h.err = rel, a.git.head, ""
+	h.path, h.root, h.head, h.err, h.loaded = rel, root, a.git.head, "", false
 	h.commits = nil
 	if rel == "" {
-		h.loading = false
+		h.loading, h.loaded = false, true
 		return
 	}
 	h.loading = true
-	seq, gen, scopeSeq, ctx, root, path := h.seq, a.gen, a.git.scopeSeq, a.wsCtx, a.git.root, rel
+	seq, gen, scopeSeq, ctx, path := h.seq, a.gen, a.git.scopeSeq, a.wsCtx, rel
 	go func() {
 		commits, err := git.LogFile(ctx, root, false, 0, inspectorHistoryPage, path)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || h.seq != seq {
 				return
 			}
-			h.loading = false
+			h.loading, h.loaded = false, true
 			if err != nil {
 				h.err = gitErrLine(err)
-				return
+			} else {
+				h.commits = commits
 			}
-			h.commits = commits
+			bumpGitView(a.rightSidebar.fileRevision())
 		})
 	}()
 }

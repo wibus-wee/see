@@ -869,8 +869,8 @@ func (a *App) showGitPeek(g *group, d *doc, st *editor.State, line int) {
 		diff := &editor.DiffState{Old: st.DiffBase, New: d.buf, Layout: editor.DiffUnified, Theme: a.edTheme, FitContent: true}
 		a.applyDiffPrefs(diff)
 		if i := gitHunkAt(diff, line); i >= 0 {
-			a.choices = nil
-			a.peek = nil
+			a.setChoices(nil)
+			a.setPeek(nil)
 			diff.GoToHunk(i)
 			peek := &gitPeek{doc: d, group: g, line: line, diff: diff, scroll: *ui.NewScrollState()}
 			peek.scroll.ScrollTo(0, diffHunkOffset(st, diff, i))

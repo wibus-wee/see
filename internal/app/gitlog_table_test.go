@@ -33,6 +33,9 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 	if !ok || !headerOK || graph.X != header.X || graph.W != header.W {
 		t.Fatalf("graph/header alignment: %v / %v", graph, header)
 	}
+	if graph.H != 30 {
+		t.Fatalf("commit row height = %v, want 30", graph.H)
+	}
 	if !h.tt.HasText("release-preview") {
 		t.Fatal("missing tag column")
 	}

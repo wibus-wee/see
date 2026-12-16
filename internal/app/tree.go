@@ -174,7 +174,7 @@ func walkPathTree[T any](nodes []*pathTreeNode[T], closed func(path string) bool
 func outlinePrefix(indent float32) func(ui.TreeRow) {
 	return func(r ui.TreeRow) {
 		ui.Box().Style(s.Width(func() float32 { return float32(r.Depth()) * indent }), s.NoShrink(true))
-		r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+		r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Show(r.HasChildren, func() {
 				ui.DynamicOn(r.Expanded, treeChevron)
 			})

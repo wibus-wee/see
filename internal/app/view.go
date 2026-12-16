@@ -401,8 +401,8 @@ func (a *App) escape() {
 		a.cancelRename()
 	}
 	a.cancelScopeEditRequest()
-	a.choices = nil
-	a.peek = nil
+	a.setChoices(nil)
+	a.setPeek(nil)
 	if !a.quick.open.Peek() {
 		a.setGitPeek(nil)
 	}
