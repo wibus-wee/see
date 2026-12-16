@@ -4,19 +4,27 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.1
+
 ### Added
 
-- Choose a sidebar density preset or customize sidebar text size and row height in Settings → Appearance. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+- Choose a sidebar density preset or customize sidebar text size and row height in Settings → Appearance. — by [@wibus-wee](https://github.com/wibus-wee) in [#285](https://github.com/wibus-wee/see/pull/285)
 
 ### Changed
 
-- Open Settings in a larger window so the sidebar density previews and custom controls have more room. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+- Open Settings in a larger window so the sidebar density previews and custom controls have more room. — by [@wibus-wee](https://github.com/wibus-wee) in [#286](https://github.com/wibus-wee/see/pull/286)
 - Show a linked worktree's changes in **Working Copy** only after choosing it from **Repositories → Worktrees**, so unchosen checkouts are neither scanned nor counted. — by [@wibus-wee](https://github.com/wibus-wee)
 
 ### Fixed
 
-- Make Go to Definition, Peek Definition, Find, Save, and the inspector act on the editor group the user clicked into, rather than the group the keyboard had left. — by [@wibus-wee](https://github.com/wibus-wee)
-- Keep Cmd+click and the context menu's definition actions in the group a tab was dragged or moved to, instead of opening the definition in the group the tab came from. — by [@wibus-wee](https://github.com/wibus-wee)
+- Open a folder or file passed as the executable's lone positional argument, as desktop launchers and `open --args` pass it, instead of dropping the path. — by [@wibus-wee](https://github.com/wibus-wee) in [#287](https://github.com/wibus-wee/see/pull/287)
+- Keep the file navigator's scroll position when opening a row that is already visible, instead of recentering or rebuilding the tree under the pointer. — by [@wibus-wee](https://github.com/wibus-wee) in [#289](https://github.com/wibus-wee/see/pull/289)
+- Make Go to Definition, Peek Definition, Find, Save, and the inspector act on the editor group the user clicked into, rather than the group the keyboard had left. — by [@wibus-wee](https://github.com/wibus-wee) in [#292](https://github.com/wibus-wee/see/pull/292)
+- Keep Cmd+click and the context menu's definition actions in the group a tab was dragged or moved to, instead of opening the definition in the group the tab came from. — by [@wibus-wee](https://github.com/wibus-wee) in [#292](https://github.com/wibus-wee/see/pull/292)
+- Move the terminal split-pane focus outline with the keyboard and focus the new pane after splits and tab changes. — by [@wibus-wee](https://github.com/wibus-wee) in [#288](https://github.com/wibus-wee/see/pull/288)
+- Restore dragging terminal split-pane dividers and double-clicking them back to an even split. — by Amp
+- Restore editor shortcuts after focus returns from an open terminal; a stale terminal focus snapshot no longer blocks non-terminal shortcuts until the panel closes. — by [@xixijay1988](https://github.com/xixijay1988) in [#291](https://github.com/wibus-wee/see/pull/291)
+- Keep long terminal titles inside their tabs, shrinking the directory detail before the title. — by [@wibus-wee](https://github.com/wibus-wee)
 
 ## 0.4.0
 
