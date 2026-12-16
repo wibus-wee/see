@@ -1,5 +1,23 @@
 package app
 
+import "github.com/egoist/mygo/ui"
+
+// ratioSignal is the signal the split view follows as the divider moves.
+func (n *termNode) ratioSignal() *ui.Signal[float32] {
+	if n.ratioSig == nil {
+		n.ratioSig = ui.NewSignal(n.ratio)
+	}
+	return n.ratioSig
+}
+
+// setRatio records the first branch's share and tells the split view.
+func (n *termNode) setRatio(v float32) {
+	n.ratio = v
+	if n.ratioSig != nil {
+		n.ratioSig.Set(v)
+	}
+}
+
 // panes lists the terminals of a tab in the order its splits read: the
 // first branch, then the second.
 func (t *termTab) panes() []*termPane {
@@ -36,7 +54,7 @@ func (n *termNode) split(anchor, add *termPane, vertical bool, id int) bool {
 		n.second = &termNode{id: add.id, pane: add}
 		n.pane = nil
 		n.vertical = vertical
-		n.ratio = 50
+		n.setRatio(50)
 		return true
 	}
 	if n.pane != nil {
@@ -50,7 +68,7 @@ func (n *termNode) equalize() {
 	if n == nil || n.pane != nil {
 		return
 	}
-	n.ratio = 50
+	n.setRatio(50)
 	n.first.equalize()
 	n.second.equalize()
 }

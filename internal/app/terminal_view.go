@@ -183,24 +183,27 @@ func (a *App) termNodeView(tab *termTab, n *termNode) {
 		a.termPaneCard(tab, n.pane)
 		return
 	}
+	a.termSplitView(n, func(child *termNode) { a.termNodeView(tab, child) })
+}
+
+// termSplitView lays out a branch of the terminal split tree with the
+// live ratio, for both the card and legacy terminal panels.
+func (a *App) termSplitView(n *termNode, pane func(*termNode)) {
 	var box ui.Element
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if n.vertical {
 		box = ui.Column()
 	} else {
 		box = ui.Row()
 	}
 	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-	bounds := box.Bounds()
+	ratio := n.ratioSignal()
+	share := func() float32 { return min(max(ratio.Get(), 10), 90) / 100 }
 	box.Children(func() {
-		share := min(max(n.ratio, 10), 90) / 100
-		// TODO(mygo 1.0): .Grow(share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		first := ui.Box().Style(s.Grow(share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-		first.Children(func() { a.termNodeView(tab, n.first) })
-		a.termDivider(n, bounds)
-		// TODO(mygo 1.0): .Grow(1 - share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		second := ui.Box().Style(s.Grow(1-share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-		second.Children(func() { a.termNodeView(tab, n.second) })
+		first.Children(func() { pane(n.first) })
+		a.termDivider(n, func() ui.Rect { return box.Bounds() })
+		second := ui.Box().Style(s.Grow(func() float32 { return 1 - share() }), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+		second.Children(func() { pane(n.second) })
 	})
 }
 
@@ -209,7 +212,7 @@ const termDividerHit = 8
 
 // termDivider shares the room of a split: the pointer resizes it, and
 // nothing is drawn, so the panes meet over the panel's own background.
-func (a *App) termDivider(n *termNode, bounds ui.Rect) {
+func (a *App) termDivider(n *termNode, bounds func() ui.Rect) {
 	d := ui.Box().Style(s.NoShrink(true)).Role(ui.RoleSplitter).Label(locales.MsgResizePanes())
 	if n.vertical {
 		d.Style(s.Height(termDividerHit), s.Width(s.Fill), s.Cursor(s.CursorResizeRow))
@@ -223,7 +226,8 @@ func (a *App) termDivider(n *termNode, bounds ui.Rect) {
 		case ui.PointerPress:
 			if ev.Button == 0 {
 				if ev.Clicks >= 2 {
-					n.ratio = 50
+					n.setRatio(50)
+					a.saveConfigSoon()
 					dragging = false
 					return
 				}
@@ -237,15 +241,19 @@ func (a *App) termDivider(n *termNode, bounds ui.Rect) {
 			dx := ev.Window.X - last.X
 			dy := ev.Window.Y - last.Y
 			last = ev.Window
-			total, move := bounds.W-termDividerHit, dx
+			r := bounds()
+			total, move := r.W-termDividerHit, dx
 			if n.vertical {
-				total, move = bounds.H-termDividerHit, dy
+				total, move = r.H-termDividerHit, dy
 			}
 			if total > 0 {
-				n.ratio = min(max(n.ratio+move/total*100, 10), 90)
+				n.setRatio(min(max(n.ratio+move/total*100, 10), 90))
 			}
 		case ui.PointerRelease, ui.PointerCancel:
-			dragging = false
+			if dragging {
+				dragging = false
+				a.saveConfigSoon()
+			}
 		}
 	})
 }

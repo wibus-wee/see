@@ -60,25 +60,7 @@ func (a *App) legacyTermNodeView(tab *termTab, n *termNode) {
 		a.legacyTermPaneView(tab, n.pane)
 		return
 	}
-	var box ui.Element
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if n.vertical {
-		box = ui.Column()
-	} else {
-		box = ui.Row()
-	}
-	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-	bounds := box.Bounds()
-	box.Children(func() {
-		share := min(max(n.ratio, 10), 90) / 100
-		// TODO(mygo 1.0): .Grow(share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		first := ui.Box().Style(s.Grow(share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-		first.Children(func() { a.legacyTermNodeView(tab, n.first) })
-		a.termDivider(n, bounds)
-		// TODO(mygo 1.0): .Grow(1 - share) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		second := ui.Box().Style(s.Grow(1-share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
-		second.Children(func() { a.legacyTermNodeView(tab, n.second) })
-	})
+	a.termSplitView(n, func(child *termNode) { a.legacyTermNodeView(tab, child) })
 }
 
 func (a *App) legacyTermPaneView(tab *termTab, p *termPane) {

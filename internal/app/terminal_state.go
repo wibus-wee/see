@@ -129,6 +129,7 @@ type termNode struct {
 	first, second *termNode
 	vertical      bool
 	ratio         float32
+	ratioSig      *ui.Signal[float32]
 }
 
 // termPane is one terminal.

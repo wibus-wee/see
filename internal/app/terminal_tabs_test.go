@@ -3,6 +3,7 @@ package app
 import (
 	"image"
 	"image/color"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -473,5 +474,160 @@ func TestTabAttentionDotSurvivesHover(t *testing.T) {
 	}
 	if !hasAttentionColorLeftOf(h, closeRect) {
 		t.Fatal("hover replaced the attention dot with the close button")
+	}
+}
+
+func termPaneResizeHarness(t *testing.T, beta, vertical bool) (*harness, *termNode) {
+	t.Helper()
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	h.open("a.txt")
+	if beta {
+		enableTerminalPanelBeta(h)
+	}
+	left := &termPane{id: 1, title: "left"}
+	right := &termPane{id: 2, title: "right"}
+	root := &termNode{
+		id:       1,
+		first:    &termNode{id: 1, pane: left},
+		second:   &termNode{id: 2, pane: right},
+		vertical: vertical,
+		ratio:    50,
+	}
+	tab := &termTab{id: 1, name: "main", root: root, active: left}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, maximized: true, tabs: []*termTab{tab}, active: tab, focus: left})
+	h.tt.Frame()
+	return h, root
+}
+
+func termPaneSplitter(t *testing.T, h *harness, vertical bool) ui.AccessInfo {
+	t.Helper()
+	var found []ui.AccessInfo
+	for _, a := range h.tt.AccessAll() {
+		if a.Role != ui.RoleSplitter || a.Name != locales.MsgResizePanes() {
+			continue
+		}
+		if (vertical && a.Bounds.H == termDividerHit) || (!vertical && a.Bounds.W == termDividerHit) {
+			found = append(found, a)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("wanted one %v pane divider, got %d: %+v", vertical, len(found), found)
+	}
+	return found[0]
+}
+
+func TestTermPaneDividerDragResizesPanes(t *testing.T) {
+	cases := []struct {
+		name           string
+		beta, vertical bool
+	}{
+		{"cards across", true, false},
+		{"cards down", true, true},
+		{"legacy across", false, false},
+		{"legacy down", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, root := termPaneResizeHarness(t, tc.beta, tc.vertical)
+			div := termPaneSplitter(t, h, tc.vertical)
+			start := div.Bounds.Center()
+			end := ui.Point{X: start.X + 100, Y: start.Y}
+			if tc.vertical {
+				end = ui.Point{X: start.X, Y: start.Y + 100}
+			}
+			var beforeHeader ui.Rect
+			if tc.beta {
+				var ok bool
+				beforeHeader, ok = h.tt.Find("right")
+				if !ok {
+					t.Fatalf("right pane header missing: %v", h.tt.Texts())
+				}
+			}
+			h.tt.Drag(start, end)
+			if root.ratio < 58 || root.ratio > 85 {
+				t.Fatalf("ratio after dragging 100px = %v, want a moderate increase from 50", root.ratio)
+			}
+			after := termPaneSplitter(t, h, tc.vertical)
+			moved := after.Bounds.X - div.Bounds.X
+			if tc.vertical {
+				moved = after.Bounds.Y - div.Bounds.Y
+			}
+			if moved < 98 || moved > 102 {
+				t.Fatalf("divider moved %v along its axis, want 100", moved)
+			}
+			if tc.beta {
+				header, ok := h.tt.Find("right")
+				if !ok {
+					t.Fatalf("right pane header missing after drag: %v", h.tt.Texts())
+				}
+				shift := header.X - beforeHeader.X
+				if tc.vertical {
+					shift = header.Y - beforeHeader.Y
+				}
+				if shift < 98 || shift > 102 {
+					t.Fatalf("right pane shifted %v along the split axis, want 100", shift)
+				}
+			}
+		})
+	}
+}
+
+func TestTermPaneDividerDoubleClickResets(t *testing.T) {
+	h, root := termPaneResizeHarness(t, true, false)
+	div := termPaneSplitter(t, h, false)
+	before, ok := h.tt.Find("right")
+	if !ok {
+		t.Fatalf("right pane header missing: %v", h.tt.Texts())
+	}
+	start := div.Bounds.Center()
+	h.tt.Drag(start, ui.Point{X: start.X + 120, Y: start.Y})
+	if root.ratio <= 55 {
+		t.Fatalf("drag left ratio at %v", root.ratio)
+	}
+	dragged := termPaneSplitter(t, h, false)
+	h.tt.ClickCount(dragged.Bounds.Center(), 2)
+	if root.ratio != 50 {
+		t.Fatalf("double click left ratio at %v, want 50", root.ratio)
+	}
+	reset := termPaneSplitter(t, h, false)
+	if moved := reset.Bounds.X - div.Bounds.X; moved < -1 || moved > 1 {
+		t.Fatalf("double click left divider %v away from its half position", moved)
+	}
+	after, ok := h.tt.Find("right")
+	if !ok {
+		t.Fatalf("right pane header missing after reset: %v", h.tt.Texts())
+	}
+	if moved := after.X - before.X; moved < -1 || moved > 1 {
+		t.Fatalf("double click left right header %v away from its half position", moved)
+	}
+}
+
+func TestTermPaneDividerDragPersistsRatio(t *testing.T) {
+	h, root := termPaneResizeHarness(t, true, false)
+	h.a.cfg.SetPath(filepath.Join(t.TempDir(), "config.json"))
+	h.a.saveConfig()
+	div := termPaneSplitter(t, h, false)
+	start := div.Bounds.Center()
+	h.tt.Drag(start, ui.Point{X: start.X + 120, Y: start.Y})
+	dragged := root.ratio
+	if dragged <= 55 {
+		t.Fatalf("drag left ratio at %v", dragged)
+	}
+	if h.a.saveTimer == nil {
+		t.Fatal("dragging a pane divider did not schedule a config save")
+	}
+	h.a.saveConfig()
+	loaded := config.Load(h.a.cfg.Path())
+	ws := loaded.Workspaces[h.a.root]
+	if len(ws.Terminals) != 1 || ws.Terminals[0].Root == nil {
+		t.Fatalf("saved terminal layout missing: %+v", ws.Terminals)
+	}
+	saved := ws.Terminals[0].Root
+	if diff := saved.Ratio - dragged; diff < -0.01 || diff > 0.01 {
+		t.Fatalf("saved ratio = %v, dragged ratio = %v", saved.Ratio, dragged)
+	}
+	restored := restoreTermLayout(saved, []*termPane{{id: 1}, {id: 2}})
+	if restored == nil || restored.ratio != saved.Ratio {
+		t.Fatalf("restored split = %+v, want ratio %v", restored, saved.Ratio)
 	}
 }
