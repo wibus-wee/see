@@ -1709,3 +1709,59 @@ func TestPatchLargeIgnoresUnchangedFullContextLines(t *testing.T) {
 		t.Fatal("full-file context made a small hunk large")
 	}
 }
+
+// The diff of a file in a commit scrolls, including after its unchanged
+// lines are shown.
+func TestCommitFileDiffScrollsWithUnchangedLinesShown(t *testing.T) {
+	var old, nw strings.Builder
+	old.WriteString("package a\n\nimport (\n\t\"fmt\"\n)\n")
+	nw.WriteString("package a\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n")
+	for i := 0; i < 30; i++ {
+		old.WriteString(fmt.Sprintf("func f%d() {}\n", i))
+		nw.WriteString(fmt.Sprintf("func f%d() {}\n", i))
+	}
+	for i := 0; i < 120; i++ {
+		nw.WriteString(fmt.Sprintf("func added%d() {}\n", i))
+	}
+	root := gitRepo(t, map[string]string{"a.go": old.String()})
+	writeFile(t, root, "a.go", nw.String())
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-qm", "add many")
+
+	h := newHarness(t, root)
+	h.a.sidebarOff.Set(true)
+	h.readGit()
+	h.a.loadHistory(true)
+	h.settle(func() bool { return !h.a.git.history.loading })
+	cm := h.a.git.history.commits[0]
+	h.a.openCommit(cm)
+	h.settle(func() bool { v := h.a.focus.diffs[commitTab(cm.Hash)]; return v != nil && !v.commit.loading })
+	h.a.openCommitFile(h.a.focus, cm, git.FileStat{Path: "a.go"})
+	h.settle(func() bool { return h.a.focus.active == commitFileTab(cm.Hash, "a.go") })
+	h.tt.Frame()
+	h.tt.Frame()
+	v := h.a.focus.diffs[h.a.focus.active]
+	if v == nil || v.state == nil {
+		t.Fatal("commit file diff is missing")
+	}
+	expanded := false
+	for _, info := range h.tt.AccessAll() {
+		if strings.HasPrefix(info.Name, "Expand ") && strings.HasSuffix(info.Name, "unmodified lines") {
+			if err := h.tt.Click(info.Name); err == nil {
+				expanded = true
+				h.tt.Frame()
+				h.tt.Frame()
+				break
+			}
+		}
+	}
+	if !expanded {
+		t.Fatalf("no unchanged-lines fold to expand: %q", h.tt.Texts())
+	}
+	bounds := h.a.focus.focusHandle.Bounds()
+	h.tt.Scroll(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, 240)
+	h.tt.Frame()
+	if v.state.ScrollY() <= 0 {
+		t.Fatal("the commit file diff did not scroll")
+	}
+}

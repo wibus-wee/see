@@ -154,6 +154,7 @@ type App struct {
 	quickHelpSeq          uint64
 	rightSidebar          rightSidebarState
 	rightSidebarLayoutRev *ui.Signal[uint64]
+	rightNavRev           *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
 
@@ -178,7 +179,8 @@ type App struct {
 	selStack            []editor.Selection // the selections Expand Selection grew, for Shrink Selection
 	choices             *defChoices        // several definitions to choose from
 	counterpartMiss     counterpartFeedback
-	peek                *peekState // a definition peeked at from an editor
+	peek                *peekState         // a definition peeked at from an editor
+	overlayRev          *ui.Signal[uint64] // remakes the editor's peeks as choices or peek change
 	regexPlayground     *regexPlayground
 	regexToolRevision   *ui.Signal[uint64]
 	regexToolWindow     regexToolWindowState
@@ -919,7 +921,7 @@ func (a *App) closeWorkspace() {
 	a.regexToolWindow.resetWorkspace()
 	a.rightSidebar.stopFollowing()
 	a.rightSidebar = rightSidebarState{}
-	a.rightNavigator = navNone
+	a.setRightNavigator(navNone)
 	bumpGitView(a.rightSidebarLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
@@ -961,8 +963,8 @@ func (a *App) closeWorkspace() {
 	a.closed = nil
 	a.resetLayout()
 	a.hist.Clear()
-	a.choices = nil
-	a.peek = nil
+	a.setChoices(nil)
+	a.setPeek(nil)
 	a.trustAsk, a.afterTrust = false, nil
 	a.trustDismissed = false
 	a.lspState, a.lspErr = langserver.Off, nil
@@ -1951,6 +1953,38 @@ func (a *App) bindEditor(g *group, d *doc, st *editor.State) {
 
 // ----- Navigation -----
 
+// overlayRevision is the signal that remakes the editor's peeks: its
+// definition peek and the choices of definitions, references or callers.
+func (a *App) overlayRevision() *ui.Signal[uint64] {
+	if a.overlayRev == nil {
+		a.overlayRev = ui.NewSignal(uint64(0))
+	}
+	return a.overlayRev
+}
+
+// setChoices shows a list of definitions, references or callers over the
+// editor, or none, and remakes the peek that shows it.
+func (a *App) setChoices(ch *defChoices) {
+	if a.choices != ch {
+		a.choices = ch
+		bumpGitView(a.overlayRevision())
+	}
+}
+
+// setPeek shows or closes the definition peek in the editor.
+func (a *App) setPeek(p *peekState) {
+	if a.peek != p {
+		a.peek = p
+		bumpGitView(a.overlayRevision())
+	}
+}
+
+// touchOverlay remakes the editor's peeks for a list's content that
+// changed in place, as its previews arriving or its chosen row moving.
+func (a *App) touchOverlay() {
+	bumpGitView(a.overlayRevision())
+}
+
 // cancelNav makes the navigation on its way, if any, stale.
 func (a *App) cancelNav() {
 	a.navSeq++
@@ -1959,8 +1993,8 @@ func (a *App) cancelNav() {
 		a.navCancel = nil
 	}
 	a.finding = false
-	a.choices = nil
-	a.peek = nil
+	a.setChoices(nil)
+	a.setPeek(nil)
 }
 
 // here is the reading position of the focused group's document.
@@ -2127,7 +2161,7 @@ func (a *App) userActivateIn(g *group, path string) {
 }
 
 func (a *App) goBack() {
-	a.peek = nil
+	a.setPeek(nil)
 	cur, ok := a.here()
 	if !ok {
 		return
@@ -2139,7 +2173,7 @@ func (a *App) goBack() {
 }
 
 func (a *App) goForward() {
-	a.peek = nil
+	a.setPeek(nil)
 	cur, ok := a.here()
 	if !ok {
 		return
@@ -2303,13 +2337,14 @@ func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc stri
 	case len(targets) == 1:
 		a.jump(g, from, targets[0], enc)
 	default:
-		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
+		ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
 		if kind != "definition" {
-			a.choices.title = navigationText(kind, "Results")
-			a.choices.navigation = kind
+			ch.title = navigationText(kind, "Results")
+			ch.navigation = kind
 		}
+		a.setChoices(ch)
 		a.setGitPeek(nil)
-		a.loadRelatedPreviews(a.choices)
+		a.loadRelatedPreviews(ch)
 	}
 }
 
@@ -2349,7 +2384,7 @@ func (a *App) lspFailure(err error) {
 
 // jump goes to a definition in g, recording where it came from.
 func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
-	a.choices = nil
+	a.setChoices(nil)
 	a.hist.Push(from)
 	pos := t.pos
 	a.recordSourceOpen(a.openIn(g, t.path, goTo{lsp: &pos, enc: enc}))
@@ -2715,9 +2750,10 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				}
 				return
 			}
-			a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
+			ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
+			a.setChoices(ch)
 			a.setGitPeek(nil)
-			a.loadRelatedPreviews(a.choices)
+			a.loadRelatedPreviews(ch)
 		})
 	}()
 }
@@ -2782,6 +2818,9 @@ func (a *App) loadRelatedPreviews(ch *defChoices) {
 			ch.locs = targets
 			ch.buffers = buffers
 			a.selectRelated(ch, ch.selected)
+			if a.choices == ch {
+				a.touchOverlay()
+			}
 		})
 	}()
 }
@@ -2790,6 +2829,11 @@ func (a *App) selectRelated(ch *defChoices, index int) {
 	if index < 0 || index >= len(ch.locs) {
 		return
 	}
+	defer func() {
+		if a.choices == ch {
+			a.touchOverlay()
+		}
+	}()
 	ch.selected = index
 	t := ch.locs[index]
 	buf := ch.buffers[t.path]

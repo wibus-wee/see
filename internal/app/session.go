@@ -217,7 +217,7 @@ func (a *App) restoreSession() {
 	}
 	a.restoreRegexToolWindow(s)
 	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
-		a.rightNavigator = *s.RightNavigator
+		a.setRightNavigator(*s.RightNavigator)
 	}
 	if s.RightSidebar != nil {
 		a.rightSidebar.layout = *s.RightSidebar

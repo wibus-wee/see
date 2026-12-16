@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -226,5 +227,59 @@ func waitForInspector(t *testing.T, h *harness, text string) {
 		case <-deadline:
 			t.Fatalf("inspector did not show %q: calls=%v texts=%q", text, h.fc.calls(), h.tt.Texts())
 		}
+	}
+}
+
+// The File and History inspectors follow the focused file, and the History
+// page stops loading once its commits arrive.
+func TestInspectorFileAndHistoryFollowTheFocusedFile(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
+	writeFile(t, root, "b.go", "package a\n\nfunc B() {}\n")
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-qm", "Add b")
+	aText := "package a\n\nfunc A() { return 1 }\n"
+	writeFile(t, root, "a.go", aText)
+	gitRun(t, root, "commit", "-qam", "Change a")
+
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.readGit()
+	h.a.loadHistory(true)
+	h.settle(func() bool { return !h.a.git.history.loading })
+	h.open("a.go")
+	h.a.setRightSidebarOpen(true)
+	h.a.setRightSidebarTab("history")
+	h.tt.Frame()
+	h.settle(func() bool {
+		return !h.a.rightSidebar.history.loading && len(h.a.rightSidebar.history.commits) > 0
+	})
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.tt.HasText("Change a") || !h.tt.HasText("first") {
+		t.Fatalf("history of a.go missing: %q", h.tt.Texts())
+	}
+
+	h.open("b.go")
+	h.tt.Frame()
+	h.settle(func() bool {
+		return h.a.rightSidebar.history.path == "b.go" && !h.a.rightSidebar.history.loading
+	})
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.tt.HasText("Add b") || h.tt.HasText("Change a") {
+		t.Fatalf("history did not follow to b.go: %q", h.tt.Texts())
+	}
+
+	h.a.setRightSidebarTab("file")
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.tt.HasText("23 bytes") || !h.tt.HasText("Go source") {
+		t.Fatalf("file inspector did not show b.go: %q", h.tt.Texts())
+	}
+	h.open("a.go")
+	h.tt.Frame()
+	h.tt.Frame()
+	if want := fmt.Sprintf("%d bytes", len(aText)); !h.tt.HasText(want) {
+		t.Fatalf("file inspector did not follow to a.go (%s): %q", want, h.tt.Texts())
 	}
 }

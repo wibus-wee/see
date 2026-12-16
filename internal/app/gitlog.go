@@ -30,6 +30,7 @@ type gitLogView struct {
 	path         string // the file its history is of, or "" for the repository's
 	selected     string // the commit chosen, by hash
 	list         *ui.ListElement[int, string]
+	scroll       *ui.ScrollState
 	horizontal   *ui.ScrollState
 	detail       *commitView
 }
@@ -125,6 +126,9 @@ func (a *App) chooseLogCommit(v *gitLogView, cm git.Commit) {
 func (a *App) gitLogContent(g *group, v *gitLogView) {
 	if v.viewRevision == nil {
 		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	if v.scroll == nil {
+		v.scroll = ui.NewScrollState()
 	}
 	if v.horizontal == nil {
 		v.horizontal = ui.NewScrollState()
@@ -267,6 +271,7 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 							a.logRow(v, commits[index], columns, graphVisible)
 						}).RowHeight(logRowHeight).Style(s.Grow(1), s.Width(s.Fill))
 						v.list.Label(locales.MsgCommits())
+						v.list.TrackScroll(v.scroll)
 					}
 					a.resolveLogTarget(v)
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -298,7 +303,7 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 	})
 }
 
-const logRowHeight = 34
+const logRowHeight = 30
 
 type logTableColumns struct{ refs, graph, author, date, hash float32 }
 

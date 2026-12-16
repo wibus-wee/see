@@ -57,8 +57,12 @@ type rightSidebarState struct {
 	hasPending bool
 	timer      *time.Timer
 	scroll     *ui.ScrollState
-	// fileScroll and history are the other pages' state.
+	// fileScroll and history are the other pages' state; fileRev
+	// remakes the File and History pages as the inspected file changes,
+	// and inspected is the file those pages showed.
 	fileScroll *ui.ScrollState
+	fileRev    *ui.Signal[uint64]
+	inspected  string
 	history    inspectorFileHistory
 }
 
@@ -313,6 +317,7 @@ func (a *App) rightSidebarView() {
 	}
 	ui.OnFrame(func(ui.Frame) bool {
 		a.followInspector()
+		a.syncInspectorFilePage()
 		return true
 	})
 	pane := ui.Column().Style(
@@ -324,7 +329,7 @@ func (a *App) rightSidebarView() {
 	)
 	over := ui.NewSignal(false)
 	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
-	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag.navigator) })
+	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag) })
 	pane.Children(func() {
 		ui.DynamicOn(func() int {
 			a.rightSidebarLayoutRev.Get()

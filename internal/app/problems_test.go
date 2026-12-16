@@ -217,6 +217,17 @@ func TestProjectProblemsUseOnlyCurrentReports(t *testing.T) {
 	if len(rows) != 1 || rows[0].path != path || h.a.docs[path] != nil {
 		t.Fatalf("expected a single unopened-file problem: %+v", rows)
 	}
+	// Clicking the diagnostic of an unopened file opens it at its position.
+	h.tt.Frame()
+	if err := h.tt.Click("Error: Workspace error — nested/unopened.go:2:23"); err != nil {
+		t.Fatalf("clicking the diagnostic of an unopened file: %v: %q", err, h.tt.Texts())
+	}
+	h.tt.Frame()
+	if h.a.docs[path] == nil || h.a.activePath() != path {
+		t.Fatal("clicking an unopened file's diagnostic did not open it")
+	}
+	h.a.closeDoc(path)
+	h.settle(func() bool { return h.a.docs[path] == nil })
 	send(path, nil)
 	h.settle(func() bool { return len(h.a.problemLocations()) == 0 })
 	h.a.openProblem(rows[0])

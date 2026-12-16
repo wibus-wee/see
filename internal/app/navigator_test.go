@@ -183,9 +183,12 @@ func TestMovedNavigatorIsARightSidebarTab(t *testing.T) {
 		}
 		return count, left, right
 	}
-	count, left, right := outlineSegments()
-	if count != 2 {
-		t.Fatalf("Outline is not both a primary navigator and an right-sidebar tab (%d segments): %v", count, h.tt.AccessAll())
+	count, moved, _ := outlineSegments()
+	if count != 1 {
+		t.Fatalf("moved Outline is still a primary segment too (%d segments): %v", count, h.tt.AccessAll())
+	}
+	if moved.Bounds.X < 500 {
+		t.Fatalf("moved Outline still sits in the primary sidebar: %+v", moved.Bounds)
 	}
 
 	quick, ok := h.tt.AccessByRole(ui.RoleRadio, rightSidebarText("inspectorQuickHelpTip"))
@@ -204,7 +207,7 @@ func TestMovedNavigatorIsARightSidebarTab(t *testing.T) {
 		t.Fatalf("Quick Help page did not return: %q", h.tt.Texts())
 	}
 
-	h.tt.ClickAt(ui.Point{X: right.Bounds.X + right.Bounds.W/2, Y: right.Bounds.Y + right.Bounds.H/2})
+	h.tt.ClickAt(ui.Point{X: moved.Bounds.X + moved.Bounds.W/2, Y: moved.Bounds.Y + moved.Bounds.H/2})
 	h.tt.Frame()
 	if got := h.a.rightSidebarTab(); got != rightSidebarNavigatorTab {
 		t.Fatalf("clicking the moved navigator tab selected %q", got)
@@ -213,16 +216,24 @@ func TestMovedNavigatorIsARightSidebarTab(t *testing.T) {
 		t.Fatal("moved navigator tab still shows the Quick Help page")
 	}
 
-	h.tt.ClickAt(ui.Point{X: left.Bounds.X + left.Bounds.W/2, Y: left.Bounds.Y + left.Bounds.H/2})
+	// Dragging the moved tab back to the primary sidebar returns it there.
+	dropAt := ui.Point{X: h.a.sidebarW.Peek() / 2, Y: 300}
+	from := ui.Point{X: moved.Bounds.X + moved.Bounds.W/2, Y: moved.Bounds.Y + moved.Bounds.H/2}
+	h.tt.Press(from, 0)
+	h.tt.MoveTo(dropAt)
+	h.tt.Release(dropAt)
 	h.tt.Frame()
 	if h.a.rightNavigator != navNone {
-		t.Fatal("choosing the moved navigator in the primary sidebar did not move it back")
+		t.Fatalf("dragging the moved navigator back left it right: %d", h.a.rightNavigator)
 	}
 	if got := h.a.rightSidebarTab(); got != "quickhelp" {
 		t.Fatalf("moving the navigator back left the right sidebar on %q", got)
 	}
-	if count, _, _ := outlineSegments(); count != 1 {
-		t.Fatalf("moved-back Outline still has %d segments", count)
+	if h.a.navigator.Get() != navOutline {
+		t.Fatalf("moving Outline back did not select it: %d", h.a.navigator.Get())
+	}
+	if count, back, _ := outlineSegments(); count != 1 || back.Bounds.X >= 500 {
+		t.Fatalf("moved-back Outline segments=%d bounds=%+v", count, back.Bounds)
 	}
 }
 
