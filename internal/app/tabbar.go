@@ -78,7 +78,17 @@ func (a *App) tabStrip(g *group) {
 		}
 	}
 	tabs := ui.TabsBase(g.tabSel)
-	tabs.List.Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ScrollX)).Scrollbars(false).Label(locales.MsgOpenFiles())
+	if g.tabScroll == nil {
+		g.tabScroll = ui.NewScrollState()
+	}
+	tabs.List.Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ScrollX)).Scrollbars(false).TrackScroll(g.tabScroll).Label(locales.MsgOpenFiles())
+	tabs.List.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DX != 0 || ev.DY == 0 {
+			return false
+		}
+		g.tabScroll.ScrollTo(g.tabScroll.X()+ev.DY, 0)
+		return true
+	})
 	tabs.List.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, len(g.order)) })
 	tabs.List.OnChange(func() {
 		if i := g.tabSel.Peek(); i >= 0 && i < len(g.order) {
@@ -87,6 +97,7 @@ func (a *App) tabStrip(g *group) {
 	})
 	listSize := tabs.List.Size()
 	activeIndex := -1
+	activePath := ""
 	var activeTab ui.Element
 	tabs.List.Children(func() {
 		for i, p := range g.order {
@@ -117,7 +128,7 @@ func (a *App) tabStrip(g *group) {
 			tab := tabs.Tab().Style(s.MaxWidth(260), s.MinWidth(90), s.Padding(0, 8), s.Gap(6),
 				s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(0, 1, 0, 0), s.BorderColor(hairlineColor))
 			if active {
-				activeIndex, activeTab = i, tab
+				activeIndex, activePath, activeTab = i, p, tab
 			}
 			tab.OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerRelease && ev.Button == 0 {
@@ -228,9 +239,17 @@ func (a *App) tabStrip(g *group) {
 		ui.Watch(func() revealKey {
 			return revealKey{index: g.tabSel.Get(), width: int(listSize.Get().Width)}
 		}, func(v, _ revealKey) {
-			if v.index == activeIndex {
-				activeTab.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			if v.index != activeIndex || v.width == 0 {
+				return
 			}
+			if g.tabRevealValid && g.tabRevealIndex == v.index && g.tabRevealWidth == v.width && g.tabRevealPath == activePath {
+				return
+			}
+			activeTab.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			g.tabRevealValid = true
+			g.tabRevealIndex = v.index
+			g.tabRevealWidth = v.width
+			g.tabRevealPath = activePath
 		})
 	}
 }
