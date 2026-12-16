@@ -43,5 +43,4 @@ func (a *App) terminalPanelBeta() {
 			}
 		})
 	})
-	tp.focused = tp.view == panelTerminal && panel.FocusWithin()
 }

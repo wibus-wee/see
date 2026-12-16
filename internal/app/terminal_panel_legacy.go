@@ -47,7 +47,6 @@ func (a *App) terminalPanelLegacy() {
 		})
 		a.legacyTermList()
 	})
-	tp.focused = tp.view == panelTerminal && panel.FocusWithin()
 }
 
 // legacyTermNodeView lays out the current split tree without the

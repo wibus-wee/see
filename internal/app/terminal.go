@@ -311,7 +311,6 @@ func (a *App) toggleTerminal() {
 	tp := &a.term
 	if tp.open {
 		tp.setLayout(false, false, tp.view)
-		tp.focused = false
 		tp.focus = nil
 		if a.focus != nil {
 			a.focusEditor = a.focus.eds[a.focus.active]

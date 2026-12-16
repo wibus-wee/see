@@ -13,7 +13,7 @@ import (
 func terminalKeyTester(t *testing.T, focused bool) (*harness, *ui.Tester, *[]ui.Key) {
 	t.Helper()
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
-	h.a.term = termPanel{open: true, view: panelTerminal, focused: focused}
+	h.a.term = termPanel{open: true, view: panelTerminal}
 	h.a.choices = &defChoices{}
 	var got []ui.Key
 	tt := ui.NewTester(func() {
