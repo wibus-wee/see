@@ -40,6 +40,11 @@ type group struct {
 	hexControls     map[string]*hexControl
 	diffs           map[string]*gitDiffTab
 	tabSel          *ui.Signal[int]
+	tabScroll       *ui.ScrollState
+	tabRevealValid  bool
+	tabRevealIndex  int
+	tabRevealWidth  int
+	tabRevealPath   string
 	focusHandle     ui.Element
 	textFocusHandle ui.Element
 	relatedHandle   ui.Element
