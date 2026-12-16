@@ -53,6 +53,39 @@ func (h *harness) readGit() {
 	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
 }
 
+// The committed baseline arrives after the editor's first frame. Reserving
+// its gutter must not move the text when the real baseline replaces the
+// pending state.
+func TestGitBaselineDoesNotMoveEditorText(t *testing.T) {
+	root := gitRepo(t, map[string]string{"main.go": "package main\n\nfunc main() {\n\tprintln(\"x\")\n}\n"})
+	h := newHarness(t, root)
+	h.readGit()
+	d := h.open("main.go")
+	h.settle(func() bool { return d.gitBase != nil })
+	st := h.a.focus.eds[d.path]
+	if st == nil {
+		t.Fatal("editor state is missing")
+	}
+	h.tt.Frame()
+	loadedX := st.TextX()
+
+	// A newly opened editor paints before loadGitBase's git commands answer.
+	// clearGitBase puts this editor in exactly that pending-baseline state.
+	h.a.clearGitBase(d)
+	h.tt.Frame()
+	pendingX := st.TextX()
+	if pendingX != loadedX {
+		t.Fatalf("pending Git baseline moved text origin: loaded %g, pending %g", loadedX, pendingX)
+	}
+
+	h.a.loadGitBase(d)
+	h.settle(func() bool { return d.gitBase != nil })
+	h.tt.Frame()
+	if got := st.TextX(); got != pendingX {
+		t.Fatalf("Git baseline moved text origin when it arrived: pending %g, loaded %g", pendingX, got)
+	}
+}
+
 func TestGitRangeSelectionAndStageAll(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {

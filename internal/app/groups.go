@@ -76,6 +76,7 @@ type previewTransition struct {
 	replaceable bool
 	focusSeq    uint64
 	focusEditor bool // the opener asked the keyboard for it, as Open Quickly
+	fromTree    bool // the opener came from an already visible tree row
 }
 
 // goTo is a place to show in a document: a position of the buffer, or
@@ -197,6 +198,10 @@ func (a *App) finishPendingPreview(d *doc) {
 		if a.docs[d.path] != d || g.has(d.path) || !g.has(p.outgoing) || g.active != p.outgoing || a.focus != g || g.focusSeq != p.focusSeq {
 			a.cancelPendingPreview(g)
 			return
+		}
+		if p.fromTree {
+			a.suppressReveal++
+			defer func() { a.suppressReveal-- }()
 		}
 		replace := p.replaceable && g.preview == p.replaced && g.has(p.replaced)
 		at := -1

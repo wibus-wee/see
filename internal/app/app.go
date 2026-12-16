@@ -118,7 +118,7 @@ type App struct {
 	calls               calls
 	treeRow             int
 	reveal              string // a path to choose in the tree once its row shows
-	suppressReveal      int    // >0 while opening from the tree itself: its row is already in view, so activating it must not reveal (scroll) the tree again
+	suppressReveal      int    // >0 while a tree-open transaction is activating its file: its row is already in view, so activation must not reveal (scroll) the tree again
 	filter              treeFilter
 	watchErr            error
 	watching            bool
@@ -1925,6 +1925,7 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 		Theme:    a.edTheme,
 		DiffBase: d.gitBase,
 	}
+	setEditorDiffBase(st, d.gitBase)
 	a.applyEditorPrefs(st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
@@ -2095,7 +2096,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	path = d.path
 	if d.loading && d.buf == nil && g.has(outgoing) {
 		a.recordSourceOpen(d)
-		g.pendingPreview = &previewTransition{doc: d, outgoing: outgoing, replaced: old, replaceable: replaceable, focusSeq: g.focusSeq, focusEditor: focusEditor}
+		g.pendingPreview = &previewTransition{doc: d, outgoing: outgoing, replaced: old, replaceable: replaceable, focusSeq: g.focusSeq, focusEditor: focusEditor, fromTree: a.suppressReveal > 0}
 		if !focusEditor {
 			d.previewOpened = true
 		}

@@ -167,6 +167,75 @@ func TestPreviewSwitchKeepsPathAndFirstLinePositions(t *testing.T) {
 	}
 }
 
+func TestPreviewSwitchBesidePinnedTabKeepsEditorGeometry(t *testing.T) {
+	h, a := newPreviewHarness(t)
+	g := h.a.focus
+	h.open("c.txt")
+	h.a.userActivate(a.path)
+	g.preview = a.path
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+
+	type positions struct {
+		tab, field          ui.Rect
+		pathX, pathY, pathH float32
+		firstLine           float32
+	}
+	position := func(d *doc) positions {
+		t.Helper()
+		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); !ok {
+			t.Fatal("tab bar should stay visible beside the pinned tab")
+		}
+		tab, ok := h.tt.AccessByRole(ui.RoleTab, d.name)
+		if !ok {
+			t.Fatalf("tab %q is not accessible", d.name)
+		}
+		path, ok := h.tt.AccessByRole(ui.RoleMenuButton, d.name)
+		if !ok {
+			t.Fatalf("path bar crumb %q is not accessible", d.name)
+		}
+		field, ok := h.tt.AccessByRole(ui.RoleTextField, d.name)
+		if !ok {
+			t.Fatalf("editor %q is not accessible", d.name)
+		}
+		st := g.eds[d.path]
+		if st == nil {
+			t.Fatalf("editor state for %q is missing", d.name)
+		}
+		return positions{
+			tab:       tab.Bounds,
+			pathX:     path.Bounds.X,
+			pathY:     path.Bounds.Y,
+			pathH:     path.Bounds.H,
+			field:     field.Bounds,
+			firstLine: field.Bounds.Y + float32(st.LineTop(0)-st.ScrollY()),
+		}
+	}
+
+	before := position(a)
+	b := pendingPreviewDoc(h, "b.txt")
+	h.a.previewOpen(b.path)
+	h.tt.Frame()
+	if g.pendingPreview == nil || g.active != a.path {
+		t.Fatalf("test did not exercise the deferred preview path: active=%q pending=%+v", g.active, g.pendingPreview)
+	}
+	during := position(a)
+	h.a.scheduleLoadingIndicator(b, b.seq, 40*time.Millisecond)
+	waitForLoadingIndicator(t, h, b)
+	h.tt.Frame()
+	loading := position(a)
+
+	const ready = "B-ready-marker"
+	h.a.loaded(b, workspace.File{Kind: workspace.Text, Text: ready}, editor.NewBuffer(ready), false, nil)
+	h.tt.Frame()
+	after := position(b)
+	for phase, got := range map[string]positions{"during": during, "loading": loading, "after": after} {
+		if got != before {
+			t.Errorf("%s preview switch shifted editor geometry: before=%+v got=%+v", phase, before, got)
+		}
+	}
+}
+
 func TestDirectActivationCannotSelectHiddenPendingPreview(t *testing.T) {
 	h, a := newPreviewHarness(t)
 	g := h.a.focus

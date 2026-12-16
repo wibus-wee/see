@@ -584,12 +584,6 @@ func (a *App) document(g *group, d *doc) {
 		if p := g.colorPreview; p != nil && (g != a.focus || g.active != d.path || p.path != d.path || d.buf == nil || p.version != d.buf.Version()) {
 			g.dismissColorPreview()
 		}
-		// Reserve the Git gutter even before a base is available. Comparing
-		// the buffer with itself gives an empty diff without moving line numbers.
-		base := st.DiffBase
-		if base == nil {
-			st.DiffBase = st.Buffer
-		}
 		a.syncBlame(d)
 		if d.linkRevision == nil {
 			d.linkRevision = ui.NewSignal(uint64(0))
@@ -691,7 +685,6 @@ func (a *App) document(g *group, d *doc) {
 		st.LineBackgrounds = backgrounds
 		st.GutterMarks = gutterMarks
 		st.OnGutterClick = nil
-		st.DiffBase = base
 		ed.OnPointerMove(func(x, y float32) {
 			wx, wy := ed.LocalToWindow(x, y)
 			g.pointerAnchor = ui.Point{X: wx, Y: wy}

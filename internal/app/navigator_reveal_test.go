@@ -127,6 +127,117 @@ func TestTreeClickKeepsScrollPosition(t *testing.T) {
 	}
 }
 
+// Clicking a second file while one is already open defers activation
+// until the preview has loaded. That completion must still know the open
+// came from the visible tree row; otherwise the delayed activate reveals
+// the file again and recentres the tree.
+func TestTreeClickKeepsScrollPositionWhenPreviewCompletes(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("F%02d.txt", i)] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	h.open("F00.txt")
+	p50 := filepath.Join(a.root, "F50.txt")
+	h.settleFrames(func() bool { return h.treeHas(p50) })
+	a.filter.list.ScrollTo(30, style.Start)
+	h.tt.Frame()
+	before, _ := a.filter.list.Visible()
+	if before != 30 {
+		t.Fatalf("test did not scroll the tree to row 30: first visible %d", before)
+	}
+	if err := h.tt.Click("F50.txt"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if a.focus.pendingPreview == nil {
+		t.Fatal("test did not exercise the deferred preview completion path")
+	}
+	h.settleFrames(func() bool { d := a.docs[p50]; return d != nil && !d.loading })
+	h.tt.Frame()
+	after, _ := a.filter.list.Visible()
+	if after != before {
+		t.Fatalf("deferred preview activation scrolled the tree from row %d to %d", before, after)
+	}
+	if a.treeRow < 0 || a.treeRow >= len(a.filter.rows) || a.filter.rows[a.treeRow] != p50 {
+		t.Fatalf("click did not select F50.txt: row %d of %q", a.treeRow, a.filter.rows)
+	}
+}
+
+// When the outgoing preview replaces its tab beside a pinned tab, the
+// close can briefly make the pinned tab active before the new preview is
+// activated. The whole completion is still one tree click: neither that
+// intermediate activation nor the final one may move the tree.
+func TestTreeClickKeepsScrollPositionWhenReplacingPreviewBesidePinnedTab(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("F%02d.txt", i)] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	h.open("F00.txt")
+	a.previewOpen(filepath.Join(a.root, "F01.txt"))
+	p01 := filepath.Join(a.root, "F01.txt")
+	h.settleFrames(func() bool { d := a.docs[p01]; return d != nil && !d.loading })
+	if a.focus.active != p01 || a.focus.preview != p01 || len(a.focus.order) != 2 {
+		t.Fatalf("test did not set up a preview beside a pinned tab: active=%q preview=%q tabs=%v", a.focus.active, a.focus.preview, a.focus.order)
+	}
+	p50 := filepath.Join(a.root, "F50.txt")
+	h.settleFrames(func() bool { return h.treeHas(p50) })
+	a.filter.list.ScrollTo(30, style.Start)
+	h.tt.Frame()
+	before, _ := a.filter.list.Visible()
+	if before != 30 {
+		t.Fatalf("test did not scroll the tree to row 30: first visible %d", before)
+	}
+	if err := h.tt.Click("F50.txt"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if a.focus.pendingPreview == nil {
+		t.Fatal("test did not exercise the deferred preview completion path")
+	}
+	h.settleFrames(func() bool { d := a.docs[p50]; return d != nil && !d.loading })
+	h.tt.Frame()
+	after, _ := a.filter.list.Visible()
+	if after != before {
+		t.Fatalf("replacing the preview scrolled the tree from row %d to %d", before, after)
+	}
+	if a.treeRow < 0 || a.treeRow >= len(a.filter.rows) || a.filter.rows[a.treeRow] != p50 {
+		t.Fatalf("click did not select F50.txt: row %d of %q", a.treeRow, a.filter.rows)
+	}
+}
+
+// A deferred preview that did not come from the tree still reveals its
+// file when it activates; only the tree-click transaction is suppressed.
+func TestDeferredPreviewOutsideTreeStillReveals(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("F%02d.txt", i)] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	h.open("F00.txt")
+	p50 := filepath.Join(a.root, "F50.txt")
+	h.settleFrames(func() bool { return h.treeHas(p50) })
+	a.filter.list.ScrollTo(30, style.Start)
+	h.tt.Frame()
+	before, _ := a.filter.list.Visible()
+	a.previewOpen(p50, true)
+	h.tt.Frame()
+	if a.focus.pendingPreview == nil {
+		t.Fatal("test did not exercise the deferred preview completion path")
+	}
+	h.settleFrames(func() bool { d := a.docs[p50]; return d != nil && !d.loading })
+	h.tt.Frame()
+	after, _ := a.filter.list.Visible()
+	if after == before {
+		t.Fatalf("deferred preview outside the tree did not reveal its row: first visible %d", after)
+	}
+	assertNavigatorSelection(t, h, p50)
+}
+
 func assertNavigatorSelection(t *testing.T, h *harness, path string) {
 	t.Helper()
 	a := h.a
