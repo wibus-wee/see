@@ -55,12 +55,11 @@ func TestCommitTabDropIntoAnotherGroup(t *testing.T) {
 		t.Fatalf("the commit tab %q is missing: %v", name, h.tt.AccessAll())
 		return ui.AccessInfo{}
 	}
-	source, target := tab("Add A"), tab("Merge side")
-	x := target.Bounds.X + target.Bounds.W/2
-	y := float32(400)
+	source := tab("Add A")
+	drop := right.focusHandle.Bounds().Center()
 	h.tt.Press(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2}, 0)
-	h.tt.MoveTo(ui.Point{X: x, Y: y})
-	h.tt.Release(ui.Point{X: x, Y: y})
+	h.tt.MoveTo(drop)
+	h.tt.Release(drop)
 	h.settle(func() bool { return right.has(commitTab(moved.Hash)) })
 	h.tt.Frame()
 

@@ -51,6 +51,28 @@ func TestMaximizeEditorToggle(t *testing.T) {
 	}
 }
 
+func TestMaximizedCrowdedTabBarKeepsRestoreReachable(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 12; i++ {
+		files[fmt.Sprintf("long-file-name-%02d.go", i)] = "package main\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	for i := 0; i < 12; i++ {
+		h.open(fmt.Sprintf("long-file-name-%02d.go", i))
+	}
+	left := h.a.focus
+	h.a.splitBeside(left, sideRight)
+	h.a.focus = left
+	h.a.toggleMaximizeEditor()
+	h.tt.Frame()
+	if err := h.tt.Click("Restore Editor Layout"); err != nil {
+		t.Fatal(err)
+	}
+	if h.a.maximized != nil {
+		t.Fatal("restore button did not restore")
+	}
+}
+
 func TestMaximizeEditorEmptyAndInvalid(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{}))
 	left := h.a.focus

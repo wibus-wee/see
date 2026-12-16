@@ -42,6 +42,20 @@ func (a *App) tabFileMenu(m *ui.Menu, tab string, d *doc, diff *gitDiffTab) {
 }
 
 func (a *App) tabBar(g *group) {
+	bar := ui.Row().Style(s.Background(func() s.Color { return colors().TabBar }), s.Width(s.Fill), s.Height(30), s.Align(s.Stretch), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor))
+	bar.Children(func() {
+		a.tabStrip(g)
+		if a.maximized == g {
+			label := locales.Catalog.Format(i18n.Locale(), "restoreEditorLayout", nil)
+			button := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Label(label).Tooltip(label)
+			button.Style(hoverBackground(pillColor))
+			button.Children(func() { symbolIcon(icons.SplitH, 14, colors().Muted) })
+			button.OnClick(func() { a.maximized = nil; a.layout.touch() })
+		}
+	})
+}
+
+func (a *App) tabStrip(g *group) {
 	// Names shown by more than one tab get their folder too.
 	type tabNameParent struct {
 		name   string
@@ -64,13 +78,16 @@ func (a *App) tabBar(g *group) {
 		}
 	}
 	tabs := ui.TabsBase(g.tabSel)
-	tabs.List.Style(s.Background(func() s.Color { return colors().TabBar }), s.Width(s.Fill), s.Height(30), s.Align(s.Stretch), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor)).Label(locales.MsgOpenFiles())
+	tabs.List.Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.ScrollX)).Scrollbars(false).Label(locales.MsgOpenFiles())
 	tabs.List.OnDrop(func(v *tabDrag, _ ui.Point) { a.queueTabDrop(v, g, sideNone, len(g.order)) })
 	tabs.List.OnChange(func() {
 		if i := g.tabSel.Peek(); i >= 0 && i < len(g.order) {
 			a.userActivateIn(g, g.order[i])
 		}
 	})
+	listSize := tabs.List.Size()
+	activeIndex := -1
+	var activeTab ui.Element
 	tabs.List.Children(func() {
 		for i, p := range g.order {
 			path := tabPath(p)
@@ -97,8 +114,11 @@ func (a *App) tabBar(g *group) {
 				continue
 			}
 			active := p == g.active
-			tab := tabs.Tab().Style(s.Grow(1), s.Basis(0), s.MaxWidth(260), s.MinWidth(90), s.Padding(0, 8), s.Gap(6),
+			tab := tabs.Tab().Style(s.MaxWidth(260), s.MinWidth(90), s.Padding(0, 8), s.Gap(6),
 				s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(0, 1, 0, 0), s.BorderColor(hairlineColor))
+			if active {
+				activeIndex, activeTab = i, tab
+			}
 			tab.OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerRelease && ev.Button == 0 {
 					if g.active == p && g.pendingPreview != nil {
@@ -200,15 +220,19 @@ func (a *App) tabBar(g *group) {
 				ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true)) // balances the close button
 			})
 		}
-		if a.maximized == g {
-			ui.Box().Style(s.Grow(1))
-			label := locales.Catalog.Format(i18n.Locale(), "restoreEditorLayout", nil)
-			button := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Label(label).Tooltip(label)
-			button.Style(hoverBackground(pillColor))
-			button.Children(func() { symbolIcon(icons.SplitH, 14, colors().Muted) })
-			button.OnClick(func() { a.maximized = nil; a.layout.touch() })
-		}
 	})
+	if activeIndex >= 0 {
+		type revealKey struct {
+			index, width int
+		}
+		ui.Watch(func() revealKey {
+			return revealKey{index: g.tabSel.Get(), width: int(listSize.Get().Width)}
+		}, func(v, _ revealKey) {
+			if v.index == activeIndex {
+				activeTab.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
+		})
+	}
 }
 
 func (a *App) diffJumpBar(g *group) {
