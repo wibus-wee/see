@@ -49,7 +49,8 @@ func TestCrowdedTabBarVerticalWheelScrollsSideways(t *testing.T) {
 		t.Fatal("the first tab should start scrolled out")
 	}
 	point := ui.Point{X: list.Bounds.X + list.Bounds.W/2, Y: list.Bounds.Y + list.Bounds.H/2}
-	h.tt.Wheel(point, 0, -1400, false, 0)
+	scrollAcross := h.a.focus.tabScroll.MaxX() + list.Bounds.W
+	h.tt.Wheel(point, 0, -scrollAcross, false, 0)
 	if !visible("long-file-name-00.go") {
 		first, _ := h.tt.AccessByRole(ui.RoleTab, "long-file-name-00.go")
 		t.Fatalf("wheel up did not reveal the first tab: %+v offscreen=%v", first.Bounds, first.Offscreen)
@@ -60,12 +61,12 @@ func TestCrowdedTabBarVerticalWheelScrollsSideways(t *testing.T) {
 		first, _ := h.tt.AccessByRole(ui.RoleTab, "long-file-name-00.go")
 		t.Fatalf("rebuilding the tab bar reset its scroll position: %+v offscreen=%v", first.Bounds, first.Offscreen)
 	}
-	h.tt.Wheel(point, 0, 1400, false, 0)
+	h.tt.Wheel(point, 0, scrollAcross, false, 0)
 	if !visible("long-file-name-11.go") {
 		last, _ := h.tt.AccessByRole(ui.RoleTab, "long-file-name-11.go")
 		t.Fatalf("wheel down did not reveal the last tab again: %+v offscreen=%v", last.Bounds, last.Offscreen)
 	}
-	h.tt.Scroll(point, -1400, 0)
+	h.tt.Scroll(point, -scrollAcross, 0)
 	if !visible("long-file-name-00.go") {
 		first, _ := h.tt.AccessByRole(ui.RoleTab, "long-file-name-00.go")
 		t.Fatalf("horizontal scrolling did not reveal the first tab again: %+v offscreen=%v", first.Bounds, first.Offscreen)
