@@ -519,6 +519,14 @@ func (a *App) revealInProjectNavigator(path string) {
 
 func (a *App) fileTree(roots []string) {
 	f := &a.filter
+	anchor := ""
+	sameQuery := f.list != nil && f.listQuery == f.query
+	f.listQuery = f.query
+	if sameQuery && len(f.rows) > 0 {
+		if first, _ := f.list.Visible(); first >= 0 && first < len(f.rows) {
+			anchor = f.rows[first]
+		}
+	}
 	items := func() []string {
 		f.revision.Get()
 		return roots
@@ -561,6 +569,14 @@ func (a *App) fileTree(roots []string) {
 		return selectedTreeRows(items(), children, a.treeOpen)
 	}, func(rows, _ []string) {
 		f.rows = rows
+		if anchor != "" {
+			if a.reveal == "" {
+				if i := slices.Index(f.rows, anchor); i >= 0 {
+					tree.ScrollTo(i, style.Start)
+				}
+			}
+			anchor = ""
+		}
 		if i := slices.Index(f.rows, a.reveal); i >= 0 && a.reveal != "" {
 			f.selected.Set(a.reveal)
 			tree.ScrollTo(i, style.Center)

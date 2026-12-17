@@ -20,6 +20,7 @@ type treeFilter struct {
 	list      *ui.TreeElement[string, string]
 	revision  *ui.Signal[int]
 	rows      []string
+	listQuery string
 	tree      map[string][]string // a folder's matching entries, by path
 	roots     []string            // the root's entries
 	forQuery  string              // the query tree is built for
