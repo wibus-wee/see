@@ -107,6 +107,7 @@ func (a *App) view() {
 		a.logf("startup: first frame built %v after process start", time.Since(startTime).Round(time.Millisecond))
 	}
 	a.applyAppearance(c)
+	a.watchWindowHiddenMemoryReclaim(c)
 	a.feedbackView()
 	vibrant := c.Vibrancy()
 	c.Root().Style(s.Dynamic(func() s.Attr {
