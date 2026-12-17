@@ -249,3 +249,81 @@ func assertNavigatorSelection(t *testing.T, h *harness, path string) {
 		t.Fatalf("selected row %d is outside the visible range %d–%d", a.treeRow, first, last)
 	}
 }
+
+func TestTreeDirectoryExpandKeepsVisibleTopStill(t *testing.T) {
+	files := map[string]string{}
+	for i := range 60 {
+		files[filepath.Join(fmt.Sprintf("d%02d", i), "file.txt")] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	h.settleFrames(func() bool { return len(a.filter.rows) >= 60 })
+	a.filter.list.ScrollTo(10, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	beforeFirst, beforeLast := a.filter.list.Visible()
+	if beforeFirst != 10 {
+		t.Fatalf("test did not scroll the tree to row 10: visible %d–%d", beforeFirst, beforeLast)
+	}
+	targetRow := beforeFirst + 5
+	target := a.filter.rows[targetRow]
+	if err := h.tt.Click(filepath.Base(target)); err != nil {
+		t.Fatalf("clicking visible directory row %q: %v", target, err)
+	}
+	h.settleFrames(func() bool { d := a.dirs[target]; return d != nil && d.loaded })
+	h.tt.Frame()
+	afterFirst, afterLast := a.filter.list.Visible()
+	if afterFirst != beforeFirst {
+		t.Fatalf("expanding a visible directory moved the tree top: before=%d–%d after=%d–%d targetRow=%d rows=%d", beforeFirst, beforeLast, afterFirst, afterLast, targetRow, len(a.filter.rows))
+	}
+}
+
+func TestTreeFilterRefreshKeepsVisibleTopStill(t *testing.T) {
+	files := map[string]string{}
+	for i := range 60 {
+		files[filepath.Join(fmt.Sprintf("d%02d", i), "file.txt")] = "x\n"
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	h.settleFrames(func() bool { return len(a.filter.rows) >= 60 })
+	a.filter.list.ScrollTo(10, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	beforeFirst, beforeLast := a.filter.list.Visible()
+	a.filter.refreshView()
+	h.tt.Frame()
+	afterFirst, afterLast := a.filter.list.Visible()
+	if afterFirst != beforeFirst {
+		t.Fatalf("refreshing the file tree moved the tree top: before=%d–%d after=%d–%d", beforeFirst, beforeLast, afterFirst, afterLast)
+	}
+}
+
+func TestTreeFilterQueryChangeStartsAtTop(t *testing.T) {
+	files := map[string]string{}
+	quickFiles := make([]string, 0, 60)
+	for i := range 60 {
+		name := fmt.Sprintf("f%02d.txt", i)
+		files[name] = "x\n"
+		quickFiles = append(quickFiles, name)
+	}
+	h := newHarness(t, writeTree(t, files))
+	a := h.a
+	a.quick.files = quickFiles
+	h.settleFrames(func() bool { return len(a.filter.rows) >= 60 })
+	a.filter.list.ScrollTo(10, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	beforeFirst, _ := a.filter.list.Visible()
+	if beforeFirst != 10 {
+		t.Fatalf("test did not scroll the tree to row 10: first=%d", beforeFirst)
+	}
+	if err := h.tt.Click(commandLabel("files.filter")); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Type("f")
+	h.settleFrames(func() bool { return a.filter.query == "f" && len(a.filter.rows) >= 60 })
+	afterFirst, afterLast := a.filter.list.Visible()
+	if afterFirst != 0 {
+		t.Fatalf("changing the filter query restored the old unfiltered scroll position: visible=%d–%d", afterFirst, afterLast)
+	}
+}

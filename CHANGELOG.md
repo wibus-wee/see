@@ -4,6 +4,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Fixed
+
+- Keep the project navigator's scroll position when expanding folders or refreshing file rows, instead of jumping back toward the start. — by [@devin-ai-integration[bot]](https://github.com/apps/devin-ai-integration)
+
 ## 0.4.2
 
 ### Changed
