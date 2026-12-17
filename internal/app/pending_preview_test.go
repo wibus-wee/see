@@ -176,8 +176,12 @@ func TestPreviewSwitchBesidePinnedTabKeepsEditorGeometry(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
 
+	// Tabs size to their label, so replacing a.txt with b.txt may change
+	// the tab's width by a font-dependent pixel; the slot's position and
+	// height must still stay put with the rest of the geometry.
 	type positions struct {
-		tab, field          ui.Rect
+		tabX, tabY, tabH    float32
+		field               ui.Rect
 		pathX, pathY, pathH float32
 		firstLine           float32
 	}
@@ -203,11 +207,13 @@ func TestPreviewSwitchBesidePinnedTabKeepsEditorGeometry(t *testing.T) {
 			t.Fatalf("editor state for %q is missing", d.name)
 		}
 		return positions{
-			tab:       tab.Bounds,
+			tabX:      tab.Bounds.X,
+			tabY:      tab.Bounds.Y,
+			tabH:      tab.Bounds.H,
+			field:     field.Bounds,
 			pathX:     path.Bounds.X,
 			pathY:     path.Bounds.Y,
 			pathH:     path.Bounds.H,
-			field:     field.Bounds,
 			firstLine: field.Bounds.Y + float32(st.LineTop(0)-st.ScrollY()),
 		}
 	}

@@ -4,6 +4,24 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.2
+
+### Changed
+
+- Hide a moved navigator view from the primary sidebar bar, and let its right-sidebar tab be dragged back or moved back from its context menu. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Center tree disclosure chevrons in their arrow box. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Reduce the height of Git log rows so more commits fit, and keep the commit table's scroll position across selection and reloads. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+
+### Fixed
+
+- Keep crowded file tabs readable: tabs now size to their content within the existing bounds instead of collapsing every label to an ellipsis, overflowing tabs scroll sideways with the mouse wheel while keeping their scroll position across rebuilds, and the maximized editor's restore button stays reachable outside the scrollable strip. — by [@xixijay1988](https://github.com/xixijay1988) in [#295](https://github.com/wibus-wee/see/pull/295)
+- Make the right-sidebar File and History inspectors follow the focused file, refresh when history loads, and resolve symlinked workspace paths. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Open a diagnostic's file when clicking a Problems row for a file that is not open. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Keep the commit file diff scrollable while unchanged lines are expanded. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Make reference and definition peeks render at the editor's size, close from their close button or with Escape, and show without opening the bottom panel. — by [@wibus-wee](https://github.com/wibus-wee) in [#293](https://github.com/wibus-wee/see/pull/293)
+- Keep the file navigator's scroll position when a clicked tree row activates after its preview finishes loading, instead of recentering the tree. — by [@wibus-wee](https://github.com/wibus-wee)
+- Reserve the Git change-bar gutter while a file's committed version is still loading, so the editor's text origin does not move when it arrives. — by [@wibus-wee](https://github.com/wibus-wee)
+
 ## 0.4.1
 
 ### Added
