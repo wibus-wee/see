@@ -34,6 +34,7 @@ func editorBindings() []editor.Binding {
 		none(ui.Shift, ui.KeyF8),
 		none(ui.Ctrl, ui.KeyG),
 		none(ui.Cmd, ui.KeyW),
+		none(ui.Cmd|ui.Shift, ui.KeyW),
 		none(ui.Cmd, ui.KeyS),
 		none(ui.Cmd|ui.Shift, ui.KeyS),
 		none(ui.Cmd, ui.KeyO),
@@ -335,6 +336,9 @@ func (a *App) shortcuts() {
 	on(ui.Ctrl|ui.Cmd, ui.KeyRight, notInTerminal(a.goForward))
 	on(0, ui.KeyBack, notInTerminal(a.goBack))
 	on(0, ui.KeyForward, notInTerminal(a.goForward))
+	if mods, key, ok := windowCloseShortcut(runtime.GOOS); ok {
+		on(mods, key, notInTerminal(func() { a.host.CloseWindow() }))
+	}
 	if runtime.GOOS == "darwin" {
 		on(ui.Cmd|ui.Shift, ui.KeyBracketRight, notInTerminal(func() { a.cycleTab(1) }))
 		on(ui.Cmd|ui.Shift, ui.KeyBracketLeft, notInTerminal(func() { a.cycleTab(-1) }))
@@ -368,6 +372,16 @@ func (a *App) shortcuts() {
 			}
 		})
 	}
+}
+
+// windowCloseShortcut is the workspace window's close chord, as Visual
+// Studio Code's: Cmd+Shift+W on macOS. Elsewhere Ctrl+Shift+W is already
+// the File menu's Close Folder accelerator.
+func windowCloseShortcut(goos string) (ui.Modifiers, ui.Key, bool) {
+	if goos == "darwin" {
+		return ui.Super | ui.Shift, ui.KeyW, true
+	}
+	return 0, 0, false
 }
 
 // escape closes what is over the editor, the innermost first: the symbol

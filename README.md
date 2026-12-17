@@ -237,6 +237,7 @@ These are the macOS shortcuts; on other platforms, use Ctrl in place of Cmd. The
 | Focus next / previous editor group | F6 / Shift+F6 |
 | Switch tabs | Cmd+1–8, Cmd+9 for the last tab, Ctrl+Tab / Ctrl+Shift+Tab |
 | Close tab (the window, once no tab is left) | Cmd+W |
+| Close the workspace window (macOS) | Cmd+Shift+W |
 | Toggle terminal | Cmd+Shift+Y or Ctrl+` |
 | New terminal | Ctrl+Shift+` |
 | New terminal tab (terminal focused) | Cmd+T |
