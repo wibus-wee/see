@@ -197,6 +197,30 @@ func TestTerminalPanelShortcutsActOnTheTerminal(t *testing.T) {
 	}
 }
 
+// In a focused terminal Cmd+Shift+W closes the terminal tab, not the
+// workspace window.
+func TestTerminalShiftCmdWClosesTabNotWindow(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
+	d := h.open("a.txt")
+	p := &termPane{id: 1, title: "zsh"}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
+	h.setTerminalPanel(termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: p})
+	h.tt.Frame()
+	if err := h.tt.Focus(locales.MsgHideThePanel()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyW)
+	if len(h.a.term.tabs) != 0 {
+		t.Fatalf("Cmd+Shift+W in the terminal left %d tabs", len(h.a.term.tabs))
+	}
+	if h.host.closed != 0 {
+		t.Fatalf("Cmd+Shift+W in the terminal closed the window %d times", h.host.closed)
+	}
+	if h.a.focus == nil || h.a.focus.active != d.path {
+		t.Fatal("Cmd+Shift+W in the terminal closed the editor")
+	}
+}
+
 func TestEditorShortcutsReturnAfterTerminalFocus(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.open("a.txt")
