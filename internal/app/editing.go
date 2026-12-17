@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/atomicfile"
 	"see/internal/config"
+	"see/internal/datadir"
 	"see/internal/fileobs"
 	"see/internal/platform"
 	"see/internal/workspace"
@@ -168,11 +169,15 @@ func writeFileAtomically(path string, write func(io.Writer) error) error {
 }
 
 func draftDir() (string, error) {
-	dir, err := os.UserCacheDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "See", "drafts"), nil
+	dir := r.DraftsDir()
+	if dir == "" {
+		return "", errors.New("cannot locate cache directory")
+	}
+	return dir, nil
 }
 
 func validDraftPath(path string) bool {

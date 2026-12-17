@@ -194,6 +194,9 @@ func (a *App) moveNavigatorLeft(navigator int) {
 func (a *App) navigatorBarIDs() []int {
 	ids := make([]int, 0, navBookmarks+1)
 	for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+		if navigator == navGit && a.cfg != nil && !a.cfg.Modules.GitEnabled() {
+			continue
+		}
 		if navigator != a.rightNavigator {
 			ids = append(ids, navigator)
 		}
@@ -712,7 +715,7 @@ func (a *App) treeItem(p string) {
 		if d := a.docs[p]; d != nil && d.gone {
 			t.Style(style.Strikethrough(true))
 		}
-		if rel, err := filepath.Rel(a.git.root, p); err == nil && a.git.root != "" && !isWorkspaceRoot {
+		if rel, err := filepath.Rel(a.git.root, p); err == nil && a.git.root != "" && !isWorkspaceRoot && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
 			status := a.git.decor[filepath.Join(a.git.root, rel)]
 			// A row hiding nested files marks their changes as a folder marks
 			// those inside it: with a dot, since the row is not what changed.

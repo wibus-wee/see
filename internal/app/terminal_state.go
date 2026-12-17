@@ -54,6 +54,7 @@ type terminalEmulator interface {
 	SetFont(termFont)
 	SetCopyOnSelect(termCopyOnSelect)
 	SetMinimumContrast(float32)
+	SetTheme(appearance string)
 }
 
 // termPanel is the bottom panel's state.
@@ -138,6 +139,8 @@ type termPane struct {
 	scrollMultiplier termScrollMultiplier
 	title            string
 	attention        bool
+	exited           bool // non-zero shell exit keeps last screen visible until restarted/closed
+	exitCode         int
 	closed           bool // the user closed it; late callbacks must not revive it
 	lastText         string
 	lastSeen         time.Time // the last time its program printed

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"see/internal/datadir"
 	"see/internal/proc"
 )
 
@@ -32,11 +33,14 @@ const RunArg = "--see-cli"
 // StdinPath is where `see -` writes the standard input for the app
 // process to pick up, in the user's cache; the last invocation wins.
 func StdinPath() (string, error) {
-	dir, err := os.UserCacheDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "See", "stdin"), nil
+	if r.Cache == "" {
+		return "", fmt.Errorf("cannot locate cache directory")
+	}
+	return filepath.Join(r.Cache, "stdin"), nil
 }
 
 const usage = `Usage: see [file-or-folder]

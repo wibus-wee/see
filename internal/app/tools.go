@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"see/internal/datadir"
 	"see/internal/langserver"
 	"see/internal/languages"
 	"see/internal/proc"
@@ -54,11 +55,7 @@ const downloadLimit = 64 << 20
 // appDataDir is See's folder in the user's application data, holding the
 // tools and language servers it manages.
 func appDataDir() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "See")
+	return datadir.ConfigDir()
 }
 
 func managedToolsDir() string {

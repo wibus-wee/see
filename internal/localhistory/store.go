@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"see/internal/datadir"
 	"see/internal/fileobs"
 )
 
@@ -66,11 +67,15 @@ type Store struct{ dir string }
 func New(dir string) *Store { return &Store{dir: dir} }
 
 func CacheDir() (string, error) {
-	dir, err := os.UserCacheDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "See", "localhistory"), nil
+	dir := r.LocalHistoryDir()
+	if dir == "" {
+		return "", errors.New("cannot locate cache directory")
+	}
+	return dir, nil
 }
 
 func NewCacheStore() (*Store, error) {

@@ -93,7 +93,9 @@ func (a *App) welcomeIntro() {
 					a.welcomeAction(icons.WelcomeDocument, locales.MsgNewFile2(), welcomeText("welcomeNewFileDetail"), shortcutLabel("N"), a.newFile)
 					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFile2(), welcomeText("welcomeOpenFileDetail"), "", a.openFileDialog)
 					a.welcomeAction(icons.WelcomeOpen, locales.MsgOpenFolder2(), welcomeText("welcomeOpenFolderDetail"), shortcutLabel("O"), a.openFolderDialog)
-					a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", a.clone.show)
+					if a.cfg == nil || (a.cfg.Modules.GitEnabled() && a.cfg.Modules.RemoteEnabled()) {
+						a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", a.clone.show)
+					}
 					ui.DynamicOn(func() string { a.workspace.Get(); return a.lastFolder() }, func(last string) {
 						if last != "" {
 							a.welcomeAction(icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", func() { a.openRecent(last) })

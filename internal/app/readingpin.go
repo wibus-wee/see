@@ -266,8 +266,11 @@ func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Posi
 			right = 10
 		}
 	}
-	palette := colors()
+	palette := a.colors()
 	edTheme := st.Theme
+	if edTheme == nil {
+		edTheme = a.edTheme
+	}
 	if edTheme == nil {
 		edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
 	}

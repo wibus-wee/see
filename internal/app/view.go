@@ -128,7 +128,11 @@ func (a *App) view() {
 		return !a.hasDocuments()
 	}, func() {
 		a.welcomeShortcuts(true)
-		a.welcomeWindow()
+		ui.Show(func() bool { return a.showOnboarding.Get() }, func() {
+			a.onboardingView()
+		}, func() {
+			a.welcomeWindow()
+		})
 	}, func() {
 		a.workspaceView(vibrant)
 	})
@@ -356,15 +360,20 @@ func (a *App) shortcuts() {
 	}))
 	on(0, ui.KeyEscape, a.escape)
 	for _, cmd := range commands() {
-		key := [2]int{int(cmd.shortcutMods), int(cmd.shortcutKey)}
-		if cmd.shortcutKey == 0 || taken[key] {
+		_, _, sMods, sKey := a.commandShortcut(cmd)
+		key := [2]int{int(sMods), int(sKey)}
+		if sKey == 0 || taken[key] {
 			continue
 		}
 		taken[key] = true
-		shellKey := (cmd.shortcutMods&ui.Ctrl != 0 && cmd.shortcutKey != ui.KeyBackquote) || cmd.shortcutKey == ui.KeyW
-		ui.Shortcut(cmd.shortcutMods, cmd.shortcutKey, func() {
+		cmd := cmd
+		shellKey := (sMods&ui.Ctrl != 0 && sKey != ui.KeyBackquote) || sKey == ui.KeyW
+		ui.Shortcut(sMods, sKey, func() {
+			if !a.commandModuleEnabled(cmd.id) {
+				return
+			}
 			switch inTerm := a.terminalFocused(); {
-			case inTerm && cmd.shortcutKey == ui.KeyD && cmd.shortcutMods == ui.Cmd:
+			case inTerm && sKey == ui.KeyD && sMods == ui.Cmd:
 				a.splitTerminal(false)
 			case inTerm && shellKey:
 			default:

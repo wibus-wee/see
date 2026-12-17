@@ -26,6 +26,7 @@ func (a *App) activateTermTabNumber(int)   {}
 func (a *App) startTermRename(*termTab)    {}
 func (a *App) finishTermRename(bool)       {}
 func (a *App) applyTerminalPrefs()         {}
+func (a *App) restartTermPane(*termPane)   {}
 
 func (a *App) closeTerminals() {
 	for _, tab := range a.term.tabs {

@@ -186,7 +186,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 				a.splitActive(sideBottom)
 			})
 		})
-		if l.folder {
+		if l.folder && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
 			logOn := func() bool {
 				a.layout.revisionSignal().Get()
 				if a.focus == nil {
@@ -202,9 +202,11 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 		}
 	}
 	if l.directToggles {
-		glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
-			a.toggleTerminal()
-		})
+		if a.cfg == nil || a.cfg.Modules.TerminalEnabled() {
+			glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
+				a.toggleTerminal()
+			})
+		}
 		a.takesNavigatorDrop(glassToolbarButton(icons.RightSidebar, rightSidebarText("rightSidebarPane"), rightSidebarText("rightSidebarShowTip"), a.rightSidebarOpen)).OnClick(func() {
 			a.toggleRightSidebar()
 		})
@@ -287,16 +289,18 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 		m.Item(commandLabel("editorGroup.splitDown")).OnClick(func() {
 			a.splitActive(sideBottom)
 		})
-		if a.root != "" {
+		if a.root != "" && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
 			m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").OnClick(func() {
 				a.openGitLog()
 			})
 		}
 		if !directToggles {
 			m.Separator()
-			m.Item(commandLabel("terminal.toggle")).Checked(a.term.open).OnClick(func() {
-				a.toggleTerminal()
-			})
+			if a.cfg == nil || a.cfg.Modules.TerminalEnabled() {
+				m.Item(commandLabel("terminal.toggle")).Checked(a.term.open).OnClick(func() {
+					a.toggleTerminal()
+				})
+			}
 			m.Item(rightSidebarText("rightSidebarPane")).Checked(a.rightSidebarOpen()).OnClick(func() {
 				a.toggleRightSidebar()
 			})

@@ -75,9 +75,11 @@ func settingsSections() []settingsSection {
 		}},
 		{locales.SettingsIntegrations, []settingsPane{
 			{"wakatime", func() string { return "WakaTime" }, icons.Clock, style.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
+			{"extensions", locales.SettingsExtensions, icons.Braces, style.RGB(0x5e, 0x5c, 0xe6), "extensions manifests capabilities grants 扩展 清单 权限"},
 		}},
 		{locales.SettingsMaintenance, []settingsPane{
 			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+			{"modules", locales.SettingsModules, icons.Grid, style.RGB(0x34, 0xc7, 0x59), "modules subsystems git terminal remote lsp extensions 模块 子系统"},
 			{"advanced", locales.Advanced, icons.Gear, style.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
 			{"about", locales.About, nil, style.Transparent, "see version about"},
 		}},
@@ -662,6 +664,8 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 				switch s.pane {
 				case "wakatime":
 					a.wakaTimePane()
+				case "extensions":
+					a.extensionsPane()
 				case "general":
 					a.generalPane()
 				case "appearance":
@@ -678,6 +682,8 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 					a.intelligencePane()
 				case "beta":
 					a.betaPane()
+				case "modules":
+					a.modulesPane()
 				case "search":
 					a.searchPane()
 				case "search/scope":
@@ -869,6 +875,8 @@ func (a *App) generalPane() {
 					s.languageChoice = 1
 				case "zh-Hans":
 					s.languageChoice = 2
+				default:
+					s.languageChoice = 0
 				}
 				s.languageChoiceSet = true
 			}
@@ -1008,6 +1016,11 @@ func (a *App) sourceControlPane() {
 			on := ui.NewSignal(a.cfg.GitAutoFetchEnabled())
 			settingsSwitch(on, locales.AutoFetchGitRepositories()).OnChange(func() {
 				a.cfg.SetGitAutoFetch(on.Get())
+				if on.Get() {
+					a.startGitAutoFetch()
+				} else {
+					a.stopGitAutoFetch()
+				}
 				a.settingsChanged()
 			})
 		},
@@ -1213,6 +1226,35 @@ func (a *App) editorPane() {
 			a.languageWrapRow(language)
 		}).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.Catalog.Format(i18n.Locale(), "msgWrapLinesByLanguage", nil))
 	})
+	heading(locales.Appearance())
+	card(
+		func() {
+			labeled(locales.TerminalAppearance(), locales.TerminalAppearanceHint())
+			appChoice := 0
+			switch a.cfg.TermAppearance {
+			case "light":
+				appChoice = 1
+			case "dark":
+				appChoice = 2
+			}
+			appSig := ui.NewSignal(appChoice)
+			ui.Segmented(appSig, locales.TerminalFollowWindow(), locales.Light(), locales.Dark()).Label(locales.TerminalAppearance()).OnChange(func() {
+				a.cfg.TermAppearance = []string{"", "light", "dark"}[appSig.Get()]
+				a.applyTerminalPrefs()
+				a.settingsChanged()
+			})
+		},
+		func() {
+			labeled(locales.TerminalMinContrast(), locales.TerminalMinContrastHint())
+			contrast := ui.NewSignal(a.cfg.EffectiveTermMinContrast())
+			ui.Text(func() string { return fmt.Sprintf("%.1f:1", contrast.Get()) }).Style(style.TextColor(mutedColor))
+			ui.Stepper(contrast, 1.0, 21.0, 0.5).Label(locales.TerminalMinContrast()).OnChange(func() {
+				a.cfg.TermMinContrast = contrast.Get()
+				a.applyTerminalPrefs()
+				a.settingsChanged()
+			})
+		},
+	)
 	heading(locales.MsgTypography())
 	a.fontPreview(false)
 	card(
@@ -1796,16 +1838,53 @@ func (a *App) searchScopePane() {
 }
 
 func (a *App) shortcutsPane() {
-	rows := []struct{ what, mods, key string }{}
-	for _, cmd := range commands() {
-		rows = append(rows, struct{ what, mods, key string }{commandLabel(cmd.id), cmd.mods, cmd.key})
+	presets := []string{"default", "vscode", "xcode", "sublime"}
+	curPreset := 0
+	for i, p := range presets {
+		if strings.EqualFold(a.cfg.KeymapPreset, p) {
+			curPreset = i
+			break
+		}
 	}
+	presetSig := ui.NewSignal(curPreset)
+	card(
+		func() {
+			labeled(locales.KeymapPreset(), locales.KeymapPresetHint())
+			ui.Segmented(presetSig, "See Default", "VS Code", "Xcode", "Sublime").Label(locales.KeymapPreset()).OnChange(func() {
+				a.cfg.KeymapPreset = presets[presetSig.Get()]
+				a.settingsChanged()
+				a.host.RefreshMenu()
+			})
+		},
+		func() {
+			labeled("VS Code Keymap", "Import keybindings from a keybindings.json file")
+			ui.Button("Import Keymap…").OnClick(func() {
+				pick := a.host.PickFile
+				go func() {
+					p, err := pick()
+					a.post.Post(func() {
+						if err != nil || p == "" {
+							return
+						}
+						n, err := a.ImportVSCodeKeymap(p)
+						if err != nil {
+							a.fail(err.Error())
+							return
+						}
+						a.flash(fmt.Sprintf("Imported %d shortcuts", n))
+					})
+				}()
+			})
+		},
+	)
 	var fns []func()
-	for _, r := range rows {
+	for _, cmd := range commands() {
+		cmd := cmd
+		mods, key, _, _ := a.commandShortcut(cmd)
 		fns = append(fns, func() {
-			labeled(r.what, "")
-			if r.key != "" {
-				ui.Text(keyLabel(r.mods, r.key)).Style(style.TextColor(mutedColor), style.Padding(2, 8), style.Radius(6), style.Background(pillColor))
+			labeled(commandLabel(cmd.id), "")
+			if key != "" {
+				ui.Text(keyLabel(mods, key)).Style(style.TextColor(mutedColor), style.Padding(2, 8), style.Radius(6), style.Background(pillColor))
 			}
 		})
 	}
@@ -1991,6 +2070,14 @@ func (a *App) openSettingsConfig(path string) {
 
 func (a *App) advancedPane() {
 	path := a.cfg.Path()
+	if a.portableImportAvailable {
+		card(func() {
+			labeled(locales.SettingsPortableImportTitle(), locales.SettingsPortableImportHint())
+			ui.Button(locales.SettingsPortableImportBtn()).OnClick(func() {
+				a.importPortableHostConfig()
+			})
+		})
+	}
 	card(
 		func() { a.devSettingRow() },
 		func() {
@@ -1999,6 +2086,39 @@ func (a *App) advancedPane() {
 				a.openSettingsConfig(path)
 			})
 			ui.Text(path).Style(style.TextColor(mutedColor), style.FontSize(12))
+		},
+		func() {
+			labeled(locales.SettingsExportConfig(), locales.SettingsExportImportHint())
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				ui.Button(locales.SettingsExportConfig()).OnClick(func() {
+					pickNew := a.host.PickNewFile
+					dir := ""
+					if path != "" {
+						dir = filepath.Dir(path)
+					}
+					go func() {
+						dst, err := pickNew(dir, "see-settings.json")
+						a.post.Post(func() {
+							if err != nil || dst == "" {
+								return
+							}
+							a.exportConfigTo(dst)
+						})
+					}()
+				})
+				ui.Button(locales.SettingsImportConfig()).OnClick(func() {
+					pick := a.host.PickFile
+					go func() {
+						src, err := pick()
+						a.post.Post(func() {
+							if err != nil || src == "" {
+								return
+							}
+							a.importConfigFrom(src)
+						})
+					}()
+				})
+			})
 		},
 		func() {
 			labeled(locales.MsgDataFolder(), "")
@@ -2015,19 +2135,22 @@ func (a *App) advancedPane() {
 				}
 				a.wakaTime.configure("")
 				a.settings.wakaLoaded = false
-				def := config.Load("")
-				def.SetPath(a.cfg.Path())
-				def.SavedFindQueries = a.cfg.SavedFindQueries
-				*a.cfg = *def
+				a.cfg.ResetPreferences()
+				mygo.App.SetLocale("")
+				a.settings.languageChoice = 0
 				a.settings.betaDrafts = nil
 				a.settings.fontValuesSet = false
 				a.settings.languageChoiceSet = false
 				a.settings.termWheelRows, a.settings.termTrackpadScale = 0, 0
 				a.settings.termFeaturesDraft, a.settings.editorFeaturesDraft = "", ""
+				a.reloadActiveTheme()
+				a.applyTerminalPrefs()
+				a.applyModuleToggles()
 				refreshIconThemes(a.cfg, runtime.GOOS)
 				refreshSidebarDensity()
 				a.applyEditorPrefsAcrossWindows()
 				a.vibrancySettingChanged()
+				a.saveConfig()
 			})
 		},
 	)
@@ -2093,6 +2216,35 @@ func (a *App) terminalPane() {
 			})
 		})
 	})
+	heading(locales.Appearance())
+	card(
+		func() {
+			labeled(locales.TerminalAppearance(), locales.TerminalAppearanceHint())
+			appChoice := 0
+			switch a.cfg.TermAppearance {
+			case "light":
+				appChoice = 1
+			case "dark":
+				appChoice = 2
+			}
+			appSig := ui.NewSignal(appChoice)
+			ui.Segmented(appSig, locales.TerminalFollowWindow(), locales.Light(), locales.Dark()).Label(locales.TerminalAppearance()).OnChange(func() {
+				a.cfg.TermAppearance = []string{"", "light", "dark"}[appSig.Get()]
+				a.applyTerminalPrefs()
+				a.settingsChanged()
+			})
+		},
+		func() {
+			labeled(locales.TerminalMinContrast(), locales.TerminalMinContrastHint())
+			contrast := ui.NewSignal(a.cfg.EffectiveTermMinContrast())
+			ui.Text(func() string { return fmt.Sprintf("%.1f:1", contrast.Get()) }).Style(style.TextColor(mutedColor))
+			ui.Stepper(contrast, 1.0, 21.0, 0.5).Label(locales.TerminalMinContrast()).OnChange(func() {
+				a.cfg.TermMinContrast = contrast.Get()
+				a.applyTerminalPrefs()
+				a.settingsChanged()
+			})
+		},
+	)
 	heading(locales.MsgTypography())
 	a.fontPreview(true)
 	card(

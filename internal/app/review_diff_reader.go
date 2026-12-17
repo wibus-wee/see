@@ -62,7 +62,11 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	}
 	edTheme := a.edTheme
 	if edTheme == nil {
-		edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
+		if a.theme != nil {
+			edTheme = editor.DefaultTheme(a.theme)
+		} else {
+			edTheme = editor.DefaultTheme(ui.Untrack(c.Theme))
+		}
 	}
 	font := a.cfg.FontFamily
 	if font == "" {

@@ -139,14 +139,16 @@ func (a *App) termSinglePane(tab *termTab, p *termPane) {
 // model pointed at the pane the keyboard is in.
 func (a *App) termTerminalView(tab *termTab, p *termPane) {
 	t := p.terminal()
-	if t == nil {
+	if t == nil && !p.exited {
 		return
 	}
 	tp := &a.term
-	scroll := termScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
-	if scroll != p.scrollMultiplier {
-		p.term.SetScrollMultiplier(scroll)
-		p.scrollMultiplier = scroll
+	if p.term != nil {
+		scroll := termScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
+		if scroll != p.scrollMultiplier {
+			p.term.SetScrollMultiplier(scroll)
+			p.scrollMultiplier = scroll
+		}
 	}
 	sig := tp.focusSignal()
 	ui.Watch(func() uint64 { return tp.layoutRev.Get() }, func(_, _ uint64) {
@@ -157,18 +159,38 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 	ui.Effect(func() {
 		tp.focus = sig.Get()
 	})
-	v := terminal.View(t).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgTerminal()+p.title).FocusBind(sig, p)
-	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
-		tp.focus, tp.focusReq = p, nil
-		v.Focus()
-	}
-	if v.FocusWithin() {
-		tab.active = p
-		tp.active = tab
-		p.attention = false
-	} else if a.cfg.TermDimUnfocused {
-		v.Style(ui.LiveOpacity(0.75))
-	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		if p.exited && !p.closed {
+			pal := colors()
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(5, 10), s.Gap(8), s.Align(s.Center),
+				s.Background(pal.WarnBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor),
+			).Children(func() {
+				ui.Text(locales.TerminalExitedBanner(fmt.Sprint(p.exitCode))).Style(s.FontSize(12), s.TextColor(textColor), s.Grow(1))
+				ui.Button(locales.TerminalRestart()).OnClick(func() {
+					a.restartTermPane(p)
+				})
+				ui.Button(commandLabel("terminal.close")).OnClick(func() {
+					a.closePane(p)
+				})
+			})
+		}
+		if t == nil {
+			return
+		}
+		v := terminal.View(t).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.MsgTerminal()+p.title).FocusBind(sig, p)
+		if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab && !p.exited {
+			tp.focus, tp.focusReq = p, nil
+			v.Focus()
+		}
+		if v.FocusWithin() {
+			tab.active = p
+			tp.active = tab
+			p.attention = false
+		} else if a.cfg.TermDimUnfocused {
+			v.Style(ui.LiveOpacity(0.75))
+		}
+	})
 }
 
 // termNodeView lays out a node of a tab's split tree. Its divider is a
@@ -409,11 +431,15 @@ const (
 func (a *App) sampleTermPane(p *termPane) {
 	c := ui.Current()
 	t := p.terminal()
-	if t == nil {
+	if t == nil || p.exited || !a.term.open || a.term.view != panelTerminal {
 		return
 	}
+	interval := 2 * time.Second
+	if a.term.active != nil && a.term.active.active == p {
+		interval = 200 * time.Millisecond
+	}
 	now := c.Now()
-	if now.Sub(p.polled) < 200*time.Millisecond {
+	if now.Sub(p.polled) < interval {
 		return
 	}
 	p.polled = now

@@ -388,7 +388,7 @@ func patchFiles(p editor.FilePatch) (old, new string, ok bool) {
 }
 
 func (a *App) startGit() {
-	if mobileUI || watchFiles == nil {
+	if mobileUI || watchFiles == nil || (a.cfg != nil && !a.cfg.Modules.GitEnabled()) {
 		return
 	}
 	if a.gitRepositorySelectionEnabled() {
@@ -403,7 +403,13 @@ func (a *App) startGit() {
 // status is event-driven; this timer exists only because a remote can
 // change without any local filesystem event.
 func (a *App) startGitAutoFetch() {
-	ctx, gen := a.wsCtx, a.gen
+	a.stopGitAutoFetch()
+	if a.wsCtx == nil || a.cfg == nil || !a.cfg.Modules.GitEnabled() || !a.cfg.GitAutoFetchEnabled() {
+		return
+	}
+	ctx, cancel := context.WithCancel(a.wsCtx)
+	a.gitFetchCancel = cancel
+	gen := a.gen
 	go func() {
 		t := time.NewTicker(gitFetchInterval)
 		defer t.Stop()
