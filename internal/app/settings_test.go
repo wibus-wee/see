@@ -93,10 +93,10 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	h.a.cfg = config.Load(path)
 	preserveIconThemeSignals(t)
 	applyIconThemesForPlatform(h.a.cfg, "darwin")
-	if nativeProductIcons.Peek() || nativeFileIcons.Peek() {
+	if productIconTheme.Peek() != "see" || nativeFileIcons.Peek() {
 		t.Fatal("missing preferences should use See product icons and Pierre file icons")
 	}
-	tt := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 600, 250)
+	tt := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 600, 360)
 	checkPreview := func(label string, selected bool) {
 		t.Helper()
 		if preview, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || preview.Checked != selected {
@@ -105,34 +105,52 @@ func TestIconThemeSettingsApplyAndPersistIndependently(t *testing.T) {
 	}
 	checkPreview("See", true)
 	checkPreview("Pierre", true)
+	checkPreview("Kubai Icons", false)
 	if err := tt.Click("Xcode"); err != nil {
 		t.Fatal(err)
 	}
-	if !nativeProductIcons.Peek() || nativeFileIcons.Peek() {
+	if productIconTheme.Peek() != "xcode" || nativeFileIcons.Peek() {
 		t.Fatal("switching the product theme did not apply independently")
 	}
 	checkPreview("See", false)
 	checkPreview("Pierre", true)
-	xcode, foundXcode := tt.Find("Xcode")
-	pierre, foundPierre := tt.Find("Pierre")
-	if !foundXcode || !foundPierre {
-		t.Fatal("the icon theme choices are not visible")
+	var fileXcode ui.Rect
+	for _, preview := range tt.AccessAll() {
+		if preview.Role == ui.RoleToggleButton && preview.Name == "Xcode" && !preview.Checked {
+			fileXcode = preview.Bounds
+			break
+		}
 	}
-	tt.ClickAt(ui.Point{X: xcode.X + xcode.W/2, Y: pierre.Y + pierre.H/2})
-	if !nativeProductIcons.Peek() || !nativeFileIcons.Peek() {
+	if fileXcode.W == 0 {
+		t.Fatal("the Xcode file icon theme choice is not visible")
+	}
+	tt.ClickAt(ui.Point{X: fileXcode.X + fileXcode.W/2, Y: fileXcode.Y + fileXcode.H/2})
+	if productIconTheme.Peek() != "xcode" || !nativeFileIcons.Peek() {
 		t.Fatal("switching the file theme did not apply")
 	}
 	checkPreview("Pierre", false)
 	if err := tt.Click("See"); err != nil {
 		t.Fatal(err)
 	}
-	if nativeProductIcons.Peek() || !nativeFileIcons.Peek() {
+	if productIconTheme.Peek() != "see" || !nativeFileIcons.Peek() {
 		t.Fatal("switching back to See changed the file theme")
 	}
 	checkPreview("See", true)
 	cfg := config.Load(path)
 	if cfg.ProductIconTheme != "see" || cfg.FileIconTheme != "xcode" {
 		t.Fatalf("reloaded icon themes = %q and %q, want see and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)
+	}
+	if err := tt.Click("Kubai Icons"); err != nil {
+		t.Fatal(err)
+	}
+	checkPreview("See", false)
+	checkPreview("Kubai Icons", true)
+	if productIconTheme.Peek() != "kubai" || !nativeFileIcons.Peek() {
+		t.Fatal("switching to Kubai Icons changed the file theme or did not apply")
+	}
+	cfg = config.Load(path)
+	if cfg.ProductIconTheme != "kubai" || cfg.FileIconTheme != "xcode" {
+		t.Fatalf("reloaded icon themes = %q and %q, want kubai and xcode", cfg.ProductIconTheme, cfg.FileIconTheme)
 	}
 }
 
@@ -148,22 +166,26 @@ func TestIconThemeSettingsHideUnavailableThemesWithoutRewritingConfig(t *testing
 	for _, platform := range []string{"darwin", "linux", "windows"} {
 		t.Run(platform, func(t *testing.T) {
 			wantThemes := platform == "darwin"
-			nativeProductIcons.Set(true)
+			productIconTheme.Set("xcode")
 			nativeFileIcons.Set(true)
 			applyIconThemesForPlatform(h.a.cfg, platform)
-			if nativeProductIcons.Peek() != wantThemes || nativeFileIcons.Peek() != wantThemes {
-				t.Fatalf("Xcode enabled for product=%v, file=%v, want %v", nativeProductIcons.Peek(), nativeFileIcons.Peek(), wantThemes)
+			if (productIconTheme.Peek() == "xcode") != wantThemes || nativeFileIcons.Peek() != wantThemes {
+				t.Fatalf("product=%q, Xcode file icons=%v, want Xcode on both: %v", productIconTheme.Peek(), nativeFileIcons.Peek(), wantThemes)
 			}
 			tt := ui.NewTester(func() { h.a.appearancePaneForPlatform(platform) }, 600, 250)
 			for _, key := range []string{"productIconTheme", "fileIconTheme"} {
 				for _, label := range []string{appearanceSettingsText(key), appearanceSettingsText(key + "Hint")} {
-					if _, found := tt.Find(label); found != wantThemes {
-						t.Errorf("found %q = %v, want %v", label, found, wantThemes)
+					wantRow := key == "productIconTheme" || wantThemes
+					if _, found := tt.Find(label); found != wantRow {
+						t.Errorf("found %q = %v, want %v", label, found, wantRow)
 					}
 				}
 			}
 			if _, found := tt.AccessByRole(ui.RoleToggleButton, "Xcode"); found != wantThemes {
 				t.Errorf("Xcode icon theme available = %v, want %v", found, wantThemes)
+			}
+			if _, found := tt.AccessByRole(ui.RoleToggleButton, "Kubai Icons"); !found {
+				t.Error("Kubai Icons should be available")
 			}
 			if _, found := tt.Find(locales.Dark()); !found {
 				t.Error("color appearance controls should remain visible")

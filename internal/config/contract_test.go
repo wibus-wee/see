@@ -20,6 +20,16 @@ func TestUnknownIconThemeDegradesOnlyThatChoice(t *testing.T) {
 	}
 }
 
+func TestKubaiIsOnlyAProductIconTheme(t *testing.T) {
+	c := Load(writeConfig(t, `{"productIconTheme":"kubai","fileIconTheme":"kubai"}`))
+	if c.ProductIconTheme != "kubai" || c.FileIconTheme != "" {
+		t.Fatalf("icon themes = %q and %q, want kubai and default", c.ProductIconTheme, c.FileIconTheme)
+	}
+	if issues := c.Issues(); len(issues) != 1 || issues[0].Key != "fileIconTheme" {
+		t.Fatalf("issues = %+v, want an invalid file icon theme", issues)
+	}
+}
+
 func TestSyntaxCorruptionKeepsOriginalBacksUpAndDegrades(t *testing.T) {
 	broken := `{"editorFontSize": 16, "appearance": "d` // cut off mid-file, as a crash left it
 	p := writeConfig(t, broken)

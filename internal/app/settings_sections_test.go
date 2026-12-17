@@ -27,6 +27,7 @@ func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
 	for _, tc := range []struct{ query, want string }{
 		{locales.Appearance(), "appearance"},
 		{appearanceSettingsText("productIconTheme"), "appearance"},
+		{"Kubai Icons", "appearance"},
 		{appearanceSettingsText("fileIconTheme"), "appearance"},
 		{sourceControlSettingsTitle(), "source-control"},
 		{locales.MsgGitStatusInTheNavigator(), "source-control"},
@@ -37,7 +38,7 @@ func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
 		{locales.MsgHiddenNames(), "general"},
 	} {
 		want := []string{tc.want}
-		if runtime.GOOS != "darwin" && (tc.query == appearanceSettingsText("productIconTheme") || tc.query == appearanceSettingsText("fileIconTheme")) {
+		if runtime.GOOS != "darwin" && tc.query == appearanceSettingsText("fileIconTheme") {
 			want = nil
 		}
 		var got []string
@@ -74,7 +75,7 @@ func TestSettingsSidebarOpensAppearanceAndSourceControl(t *testing.T) {
 			t.Fatalf("clicking %q opened %q, want %q", tc.title, h.a.settings.pane, tc.pane)
 		}
 		for _, row := range tc.rows {
-			want := runtime.GOOS == "darwin" || (row != appearanceSettingsText("productIconTheme") && row != appearanceSettingsText("fileIconTheme"))
+			want := runtime.GOOS == "darwin" || row != appearanceSettingsText("fileIconTheme")
 			if _, ok := tt.Find(row); ok != want {
 				t.Errorf("%q pane: found %q = %v, want %v", tc.title, row, ok, want)
 			}

@@ -16,7 +16,7 @@ func TestNavigatorIconsUseTheSolidArtwork(t *testing.T) {
 
 func TestXcodeRestoresNavigatorSymbols(t *testing.T) {
 	preserveIconThemeSignals(t)
-	nativeProductIcons.Set(true)
+	productIconTheme.Set("xcode")
 	for nav, want := range map[int]string{
 		navFind: "magnifyingglass", navGit: "arrow.triangle.branch", navBookmarks: "bookmark",
 	} {

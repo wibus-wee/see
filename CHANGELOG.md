@@ -4,6 +4,10 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+### Added
+
+- Choose Kubai Icons for toolbars, sidebars, and controls in Settings → Appearance without changing your file icons. — by [@wibus-wee](https://github.com/wibus-wee)
+
 ## 0.4.3
 
 ### Fixed

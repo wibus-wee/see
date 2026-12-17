@@ -16,18 +16,18 @@ type iconThemeChoice struct {
 	id       string
 	label    string
 	platform string
-	native   bool
-	preview  func(bool, bool)
+	preview  func(string, bool)
 }
 
 var productIconThemes = []iconThemeChoice{
 	{id: "see", label: "See", preview: productIconThumbnail},
-	{id: "xcode", label: "Xcode", platform: "darwin", native: true, preview: productIconThumbnail},
+	{id: "xcode", label: "Xcode", platform: "darwin", preview: productIconThumbnail},
+	{id: "kubai", label: "Kubai Icons", preview: productIconThumbnail},
 }
 
 var fileIconThemes = []iconThemeChoice{
 	{id: "pierre", label: "Pierre", preview: fileIconThumbnail},
-	{id: "xcode", label: "Xcode", platform: "darwin", native: true, preview: fileIconThumbnail},
+	{id: "xcode", label: "Xcode", platform: "darwin", preview: fileIconThumbnail},
 }
 
 func availableIconThemes(themes []iconThemeChoice, platform string) []iconThemeChoice {
@@ -53,14 +53,14 @@ func applyIconThemes(cfg *config.Config) {
 	applyIconThemesForPlatform(cfg, runtime.GOOS)
 }
 
-// nativeProductIcons and nativeFileIcons are the icon themes drawing now,
+// productIconTheme and nativeFileIcons are the icon themes drawing now,
 // shared by every window so a settings change repaints the icons reading them.
-var nativeProductIcons = ui.NewSignal(false)
+var productIconTheme = ui.NewSignal("see")
 var nativeFileIcons = ui.NewSignal(false)
 
 func applyIconThemesForPlatform(cfg *config.Config, platform string) {
-	nativeProductIcons.Set(selectedIconTheme(availableIconThemes(productIconThemes, platform), cfg.ProductIconTheme).native)
-	nativeFileIcons.Set(selectedIconTheme(availableIconThemes(fileIconThemes, platform), cfg.FileIconTheme).native)
+	productIconTheme.Set(selectedIconTheme(availableIconThemes(productIconThemes, platform), cfg.ProductIconTheme).id)
+	nativeFileIcons.Set(selectedIconTheme(availableIconThemes(fileIconThemes, platform), cfg.FileIconTheme).id == "xcode")
 }
 
 func refreshIconThemes(cfg *config.Config, platform string) {
@@ -87,7 +87,7 @@ func appearanceSearchTerms(platform string) []string {
 		terms = append(terms, appearanceSettingsText(group.key))
 		for _, choice := range available {
 			terms = append(terms, choice.label)
-			if choice.native {
+			if choice.id == "xcode" {
 				terms = append(terms, "sf symbols")
 			}
 		}
@@ -147,7 +147,7 @@ func (a *App) iconThemeSettings(platform string) {
 							}
 						}).Children(func() {
 						ui.Column().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
-							ui.Dynamic(func() { choice.preview(choice.native, on()) })
+							ui.Dynamic(func() { choice.preview(choice.id, on()) })
 							ui.Text(choice.label).Style(style.FontSize(11))
 						})
 					})
@@ -162,19 +162,37 @@ func (a *App) iconThemeSettings(platform string) {
 	}
 }
 
-func productIconThumbnail(native, selected bool) {
+func productIconThumbnail(id string, selected bool) {
 	pal := colors()
-	themeThumbnail(pal.Editor, func() bool { return selected }).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Height(20), style.Gap(5), style.Align(style.Center), style.Justify(style.Center), style.Radius(3), style.Background(pal.Toolbar)).Children(func() {
-			for _, icon := range []*ui.SVG{icons.Folder, icons.SearchSolid, icons.NavGit} {
-				symbolIconForTheme(icon, 12, pal.Text, native)
+	themeThumbnail(pal.Editor, func() bool { return selected }).Style(style.Width(88), style.Height(64)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(17), style.Padding(0, 3), style.Gap(4), style.Align(style.Center), style.Radius(3), style.Background(pal.Toolbar)).Children(func() {
+			for _, icon := range []*ui.SVG{icons.Sidebar, icons.SearchSolid, icons.NavGit} {
+				symbolIconForTheme(icon, 11, pal.Text, id)
 			}
+			ui.Box().Style(style.Grow(1))
+			symbolIconForTheme(icons.RightSidebar, 11, pal.Text, id)
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(pal.Separator))
+		ui.Row().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Width(43), style.Height(style.Fill), style.Padding(1, 3, 0, 3), style.Background(pal.Sidebar)).Children(func() {
+				for i, icon := range []*ui.SVG{icons.Folder, icons.NavOutline, icons.NavBookmark} {
+					ui.Row().Style(style.Height(11), style.Gap(4), style.Align(style.Center)).Children(func() {
+						symbolIconForTheme(icon, 10, pal.Text, id)
+						ui.Box().Style(style.Width(float32(19-i*3)), style.Height(2), style.Radius(1), style.Background(pal.Dim))
+					})
+				}
+			})
+			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(pal.Separator))
+			ui.Column().Style(style.Padding(5, 4), style.Gap(3)).Children(func() {
+				for _, width := range []float32{16, 22, 13} {
+					ui.Box().Style(style.Width(width), style.Height(2), style.Radius(1), style.Background(pal.Dim.Alpha(0.55)))
+				}
+			})
+		})
 	})
 }
 
-func fileIconThumbnail(native, selected bool) {
+func fileIconThumbnail(id string, selected bool) {
 	pal := colors()
 	themeThumbnail(pal.Sidebar, func() bool { return selected }).Children(func() {
 		for i, icon := range []string{fileIconTheme.folderOpen, fileIconTheme.fileIconOf("main.go"), fileIconTheme.fileIconOf("README.md")} {
@@ -183,7 +201,7 @@ func fileIconThumbnail(native, selected bool) {
 				inset, tint = 2, pal.Folder
 			}
 			ui.Row().Style(style.Width(style.Fill), style.Height(10), style.Padding(0, 0, 0, inset), style.Gap(4), style.Align(style.Center)).Children(func() {
-				fileGlyphForTheme(icon, 10, tint, native)
+				fileGlyphForTheme(icon, 10, tint, id == "xcode")
 				ui.Box().Style(style.Width(width), style.Height(2), style.Radius(1), style.Background(pal.Dim.Alpha(0.55)))
 			})
 		}

@@ -17,7 +17,7 @@ type symbolImage struct {
 }
 
 func symbolName(icon *ui.SVG) string {
-	return symbolNameForTheme(icon, nativeProductIcons.Peek())
+	return symbolNameForTheme(icon, productIconTheme.Peek() == "xcode")
 }
 
 func symbolNameForTheme(icon *ui.SVG, native bool) string {
@@ -223,42 +223,46 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 }
 
 // repaintOnIconTheme repaints a custom-drawn icon when its theme changes.
-func repaintOnIconTheme(el ui.Element, theme *ui.Signal[bool]) ui.Element {
-	ui.Watch(theme.Get, func(_, _ bool) { el.Repaint() })
+func repaintOnIconTheme[T comparable](el ui.Element, theme *ui.Signal[T]) ui.Element {
+	ui.Watch(theme.Get, func(_, _ T) { el.Repaint() })
 	return el
 }
 
 // symbolIcon keeps the existing square icon boxes and their explicit tint.
 func symbolIcon(icon *ui.SVG, size float32, color s.Color) ui.Element {
-	el := productIconBox(icon, size, color, func() bool { return nativeProductIcons.Peek() })
-	return repaintOnIconTheme(el, nativeProductIcons)
+	el := productIconBox(icon, size, color, productIconTheme.Peek)
+	return repaintOnIconTheme(el, productIconTheme)
 }
 
-func symbolIconForTheme(icon *ui.SVG, size float32, color s.Color, native bool) ui.Element {
-	return productIconBox(icon, size, color, func() bool { return native })
+func symbolIconForTheme(icon *ui.SVG, size float32, color s.Color, theme string) ui.Element {
+	return productIconBox(icon, size, color, func() string { return theme })
 }
 
-func productIconBox(icon *ui.SVG, size float32, color s.Color, native func() bool) ui.Element {
+func productIconBox(icon *ui.SVG, size float32, color s.Color, theme func() string) ui.Element {
 	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		paintProductIcon(p, r, icon, color, native())
+		paintProductIcon(p, r, icon, color, theme())
 	})
 }
 
-func paintProductIcon(p *ui.Painter, r ui.Rect, icon *ui.SVG, color s.Color, native bool) {
-	if img := productSymbol(icon, native); img != nil {
-		paintSymbolImage(p, r, img, color)
-		return
+func paintProductIcon(p *ui.Painter, r ui.Rect, icon *ui.SVG, color s.Color, theme string) {
+	if theme == "xcode" {
+		if img := systemSymbol(symbolNameForTheme(icon, true)); img != nil {
+			paintSymbolImage(p, r, img, color)
+			return
+		}
 	}
 	if color.A != 0 {
-		p.Icon(icon, r, color)
+		p.Icon(productIconSVG(icon, theme), r, color)
 	}
 }
 
-func productSymbol(icon *ui.SVG, native bool) *symbolImage {
-	if native {
-		return systemSymbol(symbolNameForTheme(icon, native))
+func productIconSVG(icon *ui.SVG, theme string) *ui.SVG {
+	if theme == "kubai" {
+		if replacement := kubaiProductIcons()[icon]; replacement != nil {
+			return replacement
+		}
 	}
-	return nil
+	return icon
 }
 
 func systemSymbol(name string) *symbolImage {

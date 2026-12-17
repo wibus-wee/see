@@ -204,7 +204,7 @@ func (a *App) termTabTiles(tab *termTab) {
 				a.drawTermTile(pt, ui.Rect{X: r.X + 1, Y: y, W: tileW, H: tileH}, front, true)
 			}
 		})
-		repaintOnIconTheme(tiles, nativeProductIcons)
+		repaintOnIconTheme(tiles, productIconTheme)
 	})
 }
 
@@ -222,7 +222,7 @@ func (a *App) drawTermTile(pt *ui.Painter, r ui.Rect, p *termPane, glyph bool) {
 	const s = 10
 	box := ui.Rect{X: r.X + (r.W-s)/2, Y: r.Y + (r.H-s)/2, W: s, H: s}
 	icon := prog.Glyph.icon()
-	paintProductIcon(pt, box, icon, prog.TileFg, nativeProductIcons.Peek())
+	paintProductIcon(pt, box, icon, prog.TileFg, productIconTheme.Peek())
 }
 
 // termRenameField edits a tab's name in place: Enter or moving the focus

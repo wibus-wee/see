@@ -30,7 +30,7 @@ func TestSystemSymbolsLoad(t *testing.T) {
 
 func TestSystemSymbolRendersWithTint(t *testing.T) {
 	preserveIconThemeSignals(t)
-	nativeProductIcons.Set(true)
+	productIconTheme.Set("xcode")
 	view := ui.NewTester(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
 			symbolIcon(icons.Search, 32, s.RGB(200, 20, 20))
