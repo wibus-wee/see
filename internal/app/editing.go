@@ -597,6 +597,7 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 			return false
 		}
 	}
+	a.formatOnSave(d)
 	snap := d.buf.Snapshot()
 	err := writeFileIfUnchanged(d.path, d.expectation, overwrite, func(w io.Writer) error {
 		return writeBufferEncoded(snap, d.charset, d.bom, w)
