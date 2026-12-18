@@ -12,6 +12,7 @@ import (
 	"see/internal/cli"
 	"see/internal/config"
 	"see/internal/datadir"
+	"see/internal/ipc"
 	"see/locales"
 	"slices"
 	"strings"
@@ -48,10 +49,13 @@ func Main() {
 	}
 	name := appName()
 	mygo.App.SetName(name)
+	earlyReq, hasEarlyReq := cli.OpenRequest(os.Args[1:], "")
+	newInstance := hasEarlyReq && (strings.Contains(strings.Join(os.Args[1:], " "), `"newInstance":true`) || slices.Contains(os.Args[1:], "--new-instance") || slices.Contains(os.Args[1:], "-n"))
+	_ = earlyReq
 	// One See at a time, as Xcode: `see` and a second launch hand their
 	// folder to the app that runs, which opens it (OnSecondInstance). iOS
 	// runs one instance of an app itself.
-	if !platform.Mobile && !mygo.App.RequestSingleInstanceLock() {
+	if !platform.Mobile && !newInstance && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	if runtime.GOOS == "linux" {
@@ -486,11 +490,10 @@ func Main() {
 			}
 			win.Update(func() {
 				switch {
-				case req.Diff[0] != "", req.Stdin:
-					// A diff and a document of piped input are the window's
-					// own, as a plain path is while it has no folder.
+				case req.Diff[0] != "", req.Stdin, req.Merge[0] != "", len(req.Targets) > 1, req.AddFolder:
+					// Diffs, merges, stdin, folder additions, or multi-targets
 					p := primary
-					if req.NewWindow || a.root != "" {
+					if req.NewWindow || (!req.AddFolder && req.Diff[0] == "" && !req.Stdin && req.Merge[0] == "" && a.root != "") {
 						p = openProject("")
 					}
 					p.app.revealRequest(req)
@@ -604,19 +607,81 @@ func Main() {
 		setMenu()
 		a.startConfigWatch()
 		a.startThemeWatch()
+		if !newInstance {
+			ep, _ := ipc.EffectiveEndpoint()
+			if ep != "" {
+				srv, ipcErr := ipc.Listen(ep, func(sessionID string, payload ipc.OpenPayload) error {
+					ipcReq := cli.FromIPCPayload(payload, "")
+					win.Update(func() {
+						target := primary
+						switch {
+						case ipcReq.Diff[0] != "", ipcReq.Stdin, ipcReq.Merge[0] != "":
+							if ipcReq.NewWindow {
+								target = openProject("")
+							}
+							keys := target.app.revealRequest(ipcReq)
+							target.app.ipcServer = a.ipcServer
+							target.app.registerWaitTabs(sessionID, keys)
+						case ipcReq.AddFolder:
+							keys := primary.app.revealRequest(ipcReq)
+							primary.app.registerWaitTabs(sessionID, keys)
+						case len(ipcReq.Targets) > 1:
+							if ipcReq.NewWindow {
+								target = openProject("")
+							}
+							keys := target.app.openRequest(ipcReq)
+							target.app.ipcServer = a.ipcServer
+							target.app.registerWaitTabs(sessionID, keys)
+						default:
+							path := ipcReq.Path
+							if !ipcReq.NewWindow {
+								if existing := projectHolding(projects, path); existing != nil {
+									keys := existing.app.revealRequest(ipcReq)
+									existing.app.ipcServer = a.ipcServer
+									existing.app.registerWaitTabs(sessionID, keys)
+									wins.sync()
+									existing.win.Show()
+									existing.win.Focus()
+									existing.win.Update(func() {})
+									return
+								}
+							}
+							if a.root == "" && !ipcReq.NewWindow {
+								keys := a.openRequest(ipcReq)
+								a.registerWaitTabs(sessionID, keys)
+							} else {
+								dir, _ := cli.Split(path)
+								forceNewWindow = ipcReq.NewWindow
+								p := openProject(dir)
+								forceNewWindow = false
+								keys := p.app.revealRequest(ipcReq)
+								p.app.ipcServer = a.ipcServer
+								p.app.registerWaitTabs(sessionID, keys)
+								target = p
+							}
+						}
+						wins.sync()
+						target.win.Show()
+						target.win.Focus()
+						target.win.Update(func() {})
+					})
+					return nil
+				})
+				if ipcErr == nil {
+					a.ipcServer = srv
+					a.ipcEndpoint = srv.Endpoint()
+				}
+			}
+		}
 		// A folder on the command line, else the welcome window, or the
 		// last folder when the user asked for it at launch.
 		a.showWelcome.Set(true) // until a folder opens
 		defer wins.sync()
 		req, fromCLI := cli.OpenRequest(os.Args[1:], "")
 		switch {
-		case fromCLI && req.Diff[0] != "", fromCLI && req.Stdin:
-			// A diff and a document of piped input open in the primary
-			// window, which a launch has no folder in yet.
+		case fromCLI && (req.Diff[0] != "" || req.Stdin || req.Merge[0] != "" || len(req.Targets) > 0 || req.AddFolder):
 			a.openRequest(req)
 		case fromCLI:
-			// The primary window is the first; it takes the path as its
-			// own — only an invocation while the app runs needs another.
 			a.openCLIPath(req.Path)
 		case cfg.LastWorkspace != "" && cfg.ReopenLast:
 			if _, err := os.Stat(cfg.LastWorkspace); err != nil {
@@ -642,6 +707,7 @@ func Main() {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.wakaTime.configure("")
 		for _, p := range projects {
+			p.app.completeAllWaitSessions(0)
 			p.app.saveConfig()
 			p.app.stopGitAutoFetch()
 			if p.app.configWatchCancel != nil {
@@ -652,6 +718,10 @@ func Main() {
 			}
 			if p.app.wsCancel != nil {
 				p.app.wsCancel()
+			}
+			if p.app.ipcServer != nil {
+				_ = p.app.ipcServer.Close()
+				p.app.ipcServer = nil
 			}
 			p.app.closeTerminals()
 			if p.app.lsp != nil {

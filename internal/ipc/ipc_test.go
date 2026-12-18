@@ -1,0 +1,183 @@
+package ipc
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func testEndpoint(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return filepath.Join(t.TempDir(), "test.endpoint")
+	}
+	dir, err := os.MkdirTemp("/tmp", "see-ipc-t-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "s.sock")
+}
+
+func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
+	ep := testEndpoint(t)
+	var srv *Server
+	var handled []OpenPayload
+	var sessions []string
+	var mu sync.Mutex
+	var err error
+	srv, err = Listen(ep, func(sessionID string, req OpenPayload) error {
+		mu.Lock()
+		defer mu.Unlock()
+		handled = append(handled, req)
+		sessions = append(sessions, sessionID)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// Fire-and-forget request returns immediately.
+	code, err := Send(context.Background(), ep, OpenPayload{
+		Targets: []Target{{Path: "/tmp/a.go", Line: 10, Col: 2, HasLocation: true}},
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("fire-and-forget Send: code=%d err=%v", code, err)
+	}
+
+	// --wait blocks until CompleteSession wakes it.
+	waitDone := make(chan struct {
+		code int
+		err  error
+	}, 1)
+	go func() {
+		c, e := Send(context.Background(), ep, OpenPayload{
+			Targets: []Target{{Path: "/tmp/b.go"}},
+			Wait:    true,
+		})
+		waitDone <- struct {
+			code int
+			err  error
+		}{c, e}
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	var waitID string
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		if len(sessions) >= 2 && sessions[1] != "" {
+			waitID = sessions[1]
+		}
+		mu.Unlock()
+		if waitID != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if waitID == "" {
+		t.Fatal("server never registered wait session")
+	}
+	select {
+	case res := <-waitDone:
+		t.Fatalf("wait returned prematurely: %+v", res)
+	case <-time.After(40 * time.Millisecond):
+	}
+	srv.CompleteSession(waitID, 0)
+	res := <-waitDone
+	if res.err != nil || res.code != 0 {
+		t.Fatalf("completed wait: code=%d err=%v", res.code, res.err)
+	}
+
+	// Host crash / unexpected disconnect MUST unblock --wait with non-zero status.
+	crashWait := make(chan struct {
+		code int
+		err  error
+	}, 1)
+	go func() {
+		c, e := Send(context.Background(), ep, OpenPayload{
+			Targets: []Target{{Path: "/tmp/c.go"}},
+			Wait:    true,
+		})
+		crashWait <- struct {
+			code int
+			err  error
+		}{c, e}
+	}()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(sessions)
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = srv.Close()
+	crashRes := <-crashWait
+	if crashRes.code == 0 || !errors.Is(crashRes.err, ErrHostDisconnected) {
+		t.Fatalf("expected non-zero ErrHostDisconnected on host crash, got code=%d err=%v", crashRes.code, crashRes.err)
+	}
+}
+
+func TestStdinStreamConcurrentIsolationBoundsAndCancel(t *testing.T) {
+	dir := t.TempDir()
+	s1, err := CreateStdinStream(dir, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := CreateStdinStream(dir, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s1.Path == s2.Path {
+		t.Fatalf("concurrent stdin streams shared the same path: %s", s1.Path)
+	}
+	defer CleanupStdinStream(s1.Path)
+	defer CleanupStdinStream(s2.Path)
+
+	// Multibyte UTF-8 truncation boundary preservation: repeated '世' (3 bytes each)
+	big := strings.Repeat("世", 500) // 1500 bytes > 1024 max
+	res := s1.Pump(context.Background(), strings.NewReader(big))
+	if res.Err != nil || !res.Truncated {
+		t.Fatalf("expected bounded truncation, got %+v", res)
+	}
+	// Truncated file size must align to valid UTF-8 rune boundaries (<= 1024 and %3 == 0).
+	if res.BytesWritten > 1024 || res.BytesWritten%3 != 0 {
+		t.Fatalf("UTF-8 rune split during truncation: wrote %d bytes", res.BytesWritten)
+	}
+
+	// Tab close early cancels pumping immediately.
+	pr, pw := io.Pipe()
+	done := make(chan StdinPumpResult, 1)
+	go func() { done <- s2.Pump(context.Background(), pr) }()
+	_, _ = pw.Write([]byte("chunk-1\n"))
+	_ = WaitUntilStdinReadyOrClosed(context.Background(), s2.Path, time.Second)
+	if err := SignalStdinCancel(s2.Path); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, _ = pw.Write([]byte("chunk-2\n"))
+		_ = pw.Close()
+	}()
+	cancelRes := <-done
+	if !cancelRes.Cancelled {
+		t.Fatalf("expected Cancelled=true when tab closed early, got %+v", cancelRes)
+	}
+
+	// CompleteUTF8Prefix never splits multi-byte sequences across chunk boundaries.
+	seq := []byte("hi😀")
+	comp, carry := CompleteUTF8Prefix(seq[:len(seq)-1])
+	if !bytes.Equal(comp, []byte("hi")) || len(carry) != 3 {
+		t.Fatalf("CompleteUTF8Prefix = (%q, %d), want (\"hi\", 3)", comp, len(carry))
+	}
+}

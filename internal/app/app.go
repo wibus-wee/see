@@ -33,8 +33,10 @@ import (
 	"see/internal/formatter"
 	"see/internal/git"
 	"see/internal/grammar"
+	"see/internal/ipc"
 	"see/internal/localhistory"
 	"see/internal/lsp"
+	"see/internal/modal"
 	"see/internal/nav"
 	"see/internal/operr"
 	"see/internal/proc"
@@ -103,6 +105,13 @@ type App struct {
 	windowHeight        int
 	startLSP            func(logf func(string, ...any)) langserver.Starter
 	cfg                 *config.Config
+	ipcServer           *ipc.Server
+	ipcEndpoint         string
+	waitMu              sync.Mutex
+	waitSessions        map[string]map[string]struct{}
+	modalEngine         *modal.Engine
+	modalLastPhysicalHID uint16
+	modalLastShift      bool
 
 	diffWhitespaceHidden bool
 
@@ -343,6 +352,9 @@ type doc struct {
 	activityOnLoad  bool
 	path, uri, name string
 	untitled        bool
+	pendingCreate   bool
+	stdinStreamPath string
+	stdinCancel     context.CancelFunc
 	cache           *draftCache
 	saving          bool
 	buf             *editor.Buffer
@@ -2068,6 +2080,7 @@ func (a *App) bindEditor(g *group, d *doc, st *editor.State) {
 		editor.DefaultFindBar(bar, f)
 		bar.Style(style.MarginTop(func() float32 { return pinHeight.Get() }))
 	}
+	a.attachModalToEditor(g, d, st)
 }
 
 // ----- Navigation -----

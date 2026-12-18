@@ -329,9 +329,11 @@ func (a *App) applyEditorPrefs(st *editor.State) {
 }
 
 func (a *App) applyEditorPrefsAll() {
+	a.syncModalConfig()
 	for _, g := range a.groups() {
-		for _, st := range g.eds {
+		for path, st := range g.eds {
 			a.applyEditorPrefs(st)
+			a.attachModalToEditor(g, a.docs[path], st)
 		}
 		for _, v := range g.diffs {
 			for _, d := range v.diffStates() {
