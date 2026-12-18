@@ -141,6 +141,38 @@ class CheckABITest(unittest.TestCase):
             self.assertNotEqual(res_lib.returncode, 0)
             self.assertIn("libwayland-client.so", res_lib.stderr)
 
+    def test_large_symbols_input_avoids_argv_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            syms_large = p / "syms_large.txt"
+            padding = "0000000000000000 FUNC GLOBAL DEFAULT UND filler_symbol@GLIBC_2.14\n" * 40000
+            syms_large.write_text("00010 FUNC GLOBAL DEFAULT UND memcpy@GLIBC_2.14\n" + padding, encoding="utf-8")
+            self.assertGreater(syms_large.stat().st_size, 2 * 1024 * 1024)
+            libs_ok = p / "libs_ok.txt"
+            libs_ok.write_text("")
+            res = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--linux", "see", "--max-glibc", "2.31", "--symbols-file", str(syms_large), "--bundle-libs-file", str(libs_ok)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Linux ABI check passed", res.stdout)
+
+    def test_large_otool_input_avoids_argv_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            otool_large = p / "otool_large.txt"
+            padding = "00000000 00000000 filler load command\n" * 50000
+            otool_large.write_text("      cmd LC_BUILD_VERSION\n    minos 13.0\n" + padding, encoding="utf-8")
+            self.assertGreater(otool_large.stat().st_size, 1024 * 1024)
+            res = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", "See.app", "--max-minos", "13.0", "--otool-file", str(otool_large), "--skip-codesign"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("macOS minos check passed", res.stdout)
+
     def test_macos_minos_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)

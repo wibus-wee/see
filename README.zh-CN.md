@@ -4,7 +4,7 @@
 
 [English](./README.md) | 简体中文 | [MIT 许可证](./LICENSE) | [安全政策](./SECURITY.md)
 
-See 是一款使用 Go 和 [MyGo](https://github.com/egoist/mygo) 构建的原生源码阅读器（当前版本 `0.4.4`，真值源为 [`mygo.json`](./mygo.json)），不依赖任何 WebView，提供文件树、多标签页、工作区全文搜索、LSP 与静态代码导航、Diff 与 Blame、多格式预览以及嵌入式终端。
+See 是一款使用 Go 和 [MyGo](https://github.com/egoist/mygo) 构建的原生源码阅读器（当前版本 `0.4.5`，真值源为 [`mygo.json`](./mygo.json)），不依赖任何 WebView，提供文件树、多标签页、工作区全文搜索、LSP 与静态代码导航、Diff 与 Blame、多格式预览以及嵌入式终端。
 
 ## 安装
 
