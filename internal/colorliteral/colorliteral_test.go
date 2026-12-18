@@ -92,3 +92,21 @@ func TestParseMultipleWithUnicodeByteOffsets(t *testing.T) {
 		t.Fatalf("unexpected byte offsets: %#v", got)
 	}
 }
+
+func TestParseCodeSliceExcludesCommentsAndFormatsModernSyntax(t *testing.T) {
+	src := "// #ff0000 in line comment\n/* #00ff00 in block */\nconst ok = \"#112233\";\nvar x_#445566\n"
+	got := ParseCodeSlice(src, 100, false, 64)
+	if len(got) != 1 || got[0].Raw != "#112233" || got[0].Start != 100+strings.Index(src, "#112233") {
+		t.Fatalf("ParseCodeSlice lex filter failed: %#v", got)
+	}
+	c := Color{R: 255, G: 0, B: 0, A: 128}
+	if s := FormatColor(c, FormatRGB); s != "rgb(255 0 0 / 50%)" {
+		t.Fatalf("FormatRGB = %q", s)
+	}
+	if s := FormatColor(Color{R: 255, G: 0, B: 0, A: 255}, FormatHSL); s != "hsl(0deg 100% 50%)" {
+		t.Fatalf("FormatHSL = %q", s)
+	}
+	if s := FormatColor(c, FormatHex); s != "#ff000080" {
+		t.Fatalf("FormatHex = %q", s)
+	}
+}

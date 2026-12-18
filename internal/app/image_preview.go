@@ -13,6 +13,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"see/internal/preview"
 	"see/internal/workspace"
 )
 
@@ -53,10 +54,30 @@ func readImage(path string) (*ui.Bitmap, error) {
 
 func (a *App) imagePreview(g *group, d *doc) {
 	w, h := d.image.Size()
+	if d.imageZoom.Scale <= 0 {
+		d.imageZoom = preview.NewZoomState()
+	}
+	previewRev := ui.NewSignal(0)
 	preview := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Padding(20), s.Gap(10), s.Align(s.Center)).
-		Focusable().FocusRing(false).Label(locales.MsgImagePreviewArea()).OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyPreviewImage(d.path) })
+		Focusable().FocusRing(false).Label(locales.MsgImagePreviewArea()).
+		OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyPreviewImage(d.path) }).
+		OnShortcut(ui.Cmd, ui.KeyEqual, func() {
+			d.imageZoom.ZoomAt(d.imageZoom.Scale*1.25, float64(w)/2, float64(h)/2, 0, 0)
+			previewRev.Set(previewRev.Peek() + 1)
+		}).
+		OnShortcut(ui.Cmd, ui.KeyMinus, func() {
+			d.imageZoom.ZoomAt(d.imageZoom.Scale/1.25, float64(w)/2, float64(h)/2, 0, 0)
+			previewRev.Set(previewRev.Peek() + 1)
+		}).
+		OnShortcut(ui.Cmd, ui.Key0, func() {
+			d.imageZoom.ResetFit(float64(w), float64(h), 800, 600)
+			previewRev.Set(previewRev.Peek() + 1)
+		}).
+		OnPinch(func(p ui.Pinch) {
+			d.imageZoom.ZoomAt(d.imageZoom.Scale*float64(p.Scale), float64(w)/2, float64(h)/2, 0, 0)
+			previewRev.Set(previewRev.Peek() + 1)
+		})
 	if a.focusPreview == d.path && a.focus == g {
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		preview.Focus()
 		a.focusPreview = ""
 	}
@@ -64,8 +85,11 @@ func (a *App) imagePreview(g *group, d *doc) {
 		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Image(d.image).Fit(ui.ScaleDown).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(locales.MsgImagePreview())
 		})
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("%d × %d · %s", w, h, size(d.size)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+		ui.Dynamic(func() {
+			previewRev.Get()
+			_ = d.imageZoom.ViewportCropRect(float64(w), float64(h), 800, 600, 20)
+			ui.Textf("%d × %d · %s", w, h, size(d.size)).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+		})
 	})
 }
 

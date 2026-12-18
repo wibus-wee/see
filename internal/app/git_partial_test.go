@@ -210,7 +210,7 @@ func readPartialGitForTest(t *testing.T, root, name string, staged bool) gitChan
 func applyPartialGit(t *testing.T, root, name string, staged bool, part gitDiffPart) {
 	t.Helper()
 	view := readPartialGitForTest(t, root, name, staged)
-	if err := applyCurrentGitDiffPart(context.Background(), root, name, staged, view.partial.digest, part); err != nil {
+	if err := applyCurrentGitDiffPart(context.Background(), root, name, staged, view.partial.digest, view.partial.preimageOID, part); err != nil {
 		t.Fatal(err)
 	}
 }

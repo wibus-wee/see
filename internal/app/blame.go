@@ -14,6 +14,33 @@ import (
 	"see/internal/git"
 )
 
+// ShiftBlameLines adjusts cached blame entries in memory immediately on line
+// insertions or deletions (`REQ-VIEW-050`), eliminating blank-column flicker
+// while debounced async `git blame --contents -` recomputes exact attribution.
+func ShiftBlameLines(cached []git.BlameLine, editStartLine, deltaLines int) []git.BlameLine {
+	if len(cached) == 0 || deltaLines == 0 {
+		return cached
+	}
+	editStartLine = max(0, min(editStartLine, len(cached)))
+	if deltaLines > 0 {
+		out := make([]git.BlameLine, 0, len(cached)+deltaLines)
+		out = append(out, cached[:editStartLine]...)
+		for range deltaLines {
+			out = append(out, git.BlameLine{Uncommitted: true})
+		}
+		out = append(out, cached[editStartLine:]...)
+		return out
+	}
+	removeCount := min(-deltaLines, len(cached)-editStartLine)
+	out := make([]git.BlameLine, 0, max(0, len(cached)-removeCount))
+	out = append(out, cached[:editStartLine]...)
+	if editStartLine < len(out) {
+		out[editStartLine] = git.BlameLine{Uncommitted: true}
+	}
+	out = append(out, cached[editStartLine+removeCount:]...)
+	return out
+}
+
 func (a *App) syncBlame(d *doc) {
 	if d.buf == nil || d.lossy || d.plain {
 		return
@@ -29,7 +56,39 @@ func (a *App) syncBlame(d *doc) {
 	if d.blameCancel != nil {
 		d.blameCancel()
 	}
-	d.blameKey, d.blameVersion, d.blameReady, d.blame = key, version, false, nil
+	if key == d.blameKey && len(d.blame) > 0 {
+		// Zero-flicker line-shifted blame (`REQ-VIEW-050`): immediately shift the
+		// cached slice in memory (`d.blameProvisional = true`) while keeping
+		// `d.blameReady = false` until async `git blame --contents -` finishes.
+		curLines := d.buf.LineCount()
+		prevLines := d.blameLineCount
+		if prevLines <= 0 {
+			prevLines = len(d.blame)
+		}
+		delta := curLines - prevLines
+		d.blameVersion = version
+		d.blameLineCount = curLines
+		d.blameReady = false
+		d.blameProvisional = true
+		editLine := 0
+		if a.focus != nil {
+			if st := a.focus.eds[d.path]; st != nil {
+				editLine = st.CursorPos().Line
+				if delta > 0 {
+					editLine = max(0, editLine-delta)
+				}
+			}
+		}
+		if delta != 0 {
+			d.blame = ShiftBlameLines(d.blame, editLine, delta)
+		} else if editLine >= 0 && editLine < len(d.blame) {
+			cp := append([]git.BlameLine(nil), d.blame...)
+			cp[editLine] = git.BlameLine{Uncommitted: true}
+			d.blame = cp
+		}
+	} else {
+		d.blameKey, d.blameVersion, d.blameLineCount, d.blameReady, d.blameProvisional, d.blame = key, version, d.buf.LineCount(), false, false, nil
+	}
 	bumpGitView(d.blameRevision)
 	rel, ok := a.gitRelPath(d.path)
 	if key == "" || !ok || a.wsCtx == nil {
@@ -55,8 +114,10 @@ func (a *App) syncBlame(d *doc) {
 					return
 				}
 				d.blameReady = true
+				d.blameProvisional = false
 				if err == nil {
 					d.blame = lines
+					d.blameLineCount = d.buf.LineCount()
 				}
 				bumpGitView(d.blameRevision)
 			})
@@ -138,6 +199,48 @@ func (a *App) editorInlays(d *doc, st *editor.State) []editor.Inlay {
 	return inlays
 }
 
+func blameAgeHeatColor(t time.Time) s.Color {
+	if t.IsZero() {
+		return s.RGBA(245, 158, 11, 200)
+	}
+	age := time.Since(t)
+	switch {
+	case age < 7*24*time.Hour:
+		return s.RGBA(245, 158, 11, 210)
+	case age < 30*24*time.Hour:
+		return s.RGBA(59, 130, 246, 170)
+	default:
+		return s.RGBA(120, 125, 135, 110)
+	}
+}
+
+// lineBlameForGutter returns either the settled blame or the immediately
+// line-shifted provisional blame so the gutter never flickers blank while typing.
+func (a *App) lineBlameForGutter(d *doc, line int) (git.BlameLine, bool) {
+	if d == nil || d.buf == nil || (!d.blameReady && !d.blameProvisional) || len(d.blame) == 0 {
+		return git.BlameLine{}, false
+	}
+	if line < 0 || line >= len(d.blame) {
+		return git.BlameLine{}, false
+	}
+	return d.blame[line], true
+}
+
+func (a *App) blameGutterMarks(d *doc) []editor.GutterMark {
+	if d == nil || (!d.blameReady && !d.blameProvisional) || len(d.blame) == 0 {
+		return nil
+	}
+	marks := make([]editor.GutterMark, 0, min(len(d.blame), 512))
+	limit := min(len(d.blame), 512)
+	for i := 0; i < limit; i++ {
+		marks = append(marks, editor.GutterMark{
+			Line:  i,
+			Color: blameAgeHeatColor(d.blame[i].Date),
+		})
+	}
+	return marks
+}
+
 // blameHoverContent is the commit card a line's trailing blame shows
 // under the pointer: author and relative date on the left, short hash
 // jumping to the Git Log on the right, and the commit subject below.
@@ -165,6 +268,11 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 		})
 		if b.Subject != "" {
 			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(textColor))
+		}
+		if root := a.git.root; root != "" && b.Hash != "" {
+			if patch, err := git.CommitPatchSummary(a.wsCtx, root, b.Hash, 12); err == nil && patch != "" {
+				ui.Text(patch).Style(s.FontSize(10.5), s.TextColor(mutedColor))
+			}
 		}
 	})
 }

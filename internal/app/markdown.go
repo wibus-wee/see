@@ -14,6 +14,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"golang.org/x/net/html"
+
+	"see/internal/preview"
 )
 
 const maxMarkdownImageBytes = 20 << 20
@@ -142,12 +144,29 @@ const maxMarkdownPreviewBytes = 8 << 20
 
 func (a *App) markdownView(g *group, d *doc) {
 	options := markdownOptions(filepath.Dir(d.path))
-	var preview *markdown.ViewElement
+	var mdView *markdown.ViewElement
 	options.OnLink = func(dest string) {
-		a.openMarkdownLink(d, preview.ScrollToAnchor, dest)
+		a.openMarkdownLink(d, mdView.ScrollToAnchor, dest)
+	}
+	if d.livePreview == nil {
+		d.livePreview = &preview.LivePreviewState{}
 	}
 	if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
-		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
+		raw := d.buf.String()
+		d.markdownVersion, d.markdownCached = v, true
+		d.livePreview.Update(v, func() (any, error) {
+			if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
+				return nil, err
+			}
+			return raw, nil
+		})
+		if valid, ok := d.livePreview.LastValidFrame.(string); ok {
+			d.markdownText = valid
+		}
+	}
+	if d.livePreview.ErrorBanner != "" && d.livePreview.LastValidFrame == nil {
+		a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
+		return
 	}
 	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()
 	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
@@ -161,8 +180,8 @@ func (a *App) markdownView(g *group, d *doc) {
 	})
 	a.activityRegion(scroll, d.path, false).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
-			preview = markdown.View(d.markdownText, options)
-			preview.Style(s.Width(s.Fill), s.MaxWidth(850))
+			mdView = markdown.View(d.markdownText, options)
+			mdView.Style(s.Width(s.Fill), s.MaxWidth(850))
 		})
 	})
 }
