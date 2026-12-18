@@ -26,11 +26,11 @@ const (
 )
 
 var (
-	ErrGrammarTooLarge     = errors.New("grammar file exceeds size budget")
-	ErrTooManyLanguages    = errors.New("dynamic languages exceed maximum budget")
-	ErrTooManyRules        = errors.New("grammar exceeds maximum rule/state budget")
-	ErrNestingTooDeep      = errors.New("grammar rule nesting exceeds maximum depth")
-	ErrEmptyMatchPattern   = errors.New("grammar pattern can match empty string")
+	ErrGrammarTooLarge   = errors.New("grammar file exceeds size budget")
+	ErrTooManyLanguages  = errors.New("dynamic languages exceed maximum budget")
+	ErrTooManyRules      = errors.New("grammar exceeds maximum rule/state budget")
+	ErrNestingTooDeep    = errors.New("grammar rule nesting exceeds maximum depth")
+	ErrEmptyMatchPattern = errors.New("grammar pattern can match empty string")
 )
 
 // TokenKind maps declarative token names to categories.

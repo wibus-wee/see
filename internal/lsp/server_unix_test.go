@@ -86,7 +86,7 @@ func TestFinalReplyBeforeExit(t *testing.T) {
 	}
 	// Slow the protocol reader after the reply is written, so waiting on the
 	// child can finish while the reply is still buffered in the stdout pipe.
-	script := readInitialize + frame(`{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}`) + readInitialize + readInitialize + frame(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":1}}`) + frame(`{"jsonrpc":"2.0","id":2,"result":` + strings.Repeat(" ", 6000) + `42}`) + `exit 0`
+	script := readInitialize + frame(`{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}`) + readInitialize + readInitialize + frame(`{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":1}}`) + frame(`{"jsonrpc":"2.0","id":2,"result":`+strings.Repeat(" ", 6000)+`42}`) + `exit 0`
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	c, err := Start(ctx, "/bin/sh", []string{"-c", script}, Options{Logf: func(f string, a ...any) {

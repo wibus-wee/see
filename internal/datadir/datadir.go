@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"see/internal/atomicfile"
+	"see/internal/workspace"
 )
 
 // Root describes the resolved configuration and cache directories.
@@ -63,7 +64,11 @@ func Resolve() (Root, error) {
 
 // ResolveFrom resolves directories using explicit executable and OS fallback locations.
 func ResolveFrom(exePath, userConfigDir string, cfgErr error, userCacheDir string, cacheErr error) (Root, error) {
+	exePath = workspace.StripWindowsExtendedPrefix(exePath)
+	userConfigDir = workspace.StripWindowsExtendedPrefix(userConfigDir)
+	userCacheDir = workspace.StripWindowsExtendedPrefix(userCacheDir)
 	if base := findPortableBase(exePath); base != "" {
+		base = workspace.StripWindowsExtendedPrefix(base)
 		return Root{
 			Portable: true,
 			Base:     base,
@@ -89,11 +94,12 @@ func ResolveFrom(exePath, userConfigDir string, cfgErr error, userCacheDir strin
 }
 
 func findPortableBase(exePath string) string {
+	exePath = workspace.StripWindowsExtendedPrefix(exePath)
 	if exePath == "" {
 		return ""
 	}
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil && resolved != "" {
-		exePath = resolved
+		exePath = workspace.StripWindowsExtendedPrefix(resolved)
 	}
 	exeDir := filepath.Dir(exePath)
 	candidates := []string{filepath.Join(exeDir, "data")}

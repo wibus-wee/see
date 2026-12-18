@@ -14,11 +14,11 @@ type ByteEdit struct {
 }
 
 type lineSlice struct {
-	start    int // byte start in source
-	end      int // byte end excluding EOL
-	fullEnd  int // byte end including EOL
-	raw      string
-	withEOL  string
+	start   int // byte start in source
+	end     int // byte end excluding EOL
+	fullEnd int // byte end including EOL
+	raw     string
+	withEOL string
 }
 
 func splitLinesWithOffsets(s string) []lineSlice {

@@ -20,11 +20,11 @@ import (
 const combinedDiffTabPrefix = diffTabPrefix + "combined:"
 
 type combinedDiffView struct {
-	root        string
-	queue       *diffview.CombinedDiffQueue
-	sections    []diffview.CombinedSection
-	scrollY     float64
-	rev         *ui.Signal[uint64]
+	root     string
+	queue    *diffview.CombinedDiffQueue
+	sections []diffview.CombinedSection
+	scrollY  float64
+	rev      *ui.Signal[uint64]
 }
 
 // openCombinedUncommittedDiff opens a single-tab collapsible view over all
@@ -166,7 +166,7 @@ func (a *App) combinedDiffContent(g *group, v *gitDiffTab) {
 				if sec.Expanded {
 					marker = "▾ "
 				}
-				ui.Button(marker + sec.Path).Style(s.Justify(s.Start), s.Width(s.Fill)).OnClick(func() {
+				ui.Button(marker+sec.Path).Style(s.Justify(s.Start), s.Width(s.Fill)).OnClick(func() {
 					cv.toggleCombinedSection(idx, idx+1)
 				})
 			}

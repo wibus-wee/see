@@ -46,6 +46,7 @@ import (
 	"see/internal/syntaxhl"
 	"see/internal/tasks"
 	"see/internal/theme"
+	"see/internal/uiguard"
 	"see/internal/uri"
 	"see/internal/workspace"
 
@@ -94,25 +95,25 @@ func (p *poster) load() platform.Scheduler {
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
-	wakaTime            *wakaTimeIntegration
-	mobile              mobileState
-	post                *poster // runs fn on the UI thread, then redraws
-	trustChanged        func()
-	editorPrefsChanged  func()
-	gitDiscoveryChanged func()
-	vibrancyChanged     func()
-	host                platform.Desktop // the window and the desktop around it
-	windowWidth         int
-	windowHeight        int
-	startLSP            func(logf func(string, ...any)) langserver.Starter
-	cfg                 *config.Config
-	ipcServer           *ipc.Server
-	ipcEndpoint         string
-	waitMu              sync.Mutex
-	waitSessions        map[string]map[string]struct{}
-	modalEngine         *modal.Engine
+	wakaTime             *wakaTimeIntegration
+	mobile               mobileState
+	post                 *poster // runs fn on the UI thread, then redraws
+	trustChanged         func()
+	editorPrefsChanged   func()
+	gitDiscoveryChanged  func()
+	vibrancyChanged      func()
+	host                 platform.Desktop // the window and the desktop around it
+	windowWidth          int
+	windowHeight         int
+	startLSP             func(logf func(string, ...any)) langserver.Starter
+	cfg                  *config.Config
+	ipcServer            *ipc.Server
+	ipcEndpoint          string
+	waitMu               sync.Mutex
+	waitSessions         map[string]map[string]struct{}
+	modalEngine          *modal.Engine
 	modalLastPhysicalHID uint16
-	modalLastShift      bool
+	modalLastShift       bool
 
 	diffWhitespaceHidden bool
 
@@ -250,8 +251,8 @@ type App struct {
 
 	symbolHighlights symbolHighlightState
 
-	hover         hoverState
-	signature     signatureState
+	hover                  hoverState
+	signature              signatureState
 	completions            map[int]*completionState
 	task                   *taskRun
 	taskList               *ui.Signal[int] // the task output line chosen
@@ -262,64 +263,65 @@ type App struct {
 	taskRev                *ui.Signal[int]
 	repoSettingDiagnostics []string
 	term                   termPanel
-	logs          logs.Store
-	settings      settingsState
-	find          findState
-	problems      problemsState
-	problemGroups problemGroups // the Problems navigator's rows of the frame being built
-	bookmarksUI   bookmarksState
-	quick         quickOpen
-	jumpDate      jumpToDate
-	confirm       *ui.Signal[*confirmation]
-	deleteConfirm *ui.Signal[*confirmation]
-	createEntry   *entryPrompt
-	renameEntry   *renamePrompt
-	allowDirty    bool
-	quitApproved  bool
+	logs                   logs.Store
+	settings               settingsState
+	find                   findState
+	problems               problemsState
+	problemGroups          problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI            bookmarksState
+	quick                  quickOpen
+	jumpDate               jumpToDate
+	confirm                *ui.Signal[*confirmation]
+	deleteConfirm          *ui.Signal[*confirmation]
+	createEntry            *entryPrompt
+	renameEntry            *renamePrompt
+	allowDirty             bool
+	quitApproved           bool
 
-	navigator             *ui.Signal[int]    // the primary sidebar's navigator
-	workspace             *ui.Signal[string] // root, for the views that follow it
-	rightNavigator        int                // the view moved into the right sidebar, or navNone
-	navigatorDragging     bool               // a primary navigator view is being dragged
-	sidebarOff            *ui.Signal[bool]
-	titleButton           ui.Element // the toolbar's project name, over which its menu shows
-	titleOpen             *ui.Signal[bool]
-	avatars               map[string]*avatarEntry // authors' pictures, by email
-	ctx                   *ui.Context             // the window of the app, for menus and work outside its view
-	branchHandle          ui.Element              // the toolbar's branch, under which the branch picker shows
-	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
-	clone                 welcomeClone            // the welcome window's Clone Repository dialog
-	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
-	showOnboarding        *ui.Signal[bool]        // embedded first-run onboarding in empty main window
-	onboardingStep        *ui.Signal[int]
-	hasWelcome            bool                    // this app owns the welcome window
-	version               string                  // the app's, shown on the welcome window
-	sidebarW              *ui.Signal[float32]
-	saveTimer             *time.Timer // a settings save waiting for changes to stop
-	restoringSession      bool
-	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
-	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
-	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
-	theme                 *ui.Theme
-	edTheme               *editor.Theme // a stable object: applyAppearance replaces its contents
-	themeDark             bool
-	themeAccent           style.Color
-	themeGen              int // bumped when the themes' contents are replaced
-	customPalette         *theme.Palette
-	customTheme           *theme.CustomTheme
-	previewTheme          *theme.CustomTheme
-	themeCustomApplied    *theme.CustomTheme
-	themesDirOverride     string
-	themeWatchCancel      context.CancelFunc
-	themeRev              *ui.Signal[uint64]
-	configWatchCancel     context.CancelFunc
-	gitFetchCancel        context.CancelFunc
-	extensionsLoaded      []*extensions.Extension
-	extensionsErrs        []error
-	extensionsDirOverride string
-	secretsStore          *secrets.Store
+	navigator               *ui.Signal[int]    // the primary sidebar's navigator
+	workspace               *ui.Signal[string] // root, for the views that follow it
+	rightNavigator          int                // the view moved into the right sidebar, or navNone
+	navigatorDragging       bool               // a primary navigator view is being dragged
+	sidebarOff              *ui.Signal[bool]
+	titleButton             ui.Element // the toolbar's project name, over which its menu shows
+	titleOpen               *ui.Signal[bool]
+	avatars                 map[string]*avatarEntry // authors' pictures, by email
+	ctx                     *ui.Context             // the window of the app, for menus and work outside its view
+	branchHandle            ui.Element              // the toolbar's branch, under which the branch picker shows
+	welcomeNote             *ui.Signal[string]      // why a folder did not open, on the welcome window
+	clone                   welcomeClone            // the welcome window's Clone Repository dialog
+	showWelcome             *ui.Signal[bool]        // the welcome window over an open workspace
+	showOnboarding          *ui.Signal[bool]        // embedded first-run onboarding in empty main window
+	onboardingStep          *ui.Signal[int]
+	hasWelcome              bool   // this app owns the welcome window
+	version                 string // the app's, shown on the welcome window
+	sidebarW                *ui.Signal[float32]
+	saveTimer               *time.Timer // a settings save waiting for changes to stop
+	restoringSession        bool
+	ownsStandaloneSession   bool                // the primary window alone restores the empty-root session
+	standaloneSessionDocs   map[string]struct{} // recovery entries this window owns in the shared empty-root session
+	discardedSessionDocs    map[string]struct{} // documents approved for discard until their workspace is gone
+	theme                   *ui.Theme
+	edTheme                 *editor.Theme // a stable object: applyAppearance replaces its contents
+	themeDark               bool
+	themeAccent             style.Color
+	themeGen                int // bumped when the themes' contents are replaced
+	customPalette           *theme.Palette
+	customTheme             *theme.CustomTheme
+	previewTheme            *theme.CustomTheme
+	themeCustomApplied      *theme.CustomTheme
+	themesDirOverride       string
+	themeWatchCancel        context.CancelFunc
+	themeRev                *ui.Signal[uint64]
+	configWatchCancel       context.CancelFunc
+	gitFetchCancel          context.CancelFunc
+	extensionsLoaded        []*extensions.Extension
+	extensionsErrs          []error
+	extensionsDirOverride   string
+	secretsStore            *secrets.Store
 	portableImportAvailable bool
 	portableHostConfigDir   string
+	frameDiag               *uiguard.FrameDiag
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
 }
@@ -383,7 +385,7 @@ type doc struct {
 	gone              bool      // removed or moved away on disk
 	seq               int       // of the latest load, so a stale one is dropped
 	stamp             fileStamp // the file as last read, to skip reading it again
-	lossy             bool             // invalid UTF-8 shown with replacement characters
+	lossy             bool      // invalid UTF-8 shown with replacement characters
 	bom               bool
 	charset           encoding.Charset // resolved encoding for round-trip save
 	syntaxEng         *syntaxhl.Engine // bounded highlighting tracker for large docs

@@ -131,7 +131,7 @@ func (a *App) onboardingAppearanceStep() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			for _, opt := range []struct{ val, label string }{{"", locales.System()}, {"light", locales.Light()}, {"dark", locales.Dark()}} {
 				opt := opt
-				ui.RadioBase(appSig, opt.val).Key("onb-"+opt.val).Label(opt.label).OnChange(func() {
+				ui.RadioBase(appSig, opt.val).Key("onb-" + opt.val).Label(opt.label).OnChange(func() {
 					a.chooseAppearance(opt.val)
 					a.post.Post(func() {})
 				}).Children(func() {

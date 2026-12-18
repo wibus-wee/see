@@ -292,10 +292,10 @@ func ForkThemeDraft(dark bool, name, themesDir string) (string, error) {
 		Name: name,
 		Base: baseName,
 		UI: map[string]string{
-			"editor":   formatHexColor(pal.Editor),
-			"sidebar":  formatHexColor(pal.Sidebar),
-			"text":     formatHexColor(pal.Text),
-			"tabBar":   formatHexColor(pal.TabBar),
+			"editor":    formatHexColor(pal.Editor),
+			"sidebar":   formatHexColor(pal.Sidebar),
+			"text":      formatHexColor(pal.Text),
+			"tabBar":    formatHexColor(pal.TabBar),
 			"tabActive": formatHexColor(pal.TabActive),
 		},
 		Borders: map[string]string{

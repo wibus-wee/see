@@ -53,14 +53,16 @@ var ErrReadOnlyTarget = errors.New("the file is read-only")
 // called from different goroutines; they serialize, and a Write racing a
 // Commit either lands entirely before it or fails after it.
 type Session struct {
-	target   string // the publish destination after symlink resolution
-	staging  string // the sibling file being written
-	f        *os.File
-	mu       sync.Mutex // serializes Write, Commit and Abort for sharable sessions
-	open     bool       // writes still accepted
-	staged   bool       // staging still on disk to clean up
-	poisoned bool       // a write failed; nothing partial may be published
-	finished bool       // Commit or Abort ran
+	target          string // the publish destination after symlink resolution
+	staging         string // the sibling file being written
+	f               *os.File
+	mu              sync.Mutex // serializes Write, Commit and Abort for sharable sessions
+	open            bool       // writes still accepted
+	staged          bool       // staging still on disk to clean up
+	poisoned        bool       // a write failed; nothing partial may be published
+	finished        bool       // Commit or Abort ran
+	inPlaceHardlink bool
+	preserveXattrs  bool
 }
 
 // Begin starts overwriting path. The file is written anew: a symlink is
@@ -113,7 +115,7 @@ func begin(path string, perm os.FileMode) (*Session, error) {
 	if tmp == nil {
 		return nil, fmt.Errorf("could not create a staging file next to %s", path)
 	}
-	s := &Session{target: path, staging: tmp.Name(), f: tmp, open: true, staged: true}
+	s := &Session{target: path, staging: tmp.Name(), f: tmp, open: true, staged: true, preserveXattrs: true}
 	if info, err := os.Stat(path); err == nil {
 		if err := tmp.Chmod(info.Mode().Perm()); err != nil {
 			s.Abort()
@@ -223,7 +225,7 @@ func (s *Session) commit(cond func() error, ifAbsent bool) error {
 	// holding it through cond would only buy a permanent self-deadlock
 	// the first time a condition calls back into the session.
 	s.mu.Unlock()
-	err := s.f.Sync()
+	err := syncFile(s.f)
 	if closeErr := s.f.Close(); err == nil {
 		err = closeErr
 	}
@@ -233,6 +235,10 @@ func (s *Session) commit(cond func() error, ifAbsent bool) error {
 		err = cond()
 	}
 	if err == nil {
+		var savedAttrs []savedXattr
+		if s.preserveXattrs && !ifAbsent && !s.inPlaceHardlink {
+			savedAttrs = captureXattrs(s.target)
+		}
 		if ifAbsent {
 			err = os.Link(s.staging, s.target)
 			if err == nil {
@@ -244,8 +250,18 @@ func (s *Session) commit(cond func() error, ifAbsent bool) error {
 				_ = os.Remove(s.staging)
 				return nil
 			}
+		} else if s.inPlaceHardlink {
+			err = commitInPlaceFromStaging(s.staging, s.target)
+			if err == nil {
+				s.staged = false
+				_ = os.Remove(s.staging)
+				return nil
+			}
 		} else {
-			err = os.Rename(s.staging, s.target)
+			err = publishRename(s.staging, s.target)
+			if err == nil && len(savedAttrs) > 0 {
+				restoreXattrs(s.target, savedAttrs)
+			}
 		}
 	}
 	if err != nil {

@@ -24,14 +24,14 @@ type mockTermEmulator struct {
 	appearance  string
 }
 
-func (m *mockTermEmulator) Close()                               {}
-func (m *mockTermEmulator) Dir() string                          { return m.dir }
-func (m *mockTermEmulator) ClearScreen()                         {}
+func (m *mockTermEmulator) Close()                                   {}
+func (m *mockTermEmulator) Dir() string                              { return m.dir }
+func (m *mockTermEmulator) ClearScreen()                             {}
 func (m *mockTermEmulator) SetScrollMultiplier(termScrollMultiplier) {}
-func (m *mockTermEmulator) SetFont(termFont)                     {}
-func (m *mockTermEmulator) SetCopyOnSelect(termCopyOnSelect)     {}
-func (m *mockTermEmulator) SetMinimumContrast(v float32)         { m.minContrast = v }
-func (m *mockTermEmulator) SetTheme(appearance string)           { m.appearance = appearance }
+func (m *mockTermEmulator) SetFont(termFont)                         {}
+func (m *mockTermEmulator) SetCopyOnSelect(termCopyOnSelect)         {}
+func (m *mockTermEmulator) SetMinimumContrast(v float32)             { m.minContrast = v }
+func (m *mockTermEmulator) SetTheme(appearance string)               { m.appearance = appearance }
 
 type closingMockTermEmulator struct {
 	mockTermEmulator

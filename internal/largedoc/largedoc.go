@@ -66,12 +66,12 @@ type IntraLineMark struct {
 
 // Options configures opening and indexing a Document.
 type Options struct {
-	SmallLimit            int64
-	MaxCheckpoints        int
-	IntraLineStride       int64
-	MaxSafeEditLineBytes  int64
-	LocaleHint            string
-	ReadOnly              bool
+	SmallLimit           int64
+	MaxCheckpoints       int
+	IntraLineStride      int64
+	MaxSafeEditLineBytes int64
+	LocaleHint           string
+	ReadOnly             bool
 }
 
 func (o *Options) normalize() {
@@ -119,28 +119,28 @@ type docFingerprint struct {
 // Document provides a uniform line/viewport/edit interface over either
 // in-memory UTF-8 text or a disk-backed range-read piece table.
 type Document struct {
-	mu           sync.RWMutex
-	opts         Options
-	tier         Tier
-	path         string // path to active UTF-8 source (original or scratch mirror)
-	anchorPath   string // original disk path for external modification detection
-	spec         encoding.Spec
-	writable     bool
-	lossy        bool
-	binary       bool
-	longLineRO   bool
-	longestLine  int64
-	totalLines   int64
-	baseSize     int64
-	baseMem      []byte
-	sess         *rangeio.Session
-	checkpoints  []Checkpoint
-	intraLine    map[int64][]IntraLineMark
-	fp           docFingerprint
-	pendingUTF8  []byte
-	pieces       []piece
-	addBuf       []byte
-	mirrorTemp   string
+	mu          sync.RWMutex
+	opts        Options
+	tier        Tier
+	path        string // path to active UTF-8 source (original or scratch mirror)
+	anchorPath  string // original disk path for external modification detection
+	spec        encoding.Spec
+	writable    bool
+	lossy       bool
+	binary      bool
+	longLineRO  bool
+	longestLine int64
+	totalLines  int64
+	baseSize    int64
+	baseMem     []byte
+	sess        *rangeio.Session
+	checkpoints []Checkpoint
+	intraLine   map[int64][]IntraLineMark
+	fp          docFingerprint
+	pendingUTF8 []byte
+	pieces      []piece
+	addBuf      []byte
+	mirrorTemp  string
 }
 
 // Open inspects path, detects encoding safely, chooses InMemory vs DiskBacked,
@@ -251,17 +251,25 @@ func (d *Document) Close() error {
 	return nil
 }
 
-func (d *Document) Tier() Tier            { d.mu.RLock(); defer d.mu.RUnlock(); return d.tier }
-func (d *Document) Spec() encoding.Spec   { d.mu.RLock(); defer d.mu.RUnlock(); return d.spec }
-func (d *Document) Writable() bool        { d.mu.RLock(); defer d.mu.RUnlock(); return d.writable }
-func (d *Document) Lossy() bool           { d.mu.RLock(); defer d.mu.RUnlock(); return d.lossy }
-func (d *Document) Binary() bool          { d.mu.RLock(); defer d.mu.RUnlock(); return d.binary }
+func (d *Document) Tier() Tier              { d.mu.RLock(); defer d.mu.RUnlock(); return d.tier }
+func (d *Document) Spec() encoding.Spec     { d.mu.RLock(); defer d.mu.RUnlock(); return d.spec }
+func (d *Document) Writable() bool          { d.mu.RLock(); defer d.mu.RUnlock(); return d.writable }
+func (d *Document) Lossy() bool             { d.mu.RLock(); defer d.mu.RUnlock(); return d.lossy }
+func (d *Document) Binary() bool            { d.mu.RLock(); defer d.mu.RUnlock(); return d.binary }
 func (d *Document) LongLineProtected() bool { d.mu.RLock(); defer d.mu.RUnlock(); return d.longLineRO }
-func (d *Document) LineCount() int64      { d.mu.RLock(); defer d.mu.RUnlock(); return max(int64(1), d.totalLines) }
-func (d *Document) CheckpointCount() int  { d.mu.RLock(); defer d.mu.RUnlock(); return len(d.checkpoints) }
+func (d *Document) LineCount() int64 {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return max(int64(1), d.totalLines)
+}
+func (d *Document) CheckpointCount() int {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return len(d.checkpoints)
+}
 func (d *Document) LongestLineBytes() int64 { d.mu.RLock(); defer d.mu.RUnlock(); return d.longestLine }
-func (d *Document) PieceCount() int       { d.mu.RLock(); defer d.mu.RUnlock(); return len(d.pieces) }
-func (d *Document) AnchorPath() string    { return d.anchorPath }
+func (d *Document) PieceCount() int         { d.mu.RLock(); defer d.mu.RUnlock(); return len(d.pieces) }
+func (d *Document) AnchorPath() string      { return d.anchorPath }
 
 func (d *Document) LogicalBytes() int64 {
 	d.mu.RLock()

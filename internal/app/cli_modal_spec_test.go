@@ -22,11 +22,11 @@ import (
 
 func TestCLIModalSpecStatFirstMultiTargetCreatableMergeAndWait(t *testing.T) {
 	root := writeTree(t, map[string]string{
-		"main.go":     "line1\nline2\nline3\nline4 col\nline5\n",
-		"foo:12.txt":  "literal filename\n",
-		"ours.txt":    "ours change\n",
-		"base.txt":    "base content\n",
-		"theirs.txt":  "theirs change\n",
+		"main.go":    "line1\nline2\nline3\nline4 col\nline5\n",
+		"foo:12.txt": "literal filename\n",
+		"ours.txt":   "ours change\n",
+		"base.txt":   "base content\n",
+		"theirs.txt": "theirs change\n",
 	})
 	extraDir := writeTree(t, map[string]string{"extra.txt": "hello\n"})
 	creatable := filepath.Join(root, "brand_new.txt")

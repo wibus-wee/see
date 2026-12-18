@@ -45,10 +45,12 @@ import (
 // variant of its name is the same root — the same session, the same
 // recents — as the folder itself.
 func CanonicalRoot(p string) (string, error) {
+	p = StripWindowsExtendedPrefix(p)
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
 	}
+	abs = StripWindowsExtendedPrefix(abs)
 	fi, err := os.Stat(abs)
 	if err != nil {
 		return "", err
@@ -57,6 +59,36 @@ func CanonicalRoot(p string) (string, error) {
 		return "", &os.PathError{Op: "open", Path: abs, Err: ErrNotDir}
 	}
 	return filepath.Clean(DiskSpelling(abs)), nil
+}
+
+// StripWindowsExtendedPrefix strips Win32 extended-length path prefixes
+// (\\?\C:\... -> C:\... and \\?\UNC\server\share -> \\server\share, plus
+// slash-normalized //?/ variants) while leaving non-DOS object paths such as
+// \\?\Volume{...} and \\.\... untouched.
+func StripWindowsExtendedPrefix(p string) string {
+	switch {
+	case strings.HasPrefix(p, `\\?\`):
+		rest := p[4:]
+		if len(rest) >= 4 && strings.EqualFold(rest[:4], `unc\`) {
+			return `\\` + rest[4:]
+		}
+		if len(rest) >= 2 && isASCIIAlpha(rest[0]) && rest[1] == ':' {
+			return rest
+		}
+	case strings.HasPrefix(p, `//?/`):
+		rest := p[4:]
+		if len(rest) >= 4 && strings.EqualFold(rest[:4], `unc/`) {
+			return `//` + rest[4:]
+		}
+		if len(rest) >= 2 && isASCIIAlpha(rest[0]) && rest[1] == ':' {
+			return rest
+		}
+	}
+	return p
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 
 // ErrNotDir is the error CanonicalRoot gives for a path that is not a
@@ -74,7 +106,9 @@ func Within(root, p string) bool {
 // location of a symlinked workspace (as macOS's /tmp is /private/tmp),
 // the same path under the workspace as the user opened it.
 func DocPath(root, realRoot, p string) string {
-	p = filepath.Clean(p)
+	root = StripWindowsExtendedPrefix(root)
+	realRoot = StripWindowsExtendedPrefix(realRoot)
+	p = filepath.Clean(StripWindowsExtendedPrefix(p))
 	if root != "" && realRoot != "" && realRoot != root && Within(realRoot, p) && !Within(root, p) {
 		if rel, err := filepath.Rel(realRoot, p); err == nil {
 			return filepath.Join(root, rel)
@@ -220,10 +254,12 @@ func FoldEqual(a, b string) bool {
 // component is probed, exact spelling or not — there is no fast path —
 // which on a network file system costs a directory listing per ancestor.
 func DiskSpelling(p string) string {
+	p = StripWindowsExtendedPrefix(p)
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return p
 	}
+	abs = StripWindowsExtendedPrefix(abs)
 	vol := filepath.VolumeName(abs)
 	rest := abs[len(vol):]
 	rooted := strings.HasPrefix(rest, string(filepath.Separator))

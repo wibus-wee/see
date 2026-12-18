@@ -28,7 +28,7 @@ type treeFilter struct {
 	field     ui.Element          // the field, which Filter Files focuses
 	focus     bool                // the field is to take the keys
 	focusTree bool
-	savedOpen []string            // the folders open before filtering began
+	savedOpen []string // the folders open before filtering began
 	saved     bool
 }
 

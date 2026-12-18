@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"see/internal/uiguard"
 )
 
 const (
@@ -101,6 +103,9 @@ func slicesCloneBytes(b []byte) []byte {
 // with Policy A executable validation, empty stdin by default, ETXTBSY retry,
 // combined output byte cap, 200ms grandchild pipe grace, and PID-reap guard.
 func RunBounded(ctx context.Context, spec RunSpec) (RunResult, error) {
+	if err := uiguard.CheckNonBlocking("proc.RunBounded"); err != nil {
+		return RunResult{}, err
+	}
 	exe := spec.Executable
 	if !filepath.IsAbs(exe) {
 		found, err := exec.LookPath(exe)

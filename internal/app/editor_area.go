@@ -28,6 +28,8 @@ type tabDrag struct {
 }
 
 func (a *App) editorArea() {
+	frameStart := a.beginFrameDiag()
+	defer a.endFrameDiag(frameStart)
 	if a.rightSidebarLayoutRev == nil {
 		a.rightSidebarLayoutRev = ui.NewSignal(uint64(0))
 	}

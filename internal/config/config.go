@@ -38,90 +38,90 @@ type Config struct {
 
 	HideWhitespaceChanges bool `json:"hideWhitespaceChanges,omitempty"`
 
-	LastWorkspace        string               `json:"lastWorkspace,omitempty"`
-	Recent               []string             `json:"recentWorkspaces,omitempty"`    // newest first
-	ReopenLast           bool                 `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
-	SidebarWidth         float32              `json:"sidebarWidth,omitempty"`
-	Appearance           string               `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
-	ColorTheme           string               `json:"colorTheme,omitempty"`         // user JSON theme ID/name, or "" for built-in
-	Language             string               `json:"language,omitempty"`           // "system", or a language tag
-	KeymapPreset         string               `json:"keymapPreset,omitempty"`       // "", "default", "vscode", "xcode", "sublime"
-	TermAppearance       string               `json:"terminalAppearance,omitempty"` // "", "follow", "light", "dark"
-	Modules              ModulesConfig        `json:"modules,omitempty"`
-	Trusted              []string             `json:"trustedWorkspaces,omitempty"`
-	FontFamily           string               `json:"editorFontFamily,omitempty"`
-	TermFontFallback     string               `json:"terminalFontFallback,omitempty"`
-	TermFontFamily       string               `json:"terminalFontFamily,omitempty"`
-	ExternalTerminal     string               `json:"externalTerminal,omitempty"`
-	ExternalTerminalPath string               `json:"externalTerminalPath,omitempty"`
-	TermFontWeight       int                  `json:"terminalFontWeight,omitempty"`
-	TermLineHeight       float64              `json:"terminalLineHeight,omitempty"`
-	TermThicken          bool                 `json:"terminalFontSmoothing,omitempty"`
-	TermNoLigatures      bool                 `json:"terminalNoLigatures,omitempty"`
-	TermFontFeatures     []string             `json:"terminalFontFeatures,omitempty"`
-	TermCursor           string               `json:"terminalCursor,omitempty"` // "block", "bar", "underline"
-	TermCursorNoBlink    bool                 `json:"terminalCursorNoBlink,omitempty"`
-	TermOptionAsAlt      bool                 `json:"terminalOptionAsAlt,omitempty"`
-	TermRightClick       string               `json:"terminalRightClick,omitempty"` // "menu", "paste", "copyOrPaste"
-	TermClipboard        string               `json:"terminalClipboard,omitempty"`  // "ask", "allow", "deny"
-	TermScrollPrecision  float64              `json:"terminalScrollPrecision,omitempty"`
-	TermScrollDiscrete   float64              `json:"terminalScrollDiscrete,omitempty"`
-	TermMinContrast      float64              `json:"terminalMinContrast,omitempty"`
-	TermDimUnfocused     bool                 `json:"terminalDimUnfocused,omitempty"`
-	TermScrollback       int                  `json:"terminalScrollback,omitempty"`
-	TermEnv              []string             `json:"terminalEnv,omitempty"`
-	TermShell            string               `json:"terminalShell,omitempty"`
-	EditorFontWeight     int                  `json:"editorFontWeight,omitempty"`
-	EditorLineHeight     float64              `json:"editorLineHeight,omitempty"`
-	EditorNoLigatures    bool                 `json:"editorNoLigatures,omitempty"`
-	EditorFontFeatures   []string             `json:"editorFontFeatures,omitempty"`
-	EditorThicken        bool                 `json:"editorFontThicken,omitempty"`
-	FontSize             float64              `json:"editorFontSize,omitempty"`    // 13 when 0
-	LineNumbers          int                  `json:"editorLineNumbers,omitempty"` // 0 on, 1 relative, 2 off
-	SoftWrap             bool                 `json:"editorSoftWrap,omitempty"`
-	SoftWrapByLanguage   map[string]bool      `json:"editorSoftWrapByLanguage,omitempty"`
-	EditorShowPageGuide  bool                 `json:"editorShowPageGuide,omitempty"`
-	EditorPageGuide      int                  `json:"editorPageGuideColumn,omitempty"`
-	HideDocComments      bool                 `json:"hideDocComments,omitempty"`
-	ShowInvisibles       bool                 `json:"editorShowInvisibles,omitempty"`
-	EditorFoldImports    bool                 `json:"editorFoldImports,omitempty"`
-	ParameterHelp        string               `json:"parameterHelp,omitempty"` // "trigger" (default), "always", "off"
-	HideInlineBlame      bool                 `json:"hideInlineGitBlame,omitempty"`
-	HideTypeHints        bool                 `json:"hideTypeHints,omitempty"`
-	HideSymbolHighlights bool                 `json:"hideSymbolHighlights,omitempty"`
-	HideMinimap          bool                 `json:"hideEditorMinimap,omitempty"`
-	HideReadingPin       bool                 `json:"hideReadingPositionPin,omitempty"`
-	FormatOnSave         bool                 `json:"formatOnSave,omitempty"`
-	DiffUnified          bool                 `json:"diffUnified,omitempty"`       // diffs inline rather than side by side
-	DiffLayout           string               `json:"diffLayout,omitempty"`        // "auto", "unified", "split"
-	DiffShowUnchanged    bool                 `json:"diffShowUnchanged,omitempty"` // unchanged lines shown rather than folded
-	GitStatus            bool                 `json:"gitStatus,omitempty"`
-	GitAutoDiscover      bool                 `json:"gitAutoDiscover,omitempty"`
-	GitAutoFetch         *bool                `json:"gitAutoFetch,omitempty"` // nil uses the default, on
-	HiddenNames          string               `json:"hiddenNames"`
-	FileNesting          string               `json:"fileNesting,omitempty"` // "", "related", "full" or "off"; see filenesting.Mode
-	FileNestingExpand    *bool                `json:"fileNestingExpand,omitempty"` // nil uses the default, on
-	ConfirmClose         bool                 `json:"confirmClose,omitempty"`
-	KeepAwake            string               `json:"keepAwake,omitempty"`
-	AppIcon              string               `json:"appIcon,omitempty"`
-	NotifyWaiting        bool                 `json:"notifyWaiting,omitempty"`
-	NotifyDone           bool                 `json:"notifyDone,omitempty"`
-	NotifyFailed         bool                 `json:"notifyFailed,omitempty"`
-	NotifySound          bool                 `json:"notifySound,omitempty"`
-	DockBadge            bool                 `json:"dockBadge,omitempty"`
-	BounceDock           bool                 `json:"bounceDock,omitempty"`
-	RemoteControl        bool                 `json:"remoteControl,omitempty"`
+	LastWorkspace        string          `json:"lastWorkspace,omitempty"`
+	Recent               []string        `json:"recentWorkspaces,omitempty"`    // newest first
+	ReopenLast           bool            `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
+	SidebarWidth         float32         `json:"sidebarWidth,omitempty"`
+	Appearance           string          `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
+	ColorTheme           string          `json:"colorTheme,omitempty"`         // user JSON theme ID/name, or "" for built-in
+	Language             string          `json:"language,omitempty"`           // "system", or a language tag
+	KeymapPreset         string          `json:"keymapPreset,omitempty"`       // "", "default", "vscode", "xcode", "sublime"
+	TermAppearance       string          `json:"terminalAppearance,omitempty"` // "", "follow", "light", "dark"
+	Modules              ModulesConfig   `json:"modules,omitempty"`
+	Trusted              []string        `json:"trustedWorkspaces,omitempty"`
+	FontFamily           string          `json:"editorFontFamily,omitempty"`
+	TermFontFallback     string          `json:"terminalFontFallback,omitempty"`
+	TermFontFamily       string          `json:"terminalFontFamily,omitempty"`
+	ExternalTerminal     string          `json:"externalTerminal,omitempty"`
+	ExternalTerminalPath string          `json:"externalTerminalPath,omitempty"`
+	TermFontWeight       int             `json:"terminalFontWeight,omitempty"`
+	TermLineHeight       float64         `json:"terminalLineHeight,omitempty"`
+	TermThicken          bool            `json:"terminalFontSmoothing,omitempty"`
+	TermNoLigatures      bool            `json:"terminalNoLigatures,omitempty"`
+	TermFontFeatures     []string        `json:"terminalFontFeatures,omitempty"`
+	TermCursor           string          `json:"terminalCursor,omitempty"` // "block", "bar", "underline"
+	TermCursorNoBlink    bool            `json:"terminalCursorNoBlink,omitempty"`
+	TermOptionAsAlt      bool            `json:"terminalOptionAsAlt,omitempty"`
+	TermRightClick       string          `json:"terminalRightClick,omitempty"` // "menu", "paste", "copyOrPaste"
+	TermClipboard        string          `json:"terminalClipboard,omitempty"`  // "ask", "allow", "deny"
+	TermScrollPrecision  float64         `json:"terminalScrollPrecision,omitempty"`
+	TermScrollDiscrete   float64         `json:"terminalScrollDiscrete,omitempty"`
+	TermMinContrast      float64         `json:"terminalMinContrast,omitempty"`
+	TermDimUnfocused     bool            `json:"terminalDimUnfocused,omitempty"`
+	TermScrollback       int             `json:"terminalScrollback,omitempty"`
+	TermEnv              []string        `json:"terminalEnv,omitempty"`
+	TermShell            string          `json:"terminalShell,omitempty"`
+	EditorFontWeight     int             `json:"editorFontWeight,omitempty"`
+	EditorLineHeight     float64         `json:"editorLineHeight,omitempty"`
+	EditorNoLigatures    bool            `json:"editorNoLigatures,omitempty"`
+	EditorFontFeatures   []string        `json:"editorFontFeatures,omitempty"`
+	EditorThicken        bool            `json:"editorFontThicken,omitempty"`
+	FontSize             float64         `json:"editorFontSize,omitempty"`    // 13 when 0
+	LineNumbers          int             `json:"editorLineNumbers,omitempty"` // 0 on, 1 relative, 2 off
+	SoftWrap             bool            `json:"editorSoftWrap,omitempty"`
+	SoftWrapByLanguage   map[string]bool `json:"editorSoftWrapByLanguage,omitempty"`
+	EditorShowPageGuide  bool            `json:"editorShowPageGuide,omitempty"`
+	EditorPageGuide      int             `json:"editorPageGuideColumn,omitempty"`
+	HideDocComments      bool            `json:"hideDocComments,omitempty"`
+	ShowInvisibles       bool            `json:"editorShowInvisibles,omitempty"`
+	EditorFoldImports    bool            `json:"editorFoldImports,omitempty"`
+	ParameterHelp        string          `json:"parameterHelp,omitempty"` // "trigger" (default), "always", "off"
+	HideInlineBlame      bool            `json:"hideInlineGitBlame,omitempty"`
+	HideTypeHints        bool            `json:"hideTypeHints,omitempty"`
+	HideSymbolHighlights bool            `json:"hideSymbolHighlights,omitempty"`
+	HideMinimap          bool            `json:"hideEditorMinimap,omitempty"`
+	HideReadingPin       bool            `json:"hideReadingPositionPin,omitempty"`
+	FormatOnSave         bool            `json:"formatOnSave,omitempty"`
+	DiffUnified          bool            `json:"diffUnified,omitempty"`       // diffs inline rather than side by side
+	DiffLayout           string          `json:"diffLayout,omitempty"`        // "auto", "unified", "split"
+	DiffShowUnchanged    bool            `json:"diffShowUnchanged,omitempty"` // unchanged lines shown rather than folded
+	GitStatus            bool            `json:"gitStatus,omitempty"`
+	GitAutoDiscover      bool            `json:"gitAutoDiscover,omitempty"`
+	GitAutoFetch         *bool           `json:"gitAutoFetch,omitempty"` // nil uses the default, on
+	HiddenNames          string          `json:"hiddenNames"`
+	FileNesting          string          `json:"fileNesting,omitempty"`       // "", "related", "full" or "off"; see filenesting.Mode
+	FileNestingExpand    *bool           `json:"fileNestingExpand,omitempty"` // nil uses the default, on
+	ConfirmClose         bool            `json:"confirmClose,omitempty"`
+	KeepAwake            string          `json:"keepAwake,omitempty"`
+	AppIcon              string          `json:"appIcon,omitempty"`
+	NotifyWaiting        bool            `json:"notifyWaiting,omitempty"`
+	NotifyDone           bool            `json:"notifyDone,omitempty"`
+	NotifyFailed         bool            `json:"notifyFailed,omitempty"`
+	NotifySound          bool            `json:"notifySound,omitempty"`
+	DockBadge            bool            `json:"dockBadge,omitempty"`
+	BounceDock           bool            `json:"bounceDock,omitempty"`
+	RemoteControl        bool            `json:"remoteControl,omitempty"`
 	// HideDevPane hides the Dev pane a build made with the dev tag shows
 	// by default; a build without the tag has neither the pane nor this
 	// switch.
-	HideDevPane          bool                 `json:"hideDevPane,omitempty"`
-	Shortcuts            map[string]string    `json:"shortcuts,omitempty"`
-	ModalEnabled         bool                 `json:"modalEnabled,omitempty"`
-	ModalCtrlPolicy      map[string]string    `json:"modalCtrlPolicy,omitempty"`
-	PanelPct             float64              `json:"panelPercent,omitempty"`     // the editors' share over the bottom panel
-	TermFontSize         float64              `json:"terminalFontSize,omitempty"` // 12 when 0
-	TermCopyOnSelect     bool                 `json:"terminalCopyOnSelect,omitempty"`
-	Workspaces           map[string]Workspace `json:"workspaceSessions,omitempty"`
+	HideDevPane      bool                 `json:"hideDevPane,omitempty"`
+	Shortcuts        map[string]string    `json:"shortcuts,omitempty"`
+	ModalEnabled     bool                 `json:"modalEnabled,omitempty"`
+	ModalCtrlPolicy  map[string]string    `json:"modalCtrlPolicy,omitempty"`
+	PanelPct         float64              `json:"panelPercent,omitempty"`     // the editors' share over the bottom panel
+	TermFontSize     float64              `json:"terminalFontSize,omitempty"` // 12 when 0
+	TermCopyOnSelect bool                 `json:"terminalCopyOnSelect,omitempty"`
+	Workspaces       map[string]Workspace `json:"workspaceSessions,omitempty"`
 
 	SavedFindQueries map[string][]SavedFindQuery `json:"savedFindQueries,omitempty"`
 

@@ -23,13 +23,13 @@ func TestSearchSpecUnifiedExcludesAcrossTreeQuickOpenAndFind(t *testing.T) {
 			},
 			"explorer.excludeGitIgnore": true
 		}`,
-		".gitignore":     "ignored_dir/\n",
-		"main.go":        "package main // SPEC013_HIT\n",
-		"gen.gen.go":     "package main // SPEC013_HIT\n",
-		"widget.ts":      "export const v = 'SPEC013_HIT';\n",
-		"widget.js":      "export const v = 'SPEC013_HIT';\n",
-		"orphan.js":      "export const v = 'SPEC013_HIT';\n",
-		"ignored_dir/x":  "SPEC013_HIT\n",
+		".gitignore":    "ignored_dir/\n",
+		"main.go":       "package main // SPEC013_HIT\n",
+		"gen.gen.go":    "package main // SPEC013_HIT\n",
+		"widget.ts":     "export const v = 'SPEC013_HIT';\n",
+		"widget.js":     "export const v = 'SPEC013_HIT';\n",
+		"orphan.js":     "export const v = 'SPEC013_HIT';\n",
+		"ignored_dir/x": "SPEC013_HIT\n",
 	})
 	h := newHarness(t, root)
 	h.a.find.rg, h.a.find.rgErr = "", search.ErrNoRipgrep // test pure-Go unified walk too
@@ -125,12 +125,12 @@ func TestSearchSpecDesktopFallbackAndBacktrackCap(t *testing.T) {
 
 func TestSearchSpecDirtyBufferOverlayRegexReplaceAndTOCTOU(t *testing.T) {
 	root := writeTree(t, map[string]string{
-		"dirty.txt":  "item: 10\n",
-		"disk.txt":   "alpha: 22\n",
-		"stale.txt":  "beta: 33\n",
+		"dirty.txt":   "item: 10\n",
+		"disk.txt":    "alpha: 22\n",
+		"stale.txt":   "beta: 33\n",
 		"literal.txt": "lit_token\n",
-		"secret.txt": "SECRET_KEEP\n",
-		"sub/x.txt":  "delta: 55\n",
+		"secret.txt":  "SECRET_KEEP\n",
+		"sub/x.txt":   "delta: 55\n",
 	})
 	_ = os.Symlink(filepath.Join(root, "secret.txt"), filepath.Join(root, "link.txt"))
 	h := newHarness(t, root)

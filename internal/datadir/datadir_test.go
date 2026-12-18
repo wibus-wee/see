@@ -136,3 +136,16 @@ func TestImportFromHostCopiesHumanConfigOnlyWithoutTouchingHost(t *testing.T) {
 		t.Fatalf("expected theme copied cleanly, err=%v data=%q", err, themeCopied)
 	}
 }
+
+func TestResolveFromStripsWindowsExtendedPrefix(t *testing.T) {
+	r, err := ResolveFrom(`\\?\C:\Apps\see.exe`, `\\?\C:\Users\alice\AppData\Roaming`, nil, `\\?\UNC\nas\share\cache`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Config != filepath.Join(`C:\Users\alice\AppData\Roaming`, "See") {
+		t.Fatalf("unexpected stripped Config path: %q", r.Config)
+	}
+	if r.Cache != filepath.Join(`\\nas\share\cache`, "See") {
+		t.Fatalf("unexpected stripped UNC Cache path: %q", r.Cache)
+	}
+}

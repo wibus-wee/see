@@ -14,24 +14,24 @@ func keymapPresetOverrides(preset string) map[string]string {
 	switch preset {
 	case "vscode":
 		return map[string]string{
-			"file.openQuickly":        "Cmd+P",
+			"file.openQuickly":         "Cmd+P",
 			"workbench.commandPalette": "Cmd+Shift+P",
-			"terminal.toggle":         "Ctrl+`",
-			"navigator.toggle":        "Cmd+B",
+			"terminal.toggle":          "Ctrl+`",
+			"navigator.toggle":         "Cmd+B",
 		}
 	case "xcode":
 		return map[string]string{
-			"file.openQuickly":        "Cmd+Shift+O",
+			"file.openQuickly":         "Cmd+Shift+O",
 			"workbench.commandPalette": "Cmd+Shift+P",
-			"navigator.toggle":        "Cmd+0",
-			"terminal.toggle":         "Cmd+Shift+Y",
+			"navigator.toggle":         "Cmd+0",
+			"terminal.toggle":          "Cmd+Shift+Y",
 		}
 	case "sublime":
 		return map[string]string{
-			"file.openQuickly":        "Cmd+P",
+			"file.openQuickly":         "Cmd+P",
 			"workbench.commandPalette": "Cmd+Shift+P",
-			"navigator.toggle":        "Cmd+K",
-			"symbols.file":            "Cmd+R",
+			"navigator.toggle":         "Cmd+K",
+			"symbols.file":             "Cmd+R",
 		}
 	default:
 		return nil
@@ -140,11 +140,11 @@ func (a *App) ImportVSCodeKeymap(path string) (int, error) {
 		a.cfg.Shortcuts = map[string]string{}
 	}
 	cmdMap := map[string]string{
-		"workbench.action.quickOpen":      "file.openQuickly",
-		"workbench.action.showCommands":   "workbench.commandPalette",
+		"workbench.action.quickOpen":               "file.openQuickly",
+		"workbench.action.showCommands":            "workbench.commandPalette",
 		"workbench.action.toggleSidebarVisibility": "navigator.toggle",
 		"workbench.action.terminal.toggleTerminal": "terminal.toggle",
-		"workbench.action.findInFiles":    "search.workspace",
+		"workbench.action.findInFiles":             "search.workspace",
 	}
 	count := 0
 	for _, e := range entries {

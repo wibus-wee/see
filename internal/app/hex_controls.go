@@ -31,12 +31,12 @@ type hexControl struct {
 	cancel               context.CancelFunc
 	seq                  uint64
 	version              int
-	scroll           *ui.ScrollState
-	headScroll       *ui.ScrollState
-	scrollEl         ui.Element
-	hasScrollEl      bool
-	viewHeight       float32
-	windowStartRow   int64
+	scroll               *ui.ScrollState
+	headScroll           *ui.ScrollState
+	scrollEl             ui.Element
+	hasScrollEl          bool
+	viewHeight           float32
+	windowStartRow       int64
 	pendingScrollY       float32
 	lastScrollY          float32
 	hasPendingScroll     bool

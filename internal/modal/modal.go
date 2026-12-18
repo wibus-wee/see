@@ -159,8 +159,8 @@ type Engine struct {
 	cmdHistory   []string
 	findHistory  []string
 
-	registers  map[string]string
-	localMarks map[string]map[byte]CursorPos // filePath -> 'a'..'z' -> pos
+	registers   map[string]string
+	localMarks  map[string]map[byte]CursorPos // filePath -> 'a'..'z' -> pos
 	globalMarks map[string]config.FileMark
 
 	// Macro recording & replay state
