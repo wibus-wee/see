@@ -233,6 +233,8 @@ func commandsFor(goos string) []command {
 		command{"definition.goto", "Go to Definition", "", "F12", 0, 0, func(a *App) {
 			if st := a.activeEditor(); st != nil && st.OnDefinition != nil {
 				st.OnDefinition(st.Buffer.Offset(st.CursorPos()))
+			} else {
+				a.goToDiffLocation("definition")
 			}
 		}},
 		command{"definition.peek", "Peek Definition", "Alt+", "F12", ui.Alt, ui.KeyF12, func(a *App) { a.navigateActive("peek") }},

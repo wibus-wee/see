@@ -425,6 +425,9 @@ func (a *App) escape() {
 		a.cancelRename()
 	}
 	a.cancelScopeEditRequest()
+	if a.navCancel != nil || a.navTimer != nil {
+		a.cancelNav()
+	}
 	a.setChoices(nil)
 	a.setPeek(nil)
 	if !a.quick.open.Peek() {

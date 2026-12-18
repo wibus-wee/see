@@ -30,12 +30,14 @@ import (
 	"see/internal/filenesting"
 	"see/internal/fileobs"
 	"see/internal/git"
+	"see/internal/grammar"
 	"see/internal/localhistory"
 	"see/internal/lsp"
 	"see/internal/nav"
 	"see/internal/operr"
 	"see/internal/proc"
 	"see/internal/secrets"
+	"see/internal/staticnav"
 	"see/internal/syntaxhl"
 	"see/internal/theme"
 	"see/internal/uri"
@@ -168,6 +170,8 @@ type App struct {
 	bookmarks           nav.Bookmarks // the workspace's waypoints, by path and line
 	navSeq              uint64        // bumped by every navigation the user asks for
 	navCancel           context.CancelFunc
+	navTimer            *time.Timer
+	grammarReg          *grammar.Registry
 	finding             bool // a navigation request is on its way
 	findingLabel        string
 	navigationMenuState [8]bool
@@ -721,6 +725,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 	}
 	a.workspaceFolders = slices.Clone(folders)
 	a.reloadFolderSettings()
+	a.reloadProjectGrammars()
 	a.workspaceChanged = !a.isCodeWorkspace()
 	a.root = folders[0].Path
 	a.workspace.Set(a.root)
@@ -2083,11 +2088,16 @@ func (a *App) touchOverlay() {
 // cancelNav makes the navigation on its way, if any, stale.
 func (a *App) cancelNav() {
 	a.navSeq++
+	if a.navTimer != nil {
+		a.navTimer.Stop()
+		a.navTimer = nil
+	}
 	if a.navCancel != nil {
 		a.navCancel()
 		a.navCancel = nil
 	}
 	a.finding = false
+	a.findingLabel = ""
 	a.setChoices(nil)
 	a.setPeek(nil)
 }
@@ -2320,22 +2330,35 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 		return
 	}
 	a.observeFocusedGroup(g)
+	snap := d.buf.Snapshot()
+	pos := snap.Pos(offset)
+	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
+	version := snap.Version()
+	goal := staticnav.QueryDefinition
+	if kind == "references" {
+		goal = staticnav.QueryReferences
+	}
 	m := a.serverFor(d.path)
 	if m == nil {
+		if staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, 0, a.gen, nil)
+			return
+		}
 		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
 		a.trustAsk = true
 		a.afterTrust = func() { a.goToLocation(g, d, offset, kind) }
+		if staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, 0, a.gen, nil)
+		}
 		return
 	}
 	a.cancelNav()
-	snap := d.buf.Snapshot()
-	pos := snap.Pos(offset)
-	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 	line := snap.Line(pos.Line)
 	seq, gen := a.navSeq, a.gen
+	flipToUsages := kind == "definition" && isStaticDeclaration(d.path, snap, pos)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true
@@ -2345,14 +2368,56 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	}
 	go func() {
 		defer cancel()
-		locs, enc, err := locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+		var locs []lsp.Location
+		var enc string
+		var err error
+		effKind := kind
+		if flipToUsages {
+			var c langserver.Client
+			c, err = m.Get(ctx)
+			if err == nil {
+				err = m.Sync(ctx, c, d.uri, snap)
+			}
+			if err == nil {
+				enc = c.Encoding()
+				if refClient, ok := c.(interface {
+					References(context.Context, string, lsp.Position) ([]lsp.Location, error)
+				}); ok {
+					at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
+					locs, err = refClient.References(ctx, d.uri, at)
+					effKind = "references"
+				}
+			}
+			if err != nil || len(locs) == 0 {
+				effKind = kind
+				locs, enc, err = locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+			}
+		} else {
+			locs, enc, err = locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+		}
 		targets, skipped := targetsOf(locs)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq {
 				return // the user has moved on
 			}
 			a.finding = false
+			a.findingLabel = ""
 			a.navCancel = nil
+			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
+				return // discard stale navigation result after edits
+			}
+			if (err != nil || (len(targets) == 0 && skipped == 0)) && !errors.Is(err, context.Canceled) &&
+				(kind == "definition" || kind == "peek" || kind == "references") && staticnav.SupportsLanguage(d.path) {
+				a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, seq, gen, err)
+				return
+			}
+			if effKind == "references" && len(targets) > 0 {
+				ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "references"}
+				a.setChoices(ch)
+				a.setGitPeek(nil)
+				a.loadRelatedPreviews(ch)
+				return
+			}
 			a.locationFound(g, from, targets, enc, skipped, err, kind)
 		})
 	}()
@@ -2760,30 +2825,43 @@ func (a *App) findUsages(callers bool) {
 }
 
 func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
-	g := a.focus
-	if g == nil {
+	g, d, path, buf, pos, ok := a.activeNavContext()
+	if !ok || g == nil || buf == nil {
 		return
 	}
-	d := a.docs[g.active]
-	st := g.eds[g.active]
-	if d == nil || d.buf == nil || st == nil {
+	if d == nil {
+		// Active diff view uses in-process static navigation
+		if !callers && staticnav.SupportsLanguage(path) {
+			snap := buf.Snapshot()
+			from := nav.Entry{Path: path, Line: pos.Line, ByteColumn: pos.Col}
+			a.startStaticNavigation(g, from, path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+		}
 		return
 	}
+	st := a.activeEditor()
 	m := a.serverFor(d.path)
+	snap := d.buf.Snapshot()
+	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
+	version := snap.Version()
 	if m == nil {
+		if !callers && staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+			return
+		}
 		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
 		a.trustAsk = true
 		a.afterTrust = func() { a.findUsagesAt(callers, anchor, validAnchor) }
+		if !callers && staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+		}
 		return
 	}
+	_ = st
 	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
-	snap := d.buf.Snapshot()
-	pos := st.CursorPos()
-	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true
@@ -2827,7 +2905,15 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				return
 			}
 			a.finding = false
+			a.findingLabel = ""
 			a.navCancel = nil
+			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
+				return
+			}
+			if (err != nil || (len(targets) == 0 && skipped == 0)) && !callers && !errors.Is(err, context.Canceled) && staticnav.SupportsLanguage(d.path) {
+				a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", seq, gen, err)
+				return
+			}
 			if err != nil {
 				a.lspFailure(err)
 				return

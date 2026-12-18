@@ -11,8 +11,10 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"see/internal/langserver"
 	"see/internal/lsp"
+	"see/internal/staticnav"
 	"see/locales"
 )
 
@@ -22,9 +24,11 @@ const outlineDebounce = 350 * time.Millisecond
 type outlineKey struct {
 	path     string
 	doc      *doc
+	buf      *editor.Buffer
 	version  uint64
 	server   *langserver.Server
 	editable bool
+	static   bool
 }
 
 type outlineState struct {
@@ -113,11 +117,21 @@ func (a *App) refreshOutline() {
 	o := &a.outline
 	path := a.activePath()
 	d := a.docs[path]
-	key := outlineKey{path: path, doc: d, editable: a.activeEditor() != nil}
+	var buf *editor.Buffer
+	editable := a.activeEditor() != nil
 	if d != nil && d.buf != nil {
-		key.version = d.buf.Version()
+		buf = d.buf
+	} else if _, navDoc, navPath, navBuf, _, ok := a.activeNavContext(); ok {
+		path = navPath
+		d = navDoc
+		buf = navBuf
+		editable = true
 	}
-	if d != nil && d.buf != nil && key.editable {
+	key := outlineKey{path: path, doc: d, buf: buf, editable: editable, static: staticnav.SupportsLanguage(path)}
+	if buf != nil {
+		key.version = buf.Version()
+	}
+	if buf != nil && key.editable {
 		key.server = a.serverFor(path)
 	}
 	if key == o.requested {
@@ -129,20 +143,33 @@ func (a *App) refreshOutline() {
 		o.cancel = nil
 	}
 	o.requested, o.seq = key, o.seq+1
-	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server {
+	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server || o.shown.buf != key.buf {
 		o.shown, o.symbols, o.err, o.followed = outlineKey{}, nil, nil, -1
 	}
-	// Asking for symbols would start the server: only a trusted
-	// workspace runs one, as hoverAt's check does.
-	if d == nil || d.buf == nil || !key.editable || key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
+	// Static fallback runs in-process without starting any language server
+	// when workspace is untrusted or no LSP is configured (`REQ-NAV-010`, `REQ-NAV-020`).
+	if buf == nil || !key.editable {
 		o.loading = false
 		return
 	}
+	if key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
+		o.loading = false
+		if key.static {
+			o.symbols = staticnav.ExtractSymbols(key.path, snapshotLines(buf.Snapshot()))
+			o.enc = "utf-8"
+			o.err = nil
+			o.shown = key
+		}
+		return
+	}
 	delay := time.Duration(0)
-	if o.shown.doc == d {
+	if o.shown.doc == d && o.shown.buf == buf {
 		delay = outlineDebounce
 	}
-	m, snap, docURI, gen, seq := key.server, d.buf.Snapshot(), d.uri, a.gen, o.seq
+	m, snap, docURI, gen, seq := key.server, buf.Snapshot(), "", a.gen, o.seq
+	if d != nil {
+		docURI = d.uri
+	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	o.cancel, o.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
@@ -159,13 +186,13 @@ func (a *App) refreshOutline() {
 			}
 		}
 		var client langserver.Client
-		if err == nil {
+		if err == nil && docURI != "" {
 			client, err = m.Get(ctx)
 		}
-		if err == nil {
+		if err == nil && docURI != "" {
 			err = m.Sync(ctx, client, docURI, snap)
 		}
-		if err == nil {
+		if err == nil && docURI != "" {
 			enc = client.Encoding()
 			if provider, ok := client.(interface {
 				DocumentSymbols(context.Context, string) ([]lsp.DocumentSymbol, error)
@@ -173,6 +200,13 @@ func (a *App) refreshOutline() {
 				symbols, err = provider.DocumentSymbols(ctx, docURI)
 			} else {
 				err = errors.New(unsupported)
+			}
+		}
+		if (err != nil || len(symbols) == 0) && !errors.Is(err, context.Canceled) && key.static {
+			if staticSyms := staticnav.ExtractSymbols(key.path, snapshotLines(snap)); len(staticSyms) > 0 || err != nil {
+				symbols = staticSyms
+				enc = "utf-8"
+				err = nil
 			}
 		}
 		a.post.Post(func() {
@@ -192,13 +226,11 @@ func (a *App) refreshOutline() {
 // currentSymbol is the innermost symbol around the active editor's cursor.
 func (a *App) currentSymbol() int {
 	o := &a.outline
-	st := a.activeEditor()
-	d := a.docs[a.activePath()]
-	if st == nil || d == nil || o.shown.doc != d || len(o.symbols) == 0 {
+	_, d, _, buf, pos, ok := a.activeNavContext()
+	if !ok || buf == nil || (o.shown.doc != d && o.shown.buf != buf) || len(o.symbols) == 0 {
 		return -1
 	}
-	pos := st.CursorPos()
-	at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(st.Buffer.Line(pos.Line), pos.Col, o.enc)}
+	at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(buf.Line(pos.Line), pos.Col, o.enc)}
 	current := -1
 	for i, s := range o.symbols {
 		if !positionBefore(at, s.Range.Start) && positionBefore(at, s.Range.End) && (current < 0 || s.Depth >= o.symbols[current].Depth) {
@@ -456,9 +488,9 @@ func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
 func (a *App) outlineEmptyText() string {
 	o := &a.outline
 	switch {
-	case o.requested.doc == nil || o.requested.doc.buf == nil || a.activeEditor() == nil:
+	case o.requested.buf == nil || !o.requested.editable:
 		return outlineText("outlineOpenText")
-	case o.requested.server == nil:
+	case o.requested.server == nil && !o.requested.static:
 		return locales.MsgNoLanguageServerIsConfiguredForThisFile()
 	case len(o.symbols) > 0:
 		return outlineText("noMatchingSymbols")

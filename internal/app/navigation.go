@@ -9,6 +9,7 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/lsp"
+	"see/internal/staticnav"
 	"see/locales"
 )
 
@@ -53,13 +54,21 @@ func navigationText(kind, suffix string) string {
 func (a *App) navigationEnabled(path, kind string) bool {
 	m := a.serverFor(path)
 	if m == nil {
-		return false
+		return (kind == "definition" || kind == "peek" || kind == "references") && staticnav.SupportsLanguage(path)
 	}
 	c := m.Current()
-	return c == nil || supportsNavigation(c, kind)
+	if c == nil || supportsNavigation(c, kind) {
+		return true
+	}
+	return (kind == "definition" || kind == "peek" || kind == "references") && staticnav.SupportsLanguage(path)
 }
 
 func (a *App) navigateActive(kind string) {
+	if g := a.focus; g != nil && isDiffTab(g.active) {
+		if a.goToDiffLocation(kind) {
+			return
+		}
+	}
 	g := a.focus
 	if g == nil {
 		return
@@ -100,7 +109,8 @@ func (a *App) commandEnabled(id string) bool {
 	case "typeDefinition.goto":
 		return a.activeEditor() != nil && a.navigationEnabled(a.activePath(), "typeDefinition")
 	case "definition.peek":
-		return a.activeEditor() != nil && a.navigationEnabled(a.activePath(), "peek")
+		_, _, path, _, _, ok := a.activeNavContext()
+		return ok && a.navigationEnabled(path, "peek")
 	case "format.document":
 		document, _ := a.formatEnabled(a.activePath())
 		return a.activeEditor() != nil && document
@@ -119,20 +129,25 @@ func (a *App) commandEnabled(id string) bool {
 		st := a.activeEditor()
 		return st != nil && !st.ReadOnly
 	// Commands that only run an editor command or read the editor.
-	case "find.file", "find.replaceFile", "definition.goto",
-		"problem.next", "problem.previous", "method.next", "method.previous", "line.goto", "symbols.file",
+	case "definition.goto", "method.next", "method.previous", "symbols.file":
+		_, _, _, _, _, ok := a.activeNavContext()
+		return ok
+	case "find.file", "find.replaceFile",
+		"problem.next", "problem.previous", "line.goto",
 		"jumpbar.documentItems", "fold.fold", "fold.unfold", "fold.toggle",
 		"fold.recursive", "fold.unfoldRecursive", "fold.all", "fold.unfoldAll",
 		"fold.imports", "fold.level1", "fold.level2", "fold.level3",
 		"fold.level4", "fold.level5":
 		return a.activeEditor() != nil
-	// References, callers and the hierarchy need a language server for
-	// the file; Pin References also pins a list the peek already shows.
-	case "references.find", "references.callers", "hierarchy.calls":
+	case "references.find":
+		_, _, path, _, _, ok := a.activeNavContext()
+		return ok && (a.serverFor(path) != nil || staticnav.SupportsLanguage(path))
+	case "references.callers", "hierarchy.calls":
 		return a.activeEditor() != nil && a.serverFor(a.activePath()) != nil
 	case "references.pin":
+		_, _, path, _, _, ok := a.activeNavContext()
 		return a.choices != nil && a.choices.title == "references" && len(a.choices.locs) > 0 ||
-			a.activeEditor() != nil && a.serverFor(a.activePath()) != nil
+			ok && (a.serverFor(path) != nil || staticnav.SupportsLanguage(path))
 	// Workspace-wide views and searches need an open folder.
 	case "search.workspace", "search.replaceWorkspace", "symbols.workspace",
 		"files.filter", "file.openQuickly", "outline.show", "jumpbar.groupFiles":

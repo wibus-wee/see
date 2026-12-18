@@ -752,6 +752,9 @@ func (a *App) document(g *group, d *doc) {
 			if !ok {
 				return false
 			}
+			if a.navCancel != nil && (completionInputEdits(in) || (in.Kind == ui.InputKeyDown && (ev.Key == ui.KeyEscape || ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight))) {
+				a.cancelNav()
+			}
 			if cs := a.completionFor(g); completionInputEdits(in) {
 				hasSourceResults := cs.incomplete || (cs.visible && len(cs.originals) > 0)
 				backspace := completionInputBackspace(in)
