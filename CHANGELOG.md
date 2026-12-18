@@ -4,6 +4,33 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.4
+
+### Added
+
+- Open binary files as read-only text from the hex viewer with **Open as Text**; invalid UTF-8 and NUL bytes show as `�`, and the file cannot be saved over. — by [@wibus-wee](https://github.com/wibus-wee) in [#318](https://github.com/wibus-wee/see/pull/318)
+- Add hot-reloading JSON color themes from the themes folder, **New Theme Draft…**, and **Import VS Code Theme…** with a preview before saving; add declarative extensions whose capabilities are approved per version and can be revoked. — by [@wibus-wee](https://github.com/wibus-wee) in [#306](https://github.com/wibus-wee/see/pull/306)
+- Add Settings → Modules switches that shut down Git, terminal, remote, language-server and extension subsystems when turned off, independent terminal light/dark appearance with a minimum contrast floor, restart after a terminal process exits, and consent before activating a project environment. — by [@wibus-wee](https://github.com/wibus-wee) in [#306](https://github.com/wibus-wee/see/pull/306)
+- Keep code navigation working without a language server: definitions, references, file symbols, outline, breadcrumbs and method navigation fall back to in-process static indexing with unsaved-buffer overlays; invoking definition on a declaration flips to references; runtime grammars run within step budgets. — by [@wibus-wee](https://github.com/wibus-wee) in [#309](https://github.com/wibus-wee/see/pull/309)
+- Add external formatter chains and zero-execution task discovery across ecosystems; task and formatter runs require approval bound to the exact command, arguments, working directory and environment, refuse executables inside the workspace, terminate process trees and cap output; format-on-save uses a short timeout and applies changed lines as one undo step. — by [@wibus-wee](https://github.com/wibus-wee) in [#310](https://github.com/wibus-wee/see/pull/310)
+- Extend the command line with stat-first `file:line:col`, `file(line,col)`, `#L10C5` and trailing line/column targets, multiple targets and new files, `-a`/`--add`, `--merge`, `-n`/`--new-instance`, and `-w`/`--wait`; `see -` streams standard input into a live read-only tab that becomes an editable untitled buffer at EOF. — by [@wibus-wee](https://github.com/wibus-wee) in [#311](https://github.com/wibus-wee/see/pull/311)
+- Add opt-in modal keyboard navigation (`modalEnabled` in `config.json`) across the editor and panels, with operators, text objects, dot-repeat, registers, recordings, marks and Ex commands. — by [@wibus-wee](https://github.com/wibus-wee) in [#311](https://github.com/wibus-wee/see/pull/311)
+- Make diff review editable and resilient: workspace diffs bind live buffers, large diffs fall back from Myers to anchor alignment, split diffs align by scroll knots, and a combined uncommitted-changes tab loads visible sections first; partial staging and Undo Last Commit verify the index preimage/HEAD with compare-and-swap; blame shifts locally while typing and refreshes without clearing; preview zoom stays anchored at the pointer and live previews keep the last valid frame while text is temporarily invalid; the color picker writes back as one undo step. — by [@wibus-wee](https://github.com/wibus-wee) in [#312](https://github.com/wibus-wee/see/pull/312)
+- Add **What's New…** and **Copy Diagnostic Info** to the app menu, show a post-update notice with sanitized notes for every version since the last launch, and warn when See runs from a read-only or translocated location. — by [@wibus-wee](https://github.com/wibus-wee) in [#314](https://github.com/wibus-wee/see/pull/314)
+
+### Changed
+
+- Separate shareable preferences from machine-local state: **Export Settings…** and **Import Settings…** move only preferences and strip local trust and approval records; portable mode activates when a `data/` folder sits beside the executable and can copy host preferences without changing host files; add a Settings keymap preset. — by [@wibus-wee](https://github.com/wibus-wee) in [#306](https://github.com/wibus-wee/see/pull/306)
+- Open large documents with bounded memory using a disk-backed store with sparse checkpoints, incremental typing and windowed syntax highlighting; detect BOM, UTF-8, UTF-16 and locale-hinted legacy encodings, save supported encodings back losslessly, and open damaged UTF-8 read-only with replacement characters; the hex viewer uses a bounded virtualized list. — by [@wibus-wee](https://github.com/wibus-wee) in [#307](https://github.com/wibus-wee/see/pull/307)
+- Share one exclusion rule set across the file tree, Quick Open, search and file watching, including nested `.gitignore`, `.ignore` and VS Code exclude rules; search unsaved buffers, time-slice in-file find with a bounded match window, expand regex capture groups in replacements, and verify the searched lines before workspace replace writes. — by [@wibus-wee](https://github.com/wibus-wee) in [#308](https://github.com/wibus-wee/see/pull/308)
+- Harden release publishing: pin the tagged commit across jobs, require the protected release environment, verify the asset matrix and Linux/macOS ABI baselines, and assemble a draft release with unified `SHA256SUMS` and SLSA provenance attestations. — by [@wibus-wee](https://github.com/wibus-wee) in [#314](https://github.com/wibus-wee/see/pull/314)
+
+### Fixed
+
+- Keep the editor find bar below reading-position pins, including stacked pin rows, so the pins no longer cover it. — by [@xixijay1988](https://github.com/xixijay1988) in [#304](https://github.com/wibus-wee/see/pull/304)
+- Fix the canary release job's `SHA256SUMS` generation for nested build artifacts so artifacts are checksummed instead of failing on directories. — by [@wibus-wee](https://github.com/wibus-wee) in [#316](https://github.com/wibus-wee/see/pull/316)
+- Fix the blank gap at the bottom of the hex viewer by backing it with the native virtualized list, keeping a bounded row window for multi-GiB files. — by [@wibus-wee](https://github.com/wibus-wee) in [#317](https://github.com/wibus-wee/see/pull/317)
+
 ## 0.4.3
 
 ### Fixed

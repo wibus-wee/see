@@ -111,6 +111,23 @@ if bad_libs:
 print(f"Linux ABI check passed (max GLIBC_{sys.argv[1]})")
 PY
 elif [[ "$mode" == "macos" ]]; then
+  bundle="$target"
+  if [[ -d "$target" ]]; then
+    executable=""
+    if [[ -f "$target/Contents/Info.plist" && -x /usr/libexec/PlistBuddy ]]; then
+      executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$target/Contents/Info.plist" 2>/dev/null || true)"
+    fi
+    if [[ -z "$executable" ]]; then
+      for candidate in "$target/Contents/MacOS"/*; do
+        if [[ -f "$candidate" && -x "$candidate" ]]; then
+          executable="$(basename "$candidate")"
+          break
+        fi
+      done
+    fi
+    [[ -n "$executable" && -f "$target/Contents/MacOS/$executable" ]] || { echo "missing app executable in bundle: $target" >&2; exit 1; }
+    target="$target/Contents/MacOS/$executable"
+  fi
   if [[ -n "$otool_file" ]]; then
     otool_out="$(cat "$otool_file")"
   else
@@ -143,6 +160,6 @@ PY
 
   if [[ "$skip_codesign" -eq 0 ]]; then
     command -v codesign >/dev/null 2>&1 || { echo "missing codesign" >&2; exit 1; }
-    codesign --verify --deep --strict "$target"
+    codesign --verify --deep --strict "$bundle"
   fi
 fi

@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -38,6 +39,45 @@ class VerifyAssetsTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             lines = sums.read_text(encoding="utf-8").strip().splitlines()
             self.assertEqual(len(lines), 19)
+
+    def test_sums_use_flat_release_asset_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "artifacts"
+            make_full_matrix(root, "0.4.3")
+            sums = Path(tmp) / "SHA256SUMS"
+            res = subprocess.run(
+                [str(RELEASE_DIR / "verify-assets.sh"), str(root), "0.4.3", "--out-sums", str(sums)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            files = {}
+            for p in root.rglob("*"):
+                if p.is_file():
+                    files.setdefault(p.name, []).append(p)
+            lines = sums.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 18)
+            for line in lines:
+                digest, name = line.split("  ", 1)
+                self.assertNotIn("/", name)
+                self.assertEqual(len(files[name]), 1, name)
+                self.assertEqual(hashlib.sha256(files[name][0].read_bytes()).hexdigest(), digest, name)
+
+    def test_rejects_duplicate_flat_asset_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "artifacts"
+            make_full_matrix(root, "0.4.3")
+            src = root / "darwin-amd64" / "See-0.4.3-darwin-amd64.dmg"
+            extra = root / "extra"
+            extra.mkdir()
+            (extra / src.name).write_bytes(src.read_bytes())
+            res = subprocess.run(
+                [str(RELEASE_DIR / "verify-assets.sh"), str(root), "0.4.3"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("duplicate release asset name", res.stderr)
 
     def test_rejects_missing_asset(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,6 +162,76 @@ class CheckABITest(unittest.TestCase):
             )
             self.assertNotEqual(res_bad.returncode, 0)
             self.assertIn("15.2", res_bad.stderr)
+
+    def test_macos_bundle_resolves_main_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            app = p / "See.app"
+            exe = app / "Contents" / "MacOS" / "See"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"binary")
+            exe.chmod(0o755)
+            ot_ok = p / "ot_ok.txt"
+            ot_ok.write_text("      cmd LC_BUILD_VERSION\n    minos 13.0\n")
+            res = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(app), "--max-minos", "13.0", "--otool-file", str(ot_ok), "--skip-codesign"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            empty = p / "Empty.app"
+            (empty / "Contents" / "MacOS").mkdir(parents=True)
+            res_empty = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(empty), "--max-minos", "13.0", "--otool-file", str(ot_ok), "--skip-codesign"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_empty.returncode, 0)
+            self.assertIn("missing app executable in bundle", res_empty.stderr)
+
+
+class ReleaseWorkflowTest(unittest.TestCase):
+    def test_workflow_uses_peeled_tag_helper_and_skips_linux_install_script(self):
+        workflow = (RELEASE_DIR.parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("git ls-remote origin", workflow)
+        self.assertEqual(workflow.count("./scripts/release/remote-tag-sha.sh"), 3)
+        self.assertIn('for f in build/linux-*/*', workflow)
+        self.assertIn('"$f" != */install.sh', workflow)
+
+
+class RemoteTagShaTest(unittest.TestCase):
+    def test_resolves_annotated_and_lightweight_tags_to_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote.git"
+            work = root / "work"
+            subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+            (work / "file.txt").write_text("hello\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(work), "add", "file.txt"], check=True)
+            subprocess.run(
+                ["git", "-C", str(work), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "-q", "-m", "initial"],
+                check=True,
+            )
+            commit = subprocess.check_output(["git", "-C", str(work), "rev-parse", "HEAD"], text=True).strip()
+            subprocess.run(
+                ["git", "-C", str(work), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "tag", "-a", "v0.4.4", "-m", "v0.4.4"],
+                check=True,
+            )
+            subprocess.run(["git", "-C", str(work), "tag", "v0.4.5"], check=True)
+            subprocess.run(["git", "-C", str(work), "push", "-q", str(remote), "v0.4.4", "v0.4.5"], check=True)
+
+            for ref in ("refs/tags/v0.4.4", "refs/tags/v0.4.5"):
+                res = subprocess.run(
+                    [str(RELEASE_DIR / "remote-tag-sha.sh"), ref, str(remote)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), commit, ref)
 
 
 if __name__ == "__main__":
