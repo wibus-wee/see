@@ -65,6 +65,67 @@ func TestMultiGiBHexViewBoundedViewportNoFullSlice(t *testing.T) {
 	}
 }
 
+func TestHexViewFillsViewportWithoutBottomGap(t *testing.T) {
+	root := t.TempDir()
+	// ~682 KiB file (> 43k rows), matching a lockfile scrolled mid-file.
+	data := make([]byte, 682*1024)
+	for i := range data {
+		data[i] = byte('a' + i%26)
+	}
+	path := filepath.Join(root, "lock.yaml")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	h.tt.Resize(1200, 800)
+	d := h.open("lock.yaml")
+	g := h.a.focus
+	if g.hexPreview == nil {
+		g.hexPreview = map[string]bool{}
+	}
+	g.hexPreview[d.path] = true
+	g.touch()
+	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pages) > 0 })
+
+	control := g.hexControls[d.path]
+	if control == nil || control.list == nil {
+		t.Fatal("expected hex view to use native virtualized ui.List")
+	}
+	// Scroll mid-file around 0x2A10.
+	control.list.ScrollTo(0x2A1, 0)
+	h.tt.Frame()
+	h.settle(func() bool { return d.hex.pages[0] != nil })
+	h.tt.Frame()
+
+	listRect, ok := h.tt.Find(locales.MsgFileBytes())
+	if !ok || listRect.H < 300 {
+		t.Fatalf("unexpected hex list rect: ok=%v rect=%+v", ok, listRect)
+	}
+	first, last := control.list.Visible()
+	if last <= first {
+		t.Fatalf("invalid visible row range: [%d, %d)", first, last)
+	}
+	digits := hexOffsetDigits(d.size)
+	firstLabel := fmt.Sprintf("%0*X", digits, int64(first)*hexview.RowBytes)
+	nextLabel := fmt.Sprintf("%0*X", digits, int64(first+1)*hexview.RowBytes)
+	lastLabel := fmt.Sprintf("%0*X", digits, int64(last-1)*hexview.RowBytes)
+
+	rFirst, ok1 := h.tt.Find(firstLabel)
+	rNext, ok2 := h.tt.Find(nextLabel)
+	rLast, ok3 := h.tt.Find(lastLabel)
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("missing rendered offset rows: first(%s)=%v next(%s)=%v last(%s)=%v", firstLabel, ok1, nextLabel, ok2, lastLabel, ok3)
+	}
+	if pitch := rNext.Y - rFirst.Y; pitch < hexRowHeight-0.5 || pitch > hexRowHeight+0.5 {
+		t.Fatalf("row pitch = %.2f, want %.2f", pitch, hexRowHeight)
+	}
+	if bottom := rLast.Y + hexRowHeight; bottom < listRect.Y+listRect.H-1 {
+		t.Fatalf("bottom blank gap detected: last row bottom=%.2f < list bottom=%.2f", bottom, listRect.Y+listRect.H)
+	}
+}
+
 func TestAppEncodingLosslessRoundTripAndMostlyUTF8ReadOnlyGuard(t *testing.T) {
 	root := t.TempDir()
 	// 1. GB18030 file auto-decodes losslessly and saves back in GB18030.
