@@ -515,7 +515,13 @@ func (a *App) document(g *group, d *doc) {
 		a.imagePreview(g, d)
 	case d.kind == workspace.TooLarge:
 		a.message(locales.TooLargeTitle(d.name),
-			locales.TooLargeDetail(size(d.size), size(workspace.MaxSize)), "", nil)
+			locales.TooLargeDetail(size(d.size), size(workspace.MaxSize)), locales.MsgHEXVIEW(), func() {
+				if g.hexPreview == nil {
+					g.hexPreview = map[string]bool{}
+				}
+				g.hexPreview[d.path] = true
+				g.touch()
+			})
 	case d.kind == workspace.BadEncoding:
 		a.message(locales.BadEncodingTitle(d.name),
 			locales.BadEncodingDetail(), locales.ShowReplacement(), func() {

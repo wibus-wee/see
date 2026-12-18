@@ -5,18 +5,22 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/internal/hexview"
 	"see/internal/rangeio"
 	"see/locales"
 )
 
-const maxHexCopy = 1 << 20
+const (
+	maxHexCopy       = 1 << 20
+	hexRowHeight     = float32(24)
+	hexWindowMaxRows = int64(16384)
+)
 
 type hexControl struct {
 	anchor, cursor       int64
@@ -27,8 +31,65 @@ type hexControl struct {
 	cancel               context.CancelFunc
 	seq                  uint64
 	version              int
-	list                 *ui.ListElement[int, int]
+	scroll           *ui.ScrollState
+	headScroll       *ui.ScrollState
+	scrollEl         ui.Element
+	hasScrollEl      bool
+	viewHeight       float32
+	windowStartRow   int64
+	pendingScrollY       float32
+	lastScrollY          float32
+	hasPendingScroll     bool
 	revision             *ui.Signal[uint64]
+}
+
+func (s *hexControl) ensureScroll() {
+	if s.scroll == nil {
+		s.scroll = ui.NewScrollState()
+	}
+	if s.headScroll == nil {
+		s.headScroll = ui.NewScrollState()
+	}
+}
+
+func (s *hexControl) effectiveScrollY() float32 {
+	if s.scroll == nil {
+		return 0
+	}
+	curY := s.scroll.Y()
+	if s.hasPendingScroll {
+		if curY != s.lastScrollY || math.Abs(float64(curY-s.pendingScrollY)) < 1 {
+			s.hasPendingScroll = false
+		} else {
+			return s.pendingScrollY
+		}
+	}
+	return curY
+}
+
+func (s *hexControl) scrollToRow(row, totalRows int64, center bool) {
+	if totalRows <= 0 {
+		return
+	}
+	row = max(int64(0), min(totalRows-1, row))
+	s.ensureScroll()
+	if row < s.windowStartRow || row >= s.windowStartRow+hexWindowMaxRows {
+		start := max(int64(0), row-hexWindowMaxRows/2)
+		if start+hexWindowMaxRows > totalRows {
+			start = max(int64(0), totalRows-hexWindowMaxRows)
+		}
+		s.windowStartRow = start
+	}
+	rel := row - s.windowStartRow
+	targetY := float32(rel) * hexRowHeight
+	if center && s.viewHeight > hexRowHeight*2 {
+		targetY = max(0, targetY-s.viewHeight/2+hexRowHeight/2)
+	}
+	s.lastScrollY = s.scroll.Y()
+	s.pendingScrollY = targetY
+	s.hasPendingScroll = true
+	s.scroll.ScrollTo(0, targetY)
+	bumpGitView(s.revision)
 }
 
 func (s *hexControl) selectByte(pos int64, extend bool) {
@@ -59,9 +120,7 @@ func (s *hexControl) move(delta, size int64, extend bool) {
 	}
 	pos = max(0, min(size-1, pos))
 	s.selectByte(pos, extend)
-	if s.list != nil {
-		s.list.Reveal(int(pos/hexview.RowBytes), 0, 0)
-	}
+	s.scrollToRow(pos/hexview.RowBytes, hexview.Rows(size), false)
 }
 
 func (a *App) jumpHex(s *hexControl, size int64) {
@@ -75,9 +134,7 @@ func (a *App) jumpHex(s *hexControl, size int64) {
 	}
 	s.selectByte(int64(n), false)
 	s.message = ""
-	if s.list != nil {
-		s.list.ScrollTo(int(n/hexview.RowBytes), style.Center)
-	}
+	s.scrollToRow(int64(n)/hexview.RowBytes, hexview.Rows(size), true)
 }
 
 func (a *App) findHex(d *doc, s *hexControl) {
@@ -135,9 +192,7 @@ func (a *App) findHex(d *doc, s *hexControl) {
 			s.selectByte(off, false)
 			s.cursor = off + int64(len(pattern)) - 1
 			s.message = locales.Catalog.Format(i18n.Locale(), "msgMatchAtX", map[string]any{"offset": fmt.Sprintf("0x%X", off)})
-			if s.list != nil {
-				s.list.ScrollTo(int(off/hexview.RowBytes), style.Center)
-			}
+			s.scrollToRow(off/hexview.RowBytes, hexview.Rows(hexViewSize(d)), true)
 		})
 	}()
 }

@@ -138,13 +138,15 @@ func (a *App) openMarkdownTab(g *group) {
 	a.showLoaded(g, a.docs[path])
 }
 
+const maxMarkdownPreviewBytes = 8 << 20
+
 func (a *App) markdownView(g *group, d *doc) {
 	options := markdownOptions(filepath.Dir(d.path))
 	var preview *markdown.ViewElement
 	options.OnLink = func(dest string) {
 		a.openMarkdownLink(d, preview.ScrollToAnchor, dest)
 	}
-	if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
+	if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
 		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
 	}
 	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()

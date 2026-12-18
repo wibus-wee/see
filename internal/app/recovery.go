@@ -64,8 +64,10 @@ func pendingStandaloneRecovery(path string) *recoveryRecord {
 	return r
 }
 
+const maxRecoveryBytes = 8 << 20
+
 func (a *App) cacheRecovery(d *doc) {
-	if !d.buf.Modified() {
+	if !d.buf.Modified() || d.buf.Len() > maxRecoveryBytes {
 		a.removeRecovery(d)
 		return
 	}
@@ -79,7 +81,7 @@ func (a *App) cacheRecovery(d *doc) {
 		return
 	}
 	snap := d.buf.Snapshot()
-	record := recoveryRecord{Root: a.root, Path: d.path, Base: d.diskText, Text: snap.String(), BOM: d.bom}
+	root, path, base, bom := a.root, d.path, d.diskText, d.bom
 	post := a.post.Post
 	go func() {
 		cache.mu.Lock()
@@ -87,6 +89,7 @@ func (a *App) cacheRecovery(d *doc) {
 		if cache.removed || snap.Version() < cache.version {
 			return
 		}
+		record := recoveryRecord{Root: root, Path: path, Base: base, Text: snap.String(), BOM: bom}
 		data, err := json.Marshal(record)
 		if err == nil {
 			err = os.MkdirAll(filepath.Dir(name), 0700)

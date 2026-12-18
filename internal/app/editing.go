@@ -15,6 +15,7 @@ import (
 	"see/internal/atomicfile"
 	"see/internal/config"
 	"see/internal/datadir"
+	"see/internal/encoding"
 	"see/internal/fileobs"
 	"see/internal/platform"
 	"see/internal/workspace"
@@ -345,6 +346,12 @@ func (a *App) saveDocs(docs []*doc, done func()) {
 				a.saveDocs(docs[1:], done)
 			}
 		})
+	} else if d.buf != nil && d.buf.Len() > largeSaveThreshold {
+		a.saveDocAsync(d, false, func(ok bool) {
+			if ok {
+				a.saveDocs(docs[1:], done)
+			}
+		})
 	} else if a.saveDoc(d, false) {
 		a.saveDocs(docs[1:], done)
 	}
@@ -507,11 +514,66 @@ func expectationBytes(text string, bom bool) []byte {
 // bytes last read from disk. The condition is content-strength by
 // construction — digest only, never size+mtime — so an identical-content
 // rewrite never conflicts and a same-length replacement always does.
+const largeSaveThreshold = 2 << 20
+
 func expectOnDisk(d *doc) {
+	if d.charset != "" && d.charset != encoding.CharsetUTF8 {
+		if obs, err := fileobs.ObserveContent(fileobs.SourceRead, d.path); err == nil {
+			d.expectation = obs
+			return
+		}
+	}
 	d.expectation = fileobs.ExpectContent(fileobs.SourceRead, d.path, expectationBytes(d.diskText, d.bom))
 }
 
-// saveDoc checks the last-read disk contents before writing, including the BOM.
+func writeBufferEncoded(snap editor.Snapshot, charset encoding.Charset, bom bool, w io.Writer) error {
+	if charset == "" || charset == encoding.CharsetUTF8 {
+		if bom {
+			if _, err := w.Write([]byte{0xef, 0xbb, 0xbf}); err != nil {
+				return err
+			}
+		}
+		_, err := snap.WriteTo(w)
+		return err
+	}
+	pr, pw := io.Pipe()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- encoding.EncodeStream(pr, w, encoding.Spec{Charset: charset, BOM: bom})
+		_ = pr.Close()
+	}()
+	_, writeErr := snap.WriteTo(pw)
+	_ = pw.CloseWithError(writeErr)
+	encErr := <-errCh
+	if writeErr != nil {
+		return writeErr
+	}
+	return encErr
+}
+
+func (a *App) checkDiskPrecondition(d *doc) (ok bool, readErr error) {
+	if d.buf.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
+		current, err := os.ReadFile(d.path)
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		return err == nil && bytes.Equal(current, expectationBytes(d.diskText, d.bom)), nil
+	}
+	cur, err := fileobs.ObserveContent(fileobs.SourceRead, d.path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if cerr := fileobs.Check(d.expectation, cur); cerr != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
+// saveDoc checks the last-read disk contents before writing, streaming directly
+// to avoid duplicating large documents on the UI thread.
 func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
 		a.flash(gitConflictText("gitConflictSaving"))
@@ -524,61 +586,118 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		return true
 	}
 	if !overwrite {
-		// The cheap pre-check skips staging for the common conflict: it is
-		// a courtesy, never the condition. The condition is evaluated
-		// again inside the publish boundary below, so a file passing here
-		// still cannot be silently overwritten when it changes mid-write.
-		current, err := os.ReadFile(d.path)
-		if err != nil && !os.IsNotExist(err) {
+		ok, err := a.checkDiskPrecondition(d)
+		if err != nil {
 			a.fail(locales.MsgCouldNotSave() + d.name + ": " + err.Error())
 			return false
 		}
-		if err != nil || !bytes.Equal(current, expectationBytes(d.diskText, d.bom)) {
+		if !ok {
 			d.setDiskStatus(true, d.gone)
 			a.reportConflict(d)
 			return false
 		}
 	}
-	var out bytes.Buffer
-	if d.bom {
-		out.Write([]byte{0xef, 0xbb, 0xbf})
-	}
-	var err error
-	if _, err = d.buf.WriteTo(&out); err == nil {
-		// The publish is conditional: the target is replaced only while
-		// it still holds the bytes this buffer was read from. The
-		// condition evaluates after the staging file is durable and
-		// closed, immediately before the rename — the window in which an
-		// external write is silently overwritten shrinks from the entire
-		// staging write to the rename boundary, which POSIX cannot close
-		// for regular files. The re-observation is ObserveContent, never
-		// ObservePath: a digest-less observation here is incomparable
-		// with the content-strength expectation, which would be a wiring
-		// bug — ErrIncomparableIdentity surfaces as a save failure, and
-		// must never be "fixed" by weakening the expectation.
-		err = writeFileIfUnchanged(d.path, d.expectation, overwrite, func(w io.Writer) error {
-			_, err := w.Write(out.Bytes())
-			return err
-		})
-	}
+	snap := d.buf.Snapshot()
+	err := writeFileIfUnchanged(d.path, d.expectation, overwrite, func(w io.Writer) error {
+		return writeBufferEncoded(snap, d.charset, d.bom, w)
+	})
 	if err != nil {
 		if errors.Is(err, fileobs.ErrConditionMismatch) {
 			d.setDiskStatus(true, d.gone)
 			a.reportConflict(d)
 			return false
 		}
+		if errors.Is(err, encoding.ErrUnrepresentable) {
+			a.fail(locales.MsgCouldNotSave() + d.name + ": " + err.Error())
+			return false
+		}
 		a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDoc(d, overwrite) }})
 		return false
 	}
+	a.finishSaveDoc(d, snap)
+	return true
+}
+
+// saveDocAsync performs snapshot streaming and conditional atomic publish off the
+// UI thread so large-document saves never block rendering.
+func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
+	if d.saving {
+		return
+	}
+	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
+		a.flash(gitConflictText("gitConflictSaving"))
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	if d.buf == nil || d.lossy {
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	if !d.buf.Modified() && !overwrite {
+		if done != nil {
+			done(true)
+		}
+		return
+	}
+	d.saving = true
+	snap := d.buf.Snapshot()
+	path, charset, bom, expect, gen := d.path, d.charset, d.bom, d.expectation, a.gen
+	go func() {
+		err := writeFileIfUnchanged(path, expect, overwrite, func(w io.Writer) error {
+			return writeBufferEncoded(snap, charset, bom, w)
+		})
+		a.post.Post(func() {
+			if a.gen != gen || a.docs[path] != d {
+				return
+			}
+			d.saving = false
+			if err != nil {
+				if errors.Is(err, fileobs.ErrConditionMismatch) {
+					d.setDiskStatus(true, d.gone)
+					a.reportConflict(d)
+					if done != nil {
+						done(false)
+					}
+					return
+				}
+				if errors.Is(err, encoding.ErrUnrepresentable) {
+					a.fail(locales.MsgCouldNotSave() + d.name + ": " + err.Error())
+					if done != nil {
+						done(false)
+					}
+					return
+				}
+				a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDocAsync(d, overwrite, done) }})
+				if done != nil {
+					done(false)
+				}
+				return
+			}
+			a.finishSaveDoc(d, snap)
+			if done != nil {
+				done(true)
+			}
+		})
+	}()
+}
+
+func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot) {
 	a.recordWakaTime(d.path, false, true)
 	d.seq++ // an older asynchronous read must not replace the saved text
 	a.finishDocLoading(d)
-	d.buf.MarkSaved()
+	if d.buf.Version() == snap.Version() {
+		d.buf.MarkSaved()
+	}
 	a.captureCurrentLocalHistory(d)
 	a.removeRecovery(d)
-	d.diskText = string(out.Bytes())
-	if d.bom {
-		d.diskText = d.diskText[3:]
+	if snap.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
+		d.diskText = snap.String()
+	} else {
+		d.diskText = ""
 	}
 	expectOnDisk(d)
 	if fi, err := os.Stat(d.path); err == nil {
@@ -591,7 +710,6 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		// A clean saved file is no longer crash-recovery state.
 		a.saveConfig()
 	}
-	return true
 }
 
 // reportConflict records the file-changed-on-disk conflict the save

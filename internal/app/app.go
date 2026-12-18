@@ -25,6 +25,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"see/internal/config"
+	"see/internal/encoding"
 	"see/internal/extensions"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
@@ -35,6 +36,7 @@ import (
 	"see/internal/operr"
 	"see/internal/proc"
 	"see/internal/secrets"
+	"see/internal/syntaxhl"
 	"see/internal/theme"
 	"see/internal/uri"
 	"see/internal/workspace"
@@ -353,8 +355,10 @@ type doc struct {
 	gone              bool      // removed or moved away on disk
 	seq               int       // of the latest load, so a stale one is dropped
 	stamp             fileStamp // the file as last read, to skip reading it again
-	lossy             bool      // invalid UTF-8 shown with replacement characters
+	lossy             bool             // invalid UTF-8 shown with replacement characters
 	bom               bool
+	charset           encoding.Charset // resolved encoding for round-trip save
+	syntaxEng         *syntaxhl.Engine // bounded highlighting tracker for large docs
 	diskText          string
 	expectation       fileobs.Observation // the on-disk bytes this buffer saves against
 	conflict          bool
@@ -1679,6 +1683,10 @@ func (a *App) loadDoc(d *doc) {
 	lossy, needBuf, stamp, untitled := d.lossy, d.buf == nil, d.stamp, d.untitled
 	checkStamp := !needBuf || d.video
 	path, root, name := d.path, a.root, d.name
+	langHint := ""
+	if a.cfg != nil {
+		langHint = a.cfg.Language
+	}
 	var snap editor.Snapshot
 	if !needBuf {
 		snap = d.buf.Snapshot() // cheap: a version of the rope
@@ -1708,6 +1716,13 @@ func (a *App) loadDoc(d *doc) {
 			picture, err = readImage(path)
 		}
 		var buf *editor.Buffer
+		var decodedCharset encoding.Charset
+		if err == nil && f.Kind == workspace.BadEncoding && !lossy {
+			if df, cs, ok := readEncodedDocument(path, f, langHint); ok {
+				f = df
+				decodedCharset = cs
+			}
+		}
 		if err == nil && f.Kind == workspace.BadEncoding && lossy {
 			f = readLossy(path, f)
 		}
@@ -1756,12 +1771,19 @@ func (a *App) loadDoc(d *doc) {
 				if !f.Plain {
 					buf.SetLanguage(languageFor(name, recovery.Text))
 				}
+				d.charset = decodedCharset
 				a.loaded(d, f, buf, false, nil)
 				d.diskText, d.bom = recovery.Base, recovery.BOM
 				expectOnDisk(d)
 				d.setDiskStatus(err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM), errors.Is(err, fs.ErrNotExist))
 			} else {
+				if d.buf == nil || !d.buf.Modified() {
+					d.charset = decodedCharset
+				}
 				a.loaded(d, f, buf, same, err)
+			}
+			if err == nil && f.Kind == workspace.Text && f.Plain && d.syntaxEng == nil {
+				d.syntaxEng = syntaxhl.New(f.Size, syntaxhl.DefaultExactLimit)
 			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
 				a.resetHexView(d)
@@ -1911,6 +1933,33 @@ func snapEquals(s editor.Snapshot, text string) bool {
 		return true
 	})
 	return eq
+}
+
+// readEncodedDocument runs the deterministic SPEC-010 encoding chain when a
+// file fails strict UTF-8 validation. Only full-file lossless decodes become
+// writable Text documents; mostly-UTF-8 damaged files remain BadEncoding until
+// the user requests read-only lossy replacement mode.
+func readEncodedDocument(path string, base workspace.File, localeHint string) (workspace.File, encoding.Charset, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || int64(len(data)) > workspace.MaxSize {
+		return base, "", false
+	}
+	res := encoding.DetectAndDecode(data, localeHint)
+	if res.Binary {
+		base.Kind = workspace.Binary
+		return base, encoding.CharsetBinary, true
+	}
+	if res.Lossy || !res.Writable {
+		return base, res.Spec.Charset, false
+	}
+	return workspace.File{
+		Text:    res.Text,
+		BOM:     res.Spec.BOM,
+		Kind:    workspace.Text,
+		Size:    base.Size,
+		ModTime: base.ModTime,
+		Plain:   base.Size > workspace.PlainLimit,
+	}, res.Spec.Charset, true
 }
 
 // readLossy reads a file that is not valid UTF-8 with its invalid bytes

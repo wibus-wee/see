@@ -105,9 +105,7 @@ func (a *App) hexView(g *group, d *doc) {
 		viewSize = h.sess.Size()
 	}
 	count := hexview.Rows(viewSize)
-	if count > int64(math.MaxInt) {
-		count = int64(math.MaxInt)
-	}
+	control.ensureScroll()
 	charWidth := ui.ShapeText("0", style.Of(style.Font("monospace"), style.FontSize(12)), 0).Width
 	digits := hexOffsetDigits(viewSize)
 	offsetWidth := float32(digits+3) * charWidth
@@ -173,7 +171,7 @@ func (a *App) hexView(g *group, d *doc) {
 				a.copyHex(d, control, c)
 			})
 		})
-		head := ui.Row().Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Height(30), style.Align(style.Center), style.Background(func() style.Color { return colors().TabBar }), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0))
+		head := ui.Row().Style(style.Width(style.Fill), style.Overflow(style.ScrollX), style.Height(30), style.Align(style.Center), style.Background(func() style.Color { return colors().TabBar }), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0)).Scrollbars(false).TrackScroll(control.headScroll)
 		head.Children(func() {
 			ui.Row().Style(style.Width(rowWidth), style.NoShrink(true), style.Padding(0, 16), style.Align(style.Center)).Children(func() {
 				ui.Text("OFFSET").Style(style.Width(offsetWidth), style.Font("monospace"), style.FontSize(10), style.TextColor(mutedColor), style.NoShrink(true))
@@ -200,52 +198,78 @@ func (a *App) hexView(g *group, d *doc) {
 			} else if count == 0 {
 				ui.Text(locales.MsgEmptyFile()).Style(style.Padding(12, 16))
 			} else {
-				rows := make([]int, int(count))
-				for i := range rows {
-					rows[i] = i
-				}
-				list := ui.List(rows, func(i int) int { return i }, func(i int, _ ui.ListRow) {
-					offset := int64(i) * hexview.RowBytes
-					pageOffset := offset / hexview.PageBytes * hexview.PageBytes
-					ui.DynamicOn(func() *hexPage {
+				scrollView := ui.ScrollView().Key(d.path).TrackScroll(control.scroll).Focusable().
+					Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgFileBytes())
+				control.scrollEl = scrollView
+				control.hasScrollEl = true
+				bodySize := scrollView.Size()
+				ui.Effect(func() {
+					control.headScroll.ScrollTo(control.scroll.X(), 0)
+				})
+				scrollView.Children(func() {
+					ui.Dynamic(func() {
+						control.revision.Get()
 						h.revision.Get()
-						return h.pages[pageOffset]
-					}, func(page *hexPage) {
-						if page != nil {
-							h.clock++
-							page.used = h.clock
-							start := int(offset - pageOffset)
-							end := min(start+hexview.RowBytes, len(page.data))
-							if start < end {
-								a.hexRow(control, offset, page.data[start:end], digits, charWidth, offsetWidth)
-								return
+						scrollY := control.effectiveScrollY()
+						viewH := bodySize.Get().Height
+						if viewH <= 0 {
+							viewH = 600
+						}
+						control.viewHeight = viewH
+						winStart := control.windowStartRow
+						winRows := min(hexWindowMaxRows, max(int64(0), count-winStart))
+						// Keep viewport tightly bounded so small files stay within page 0 on first paint.
+						firstVis := max(int64(0), int64(scrollY/hexRowHeight)-1)
+						lastVis := min(winRows, int64((scrollY+viewH)/hexRowHeight)+2)
+						if lastVis < firstVis {
+							lastVis = firstVis
+						}
+						topH := float32(firstVis) * hexRowHeight
+						botH := float32(max(int64(0), winRows-lastVis)) * hexRowHeight
+						ui.Column().Style(style.Width(rowWidth)).Children(func() {
+							if topH > 0 {
+								ui.Box().Style(style.Height(topH), style.NoShrink(true))
 							}
-						}
-						ui.Textf("%0*X  …", digits, offset).Style(style.Font("monospace"), style.FontSize(12), style.SingleLine(true), style.Padding(3, 16))
+							for rel := firstVis; rel < lastVis; rel++ {
+								rowIdx := winStart + rel
+								offset := rowIdx * hexview.RowBytes
+								pageOffset := offset / hexview.PageBytes * hexview.PageBytes
+								page := h.pages[pageOffset]
+								if page != nil {
+									h.clock++
+									page.used = h.clock
+									start := int(offset - pageOffset)
+									end := min(start+hexview.RowBytes, len(page.data))
+									if start < end {
+										a.hexRow(control, offset, page.data[start:end], digits, charWidth, offsetWidth)
+										continue
+									}
+								}
+								ui.Textf("%0*X  …", digits, offset).Style(style.Height(hexRowHeight), style.Font("monospace"), style.FontSize(12), style.SingleLine(true), style.Padding(3, 16))
+								if d.hex == h && h.pages[pageOffset] == nil {
+									a.requestHexPage(d, h, pageOffset)
+								}
+							}
+							if botH > 0 {
+								ui.Box().Style(style.Height(botH), style.NoShrink(true))
+							}
+						})
 					})
-					ui.Effect(func() {
-						h.revision.Get()
-						if d.hex == h && h.pages[pageOffset] == nil {
-							a.requestHexPage(d, h, pageOffset)
-						}
-					})
-				}).RowHeight(24).RowWidth(rowWidth).ScrollWith(head).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgFileBytes())
-				list.Key(d.path)
-				control.list = list
+				})
 				if control.selected {
-					list.ScrollTo(int(control.cursor/hexview.RowBytes), style.Center)
+					control.scrollToRow(control.cursor/hexview.RowBytes, count, true)
 				}
 				for _, item := range []struct {
 					key   ui.Key
 					delta int64
 				}{{ui.KeyLeft, -1}, {ui.KeyRight, 1}, {ui.KeyUp, -16}, {ui.KeyDown, 16}} {
 					item := item
-					list.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false) })
-					list.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true) })
+					scrollView.OnShortcut(0, item.key, func() { control.move(item.delta, hexViewSize(d), false) })
+					scrollView.OnShortcut(ui.Shift, item.key, func() { control.move(item.delta, hexViewSize(d), true) })
 				}
-				list.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, c) })
+				scrollView.OnShortcut(ui.Cmd, ui.KeyC, func() { a.copyHex(d, control, c) })
 				if a.focusGroupTarget == g {
-					list.Focus()
+					scrollView.Focus()
 				}
 			}
 		})
@@ -361,8 +385,8 @@ func hexCell(s *hexControl, pos int64, text string, value byte, width float32) {
 	})
 	cell.OnClick(func() {
 		s.selectByte(pos, ui.Current().Modifiers()&ui.Shift != 0)
-		if s.list != nil {
-			s.list.Focus()
+		if s.hasScrollEl {
+			s.scrollEl.Focus()
 		}
 	})
 }

@@ -30,7 +30,7 @@ func (a *App) localHistoryDocumentEligible(d *doc) bool {
 }
 
 func (a *App) localHistorySupported(d *doc) bool {
-	if !a.localHistoryDocumentEligible(d) {
+	if !a.localHistoryDocumentEligible(d) || d.buf.Len() > localhistory.MaxTextBytes {
 		return false
 	}
 	return localHistoryTextSupported(d.buf.String())
@@ -41,7 +41,7 @@ func localHistoryTextSupported(text string) bool {
 }
 
 func (a *App) captureLoadedLocalHistory(d *doc, diskText string) {
-	if d == nil || d.buf == nil {
+	if d == nil || d.buf == nil || d.buf.Len() > localhistory.MaxTextBytes {
 		return
 	}
 	now := time.Now()
@@ -67,16 +67,16 @@ func (a *App) captureEditedLocalHistory(d *doc) {
 		return
 	}
 	d.localHistoryVer = version
-	if !a.localHistoryDocumentEligible(d) {
+	if !a.localHistoryDocumentEligible(d) || d.buf.Len() > localhistory.MaxTextBytes {
 		return
 	}
 	snapshot := d.buf.Snapshot()
-	text := snapshot.String()
-	if !localHistoryTextSupported(text) {
-		return
-	}
 	now := time.Now()
 	if d.localHistorySaved.IsZero() || now.Sub(d.localHistorySaved) >= localHistoryCheckpoint {
+		text := snapshot.String()
+		if !localHistoryTextSupported(text) {
+			return
+		}
 		if d.localHistoryTimer != nil {
 			d.localHistoryTimer.Stop()
 			d.localHistoryTimer = nil
@@ -91,7 +91,11 @@ func (a *App) captureEditedLocalHistory(d *doc) {
 	path := d.path
 	d.localHistoryTimer = time.AfterFunc(localHistoryDebounce, func() {
 		a.post.Post(func() {
-			if a.docs[path] != d || d.buf == nil || d.path != path || d.localHistoryVer != version || d.buf.Version() != version {
+			if a.docs[path] != d || d.buf == nil || d.path != path || d.localHistoryVer != version || d.buf.Version() != version || d.buf.Len() > localhistory.MaxTextBytes {
+				return
+			}
+			text := snapshot.String()
+			if !localHistoryTextSupported(text) {
 				return
 			}
 			d.localHistoryTimer = nil
@@ -111,7 +115,7 @@ func (a *App) captureCurrentLocalHistory(d *doc) {
 	}
 	d.localHistoryVer = d.buf.Version()
 	d.localHistorySaved = time.Now()
-	if !a.localHistoryDocumentEligible(d) {
+	if !a.localHistoryDocumentEligible(d) || d.buf.Len() > localhistory.MaxTextBytes {
 		return
 	}
 	text := d.buf.Snapshot().String()
