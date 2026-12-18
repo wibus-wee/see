@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"see/internal/config"
+	"see/internal/ipc"
 	"see/internal/uri"
 	"see/locales"
 	"slices"
@@ -73,6 +74,19 @@ func (a *App) effectiveTermEnv(dir string, extraEnv []string, consentPath, conse
 	env := slices.Clone(a.cfg.TermEnv)
 	if len(extraEnv) > 0 && consentPath != "" && consentDigest != "" && a.hasTermEnvConsent(consentPath, consentDigest) {
 		env = append(env, extraEnv...)
+	}
+	if a.ipcEndpoint != "" {
+		hasIPC := false
+		prefix := ipc.EnvEndpoint + "="
+		for _, kv := range env {
+			if strings.HasPrefix(kv, prefix) {
+				hasIPC = true
+				break
+			}
+		}
+		if !hasIPC {
+			env = append(env, prefix+a.ipcEndpoint)
+		}
 	}
 	return env
 }

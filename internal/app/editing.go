@@ -551,7 +551,39 @@ func writeBufferEncoded(snap editor.Snapshot, charset encoding.Charset, bom bool
 	return encErr
 }
 
+func writeFileIfMissing(path string, overwrite bool, write func(io.Writer) error) error {
+	s, err := atomicfile.Begin(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.Abort() }()
+	if err := write(s); err != nil {
+		return err
+	}
+	if overwrite {
+		return s.Commit()
+	}
+	return s.CommitIf(func() error {
+		_, err := os.Stat(path)
+		if err == nil {
+			return fileobs.ErrConditionMismatch
+		}
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	})
+}
+
 func (a *App) checkDiskPrecondition(d *doc) (ok bool, readErr error) {
+	if d.pendingCreate {
+		if _, err := os.Stat(d.path); os.IsNotExist(err) {
+			return true, nil
+		} else if err != nil {
+			return false, err
+		}
+		return false, nil
+	}
 	if d.buf.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
 		current, err := os.ReadFile(d.path)
 		if err != nil && !os.IsNotExist(err) {
@@ -599,9 +631,13 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	}
 	a.formatOnSave(d)
 	snap := d.buf.Snapshot()
-	err := writeFileIfUnchanged(d.path, d.expectation, overwrite, func(w io.Writer) error {
-		return writeBufferEncoded(snap, d.charset, d.bom, w)
-	})
+	var err error
+	writeFn := func(w io.Writer) error { return writeBufferEncoded(snap, d.charset, d.bom, w) }
+	if d.pendingCreate {
+		err = writeFileIfMissing(d.path, overwrite, writeFn)
+	} else {
+		err = writeFileIfUnchanged(d.path, d.expectation, overwrite, writeFn)
+	}
 	if err != nil {
 		if errors.Is(err, fileobs.ErrConditionMismatch) {
 			d.setDiskStatus(true, d.gone)
@@ -646,11 +682,15 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 	}
 	d.saving = true
 	snap := d.buf.Snapshot()
-	path, charset, bom, expect, gen := d.path, d.charset, d.bom, d.expectation, a.gen
+	path, charset, bom, expect, pendingCreate, gen := d.path, d.charset, d.bom, d.expectation, d.pendingCreate, a.gen
 	go func() {
-		err := writeFileIfUnchanged(path, expect, overwrite, func(w io.Writer) error {
-			return writeBufferEncoded(snap, charset, bom, w)
-		})
+		var err error
+		writeFn := func(w io.Writer) error { return writeBufferEncoded(snap, charset, bom, w) }
+		if pendingCreate {
+			err = writeFileIfMissing(path, overwrite, writeFn)
+		} else {
+			err = writeFileIfUnchanged(path, expect, overwrite, writeFn)
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[path] != d {
 				return
@@ -688,6 +728,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 
 func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot) {
 	a.recordWakaTime(d.path, false, true)
+	d.pendingCreate = false
 	d.seq++ // an older asynchronous read must not replace the saved text
 	a.finishDocLoading(d)
 	if d.buf.Version() == snap.Version() {

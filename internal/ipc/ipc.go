@@ -1,0 +1,446 @@
+// Package ipc provides user-private, versioned CLI-to-host IPC transport,
+// cold-start serialization locks, --wait lifecycle tracking, and isolated
+// bounded streaming for stdin (`SPEC-014` REQ-CLI-030..050).
+package ipc
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+)
+
+const (
+	// ProtocolVersion is incremented whenever the wire framing changes incompatibly.
+	ProtocolVersion = 1
+	// EnvEndpoint overrides the IPC endpoint and is propagated to embedded terminals.
+	EnvEndpoint = "SEE_IPC_ENDPOINT"
+)
+
+var (
+	// ErrVersionMismatch indicates the peer uses an incompatible IPC protocol version.
+	ErrVersionMismatch = errors.New("ipc protocol version mismatch")
+	// ErrHostDisconnected indicates the host exited or crashed while --wait was active.
+	ErrHostDisconnected = errors.New("host disconnected before session closed")
+	// ErrUnauthorized indicates a connection failed per-user authentication.
+	ErrUnauthorized = errors.New("unauthorized ipc client")
+)
+
+// Target describes one file or folder target with optional 1-based cursor coordinates.
+type Target struct {
+	Path        string `json:"path"`
+	Line        int    `json:"line,omitempty"`
+	Col         int    `json:"col,omitempty"`
+	HasLocation bool   `json:"hasLocation,omitempty"`
+	Create      bool   `json:"create,omitempty"`
+}
+
+// OpenPayload is the versioned CLI request forwarded to a running See instance.
+type OpenPayload struct {
+	Targets        []Target  `json:"targets,omitempty"`
+	Diff           [2]string `json:"diff,omitempty"`
+	Merge          [4]string `json:"merge,omitempty"` // ours, theirs, base, result
+	AddFolder      bool      `json:"addFolder,omitempty"`
+	NewWindow      bool      `json:"newWindow,omitempty"`
+	StdinFile      string    `json:"stdinFile,omitempty"`
+	StdinStreaming bool      `json:"stdinStreaming,omitempty"`
+	Wait           bool      `json:"wait,omitempty"`
+	WorkingDir     string    `json:"workingDir,omitempty"`
+}
+
+// AckPayload is the immediate handshake reply sent by the running host.
+type AckPayload struct {
+	Accepted  bool   `json:"accepted"`
+	SessionID string `json:"sessionId,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ClosePayload is sent when all targets for a --wait session have been closed.
+type ClosePayload struct {
+	SessionID string `json:"sessionId"`
+	ExitCode  int    `json:"exitCode"`
+}
+
+// Envelope frames every JSON-line message across the IPC transport.
+type Envelope struct {
+	Version   int           `json:"version"`
+	Kind      string        `json:"kind"` // "open", "ack", "close"
+	AuthToken string        `json:"authToken,omitempty"`
+	Open      *OpenPayload  `json:"open,omitempty"`
+	Ack       *AckPayload   `json:"ack,omitempty"`
+	Close     *ClosePayload `json:"close,omitempty"`
+}
+
+// Handler handles an incoming OpenPayload in the host process.
+// When OpenPayload.Wait is true and sessionID is non-empty, the host should
+// call Server.CompleteSession(sessionID, exitCode) once all opened tabs/editors
+// finish cleanly (or non-zero on failure).
+type Handler func(sessionID string, req OpenPayload) error
+
+type waitConn struct {
+	ch chan ClosePayload
+}
+
+// Server listens on a user-private endpoint and coordinates --wait sessions.
+type Server struct {
+	ln        net.Listener
+	endpoint  string
+	authToken string
+	handler   Handler
+
+	mu       sync.Mutex
+	closed   bool
+	waiters  map[string]*waitConn
+	conns    map[net.Conn]struct{}
+	wg       sync.WaitGroup
+	seq      atomic.Uint64
+	cleanup  func()
+}
+
+// Listen starts a user-private IPC server on endpoint (empty uses DefaultEndpoint()).
+func Listen(endpoint string, handler Handler) (*Server, error) {
+	if endpoint == "" {
+		var err error
+		endpoint, err = DefaultEndpoint()
+		if err != nil {
+			return nil, err
+		}
+	}
+	ln, actualEndpoint, token, cleanup, err := listenPlatform(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		ln:        ln,
+		endpoint:  actualEndpoint,
+		authToken: token,
+		handler:   handler,
+		waiters:   make(map[string]*waitConn),
+		conns:     make(map[net.Conn]struct{}),
+		cleanup:   cleanup,
+	}
+	s.wg.Add(1)
+	go s.acceptLoop()
+	return s, nil
+}
+
+// Endpoint returns the active IPC endpoint string suitable for SEE_IPC_ENDPOINT.
+func (s *Server) Endpoint() string {
+	if s == nil {
+		return ""
+	}
+	return s.endpoint
+}
+
+func (s *Server) nextSessionID() string {
+	var raw [8]byte
+	_, _ = rand.Read(raw[:])
+	return fmt.Sprintf("wait-%d-%s", s.seq.Add(1), hex.EncodeToString(raw[:]))
+}
+
+func (s *Server) acceptLoop() {
+	defer s.wg.Done()
+	for {
+		conn, err := s.ln.Accept()
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.conns[conn] = struct{}{}
+		s.mu.Unlock()
+
+		s.wg.Add(1)
+		go s.serveConn(conn)
+	}
+}
+
+func (s *Server) serveConn(conn net.Conn) {
+	defer s.wg.Done()
+	defer func() {
+		s.mu.Lock()
+		delete(s.conns, conn)
+		s.mu.Unlock()
+		_ = conn.Close()
+	}()
+
+	reader := bufio.NewReaderSize(conn, 64<<10)
+	line, err := reader.ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return
+	}
+	var env Envelope
+	if err := json.Unmarshal(line, &env); err != nil {
+		_ = writeEnvelope(conn, Envelope{
+			Version: ProtocolVersion,
+			Kind:    "ack",
+			Ack:     &AckPayload{Accepted: false, Error: "invalid ipc payload"},
+		})
+		return
+	}
+	if env.Version != ProtocolVersion {
+		_ = writeEnvelope(conn, Envelope{
+			Version: ProtocolVersion,
+			Kind:    "ack",
+			Ack:     &AckPayload{Accepted: false, Error: ErrVersionMismatch.Error()},
+		})
+		return
+	}
+	if s.authToken != "" && !constantTimeEqual(env.AuthToken, s.authToken) {
+		_ = writeEnvelope(conn, Envelope{
+			Version: ProtocolVersion,
+			Kind:    "ack",
+			Ack:     &AckPayload{Accepted: false, Error: ErrUnauthorized.Error()},
+		})
+		return
+	}
+	if env.Kind != "open" || env.Open == nil {
+		_ = writeEnvelope(conn, Envelope{
+			Version: ProtocolVersion,
+			Kind:    "ack",
+			Ack:     &AckPayload{Accepted: false, Error: "unsupported ipc request kind"},
+		})
+		return
+	}
+
+	req := *env.Open
+	var sessionID string
+	var wc *waitConn
+	if req.Wait {
+		sessionID = s.nextSessionID()
+		wc = &waitConn{ch: make(chan ClosePayload, 1)}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return
+		}
+		s.waiters[sessionID] = wc
+		s.mu.Unlock()
+	}
+
+	if s.handler != nil {
+		if err := s.handler(sessionID, req); err != nil {
+			if sessionID != "" {
+				s.mu.Lock()
+				delete(s.waiters, sessionID)
+				s.mu.Unlock()
+			}
+			_ = writeEnvelope(conn, Envelope{
+				Version: ProtocolVersion,
+				Kind:    "ack",
+				Ack:     &AckPayload{Accepted: false, Error: err.Error()},
+			})
+			return
+		}
+	}
+
+	if err := writeEnvelope(conn, Envelope{
+		Version: ProtocolVersion,
+		Kind:    "ack",
+		Ack:     &AckPayload{Accepted: true, SessionID: sessionID},
+	}); err != nil {
+		if sessionID != "" {
+			s.mu.Lock()
+			delete(s.waiters, sessionID)
+			s.mu.Unlock()
+		}
+		return
+	}
+
+	if wc == nil {
+		return
+	}
+
+	// Keep the socket/pipe open until all awaited targets close, Server.Close runs,
+	// or the client hangs up early.
+	clientGone := make(chan struct{})
+	go func() {
+		defer close(clientGone)
+		var buf [1]byte
+		_, _ = reader.Read(buf[:])
+	}()
+
+	select {
+	case msg, ok := <-wc.ch:
+		if ok {
+			_ = writeEnvelope(conn, Envelope{
+				Version: ProtocolVersion,
+				Kind:    "close",
+				Close:   &msg,
+			})
+		}
+	case <-clientGone:
+		s.mu.Lock()
+		delete(s.waiters, sessionID)
+		s.mu.Unlock()
+	}
+}
+
+// CompleteSession wakes the waiting CLI process for sessionID with exitCode.
+func (s *Server) CompleteSession(sessionID string, exitCode int) {
+	if s == nil || sessionID == "" {
+		return
+	}
+	s.mu.Lock()
+	wc := s.waiters[sessionID]
+	delete(s.waiters, sessionID)
+	s.mu.Unlock()
+	if wc != nil {
+		select {
+		case wc.ch <- ClosePayload{SessionID: sessionID, ExitCode: exitCode}:
+		default:
+		}
+		close(wc.ch)
+	}
+}
+
+// Close shuts down the listener and tears down any open client connections.
+func (s *Server) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	for id, wc := range s.waiters {
+		close(wc.ch)
+		delete(s.waiters, id)
+	}
+	for c := range s.conns {
+		_ = c.Close()
+	}
+	s.mu.Unlock()
+
+	err := s.ln.Close()
+	s.wg.Wait()
+	if s.cleanup != nil {
+		s.cleanup()
+	}
+	return err
+}
+
+// Send dispatches an OpenPayload to an existing See instance on endpoint.
+// If req.Wait is true, Send blocks until the host closes the session (returning its
+// ExitCode) or disconnects unexpectedly (returning ErrHostDisconnected).
+func Send(ctx context.Context, endpoint string, req OpenPayload) (exitCode int, err error) {
+	if endpoint == "" {
+		endpoint, err = DefaultEndpoint()
+		if err != nil {
+			return 1, err
+		}
+	}
+	conn, token, err := dialPlatform(ctx, endpoint)
+	if err != nil {
+		return 1, err
+	}
+	defer conn.Close()
+
+	doneWatch := make(chan struct{})
+	defer close(doneWatch)
+	if ctx != nil {
+		go func() {
+			select {
+			case <-ctx.Done():
+				_ = conn.Close()
+			case <-doneWatch:
+			}
+		}()
+	}
+
+	if err := writeEnvelope(conn, Envelope{
+		Version:   ProtocolVersion,
+		Kind:      "open",
+		AuthToken: token,
+		Open:      &req,
+	}); err != nil {
+		return 1, err
+	}
+
+	reader := bufio.NewReaderSize(conn, 64<<10)
+	ackLine, err := reader.ReadBytes('\n')
+	if err != nil {
+		return 1, ErrHostDisconnected
+	}
+	var ack Envelope
+	if err := json.Unmarshal(ackLine, &ack); err != nil {
+		return 1, err
+	}
+	if ack.Version != ProtocolVersion {
+		return 1, ErrVersionMismatch
+	}
+	if ack.Kind != "ack" || ack.Ack == nil {
+		return 1, errors.New("unexpected ipc handshake reply")
+	}
+	if !ack.Ack.Accepted {
+		return 1, errors.New(ack.Ack.Error)
+	}
+	if !req.Wait {
+		return 0, nil
+	}
+
+	closeLine, err := reader.ReadBytes('\n')
+	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return 1, ctx.Err()
+		}
+		return 1, ErrHostDisconnected
+	}
+	var closeEnv Envelope
+	if err := json.Unmarshal(closeLine, &closeEnv); err != nil {
+		return 1, ErrHostDisconnected
+	}
+	if closeEnv.Kind == "close" && closeEnv.Close != nil {
+		return closeEnv.Close.ExitCode, nil
+	}
+	return 1, ErrHostDisconnected
+}
+
+// Probe checks whether a responsive See IPC host is listening on endpoint.
+func Probe(ctx context.Context, endpoint string) bool {
+	if endpoint == "" {
+		var err error
+		endpoint, err = DefaultEndpoint()
+		if err != nil {
+			return false
+		}
+	}
+	conn, _, err := dialPlatform(ctx, endpoint)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// EffectiveEndpoint returns SEE_IPC_ENDPOINT if set, else DefaultEndpoint().
+func EffectiveEndpoint() (string, error) {
+	if env := os.Getenv(EnvEndpoint); env != "" {
+		return env, nil
+	}
+	return DefaultEndpoint()
+}
+
+func writeEnvelope(w io.Writer, env Envelope) error {
+	b, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	_, err = w.Write(b)
+	return err
+}

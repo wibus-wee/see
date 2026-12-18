@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/ipc"
 	"see/internal/lsp"
 	"see/internal/workspace"
 	"see/locales"
@@ -700,7 +701,7 @@ func (a *App) closeTab(g *group, path string) {
 		}
 		delete(g.diffs, path)
 	}
-	if d := a.docs[docPath]; d != nil && d.buf != nil && d.buf.Modified() {
+	if d := a.docs[docPath]; d != nil && d.buf != nil && d.buf.Modified() && d.stdinStreamPath == "" {
 		last := true
 		for _, other := range a.groups() {
 			if (other != g && other.hasDocument(docPath)) || (other == g && ((path != docPath && other.has(docPath)) || (path == docPath && other.has(markdownTab(docPath))))) {
@@ -722,6 +723,16 @@ func (a *App) closeTab(g *group, path string) {
 	g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
 	g.cycle = slices.DeleteFunc(g.cycle, func(p string) bool { return p == path })
 	if !g.hasDocument(docPath) {
+		if d := a.docs[docPath]; d != nil {
+			if d.stdinCancel != nil {
+				d.stdinCancel()
+				d.stdinCancel = nil
+			}
+			if d.stdinStreamPath != "" {
+				_ = ipc.SignalStdinCancel(d.stdinStreamPath)
+				d.stdinStreamPath = ""
+			}
+		}
 		if cs := a.completions[g.id]; cs != nil && cs.path == docPath {
 			a.cancelCompletions(g, cs.editor)
 		}
@@ -748,6 +759,10 @@ func (a *App) closeTab(g *group, path string) {
 		}
 	}
 	a.releaseIfUnused(docPath)
+	a.notifyWaitTabClosed(path)
+	if docPath != path {
+		a.notifyWaitTabClosed(docPath)
+	}
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
 		a.host.SetTitle(appName())
 	}

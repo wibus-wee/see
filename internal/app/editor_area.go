@@ -784,6 +784,9 @@ func (a *App) document(g *group, d *doc) {
 			if a.signatureInput(g, st, in) {
 				return true
 			}
+			if a.modalEditorInput(g, d, st, ev) {
+				return true
+			}
 			return a.quickHelpEditorInput(g, d, st, in)
 		}
 		edSize := ed.Size()

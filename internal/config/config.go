@@ -116,6 +116,8 @@ type Config struct {
 	// switch.
 	HideDevPane          bool                 `json:"hideDevPane,omitempty"`
 	Shortcuts            map[string]string    `json:"shortcuts,omitempty"`
+	ModalEnabled         bool                 `json:"modalEnabled,omitempty"`
+	ModalCtrlPolicy      map[string]string    `json:"modalCtrlPolicy,omitempty"`
 	PanelPct             float64              `json:"panelPercent,omitempty"`     // the editors' share over the bottom panel
 	TermFontSize         float64              `json:"terminalFontSize,omitempty"` // 12 when 0
 	TermCopyOnSelect     bool                 `json:"terminalCopyOnSelect,omitempty"`
