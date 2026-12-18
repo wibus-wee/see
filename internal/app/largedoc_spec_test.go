@@ -126,6 +126,51 @@ func TestHexViewFillsViewportWithoutBottomGap(t *testing.T) {
 	}
 }
 
+func TestBinaryLogOpenAsReadOnlyTextFromHexView(t *testing.T) {
+	root := t.TempDir()
+	logBytes := []byte("transforming (17) \x1b[2m\x00commonjsHelpers.js\x1b[22m\n")
+	if err := os.WriteFile(filepath.Join(root, "turbo-build.log"), logBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	d := h.open("turbo-build.log")
+	if d.kind != workspace.Binary {
+		t.Fatalf("kind = %v, want Binary due to NUL byte", d.kind)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText(locales.OpenAsText()) {
+		t.Fatalf("expected %q button in hex toolbar for binary log file", locales.OpenAsText())
+	}
+
+	if err := h.tt.Click(locales.OpenAsText()); err != nil {
+		t.Fatalf("click %q failed: %v", locales.OpenAsText(), err)
+	}
+	h.settle(func() bool { return !d.loading && d.kind == workspace.Text && d.buf != nil })
+	h.tt.Frame()
+
+	if !d.lossy {
+		t.Fatal("expected lossy=true after opening binary file as text")
+	}
+	got := d.buf.String()
+	if strings.ContainsRune(got, 0) {
+		t.Fatalf("opened text still contains raw NUL byte: %q", got)
+	}
+	if !strings.Contains(got, "\uFFFDcommonjsHelpers.js") {
+		t.Fatalf("expected NUL replaced with U+FFFD, got %q", got)
+	}
+	st := h.a.focus.eds[d.path]
+	if st == nil || !st.ReadOnly {
+		t.Fatalf("expected read-only editor state, got %+v", st)
+	}
+	if h.a.saveDoc(d, false) {
+		t.Fatal("saveDoc allowed overwriting binary file opened as read-only text")
+	}
+	if !h.a.canViewBytes(d.path) {
+		t.Fatal("expected hex view toggle to remain available after opening binary file as text")
+	}
+}
+
 func TestAppEncodingLosslessRoundTripAndMostlyUTF8ReadOnlyGuard(t *testing.T) {
 	root := t.TempDir()
 	// 1. GB18030 file auto-decodes losslessly and saves back in GB18030.

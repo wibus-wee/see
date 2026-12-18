@@ -1469,5 +1469,6 @@
   "extensionsRevoke": "撤销",
   "extensionsEmpty": "扩展目录中未找到声明式扩展。",
   "keymapPreset": "快捷键方案",
-  "keymapPresetHint": "选择或切换预设键位方案"
+  "keymapPresetHint": "选择或切换预设键位方案",
+  "openAsText": "以文本打开"
 }

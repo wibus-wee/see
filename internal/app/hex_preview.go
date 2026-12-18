@@ -170,6 +170,13 @@ func (a *App) hexView(g *group, d *doc) {
 			}).OnClick(func() {
 				a.copyHex(d, control, c)
 			})
+			if !g.hexPreview[d.path] && d.kind == workspace.Binary && d.image == nil && !d.video && viewSize <= workspace.MaxSize {
+				ui.Button(locales.OpenAsText()).Style(style.Height(26)).OnClick(func() {
+					d.lossy = true
+					delete(g.hexPreview, d.path)
+					a.reloadDoc(d)
+				})
+			}
 		})
 		head := ui.Row().Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Height(30), style.Align(style.Center), style.Background(func() style.Color { return colors().TabBar }), style.BorderColor(hairlineColor), style.BorderWidth(0, 0, 1, 0))
 		head.Children(func() {

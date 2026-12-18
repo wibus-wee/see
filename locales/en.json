@@ -1469,5 +1469,6 @@
   "extensionsRevoke": "Revoke",
   "extensionsEmpty": "No declarative extensions found in extensions directory.",
   "keymapPreset": "Keymap Preset",
-  "keymapPresetHint": "Choose a preset keyboard shortcut scheme"
+  "keymapPresetHint": "Choose a preset keyboard shortcut scheme",
+  "openAsText": "Open as Text"
 }
