@@ -583,7 +583,7 @@ func (a *App) document(g *group, d *doc) {
 		if d.plain || d.lossy {
 			msg := "Large file: syntax highlighting is off."
 			if d.lossy {
-				msg = "Bytes that are not UTF-8 show as �. This file is read-only to protect its encoding."
+				msg = "Non-UTF-8 or NUL bytes show as \uFFFD. This file is read-only to protect its contents."
 			}
 			ui.Text(msg).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(3, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 		}

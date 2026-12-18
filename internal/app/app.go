@@ -1775,7 +1775,7 @@ func (a *App) loadDoc(d *doc) {
 				decodedCharset = cs
 			}
 		}
-		if err == nil && f.Kind == workspace.BadEncoding && lossy {
+		if err == nil && picture == nil && (f.Kind == workspace.BadEncoding || f.Kind == workspace.Binary) && lossy {
 			f = readLossy(path, f)
 		}
 		if err == nil && picture == nil && f.Kind == workspace.Text && needBuf {
@@ -2014,14 +2014,15 @@ func readEncodedDocument(path string, base workspace.File, localeHint string) (w
 	}, res.Spec.Charset, true
 }
 
-// readLossy reads a file that is not valid UTF-8 with its invalid bytes
-// shown as replacement characters. UTF-16 stays unsupported.
+// readLossy reads a file that is not valid UTF-8 (or contains NUL bytes) with
+// invalid and NUL bytes shown as replacement characters. UTF-16 stays unsupported.
 func readLossy(path string, f workspace.File) workspace.File {
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) > workspace.MaxSize || bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		return f
 	}
-	f.Text, f.Kind = strings.ToValidUTF8(string(data), "�"), workspace.Text
+	text := strings.ReplaceAll(strings.ToValidUTF8(string(data), "\uFFFD"), "\x00", "\uFFFD")
+	f.Text, f.Kind = text, workspace.Text
 	f.Plain = len(data) > workspace.PlainLimit
 	return f
 }

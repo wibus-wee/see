@@ -17601,3 +17601,15 @@ func KeymapPresetHint() string {
 func (msgs Messages) KeymapPresetHint() string {
 	return Catalog.Format(msgs.locale, "keymapPresetHint", nil)
 }
+
+// OpenAsText says "Open as Text"
+// in the language the app shows.
+func OpenAsText() string {
+	return i18n.Say(func(l string) string { return In(l).OpenAsText() })
+}
+
+// OpenAsText says "Open as Text"
+// in the language of msgs.
+func (msgs Messages) OpenAsText() string {
+	return Catalog.Format(msgs.locale, "openAsText", nil)
+}
