@@ -291,10 +291,8 @@ type App struct {
 	welcomeNote             *ui.Signal[string]      // why a folder did not open, on the welcome window
 	clone                   welcomeClone            // the welcome window's Clone Repository dialog
 	showWelcome             *ui.Signal[bool]        // the welcome window over an open workspace
-	showOnboarding          *ui.Signal[bool]        // embedded first-run onboarding in empty main window
-	onboardingStep          *ui.Signal[int]
-	hasWelcome              bool   // this app owns the welcome window
-	version                 string // the app's, shown on the welcome window
+	hasWelcome              bool                    // this app owns the welcome window
+	version                 string                  // the app's, shown on the welcome window
 	sidebarW                *ui.Signal[float32]
 	saveTimer               *time.Timer // a settings save waiting for changes to stop
 	restoringSession        bool
@@ -510,8 +508,6 @@ func newApp(cfg *config.Config) *App {
 		sidebarOff:             ui.NewSignal(false),
 		titleOpen:              ui.NewSignal(false),
 		showWelcome:            ui.NewSignal(false),
-		showOnboarding:         ui.NewSignal(false),
-		onboardingStep:         ui.NewSignal(0),
 		themeRev:               ui.NewSignal(uint64(0)),
 		confirm:                ui.NewSignal[*confirmation](nil),
 		deleteConfirm:          ui.NewSignal[*confirmation](nil),

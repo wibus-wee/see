@@ -1469,15 +1469,5 @@
   "extensionsRevoke": "撤销",
   "extensionsEmpty": "扩展目录中未找到声明式扩展。",
   "keymapPreset": "快捷键方案",
-  "keymapPresetHint": "选择或切换预设键位方案",
-  "onboardingTitle": "欢迎使用 See",
-  "onboardingSubtitle": "在打开文件夹前实时预览并定制你的常用设置。",
-  "onboardingStepLanguage": "界面语言",
-  "onboardingStepAppearance": "外观与主题",
-  "onboardingStepModules": "可选模块",
-  "onboardingStepKeymap": "快捷键",
-  "onboardingNext": "下一步",
-  "onboardingBack": "上一步",
-  "onboardingFinish": "完成",
-  "onboardingSkipDefaults": "使用轻量默认跳过"
+  "keymapPresetHint": "选择或切换预设键位方案"
 }

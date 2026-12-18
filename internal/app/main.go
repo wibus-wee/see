@@ -700,10 +700,6 @@ func Main() {
 				a.showWelcome.Set(false)
 			}
 		}
-		if !fromCLI && a.root == "" && len(a.docs) == 0 && !a.hasTabs() && !cfg.State().OnboardingDone {
-			a.showOnboarding.Set(true)
-			a.showWelcome.Set(false)
-		}
 		a.runStartupReleaseLifecycle()
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {

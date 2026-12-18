@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"see/internal/config"
 	"see/internal/datadir"
 	"see/internal/extensions"
 	"see/internal/secrets"
@@ -283,17 +282,5 @@ func (a *App) commandModuleEnabled(id string) bool {
 		return mods.TerminalEnabled()
 	default:
 		return true
-	}
-}
-
-// applyLightweightDefaults configures modular defaults for users skipping onboarding.
-func applyLightweightDefaults(cfg *config.Config) {
-	on, off := true, false
-	cfg.Modules = config.ModulesConfig{
-		Git:        &off,
-		Terminal:   &on,
-		Remote:     &off,
-		LSP:        &on,
-		Extensions: &off,
 	}
 }

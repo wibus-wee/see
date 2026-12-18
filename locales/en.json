@@ -1469,15 +1469,5 @@
   "extensionsRevoke": "Revoke",
   "extensionsEmpty": "No declarative extensions found in extensions directory.",
   "keymapPreset": "Keymap Preset",
-  "keymapPresetHint": "Choose a preset keyboard shortcut scheme",
-  "onboardingTitle": "Welcome to See",
-  "onboardingSubtitle": "Set up your preferences with live preview before opening a folder.",
-  "onboardingStepLanguage": "Language",
-  "onboardingStepAppearance": "Appearance & Theme",
-  "onboardingStepModules": "Modules",
-  "onboardingStepKeymap": "Keymap",
-  "onboardingNext": "Next",
-  "onboardingBack": "Back",
-  "onboardingFinish": "Finish",
-  "onboardingSkipDefaults": "Skip with Lightweight Defaults"
+  "keymapPresetHint": "Choose a preset keyboard shortcut scheme"
 }
