@@ -37,6 +37,9 @@ type Settings struct {
 	FileNestingEnabled  *bool             `json:"explorer.fileNesting.enabled"`
 	FileNestingExpand   *bool             `json:"explorer.fileNesting.expand"`
 	FileNestingPatterns map[string]string `json:"explorer.fileNesting.patterns"`
+	// DisallowedFields records any execution/injection keys found inside a
+	// repository configuration file (`REQ-RUN-010`) so callers can report clear diagnostics.
+	DisallowedFields []string `json:"-"`
 }
 
 // UnmarshalJSON reads VS Code exclusion expressions. Their values are either
@@ -67,7 +70,39 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	s.FileNestingEnabled = raw.FileNestingEnabled
 	s.FileNestingExpand = raw.FileNestingExpand
 	s.FileNestingPatterns = parseStringMap(raw.FileNestingPatterns)
+	s.DisallowedFields = detectDisallowedRepoFields(data)
 	return nil
+}
+
+func detectDisallowedRepoFields(data []byte) []string {
+	var rawMap map[string]json.RawMessage
+	if json.Unmarshal(data, &rawMap) != nil {
+		return nil
+	}
+	var disallowed []string
+	for k := range rawMap {
+		if isDisallowedRepoSettingKey(k) {
+			disallowed = append(disallowed, k)
+		}
+	}
+	slices.Sort(disallowed)
+	return disallowed
+}
+
+func isDisallowedRepoSettingKey(k string) bool {
+	lk := strings.ToLower(strings.TrimSpace(k))
+	switch lk {
+	case "lsp", "customlsp", "command", "commands", "executable", "executables",
+		"args", "shellargs", "env",
+		"formatter.command", "formatter.executable", "formatter.path",
+		"tasks.command", "task.command", "tasks.args",
+		"terminal.env", "terminalenv", "terminal.shell", "terminalshell":
+		return true
+	}
+	return strings.HasPrefix(lk, "terminal.integrated.env") ||
+		strings.HasPrefix(lk, "terminal.integrated.shell") ||
+		strings.HasPrefix(lk, "lsp.") ||
+		strings.HasPrefix(lk, "formatter.custom")
 }
 
 // parseStringMap reads the string values of an object, dropping the rest: one

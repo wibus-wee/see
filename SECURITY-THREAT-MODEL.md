@@ -61,18 +61,20 @@ content the user asked to read:
 decision should make opening a folder equivalent to running its
 installer:
 
-- language server binaries and the search tool are never executed from
-  inside the workspace. Every resolver — the built-in
+- language server binaries, the search tool, external formatters, git, and task runners are never executed from
+  inside the workspace (Policy A — hard workspace executable exclusion across all workspace roots). Every resolver — the built-in
   TypeScript/gopls/clangd/cmake/SourceKit-LSP finders, the user-configured server
-  finder, and `search.FindRipgrep` — rejects any executable resolving
-  inside the workspace root (`internal/languages/languages.go`,
-  `internal/languages/configured.go`, `internal/search/search.go`;
+  finder, `lsp.Start`, `search.FindRipgrep`, `git.Command`, `internal/formatter`, `internal/tasks`, and `proc.RunBounded` — rejects any executable resolving
+  inside any open workspace root (`internal/proc/executable.go`,
+  `internal/languages/languages.go`,
+  `internal/languages/configured.go`, `internal/search/search.go`, `internal/git/git.go`,
+  `internal/formatter`, `internal/tasks`;
   verified by `TestConfiguredServerInsideWorkspaceNeverStarts` in
   `internal/app/security_test.go`). A repository cannot ship
-  `node_modules/.bin/evil-ls` plus editor configuration and have See run
-  it. Configured servers come from the user's own settings file, not
-  from workspace content — there is no workspace-level configuration
-  mechanism at all, by design.
+  `node_modules/.bin/evil-ls` or `bin/prettier` plus editor configuration and have See run
+  it. Configured servers and custom execution commands come from the user's own settings file, never
+  from repository `.vscode/settings.json` or `.code-workspace` allowlist-excluded keys (such as `lsp`, `command`, `args`, `env`, `terminalEnv`, `formatter.command`).
+- declarative repository task manifests (such as `.see/run.json`) are gated by SHA-256 content-digest approval (`internal/approval`), bound to exact `(root, command, args, cwd, env, options)` bytes stored in machine state so any 1-byte repo modification automatically invalidates prior approval.
 
   The comparison is by the disk's own spelling, not the lexical shape of
   the path. `filepath.EvalSymlinks` resolves links but not the volume's

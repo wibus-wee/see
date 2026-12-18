@@ -38,6 +38,11 @@ func commandEnv(ctx context.Context, dir string, input []byte, env []string, arg
 	defer cancel()
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	cmd := proc.CommandContext(ctx, "git", args...)
+	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
+		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
+			return nil, err
+		}
+	}
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
@@ -59,6 +64,11 @@ func commandOutputEnv(ctx context.Context, dir string, env []string, args ...str
 	defer cancel()
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	cmd := proc.CommandContext(ctx, "git", args...)
+	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
+		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
+			return nil, nil, err
+		}
+	}
 	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
 	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer

@@ -24,11 +24,13 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"see/internal/approval"
 	"see/internal/config"
 	"see/internal/encoding"
 	"see/internal/extensions"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
+	"see/internal/formatter"
 	"see/internal/git"
 	"see/internal/grammar"
 	"see/internal/localhistory"
@@ -39,6 +41,7 @@ import (
 	"see/internal/secrets"
 	"see/internal/staticnav"
 	"see/internal/syntaxhl"
+	"see/internal/tasks"
 	"see/internal/theme"
 	"see/internal/uri"
 	"see/internal/workspace"
@@ -239,10 +242,16 @@ type App struct {
 
 	hover         hoverState
 	signature     signatureState
-	completions   map[int]*completionState
-	task          *taskRun
-	taskList      *ui.Signal[int] // the task output line chosen
-	term          termPanel
+	completions            map[int]*completionState
+	task                   *taskRun
+	taskList               *ui.Signal[int] // the task output line chosen
+	formatterCache         *formatter.ProbeCache
+	approvalStore          *approval.Store
+	discoveredTasks        tasks.DiscoveryResult
+	pendingTaskApproval    *taskApprovalPrompt
+	taskRev                *ui.Signal[int]
+	repoSettingDiagnostics []string
+	term                   termPanel
 	logs          logs.Store
 	settings      settingsState
 	find          findState
@@ -733,6 +742,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 	if resolved, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = resolved
 	}
+	a.refreshDiscoveredTasks()
 	for dir := range a.dirs {
 		if a.workspaceRootForPath(dir) == "" {
 			delete(a.dirs, dir)
@@ -835,6 +845,7 @@ func (a *App) openWorkspace(dir string) {
 	if r, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = r
 	}
+	a.refreshDiscoveredTasks()
 	a.welcomeNote.Set("")
 	a.showWelcome.Set(false)
 	a.wsCtx, a.wsCancel = context.WithCancel(context.Background())
@@ -1273,13 +1284,21 @@ func hasFolderSettings(s workspace.Settings) bool {
 		len(s.SearchExclude) > 0 || len(s.SearchExcludeWhen) > 0 ||
 		len(s.FilesWatcherExclude) > 0 || len(s.FilesWatcherExcludeWhen) > 0 ||
 		s.SearchUseIgnoreFiles != nil || s.SearchUseGlobalIgnoreFiles != nil || s.SearchUseParentIgnoreFiles != nil ||
-		s.ExplorerExcludeGitIgnore
+		s.ExplorerExcludeGitIgnore || len(s.DisallowedFields) > 0
 }
 
 func (a *App) reloadFolderSettings() {
 	a.folderSettings = map[string]workspace.Settings{}
+	a.repoSettingDiagnostics = nil
 	for _, folder := range a.workspaceFolders {
 		s := workspace.ReadFolderSettings(folder.Path)
+		if len(s.DisallowedFields) > 0 {
+			diag := fmt.Sprintf("security: ignored disallowed repository configuration keys in %s: %s",
+				filepath.Join(folder.Path, ".vscode", "settings.json"),
+				strings.Join(s.DisallowedFields, ", "))
+			a.repoSettingDiagnostics = append(a.repoSettingDiagnostics, diag)
+			a.logf("%s", diag)
+		}
 		if hasFolderSettings(s) {
 			a.folderSettings[folder.Path] = s
 		}

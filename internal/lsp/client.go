@@ -11,10 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/internal/uri"
 )
 
 // WorkspaceFolder is one root a server knows.
@@ -96,10 +98,13 @@ type Client struct {
 	earlyDiagnostics    map[string]publishedDiagnostics
 	applyEdit           func(*WorkspaceEdit) error
 
-	cmd    *exec.Cmd
-	stdin  io.Closer
-	abort  chan struct{}
-	stdout io.Closer
+	cmd      *exec.Cmd
+	stdin    io.Closer
+	abort    chan struct{}
+	stdout   io.Closer
+	reapMu   sync.Mutex
+	reaped   atomic.Bool
+	killOnce sync.Once
 
 	mu       sync.Mutex
 	stopping bool
@@ -123,7 +128,16 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	if cmd.Err != nil {
 		return nil, launchError(cmd.Err)
 	}
-	if err := proc.ValidateExecutable(opts.RootPath, cmd.Path); err != nil {
+	denyRoots := make([]string, 0, len(opts.WorkspaceFolders)+1)
+	if opts.RootPath != "" {
+		denyRoots = append(denyRoots, opts.RootPath)
+	}
+	for _, wf := range opts.WorkspaceFolders {
+		if p, perr := uri.ToPath(wf.URI); perr == nil && p != "" {
+			denyRoots = append(denyRoots, p)
+		}
+	}
+	if err := proc.ValidateExecutableRoots(denyRoots, cmd.Path); err != nil {
 		return nil, launchError(err)
 	}
 	configureServer(cmd)
@@ -157,17 +171,32 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	c := newClient(stdin, stdout, opts)
 	c.cmd, c.stdin, c.stdout, c.abort = cmd, stdin, stdout, make(chan struct{})
 	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
+	go func() {
+		werr := cmd.Wait()
+		c.reapMu.Lock()
+		c.reaped.Store(true)
+		c.reapMu.Unlock()
+		waited <- werr
+	}()
+	killSafe := func() {
+		c.killOnce.Do(func() {
+			c.reapMu.Lock()
+			if !c.reaped.Load() {
+				killServer(cmd)
+			}
+			c.reapMu.Unlock()
+		})
+	}
 	go func() {
 		var err error
 		select {
 		case err = <-waited:
-			killServer(cmd) // descendants may still hold the protocol pipes
+			// Process already exited and was reaped; never signal a reaped/reused PID.
 		case <-c.conn.Done():
-			killServer(cmd)
+			killSafe()
 			err = <-waited
 		case <-c.abort:
-			killServer(cmd)
+			killSafe()
 			err = <-waited
 		}
 		// Drain bytes already written, but never wait indefinitely for EOF

@@ -228,6 +228,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 	}
 	dirs := map[string]bool{}
 	folderSettingsTouched := false
+	taskMarkersTouched := false
 	changes := map[*langserver.Server][]lsp.FileChange{}
 	notify := func(p string, kind lsp.FileChangeType) {
 		server := a.serverFor(p)
@@ -251,6 +252,13 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		}
 		if p == filepath.Join(root, ".vscode", "settings.json") {
 			folderSettingsTouched = true
+		}
+		if a.formatterCache != nil {
+			a.formatterCache.Invalidate(p)
+		}
+		switch filepath.Base(p) {
+		case "go.mod", "package.json", "Cargo.toml", "Makefile", "GNUmakefile", "pyproject.toml", "run.json":
+			taskMarkersTouched = true
 		}
 		switch ev.Op {
 		case mygo.FileHint:
@@ -328,6 +336,9 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		if a.find.opts.Query != "" {
 			a.runFind()
 		}
+	}
+	if taskMarkersTouched {
+		a.refreshDiscoveredTasks()
 	}
 	if len(evs) > 0 {
 		a.quick.files, a.quick.err = nil, nil // Open Quickly lists them again when next opened
