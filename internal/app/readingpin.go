@@ -31,6 +31,13 @@ type readingPin struct {
 	enc       string
 }
 
+func (g *group) pinHeightSignal() *ui.Signal[float32] {
+	if g.pinHeight == nil {
+		g.pinHeight = ui.NewSignal[float32](0)
+	}
+	return g.pinHeight
+}
+
 func stickyKind(kind int) bool {
 	switch kind {
 	case 2, 3, 5, 6, 9, 10, 11, 12, 23: // module, namespace, class, method, constructor, enum, interface, function, struct
@@ -165,8 +172,11 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 		version uint64
 	}
 	current := ui.NewSignal(pinFrame{})
+	shownHeight := g.pinHeightSignal()
 	ui.OnFrame(func(ui.Frame) bool {
 		headers := a.stickyHeaderPositions(g, d, st)
+		_, rowHeight := stickyFontAndHeight(st)
+		shownHeight.Set(float32(headers.count) * rowHeight)
 		current.Set(pinFrame{headers: headers.items, count: headers.count, version: d.buf.Version()})
 		return true
 	})
@@ -175,6 +185,21 @@ func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
 			a.renderStickyHeaders(g, st, frame.headers[:frame.count])
 		}
 	})
+}
+
+func stickyFontAndHeight(st *editor.State) (editor.Font, float32) {
+	font := st.Font
+	if font.Family == "" {
+		font.Family = "monospace"
+	}
+	if font.Size <= 0 {
+		font.Size = 13
+	}
+	lineHeight := st.LineHeight
+	if lineHeight <= 0 {
+		lineHeight = 1.5
+	}
+	return font, font.Size * lineHeight
 }
 
 type stickyHeaderPositions struct {
@@ -191,18 +216,7 @@ func (a *App) stickyHeaderPositions(g *group, d *doc, st *editor.State) (positio
 	if p.loading || len(p.symbols) == 0 || st.ViewportHeight() == 0 || st.ScrollY() <= 0 {
 		return positions
 	}
-	font := st.Font
-	if font.Family == "" {
-		font.Family = "monospace"
-	}
-	if font.Size <= 0 {
-		font.Size = 13
-	}
-	lineHeight := st.LineHeight
-	if lineHeight <= 0 {
-		lineHeight = 1.5
-	}
-	height := font.Size * lineHeight
+	_, height := stickyFontAndHeight(st)
 	count := st.Buffer.LineCount()
 	slots := min(maxStickyHeaders, int(st.ViewportHeight()/float64(height))-1)
 	if slots < 1 {
@@ -222,18 +236,7 @@ func (a *App) stickyHeaderPositions(g *group, d *doc, st *editor.State) (positio
 
 func (a *App) renderStickyHeaders(g *group, st *editor.State, headers []lsp.Position) {
 	c := ui.Current()
-	font := st.Font
-	if font.Family == "" {
-		font.Family = "monospace"
-	}
-	if font.Size <= 0 {
-		font.Size = 13
-	}
-	lineHeight := st.LineHeight
-	if lineHeight <= 0 {
-		lineHeight = 1.5
-	}
-	height := font.Size * lineHeight
+	font, height := stickyFontAndHeight(st)
 	count := st.Buffer.LineCount()
 	charWidth := c.ShapeText("0", style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(style.Weight(font.Weight))), 0).Width
 	numberWidth := float32(0)

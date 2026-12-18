@@ -139,6 +139,70 @@ func (h *harness) scrollTo(st *editor.State, line int) {
 	h.tt.Frame()
 }
 
+func stackedPinHarness(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t, writeTree(t, map[string]string{"indexer.ts": `export const version = 1;
+
+export class ProjectIndexer {
+	name = "project";
+	entries: string[] = [];
+
+	rebuild(root: string) {
+		this.entries.push(root + "/config");
+		this.entries.push(root + "/docs");
+		this.entries.push(root + "/examples");
+		this.entries.push(root + "/index");
+		this.entries.push(root + "/locale");
+		this.entries.push(root + "/manifest");
+		this.entries.push(root + "/modules");
+		this.entries.push(root + "/packages");
+		this.entries.push(root + "/scripts");
+		this.entries.push(root + "/src");
+		this.entries.push(root + "/tests");
+		this.entries.push(root + "/tools");
+		this.entries.push(root + "/vendor");
+		this.entries.push(root + "/web");
+		return this.entries;
+	}
+}
+`}))
+	h.a.cfg.Trust(h.a.root)
+	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+		return []lsp.DocumentSymbol{
+			pinSymbol("ProjectIndexer", 5, 0, 2, 24),
+			pinSymbol("rebuild", 6, 1, 6, 23),
+		}, nil
+	}}
+	h.a.tsLSP = serverOf(h.a.root, client)
+	t.Cleanup(func() { h.a.tsLSP.StopWait(time.Second) })
+	h.open("indexer.ts")
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) == 2 })
+	return h
+}
+
+func requireNoPinFindOverlap(t *testing.T, h *harness, pinName string) {
+	t.Helper()
+	pin, ok := h.tt.AccessNamed(pinName)
+	if !ok {
+		t.Fatalf("no %q sticky header: %q", pinName, h.tt.Texts())
+	}
+	var bar ui.AccessInfo
+	for _, a := range h.tt.AccessAll() {
+		if a.Role == ui.RoleGroup && a.Name == "Find" {
+			bar = a
+			break
+		}
+	}
+	if bar.Name == "" {
+		t.Fatal("the find bar did not open")
+	}
+	p, b := pin.Bounds, bar.Bounds
+	if p.X < b.X+b.W && b.X < p.X+p.W && p.Y < b.Y+b.H && b.Y < p.Y+p.H {
+		t.Fatalf("the pin overlaps the find bar: pin=%+v bar=%+v", p, b)
+	}
+}
+
 const startDeclaration = "func (s *Server) Start() {"
 
 func TestStickyHeaderFollowsViewport(t *testing.T) {
@@ -174,44 +238,29 @@ func TestStickyHeaderFollowsViewport(t *testing.T) {
 	}
 }
 
-func TestStickyHeadersStackScrollAndNavigate(t *testing.T) {
-	h := newHarness(t, writeTree(t, map[string]string{"indexer.ts": `export const version = 1;
-
-export class ProjectIndexer {
-	name = "project";
-	entries: string[] = [];
-
-	rebuild(root: string) {
-		this.entries.push(root + "/config");
-		this.entries.push(root + "/docs");
-		this.entries.push(root + "/examples");
-		this.entries.push(root + "/index");
-		this.entries.push(root + "/locale");
-		this.entries.push(root + "/manifest");
-		this.entries.push(root + "/modules");
-		this.entries.push(root + "/packages");
-		this.entries.push(root + "/scripts");
-		this.entries.push(root + "/src");
-		this.entries.push(root + "/tests");
-		this.entries.push(root + "/tools");
-		this.entries.push(root + "/vendor");
-		this.entries.push(root + "/web");
-		return this.entries;
+func TestStickyHeadersDoNotCoverFindBar(t *testing.T) {
+	h, _ := pinHarness(t)
+	st := h.a.activeEditor()
+	h.scrollTo(st, 20)
+	if !h.tt.HasText(startDeclaration) {
+		t.Fatal("the pin needs to show before the find bar opens")
 	}
-}
-`}))
-	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
-		return []lsp.DocumentSymbol{
-			pinSymbol("ProjectIndexer", 5, 0, 2, 24),
-			pinSymbol("rebuild", 6, 1, 6, 23),
-		}, nil
-	}}
-	h.a.tsLSP = serverOf(h.a.root, client)
-	defer h.a.tsLSP.StopWait(time.Second)
-	h.open("indexer.ts")
+	st.Find("tail")
 	h.tt.Frame()
-	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) == 2 })
+	requireNoPinFindOverlap(t, h, startDeclaration)
+}
+
+func TestStackedStickyHeadersDoNotCoverFindBar(t *testing.T) {
+	h := stackedPinHarness(t)
+	st := h.a.activeEditor()
+	h.scrollTo(st, 15)
+	st.Find("zzzz")
+	h.tt.Frame()
+	requireNoPinFindOverlap(t, h, "rebuild(root: string) {")
+}
+
+func TestStickyHeadersStackScrollAndNavigate(t *testing.T) {
+	h := stackedPinHarness(t)
 	st := h.a.activeEditor()
 	h.scrollTo(st, 15)
 	pin := func(name string) (float32, float32) {

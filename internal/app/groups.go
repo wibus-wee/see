@@ -71,7 +71,8 @@ type group struct {
 	caretAnchor    ui.Point
 	regexAction    regexActionCache
 	// pin is the reading-position pin of the editor's top line.
-	pin readingPin
+	pin       readingPin
+	pinHeight *ui.Signal[float32]
 }
 
 type previewTransition struct {
