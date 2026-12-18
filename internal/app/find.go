@@ -1267,7 +1267,7 @@ func (a *App) rankQuick() {
 		q.commands, q.results = a.rankCommands(strings.TrimSpace(q.query[1:]))
 	} else if strings.HasPrefix(q.query, "@") || targeted {
 		q.results = nil
-		if q.filePath != "" && a.workspaceTrusted() {
+		if q.filePath != "" {
 			if d := a.docs[q.filePath]; targeted && d != nil && d.loading {
 				q.symbolLoading = true
 			} else if targeted && a.docs[q.filePath] != nil && a.docs[q.filePath].err != nil {
