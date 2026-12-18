@@ -1,0 +1,71 @@
+name: Bug Report
+description: File a bug report with standardized diagnostic environment details
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In See, choose **See -> Copy Diagnostic Info** to paste your version, OS/arch, display server, and install channel below.
+  - type: input
+    id: see_version
+    attributes:
+      label: See Version
+      description: Version shown in About or copied via Copy Diagnostic Info (see mygo.json)
+      placeholder: "0.4.3"
+    validations:
+      required: true
+  - type: input
+    id: os_arch
+    attributes:
+      label: OS / Arch
+      placeholder: "darwin/arm64, linux/amd64, windows/amd64"
+    validations:
+      required: true
+  - type: dropdown
+    id: display_server
+    attributes:
+      label: Display Server
+      options:
+        - Cocoa (AppKit)
+        - Wayland (GTK4)
+        - X11 (GTK4)
+        - Win32 / Direct2D
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install_channel
+    attributes:
+      label: Install Channel
+      options:
+        - self-update
+        - homebrew
+        - scoop
+        - winget
+        - deb
+        - rpm
+        - pacman
+        - portable
+        - readonly-dmg
+        - translocated
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic Summary
+      description: Output of See -> Copy Diagnostic Info
+      render: text
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true

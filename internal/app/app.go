@@ -322,6 +322,7 @@ type App struct {
 	portableImportAvailable bool
 	portableHostConfigDir   string
 	frameDiag               *uiguard.FrameDiag
+	release                 releaseLifecycleState
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
 }

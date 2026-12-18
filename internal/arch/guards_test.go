@@ -75,6 +75,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/modal":      {"see/internal/config"},
 	"see/internal/staticnav":  {"see/internal/encoding", "see/internal/lsp", "see/internal/workspace"},
 	"see/internal/tasks":      {"see/internal/approval", "see/internal/operr", "see/internal/proc"},
+	"see/internal/updater":    {"see/internal/proc"},
 
 	// Layer 4 top-level composition (app sits strictly at top)
 	"see/internal/app": {
@@ -123,6 +124,7 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/theme",
 		"see/internal/treefilter",
 		"see/internal/uiguard",
+		"see/internal/updater",
 		"see/internal/uri",
 		"see/internal/wakatime",
 		"see/internal/workspace",
