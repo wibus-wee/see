@@ -18,9 +18,14 @@ var (
 	ErrNotText      = errors.New("not a supported UTF-8 text file")
 )
 
-// ReplaceFile applies the displayed matches to one file, or leaves it intact.
-// Replacement is literal even when the query was a regular expression.
+// ReplaceFile applies the displayed matches to one file literally, or leaves it intact.
 func ReplaceFile(ctx context.Context, root *os.Root, rel string, matches []Match, replacement string) (int, error) {
+	return ReplaceFileWithMode(ctx, root, rel, matches, replacement, false)
+}
+
+// ReplaceFileWithMode applies the displayed matches to one file, expanding
+// capture groups and escapes when regexpMode is true, or leaving the file intact.
+func ReplaceFileWithMode(ctx context.Context, root *os.Root, rel string, matches []Match, replacement string, regexpMode bool) (int, error) {
 	if err := ctx.Err(); err != nil || len(matches) == 0 {
 		return 0, err
 	}
@@ -37,7 +42,7 @@ func ReplaceFile(ctx context.Context, root *os.Root, rel string, matches []Match
 	if err != nil {
 		return 0, err
 	}
-	after, count, err := replaceMatches(before, matches, replacement)
+	after, count, err := replaceMatchesMode(before, matches, replacement, regexpMode)
 	if err != nil || count == 0 {
 		return 0, err
 	}
@@ -111,6 +116,10 @@ func readReplaceTarget(parent *os.Root, name string) (string, os.FileInfo, error
 }
 
 func replaceMatches(text string, matches []Match, replacement string) (string, int, error) {
+	return replaceMatchesMode(text, matches, replacement, false)
+}
+
+func replaceMatchesMode(text string, matches []Match, replacement string, regexpMode bool) (string, int, error) {
 	var out strings.Builder
 	off := 0
 	// Ripgrep's byte coordinates exclude the UTF-8 BOM.
@@ -119,40 +128,63 @@ func replaceMatches(text string, matches []Match, replacement string) (string, i
 	}
 	line, start, copied, count := 0, off, 0, 0
 	var end, checkedLine int
+	var lineSource string
 	checkedLine = -1
 	for _, m := range matches {
 		if m.Line < line {
 			return "", 0, ErrStaleMatches
 		}
 		for line < m.Line {
-			n := strings.IndexByte(text[start:], '\n')
+			n := strings.IndexAny(text[start:], "\n\r")
 			if n < 0 {
 				return "", 0, ErrStaleMatches
 			}
-			start += n + 1
+			step := 1
+			if text[start+n] == '\r' && start+n+1 < len(text) && text[start+n+1] == '\n' {
+				step = 2
+			}
+			start += n + step
 			line++
 		}
 		if checkedLine != line {
 			end = len(text)
-			if n := strings.IndexByte(text[start:], '\n'); n >= 0 {
-				end = start + n + 1
+			if n := strings.IndexAny(text[start:], "\n\r"); n >= 0 {
+				step := 1
+				if text[start+n] == '\r' && start+n+1 < len(text) && text[start+n+1] == '\n' {
+					step = 2
+				}
+				end = start + n + step
 			}
-			source := trimLineEnding(text[start:end])
-			if sha256.Sum256([]byte(source)) != m.lineHash {
+			lineSource = trimLineEnding(text[start:end])
+			if sha256.Sum256([]byte(lineSource)) != m.lineHash {
 				return "", 0, ErrStaleMatches
 			}
-			end = start + len(source)
+			end = start + len(lineSource)
 			checkedLine = line
 		}
 		from, to := start+m.Col, start+m.End
-		if m.Col < 0 || from < copied || from >= to || to > end || !utf8.RuneStart(text[from]) || (to < end && !utf8.RuneStart(text[to])) {
+		maxTo := end
+		if m.Multiline {
+			maxTo = len(text)
+		}
+		if m.Col < 0 || from < copied || from >= to || to > maxTo || !utf8.RuneStart(text[from]) || (to < maxTo && !utf8.RuneStart(text[to])) {
 			return "", 0, ErrStaleMatches
 		}
-		if text[from:to] == replacement {
+		actualRepl := replacement
+		if regexpMode {
+			if len(m.GroupTexts) > 0 {
+				actualRepl = ExpandReplacementWithGroups(replacement, m.GroupTexts, true)
+			} else if len(m.Groups) >= 2 && !m.Multiline {
+				actualRepl = ExpandReplacement(replacement, lineSource, m.Groups, true)
+			} else {
+				actualRepl = ExpandReplacement(replacement, text[from:to], []int{0, to - from}, true)
+			}
+		}
+		if text[from:to] == actualRepl {
 			continue
 		}
 		out.WriteString(text[copied:from])
-		out.WriteString(replacement)
+		out.WriteString(actualRepl)
 		copied = to
 		count++
 	}

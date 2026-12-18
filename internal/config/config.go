@@ -170,6 +170,7 @@ type SavedFindQuery struct {
 	Regexp        bool   `json:"regexp,omitempty"`
 	Include       string `json:"include,omitempty"`
 	Exclude       string `json:"exclude,omitempty"`
+	Replacement   string `json:"replacement,omitempty"`
 }
 
 // LSPConfig describes one configured language server: what it is called,

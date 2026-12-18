@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -368,15 +369,40 @@ func (f *searchEditFile) settle() {
 	}
 }
 
-// writeSearchEdits writes edits to a file no document has open, once
-// its lines are still those read.
+// writeSearchEdits writes edits to a file no document has open, confined inside
+// its workspace root via *os.Root while rejecting symlinks and external TOCTOU
+// modifications between reading the initial preimage and atomic rename.
 func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
-	before, err := os.ReadFile(path)
+	clean := filepath.Clean(path)
+	rootDir := a.workspaceRootForPath(clean)
+	if rootDir == "" {
+		rootDir = filepath.Dir(clean)
+	}
+	rel, err := filepath.Rel(rootDir, clean)
+	if err != nil || !filepath.IsLocal(rel) {
+		return os.ErrPermission
+	}
+	wsRoot, err := os.OpenRoot(rootDir)
 	if err != nil {
 		return err
 	}
-	bom := strings.HasPrefix(string(before), "\ufeff")
-	text := strings.TrimPrefix(string(before), "\ufeff")
+	defer wsRoot.Close()
+	relDir, name := filepath.Split(filepath.Clean(rel))
+	if relDir == "" {
+		relDir = "."
+	}
+	parent, err := wsRoot.OpenRoot(filepath.Clean(relDir))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	beforeBytes, beforeInfo, err := readConfinedSearchTarget(parent, name)
+	if err != nil {
+		return err
+	}
+	before := string(beforeBytes)
+	bom := strings.HasPrefix(before, "\ufeff")
+	text := strings.TrimPrefix(before, "\ufeff")
 	after, err := spliceLines(text, edits)
 	if err != nil {
 		return err
@@ -384,10 +410,69 @@ func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
 	if bom {
 		after = "\ufeff" + after
 	}
-	return writeFileAtomically(path, func(w io.Writer) error {
-		_, err := io.WriteString(w, after)
+	if after == before {
+		return nil
+	}
+	tmpName := ".see-searchedit-" + rand.Text()
+	tmp, err := parent.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return err
-	})
+	}
+	defer parent.Remove(tmpName)
+	if _, err = io.WriteString(tmp, after); err == nil {
+		err = tmp.Chmod(beforeInfo.Mode().Perm())
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	curBytes, curInfo, err := readConfinedSearchTarget(parent, name)
+	if err != nil {
+		return err
+	}
+	if string(curBytes) != before || !os.SameFile(beforeInfo, curInfo) || beforeInfo.Mode() != curInfo.Mode() {
+		return search.ErrStaleMatches
+	}
+	return parent.Rename(tmpName, name)
+}
+
+func readConfinedSearchTarget(parent *os.Root, name string) ([]byte, os.FileInfo, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, search.ErrNotText
+	}
+	if info.Mode().Perm()&0o222 == 0 {
+		return nil, nil, os.ErrPermission
+	}
+	f, err := parent.OpenFile(name, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !os.SameFile(info, opened) {
+		return nil, nil, search.ErrStaleMatches
+	}
+	const maxBytes = 64 << 20
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(b) > maxBytes {
+		return nil, nil, search.ErrNotText
+	}
+	return b, info, nil
 }
 
 // revertSearchEdit takes back every unsaved edit of the results.
