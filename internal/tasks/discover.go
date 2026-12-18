@@ -16,7 +16,7 @@ const (
 	// MaxTasksPerSource prevents malformed manifests from flooding the task UI (`REQ-RUN-080`).
 	MaxTasksPerSource = 32
 	// MaxTotalTasks bounds combined auto-discovered + declarative tasks (`REQ-RUN-080`).
-	MaxTotalTasks = 128
+	MaxTotalTasks    = 128
 	maxManifestBytes = 1 << 20
 )
 

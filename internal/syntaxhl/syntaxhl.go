@@ -62,16 +62,16 @@ const (
 // Engine caches lexical states and highlights either incrementally or by bounded
 // viewport windows.
 type Engine struct {
-	mu             sync.Mutex
-	mode           Mode
-	exactLimit     int64
-	lookback       int
-	maxWindows     int
-	exactLines     []LineSnapshot
-	windowOrder    *list.List
-	windowMap      map[int64]*list.Element
-	lastRescanned  int
-	keywords       map[string]bool
+	mu            sync.Mutex
+	mode          Mode
+	exactLimit    int64
+	lookback      int
+	maxWindows    int
+	exactLines    []LineSnapshot
+	windowOrder   *list.List
+	windowMap     map[int64]*list.Element
+	lastRescanned int
+	keywords      map[string]bool
 }
 
 type windowEntry struct {
@@ -105,9 +105,9 @@ func New(sizeBytes int64, exactLimit int64) *Engine {
 	}
 }
 
-func (e *Engine) Mode() Mode          { e.mu.Lock(); defer e.mu.Unlock(); return e.mode }
-func (e *Engine) LastRescanned() int  { e.mu.Lock(); defer e.mu.Unlock(); return e.lastRescanned }
-func (e *Engine) WindowCount() int    { e.mu.Lock(); defer e.mu.Unlock(); return e.windowOrder.Len() }
+func (e *Engine) Mode() Mode         { e.mu.Lock(); defer e.mu.Unlock(); return e.mode }
+func (e *Engine) LastRescanned() int { e.mu.Lock(); defer e.mu.Unlock(); return e.lastRescanned }
+func (e *Engine) WindowCount() int   { e.mu.Lock(); defer e.mu.Unlock(); return e.windowOrder.Len() }
 
 // InitExact populates exact mode state across all initial lines.
 func (e *Engine) InitExact(lines []string) {

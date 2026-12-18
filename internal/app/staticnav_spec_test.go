@@ -22,7 +22,7 @@ func TestStaticNavSpecUntrustedWorkspaceZeroExecFullReading(t *testing.T) {
 			"func Worker() {}",
 			"func Caller() { Helper() }",
 		}, "\n") + "\n",
-		"b.go": "package demo\nfunc Helper() {}\n",
+		"b.go":   "package demo\nfunc Helper() {}\n",
 		"doc.md": "# Top Heading\n```sh\n# Ignored Fence\n```\n## Sub Heading\n",
 	})
 	h := newHarness(t, root)

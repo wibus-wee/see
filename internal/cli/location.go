@@ -20,9 +20,9 @@ type TargetSpec struct {
 }
 
 var (
-	reHashLoc   = regexp.MustCompile(`^(.*?)#L(-?[0-9]+)(?:C(-?[0-9]+))?$`)
-	reParenLoc  = regexp.MustCompile(`^(.*?)\((-?[0-9]+)(?:,(-?[0-9]+))?\)$`)
-	reColonLoc  = regexp.MustCompile(`^(.*?):(-?[0-9]+)(?::(-?[0-9]+))?:?$`)
+	reHashLoc    = regexp.MustCompile(`^(.*?)#L(-?[0-9]+)(?:C(-?[0-9]+))?$`)
+	reParenLoc   = regexp.MustCompile(`^(.*?)\((-?[0-9]+)(?:,(-?[0-9]+))?\)$`)
+	reColonLoc   = regexp.MustCompile(`^(.*?):(-?[0-9]+)(?::(-?[0-9]+))?:?$`)
 	rePureDigits = regexp.MustCompile(`^-?[0-9]+$`)
 )
 

@@ -51,8 +51,8 @@ type Matcher struct {
 	maxSteps   int
 }
 
-func (m *Matcher) Mode() MatchMode          { return m.mode }
-func (m *Matcher) Multiline() bool          { return m.multiline }
+func (m *Matcher) Mode() MatchMode                { return m.mode }
+func (m *Matcher) Multiline() bool                { return m.multiline }
 func (m *Matcher) IsValidUTF8Bytes(b []byte) bool { return utf8.Valid(b) }
 
 // NeedsBacktrackingEngine reports whether a regex query requires features

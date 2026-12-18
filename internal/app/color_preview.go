@@ -29,21 +29,21 @@ type colorLiteralCache struct {
 }
 
 type colorPreviewState struct {
-	path         string
-	start        int
-	origStart    int
-	origEnd      int
-	curEnd       int
-	origRaw      string
-	curRaw       string
-	version      uint64
-	literal      colorliteral.Literal
-	format       colorliteral.ColorFormat
-	open         bool
-	openSig      *ui.Signal[bool]
-	dragging     bool
-	dirtyWrite   bool
-	dragCount    int
+	path       string
+	start      int
+	origStart  int
+	origEnd    int
+	curEnd     int
+	origRaw    string
+	curRaw     string
+	version    uint64
+	literal    colorliteral.Literal
+	format     colorliteral.ColorFormat
+	open       bool
+	openSig    *ui.Signal[bool]
+	dragging   bool
+	dirtyWrite bool
+	dragCount  int
 }
 
 // BeginColorPicker starts an interactive single-undo-group editing session on the

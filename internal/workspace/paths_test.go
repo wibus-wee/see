@@ -123,9 +123,9 @@ func TestValidRel(t *testing.T) {
 		"a\x00b":       false,
 		"../../../etc": false,
 		"file ":        false,
-		"notes.":        false,
-		"a.b/file.txt":  true,
-		"my file.txt":   true,
+		"notes.":       false,
+		"a.b/file.txt": true,
+		"my file.txt":  true,
 	} {
 		if ValidRel(rel) != want {
 			t.Errorf("ValidRel(%q) = %v, want %v", rel, !want, want)

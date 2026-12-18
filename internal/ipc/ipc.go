@@ -96,13 +96,13 @@ type Server struct {
 	authToken string
 	handler   Handler
 
-	mu       sync.Mutex
-	closed   bool
-	waiters  map[string]*waitConn
-	conns    map[net.Conn]struct{}
-	wg       sync.WaitGroup
-	seq      atomic.Uint64
-	cleanup  func()
+	mu      sync.Mutex
+	closed  bool
+	waiters map[string]*waitConn
+	conns   map[net.Conn]struct{}
+	wg      sync.WaitGroup
+	seq     atomic.Uint64
+	cleanup func()
 }
 
 // Listen starts a user-private IPC server on endpoint (empty uses DefaultEndpoint()).

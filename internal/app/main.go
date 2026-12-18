@@ -24,6 +24,7 @@ import (
 
 	"see/internal/platform"
 	"see/internal/shellpath"
+	"see/internal/uiguard"
 	"see/internal/workspace"
 )
 
@@ -746,6 +747,10 @@ func Main() {
 			}
 		}
 	})
+	if uiguard.EnabledFromEnv() {
+		unregUI := uiguard.RegisterUIThread()
+		defer unregUI()
+	}
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

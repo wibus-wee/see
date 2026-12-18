@@ -51,10 +51,10 @@ type Preset struct {
 // DefaultPresets lists See's built-in preset external formatters (`REQ-RUN-040`).
 var DefaultPresets = []Preset{
 	{
-		ID:            "gofmt",
-		Binaries:      []string{"gofmt"},
-		Extensions:    []string{".go"},
-		AlwaysEnabled: true,
+		ID:             "gofmt",
+		Binaries:       []string{"gofmt"},
+		Extensions:     []string{".go"},
+		AlwaysEnabled:  true,
 		SupportsStream: true,
 		BuildArgs: func(string, *RangeOffsets) []string {
 			return nil
@@ -77,11 +77,11 @@ var DefaultPresets = []Preset{
 		SupportsStream: true,
 	},
 	{
-		ID:            "prettier",
-		Binaries:      []string{"prettier"},
-		Extensions:    []string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".html", ".md", ".yaml", ".yml"},
-		Markers:       []string{".prettierrc", ".prettierrc.json", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.yaml", ".prettierrc.yml", "prettier.config.js"},
-		SupportsRange: true,
+		ID:             "prettier",
+		Binaries:       []string{"prettier"},
+		Extensions:     []string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".html", ".md", ".yaml", ".yml"},
+		Markers:        []string{".prettierrc", ".prettierrc.json", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.yaml", ".prettierrc.yml", "prettier.config.js"},
+		SupportsRange:  true,
 		SupportsStream: true,
 		BuildArgs: func(path string, rng *RangeOffsets) []string {
 			args := []string{"--stdin-filepath", path}
@@ -95,11 +95,11 @@ var DefaultPresets = []Preset{
 		},
 	},
 	{
-		ID:            "clang-format",
-		Binaries:      []string{"clang-format"},
-		Extensions:    []string{".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm"},
-		Markers:       []string{".clang-format", "_clang-format"},
-		SupportsRange: true,
+		ID:             "clang-format",
+		Binaries:       []string{"clang-format"},
+		Extensions:     []string{".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm"},
+		Markers:        []string{".clang-format", "_clang-format"},
+		SupportsRange:  true,
 		SupportsStream: true,
 		BuildArgs: func(path string, rng *RangeOffsets) []string {
 			args := []string{"--assume-filename=" + path}

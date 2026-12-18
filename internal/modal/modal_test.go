@@ -59,8 +59,8 @@ func (b *memBuf) CursorOffset() int { return b.cur }
 func (b *memBuf) SetCursorOffset(off int) {
 	b.cur = min(max(off, 0), len(b.text))
 }
-func (b *memBuf) Selection() (int, int)     { return b.selA, b.selB }
-func (b *memBuf) SetSelection(a, c int)     { b.selA, b.selB = a, c }
+func (b *memBuf) Selection() (int, int) { return b.selA, b.selB }
+func (b *memBuf) SetSelection(a, c int) { b.selA, b.selB = a, c }
 func (b *memBuf) ReplaceRange(s, e int, ins string) {
 	s = min(max(s, 0), len(b.text))
 	e = min(max(e, s), len(b.text))
