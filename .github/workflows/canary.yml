@@ -138,7 +138,7 @@ jobs:
         env:
           CANARY_BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          (cd artifacts && shasum -a 256 -- * > SHA256SUMS || sha256sum * > SHA256SUMS)
+          (cd artifacts && find . -type f ! -name SHA256SUMS -execdir shasum -a 256 {} + | sort -k2 > SHA256SUMS)
           python3 scripts/canary/canary.py body artifacts > "$RUNNER_TEMP/body.md"
       - name: Update the rolling release
         env:
