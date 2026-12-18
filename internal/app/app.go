@@ -39,6 +39,7 @@ import (
 	"see/internal/modal"
 	"see/internal/nav"
 	"see/internal/operr"
+	"see/internal/preview"
 	"see/internal/proc"
 	"see/internal/secrets"
 	"see/internal/staticnav"
@@ -361,6 +362,8 @@ type doc struct {
 	colorCache      colorLiteralCache
 	video           bool
 	image           *ui.Bitmap
+	imageZoom       preview.ZoomState
+	livePreview     *preview.LivePreviewState
 	markdownOptions *markdown.Options
 	markdownText    string
 	markdownVersion uint64
@@ -398,7 +401,9 @@ type doc struct {
 	blame             []git.BlameLine
 	blameKey          string
 	blameVersion      uint64
+	blameLineCount    int
 	blameReady        bool
+	blameProvisional  bool
 	blameRevision     *ui.Signal[uint64]
 	blameSeq          uint64
 	blameTimer        *time.Timer

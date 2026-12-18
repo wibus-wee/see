@@ -430,6 +430,9 @@ func (a *App) groupContent(g *group) {
 	} else if v != nil && v.conflict != nil {
 		a.gitConflictContent(g, v)
 		return
+	} else if v != nil && v.combined != nil {
+		a.combinedDiffContent(g, v)
+		return
 	} else if v != nil && v.state == nil {
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
 			ui.Spinner()
@@ -650,7 +653,7 @@ func (a *App) document(g *group, d *doc) {
 		st.LineBackgrounds = a.diagnosticLineBackgrounds(d, st)
 		st.LineBackgrounds = append(st.LineBackgrounds, bookmarkLineBackgrounds(a.bookmarkedLines(d.path), st.Theme)...)
 		gutterMarks := st.GutterMarks
-		st.GutterMarks = a.bookmarkGutterMarks(d.path)
+		st.GutterMarks = append(slices.Clone(a.bookmarkGutterMarks(d.path)), a.blameGutterMarks(d)...)
 		st.OnGutterClick = func(line int) { a.bookmarks.Toggle(d.path, line); a.saveConfigSoon() }
 		var ed ui.Element
 		row := ui.Row().Style(style.Grow(1), style.Width(style.Fill)).OnHover(func(over bool) {

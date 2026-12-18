@@ -18,6 +18,7 @@ func gitPartialText(key string) string { return locales.Catalog.Format(i18n.Loca
 
 type gitPartialPatch struct {
 	digest           [sha256.Size]byte
+	preimageOID      string
 	oldMode, newMode string
 }
 
@@ -166,7 +167,13 @@ func readGitChangeView(ctx context.Context, root string, ch git.Change, staged b
 	if err != nil {
 		return gitChangeView{}, err
 	}
-	return parseGitChangeView(raw, ch, staged)
+	v, err := parseGitChangeView(raw, ch, staged)
+	if err == nil && v.partial != nil {
+		if oid, oerr := git.IndexObjectOID(ctx, root, ch.Path); oerr == nil {
+			v.partial.preimageOID = oid
+		}
+	}
+	return v, err
 }
 
 // newGitChangeState prepares a working-copy diff away from the UI
@@ -224,9 +231,9 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 		workingCopy.diffSeq++
 	}
 	ctx, gen, scopeSeq := a.wsCtx, a.gen, a.git.scopeSeq
-	name, staged, digest := v.name, v.staged, v.partial.digest
+	name, staged, digest, preimageOID := v.name, v.staged, v.partial.digest, v.partial.preimageOID
 	go func() {
-		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, part)
+		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, preimageOID, part)
 		var working, index gitChangeView
 		ch, refreshErr := git.PathChange(ctx, root, name)
 		if refreshErr == nil && ch.Path != "" {
@@ -267,7 +274,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 	}()
 }
 
-func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool, digest [sha256.Size]byte, part gitDiffPart) error {
+func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool, digest [sha256.Size]byte, preimageOID string, part gitDiffPart) error {
+	if preimageOID != "" {
+		if err := git.VerifyIndexPreimage(ctx, root, name, preimageOID); err != nil {
+			return err
+		}
+	}
 	ch, err := git.PathChange(ctx, root, name)
 	if err != nil {
 		return err
@@ -278,6 +290,9 @@ func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool
 			return err
 		}
 		if view.partial != nil && view.partial.digest == digest {
+			if preimageOID != "" && view.partial.preimageOID != "" && view.partial.preimageOID != preimageOID {
+				return git.ErrPreimageMismatch
+			}
 			return view.partial.apply(ctx, root, name, staged, view.file, part)
 		}
 	}
