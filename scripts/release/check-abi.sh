@@ -59,19 +59,24 @@ if [[ -z "$mode" || -z "$target" ]]; then
 fi
 
 if [[ "$mode" == "linux" ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
   if [[ -n "$symbols_file" ]]; then
-    syms="$(cat "$symbols_file")"
+    syms_path="$symbols_file"
   else
     command -v readelf >/dev/null 2>&1 || { echo "missing readelf" >&2; exit 1; }
-    syms="$(readelf -Ws --dyn-syms "$target"; readelf -d "$target")"
+    syms_path="$work/syms.txt"
+    readelf -Ws --dyn-syms "$target" > "$syms_path"
+    readelf -d "$target" >> "$syms_path"
   fi
   if [[ -n "$bundle_libs_file" ]]; then
-    bundled="$(cat "$bundle_libs_file")"
+    bundled_path="$bundle_libs_file"
   else
-    bundled="$(find "$(dirname "$target")" -maxdepth 2 -type f -name '*.so*' 2>/dev/null || true)"
+    bundled_path="$work/bundled.txt"
+    find "$(dirname "$target")" -maxdepth 2 -type f -name '*.so*' > "$bundled_path" 2>/dev/null || true
   fi
 
-  python3 - "$max_glibc" "$syms" "$bundled" <<'PY'
+  python3 - "$max_glibc" "$syms_path" "$bundled_path" <<'PY'
 import re
 import sys
 
@@ -82,8 +87,10 @@ def parse_ver(v):
     return tuple(parts[:3])
 
 max_v = parse_ver(sys.argv[1])
-syms = sys.argv[2]
-bundled = sys.argv[3]
+with open(sys.argv[2], encoding="utf-8", errors="replace") as f:
+    syms = f.read()
+with open(sys.argv[3], encoding="utf-8", errors="replace") as f:
+    bundled = f.read()
 
 bad_syms = []
 for m in re.finditer(r"GLIBC_([0-9]+(?:\.[0-9]+)+)", syms):
@@ -128,14 +135,17 @@ elif [[ "$mode" == "macos" ]]; then
     [[ -n "$executable" && -f "$target/Contents/MacOS/$executable" ]] || { echo "missing app executable in bundle: $target" >&2; exit 1; }
     target="$target/Contents/MacOS/$executable"
   fi
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
   if [[ -n "$otool_file" ]]; then
-    otool_out="$(cat "$otool_file")"
+    otool_path="$otool_file"
   else
     command -v otool >/dev/null 2>&1 || { echo "missing otool" >&2; exit 1; }
-    otool_out="$(otool -l "$target")"
+    otool_path="$work/otool.txt"
+    otool -l "$target" > "$otool_path"
   fi
 
-  python3 - "$max_minos" "$otool_out" <<'PY'
+  python3 - "$max_minos" "$otool_path" <<'PY'
 import re
 import sys
 
@@ -146,7 +156,8 @@ def parse_ver(v):
     return tuple(parts[:3])
 
 max_v = parse_ver(sys.argv[1])
-txt = sys.argv[2]
+with open(sys.argv[2], encoding="utf-8", errors="replace") as f:
+    txt = f.read()
 found = re.findall(r"minos\s+([0-9]+(?:\.[0-9]+)+)", txt)
 if not found:
     print("Could not find minos load command in otool output", file=sys.stderr)

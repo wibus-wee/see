@@ -4,6 +4,12 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.5
+
+### Fixed
+
+- Fix release ABI verification failing with `Argument list too long`: large `readelf` symbol data (and macOS `otool` output) is now read by Python from temporary files instead of command-line arguments. v0.4.4 was never published; its changes first ship in this release. — by DevinBot
+
 ## 0.4.4
 
 ### Added
