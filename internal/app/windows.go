@@ -36,8 +36,8 @@ func (w *windows) sync() {
 	// still shows, as `see --diff` tabs and untitled documents.
 	// Otherwise closing the welcome window leaves the app with no window
 	// up, as Xcode does, rather than an empty one.
-	wantMain := a.root != "" || len(a.docs) > 0 || a.hasTabs()
-	wantWelcome := a.showWelcome.Get()
+	wantMain := a.root != "" || len(a.docs) > 0 || a.hasTabs() || a.showOnboarding.Get()
+	wantWelcome := a.showWelcome.Get() && !a.showOnboarding.Get()
 	// Show before hiding, so that the app always has a window up while it
 	// switches from one to the other.
 	if wantWelcome && !w.welcomeShown {

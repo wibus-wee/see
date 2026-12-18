@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"see/internal/cli"
 	"see/internal/config"
+	"see/internal/datadir"
 	"see/locales"
 	"slices"
 	"strings"
@@ -63,14 +64,21 @@ func Main() {
 		mygo.Use(updater.Plugin)
 	}
 	cfg := config.Load(config.Path())
+	mygo.App.SetLocale(cfg.Language)
 	applyIconThemes(cfg)
 	a := newApp(cfg)
-	if note := configLoadNote(cfg); note != "" {
+	if r, err := datadir.Resolve(); err == nil && r.Portable {
+		if hostDir, err := datadir.HostUserConfigDir(); err == nil && datadir.HasHostConfigToImport(r, hostDir) {
+			a.portableImportAvailable = true
+			a.portableHostConfigDir = hostDir
+		}
+	}
+	if note := configDiagnosticsNote(cfg); note != "" {
 		// The configuration degraded: tell the user what was reset rather
 		// than silently starting over, and keep it in the log where the
 		// welcome screen's note cannot reach.
-		for _, issue := range cfg.Issues() {
-			log.Printf("see: settings: %s", issue.Error())
+		for _, diag := range cfg.Diagnostics() {
+			log.Printf("see: settings: %s", diag.Error())
 		}
 		a.welcomeNote.Set(note)
 	}
@@ -594,6 +602,8 @@ func Main() {
 		cfg.SetRecentHook(setMenu)
 		host.setMenu = setMenu
 		setMenu()
+		a.startConfigWatch()
+		a.startThemeWatch()
 		// A folder on the command line, else the welcome window, or the
 		// last folder when the user asked for it at launch.
 		a.showWelcome.Set(true) // until a folder opens
@@ -624,11 +634,22 @@ func Main() {
 				a.showWelcome.Set(false)
 			}
 		}
+		if !fromCLI && a.root == "" && len(a.docs) == 0 && !a.hasTabs() && !cfg.State().OnboardingDone {
+			a.showOnboarding.Set(true)
+			a.showWelcome.Set(false)
+		}
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.wakaTime.configure("")
 		for _, p := range projects {
 			p.app.saveConfig()
+			p.app.stopGitAutoFetch()
+			if p.app.configWatchCancel != nil {
+				p.app.configWatchCancel()
+			}
+			if p.app.themeWatchCancel != nil {
+				p.app.themeWatchCancel()
+			}
 			if p.app.wsCancel != nil {
 				p.app.wsCancel()
 			}
@@ -647,6 +668,11 @@ func Main() {
 			}
 			if p.app.tsLSP != nil {
 				p.app.tsLSP.StopWait(2 * time.Second)
+			}
+			for _, m := range p.app.customLSPs {
+				if m != nil {
+					m.StopWait(2 * time.Second)
+				}
 			}
 		}
 	})

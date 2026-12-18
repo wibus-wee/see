@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"see/internal/atomicfile"
+	"see/internal/datadir"
 	"strings"
 )
 
@@ -34,11 +35,15 @@ func location(repo, prID string) (string, error) {
 	if strings.TrimSpace(repo) == "" || strings.TrimSpace(prID) == "" {
 		return "", errors.New("missing review repository or PR ID")
 	}
-	dir, e := os.UserConfigDir()
+	r, e := datadir.Resolve()
 	if e != nil {
 		return "", e
 	}
-	return filepath.Join(dir, "See", "reviews", Fingerprint(repo, prID)+".json"), nil
+	dir := r.ReviewsDir()
+	if dir == "" {
+		return "", errors.New("cannot locate configuration directory")
+	}
+	return filepath.Join(dir, Fingerprint(repo, prID)+".json"), nil
 }
 func (s State) validate() error {
 	seen := map[string]bool{}

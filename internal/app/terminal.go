@@ -51,6 +51,52 @@ func (h *terminalHandle) SetCopyOnSelect(c termCopyOnSelect) {
 	h.t.SetCopyOnSelect(terminal.CopyOnSelect(0))
 }
 func (h *terminalHandle) SetMinimumContrast(v float32) { h.t.SetMinimumContrast(v) }
+func (h *terminalHandle) SetTheme(appearance string) {
+	light, dark := terminalAppearanceThemes(appearance)
+	h.t.SetTheme(light, dark)
+}
+
+func terminalAppearanceThemes(appearance string) (*terminal.Theme, *terminal.Theme) {
+	switch appearance {
+	case "light":
+		t := terminal.LightTheme()
+		return t, t
+	case "dark":
+		t := terminal.DarkTheme()
+		return t, t
+	default:
+		return nil, nil
+	}
+}
+
+func (a *App) effectiveTermEnv(dir string, extraEnv []string, consentPath, consentDigest string) []string {
+	env := slices.Clone(a.cfg.TermEnv)
+	if len(extraEnv) > 0 && consentPath != "" && consentDigest != "" && a.hasTermEnvConsent(consentPath, consentDigest) {
+		env = append(env, extraEnv...)
+	}
+	return env
+}
+
+func (a *App) restartTermPane(p *termPane) {
+	if p == nil || p.closed {
+		return
+	}
+	dir := a.paneDir(p)
+	old := p.term
+	p.exited = false
+	p.exitCode = 0
+	p.attention = false
+	p.term = nil
+	if old != nil {
+		old.Close()
+	}
+	if err := a.newTerm(p, dir); err != nil {
+		a.fail(locales.MsgCouldNotStartATerminal() + err.Error())
+		return
+	}
+	a.term.requestFocus(p)
+	a.term.refreshContent()
+}
 
 // terminal returns the Ghostty terminal a pane holds.
 func (p *termPane) terminal() *terminal.Terminal {
@@ -125,9 +171,17 @@ func (a *App) newTerm(p *termPane, dir string) error {
 			}
 			return v << 20
 		}(),
-		Env:             a.cfg.TermEnv,
+		Env:             a.effectiveTermEnv(dir, nil, "", ""),
 		Keybinds:        keybinds,
-		MinimumContrast: float32(a.cfg.TermMinContrast),
+		MinimumContrast: float32(a.cfg.EffectiveTermMinContrast()),
+		Theme: func() *terminal.Theme {
+			l, _ := terminalAppearanceThemes(a.cfg.TermAppearance)
+			return l
+		}(),
+		DarkTheme: func() *terminal.Theme {
+			_, d := terminalAppearanceThemes(a.cfg.TermAppearance)
+			return d
+		}(),
 		// The macOS editing chords reach the program as the keys it
 		// knows: a terminal's line editor and full-screen programs all
 		// move by Home and End, and no program expects a Command chord.
@@ -140,29 +194,36 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		},
 		OnTitle: func(title string) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed {
+				if a.gen == gen && !p.closed && p.terminal() == t {
 					p.title = title
 					a.term.refreshContent()
 				}
 			})
 		},
-		OnExit: func(int) {
+		OnExit: func(code int) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed {
-					a.closePane(p) // as VS Code closes a terminal whose shell ended
+				if a.gen == gen && !p.closed && p.terminal() == t {
+					if code == 0 {
+						a.closePane(p) // close cleanly when shell exits normally
+						return
+					}
+					p.exited = true
+					p.exitCode = code
+					p.attention = true
+					a.term.refreshContent()
 				}
 			})
 		},
 		OnBell: func() {
 			a.post.Post(func() {
-				if a.gen == gen {
+				if a.gen == gen && p.terminal() == t {
 					a.terminalEvent(p, p.title, "")
 				}
 			})
 		},
 		OnNotify: func(title, body string) {
 			a.post.Post(func() {
-				if a.gen == gen {
+				if a.gen == gen && p.terminal() == t {
 					a.terminalEvent(p, title, body)
 				}
 			})
@@ -308,6 +369,9 @@ func (a *App) clearTerminal(p *termPane) {
 
 // toggleTerminal shows or hides the panel, with a terminal in it.
 func (a *App) toggleTerminal() {
+	if a.cfg != nil && !a.cfg.Modules.TerminalEnabled() {
+		return
+	}
 	tp := &a.term
 	if tp.open {
 		tp.setLayout(false, false, tp.view)
@@ -335,7 +399,7 @@ func (a *App) newTerminalTab() { a.newTerminalTabAt(a.root) }
 
 // newTerminalTabAt opens a tab with a new terminal in dir.
 func (a *App) newTerminalTabAt(dir string) {
-	if dir == "" {
+	if dir == "" || (a.cfg != nil && !a.cfg.Modules.TerminalEnabled()) {
 		return
 	}
 	a.term.setLayout(true, a.term.maximized, panelTerminal)
@@ -997,7 +1061,8 @@ func (a *App) applyTerminalPrefs() {
 			if p.term != nil {
 				p.term.SetFont(a.terminalFont())
 				p.term.SetCopyOnSelect(cos)
-				p.term.SetMinimumContrast(float32(a.cfg.TermMinContrast))
+				p.term.SetMinimumContrast(float32(a.cfg.EffectiveTermMinContrast()))
+				p.term.SetTheme(a.cfg.TermAppearance)
 			}
 		}
 	}

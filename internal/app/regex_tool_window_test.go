@@ -1,9 +1,9 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -542,7 +542,9 @@ func TestRegexToolWindowClampsRestoredGeometryToSmallViewport(t *testing.T) {
 
 func TestRegexToolPersistenceDoesNotReopenPlayground(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\nimport \"regexp\"\nvar re = regexp.MustCompile(`word`)\n"})
-	cfg := &config.Config{ConfirmClose: true}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Load(cfgPath)
+	cfg.ConfirmClose = true
 	h := newHarnessWithConfig(t, root, cfg)
 	d := h.open("a.go")
 	if d == nil {
@@ -565,18 +567,20 @@ func TestRegexToolPersistenceDoesNotReopenPlayground(t *testing.T) {
 	}
 	h.a.closeRegexPlayground(p)
 	h.a.closeWorkspace()
-	raw, err := json.Marshal(cfg)
-	if err != nil {
+	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "private sample text") {
-		t.Fatal("sample text was persisted in workspace config")
+	for _, pth := range []string{cfgPath, config.StatePath(cfgPath)} {
+		raw, err := os.ReadFile(pth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "private sample text") {
+			t.Fatalf("sample text was persisted in %s", pth)
+		}
 	}
-	var restored config.Config
-	if err := json.Unmarshal(raw, &restored); err != nil {
-		t.Fatal(err)
-	}
-	h2 := newHarnessWithConfig(t, root, &restored)
+	restored := config.Load(cfgPath)
+	h2 := newHarnessWithConfig(t, root, restored)
 	if h2.a.regexPlayground != nil {
 		t.Fatal("restore reopened the regex tool")
 	}

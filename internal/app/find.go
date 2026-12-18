@@ -776,6 +776,9 @@ func (a *App) searchWorkspaceFiles(files []string, query string, limit int) []se
 func (a *App) rankCommands(query string) ([]command, []search.Scored) {
 	var visible []command
 	for _, cmd := range commands() {
+		if !a.commandModuleEnabled(cmd.id) {
+			continue
+		}
 		switch cmd.id {
 		case "git.revealLineCommit":
 			if !a.canRevealLineCommit() {

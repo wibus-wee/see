@@ -9,17 +9,22 @@ import (
 	"path/filepath"
 	"strings"
 
+	"see/internal/datadir"
 	"see/internal/proc"
 	"see/internal/shellpath"
 )
 
 // ManagedTypeScriptDir contains only See's TypeScript server installation.
 func ManagedTypeScriptDir() string {
-	dir, err := os.UserConfigDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "See", "language-servers", "tsrs")
+	base := r.LanguageServersDir()
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "tsrs")
 }
 
 func ManagedTypeScriptEntry() string {

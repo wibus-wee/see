@@ -25,6 +25,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"see/internal/config"
+	"see/internal/extensions"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
 	"see/internal/git"
@@ -33,6 +34,8 @@ import (
 	"see/internal/nav"
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/internal/secrets"
+	"see/internal/theme"
 	"see/internal/uri"
 	"see/internal/workspace"
 
@@ -262,6 +265,8 @@ type App struct {
 	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
 	clone                 welcomeClone            // the welcome window's Clone Repository dialog
 	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
+	showOnboarding        *ui.Signal[bool]        // embedded first-run onboarding in empty main window
+	onboardingStep        *ui.Signal[int]
 	hasWelcome            bool                    // this app owns the welcome window
 	version               string                  // the app's, shown on the welcome window
 	sidebarW              *ui.Signal[float32]
@@ -275,6 +280,21 @@ type App struct {
 	themeDark             bool
 	themeAccent           style.Color
 	themeGen              int // bumped when the themes' contents are replaced
+	customPalette         *theme.Palette
+	customTheme           *theme.CustomTheme
+	previewTheme          *theme.CustomTheme
+	themeCustomApplied    *theme.CustomTheme
+	themesDirOverride     string
+	themeWatchCancel      context.CancelFunc
+	themeRev              *ui.Signal[uint64]
+	configWatchCancel     context.CancelFunc
+	gitFetchCancel        context.CancelFunc
+	extensionsLoaded      []*extensions.Extension
+	extensionsErrs        []error
+	extensionsDirOverride string
+	secretsStore          *secrets.Store
+	portableImportAvailable bool
+	portableHostConfigDir   string
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
 }
@@ -453,6 +473,9 @@ func newApp(cfg *config.Config) *App {
 		sidebarOff:             ui.NewSignal(false),
 		titleOpen:              ui.NewSignal(false),
 		showWelcome:            ui.NewSignal(false),
+		showOnboarding:         ui.NewSignal(false),
+		onboardingStep:         ui.NewSignal(0),
+		themeRev:               ui.NewSignal(uint64(0)),
 		confirm:                ui.NewSignal[*confirmation](nil),
 		deleteConfirm:          ui.NewSignal[*confirmation](nil),
 		treeOpen:               ui.NewSet[string](),
@@ -477,6 +500,9 @@ func newApp(cfg *config.Config) *App {
 	a.mobile.wrap.Set(cfg.SoftWrap)
 	a.find.init()
 	a.callsInit()
+	if cfg != nil && cfg.ColorTheme != "" {
+		a.reloadActiveTheme()
+	}
 	return a
 }
 
@@ -811,7 +837,9 @@ func (a *App) openWorkspace(dir string) {
 		}
 	}
 	a.startWatch()
-	a.startGit()
+	if a.cfg == nil || a.cfg.Modules.GitEnabled() {
+		a.startGit()
+	}
 	a.restoreSession()
 	if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 		a.startProjectDiagnostics()
@@ -828,7 +856,7 @@ func (a *App) openWorkspace(dir string) {
 }
 
 func (a *App) initLanguageServers() {
-	if mobileUI {
+	if mobileUI || (a.cfg != nil && !a.cfg.Modules.LSPEnabled()) {
 		a.lsp = nil
 		a.lspState, a.lspErr = langserver.Off, nil
 		return
@@ -2646,7 +2674,7 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 }
 
 func (a *App) openServerDocuments(only *langserver.Server) {
-	if a.wsCtx == nil || !a.workspaceTrusted() {
+	if a.wsCtx == nil || !a.workspaceTrusted() || (a.cfg != nil && !a.cfg.Modules.LSPEnabled()) {
 		return
 	}
 	for _, d := range a.docs {
