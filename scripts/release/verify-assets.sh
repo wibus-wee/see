@@ -53,6 +53,13 @@ if not all_files:
     print("no release artifacts found", file=sys.stderr)
     sys.exit(1)
 
+seen_names = {}
+for rel, p in all_files:
+    if p.name in seen_names:
+        print(f"duplicate release asset name {p.name}: {seen_names[p.name]} and {rel}", file=sys.stderr)
+        sys.exit(1)
+    seen_names[p.name] = rel
+
 consumed = set()
 
 def take_exact(desc, pred):
@@ -106,19 +113,18 @@ for rel, p in all_files:
     print(f"unexpected unknown release artifact: {rel}", file=sys.stderr)
     sys.exit(1)
 
-lines = []
-for rel, p in sorted(all_files, key=lambda item: item[0]):
+entries = []
+for rel, p in sorted(all_files, key=lambda item: item[1].name):
     digest = hashlib.sha256(p.read_bytes()).hexdigest()
-    lines.append(f"{digest}  {rel}")
+    entries.append((digest, p.name, rel))
 
 out_sums.parent.mkdir(parents=True, exist_ok=True)
-out_sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+out_sums.write_text("\n".join(f"{digest}  {name}" for digest, name, _ in entries) + "\n", encoding="utf-8")
 
-for line in lines:
-    digest, rel = line.split("  ", 1)
+for digest, name, rel in entries:
     actual = hashlib.sha256((artifacts_dir / rel).read_bytes()).hexdigest()
     if actual != digest:
-        print(f"checksum mismatch verifying {rel}", file=sys.stderr)
+        print(f"checksum mismatch verifying {name}", file=sys.stderr)
         sys.exit(1)
 
 print(f"Verified exact asset matrix ({len(all_files)} files) and wrote {out_sums.name}")

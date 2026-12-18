@@ -304,9 +304,9 @@ With an authenticated GitHub CLI, the context command looks up PR authors’ Git
 Review [`CHANGELOG.md`](./CHANGELOG.md), move the Unreleased notes into a new `## <version>` section, and set the same `version` in [`mygo.json`](./mygo.json). Check the notes, commit both files, and push the commit and matching tag, for example:
 
 ```sh
-python3 scripts/changelog/changelog.py notes 0.4.3
-git tag v0.4.3
-git push origin main v0.4.3
+python3 scripts/changelog/changelog.py notes 0.4.4
+git tag v0.4.4
+git push origin main v0.4.4
 ```
 
 The [release workflow](./.github/workflows/release.yml) pins the immutable tag SHA, verifies the asset matrix, generates unified `SHA256SUMS` and SLSA provenance attestations, builds macOS, Windows, and Linux packages and signed updates for amd64 and arm64 inside the protected `release` environment, and assembles a Draft Release for maintainer review before publication. The release and the in-app updater use the same reviewed changelog section. The release body starts with installer links, since the asset list also holds the delta files that installed copies use to update themselves. Versions containing a hyphen are marked as prereleases and are not offered by the default update checks. Failed jobs can be rerun from Actions; a published release is never overwritten by a rerun.

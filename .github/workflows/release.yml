@@ -24,7 +24,7 @@ jobs:
           version=$(jq -er '.version | select(type == "string" and length > 0)' mygo.json)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag must match mygo.json version: v$version" >&2; exit 1; }
           source_sha=$(git rev-parse HEAD)
-          remote_sha=$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" "refs/tags/${GITHUB_REF_NAME}" | awk 'NR==1{print $1}')
+          remote_sha=$(./scripts/release/remote-tag-sha.sh "refs/tags/${GITHUB_REF_NAME}")
           if [[ -n "$remote_sha" && "$remote_sha" != "$source_sha" ]]; then
             echo "Tag $GITHUB_REF_NAME moved: remote=$remote_sha local=$source_sha" >&2
             exit 1
@@ -75,7 +75,7 @@ jobs:
       - name: Verify immutable source SHA & unmoved tag
         run: |
           test "$(git rev-parse HEAD)" = "${{ needs.check.outputs.source_sha }}"
-          remote_sha=$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" "refs/tags/${GITHUB_REF_NAME}" | awk 'NR==1{print $1}')
+          remote_sha=$(./scripts/release/remote-tag-sha.sh "refs/tags/${GITHUB_REF_NAME}")
           if [[ -n "$remote_sha" && "$remote_sha" != "${{ needs.check.outputs.source_sha }}" ]]; then
             echo "Refusing build after tag moved away from pinned source SHA" >&2
             exit 1
@@ -114,8 +114,8 @@ jobs:
             compgen -G "build/$os-$arch/*-$os-$arch.tar.gz" > /dev/null || { echo "Missing update archive for $os/$arch" >&2; exit 1; }
           done
           if [[ "$PLATFORM_NAME" == "Linux" ]]; then
-            for f in build/linux-amd64/*; do
-              if [[ -x "$f" && ! -d "$f" && "$f" != *.deb && "$f" != *.tar.gz && "$f" != *.delta ]]; then
+            for f in build/linux-*/*; do
+              if [[ -x "$f" && ! -d "$f" && "$f" != *.deb && "$f" != *.tar.gz && "$f" != *.delta && "$f" != */install.sh ]]; then
                 ./scripts/release/check-abi.sh --linux "$f" --max-glibc 2.35
               fi
             done
@@ -144,7 +144,7 @@ jobs:
           ref: ${{ needs.check.outputs.source_sha }}
       - name: Re-verify unmoved tag before draft assembly
         run: |
-          remote_sha=$(git ls-remote origin "refs/tags/${GITHUB_REF_NAME}^{}" "refs/tags/${GITHUB_REF_NAME}" | awk 'NR==1{print $1}')
+          remote_sha=$(./scripts/release/remote-tag-sha.sh "refs/tags/${GITHUB_REF_NAME}")
           if [[ -n "$remote_sha" && "$remote_sha" != "${{ needs.check.outputs.source_sha }}" ]]; then
             echo "Refusing release assembly: tag moved from pinned SHA" >&2
             exit 1
