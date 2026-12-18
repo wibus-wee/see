@@ -2,6 +2,8 @@
 
 **See the code. Follow the idea.**
 
+English | [简体中文](./README.zh-CN.md) | [License (MIT)](./LICENSE) | [Security Policy](./SECURITY.md)
+
 [![Downloads](https://img.shields.io/github/downloads/wibus-wee/see/total?style=flat-square)](https://github.com/wibus-wee/see/releases)
 [![Latest release](https://img.shields.io/github/v/release/wibus-wee/see?style=flat-square)](https://github.com/wibus-wee/see/releases/latest)
 [![Tests](https://img.shields.io/github/actions/workflow/status/wibus-wee/see/test.yml?branch=main&style=flat-square&label=tests)](https://github.com/wibus-wee/see/actions/workflows/test.yml)
@@ -298,12 +300,12 @@ With an authenticated GitHub CLI, the context command looks up PR authors’ Git
 Review [`CHANGELOG.md`](./CHANGELOG.md), move the Unreleased notes into a new `## <version>` section, and set the same `version` in [`mygo.json`](./mygo.json). Check the notes, commit both files, and push the commit and matching tag, for example:
 
 ```sh
-python3 scripts/changelog/changelog.py notes 0.1.17
-git tag v0.1.17
-git push origin main v0.1.17
+python3 scripts/changelog/changelog.py notes 0.4.3
+git tag v0.4.3
+git push origin main v0.4.3
 ```
 
-The [release workflow](./.github/workflows/release.yml) checks the tag and notes, builds macOS, Windows, and Linux packages and signed updates for amd64 and arm64, and publishes a GitHub Release after all builds succeed. The release and the in-app updater use the same reviewed changelog section. The release body starts with installer links, since the asset list also holds the delta files that installed copies use to update themselves. Versions containing a hyphen are marked as prereleases and are not offered by the default update checks. Failed jobs can be rerun from Actions; a published release is never overwritten by a rerun. The workflow uses the repository's `GITHUB_TOKEN` and requires Actions to have permission to write repository contents.
+The [release workflow](./.github/workflows/release.yml) pins the immutable tag SHA, verifies the asset matrix, generates unified `SHA256SUMS` and SLSA provenance attestations, builds macOS, Windows, and Linux packages and signed updates for amd64 and arm64 inside the protected `release` environment, and assembles a Draft Release for maintainer review before publication. The release and the in-app updater use the same reviewed changelog section. The release body starts with installer links, since the asset list also holds the delta files that installed copies use to update themselves. Versions containing a hyphen are marked as prereleases and are not offered by the default update checks. Failed jobs can be rerun from Actions; a published release is never overwritten by a rerun.
 
 The `MYGO_UPDATER_PRIVATE_KEY` Actions secret signs updates against the public key in `mygo.json`. Keep a secure backup of the private key: existing installations cannot accept updates signed by a different key. Every tagged version must have a nonempty changelog section with at least one bullet; the release check fails before building if it is missing.
 

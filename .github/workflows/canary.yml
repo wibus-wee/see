@@ -47,6 +47,8 @@ jobs:
               build/*/update-*.json
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -132,10 +134,12 @@ jobs:
           pattern: canary-*
           path: artifacts
           merge-multiple: true
-      - name: Write the release body
+      - name: Generate unified SHA256SUMS & release body
         env:
           CANARY_BUILD_NUMBER: ${{ github.run_number }}
-        run: python3 scripts/canary/canary.py body artifacts > "$RUNNER_TEMP/body.md"
+        run: |
+          (cd artifacts && shasum -a 256 -- * > SHA256SUMS || sha256sum * > SHA256SUMS)
+          python3 scripts/canary/canary.py body artifacts > "$RUNNER_TEMP/body.md"
       - name: Update the rolling release
         env:
           GH_TOKEN: ${{ github.token }}

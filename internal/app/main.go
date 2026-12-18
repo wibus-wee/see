@@ -704,6 +704,7 @@ func Main() {
 			a.showOnboarding.Set(true)
 			a.showWelcome.Set(false)
 		}
+		a.runStartupReleaseLifecycle()
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.wakaTime.configure("")
@@ -813,6 +814,8 @@ func appMenu(a *App) *mygo.MenuItem {
 	return &mygo.MenuItem{Label: appName(), Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout},
 		updater.MenuItem(),
+		{Label: "What's New…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openWhatsNewFromMenu() }},
+		{Label: "Copy Diagnostic Info", Click: func(*mygo.MenuItem, *mygo.Window) { a.copyDiagnosticSummary() }},
 		mygo.Separator(),
 		{Label: locales.MsgSettings(), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.host.OpenSettings() }},
 		mygo.Separator(),
