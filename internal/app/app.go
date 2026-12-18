@@ -1950,6 +1950,11 @@ func (a *App) bindEditor(g *group, d *doc, st *editor.State) {
 	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
 		a.renderHover(st, panel, h)
 	}
+	pinHeight := g.pinHeightSignal()
+	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
+		editor.DefaultFindBar(bar, f)
+		bar.Style(style.MarginTop(func() float32 { return pinHeight.Get() }))
+	}
 }
 
 // ----- Navigation -----
