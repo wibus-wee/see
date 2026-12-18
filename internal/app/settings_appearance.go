@@ -220,6 +220,13 @@ func (a *App) colorThemeSettings() {
 	)
 }
 
+func (a *App) selectCustomTheme(id string) {
+	a.cfg.ColorTheme = id
+	a.previewTheme = nil
+	a.reloadActiveTheme()
+	a.settingsChanged()
+}
+
 func (a *App) iconThemeSettings(platform string) {
 	var rows []func()
 	addRow := func(key string, selected *string, themes []iconThemeChoice) {

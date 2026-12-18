@@ -47,9 +47,9 @@ type PDFPosition struct {
 }
 
 // State holds machine-local operational state, session geometry, workspace
-// trust, execution approvals, extension grants, onboarding state, and last
-// launched product version. It is persisted to state.json, physically isolated
-// from shareable human config.json.
+// trust, execution approvals, extension grants, and last launched product
+// version. It is persisted to state.json, physically isolated from shareable
+// human config.json.
 type State struct {
 	Version         int                       `json:"version"`
 	LastWorkspace   string                    `json:"lastWorkspace,omitempty"`
@@ -63,7 +63,6 @@ type State struct {
 	TermEnvConsent  map[string]string         `json:"termEnvConsent,omitempty"`
 	ModalState      *ModalPersistedState      `json:"modalState,omitempty"`
 	LastVersion     string                    `json:"lastVersion,omitempty"`
-	OnboardingDone  bool                      `json:"onboardingDone,omitempty"`
 	PDFPositions    map[string]PDFPosition    `json:"pdfPositions,omitempty"`
 
 	path string
@@ -304,7 +303,7 @@ func (c *Config) ReplacePreferences(next *Config) {
 }
 
 // ResetPreferences restores default human preferences while keeping machine
-// state (trust, recent folders, approvals, onboarding) intact.
+// state (trust, recent folders, approvals) intact.
 func (c *Config) ResetPreferences() {
 	def := Load("")
 	def.SetPath(c.path)

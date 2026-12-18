@@ -18,7 +18,6 @@ func TestConfigAndStatePhysicallySeparatedAndExportImportSafe(t *testing.T) {
 	c.Trust("/trusted/local-repo")
 	c.AddRecent("/trusted/local-repo")
 	c.LastWorkspace = "/trusted/local-repo"
-	c.State().OnboardingDone = true
 	c.State().LastVersion = "0.4.3"
 	c.State().ApprovedRuns = map[string]string{"test": "deadbeef"}
 	c.State().ExtensionGrants = map[string]ExtensionGrant{

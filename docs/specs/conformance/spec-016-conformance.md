@@ -14,4 +14,4 @@
 | REQ-MOD-060 | implemented | `internal/theme/` (`json.go`, `import.go`, `theme.go`) live hot-reload JSON themes + validated safe import preserving user schema (`theme_test.go`, `json_test.go`). | — |
 | REQ-MOD-070 | implemented | `internal/extensions/` declarative zero-VM extension manifest loading for themes, grammars, commands, and language configs (`extensions_test.go`). | — |
 | REQ-MOD-080 | implemented | `internal/extensions/grants.go` & `internal/secrets/secrets.go` per-(version, normalized digest) capability grants, version bump re-consent & encrypted/restricted secret store (`extensions_test.go`, `secrets_test.go`). | Native OS Keychain UI prompt tested via fallback/secret store harness; OS Keychain ACL modal `unverifiable` in headless test. |
-| REQ-MOD-090 | implemented | Embedded interactive onboarding walkthrough in empty main window persisted in `state.OnboardingDone` (`internal/app/onboarding.go`, `main.go`). | — |
+| REQ-MOD-090 | removed | Embedded first-run onboarding walkthrough intentionally removed; app launches directly into the standard welcome window. | — |

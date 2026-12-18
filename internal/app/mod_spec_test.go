@@ -91,7 +91,7 @@ func TestExportImportStripsStateAndPreservesLocalState(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := config.Load(cfgPath)
 	cfg.FontSize = 16
-	cfg.State().OnboardingDone = true
+	cfg.State().LastVersion = "0.4.3"
 	cfg.Trust("/trusted/repo")
 	h := newHarnessWithConfig(t, "", cfg)
 
@@ -117,8 +117,8 @@ func TestExportImportStripsStateAndPreservesLocalState(t *testing.T) {
 	if h.a.cfg.IsTrusted("/evil/repo") {
 		t.Fatal("import did not strip trustedWorkspaces")
 	}
-	if !h.a.cfg.State().OnboardingDone {
-		t.Fatal("import overwrote local OnboardingDone state")
+	if h.a.cfg.State().LastVersion != "0.4.3" {
+		t.Fatal("import overwrote local LastVersion state")
 	}
 }
 
@@ -289,33 +289,6 @@ func TestCustomJSONThemeHotReloadAndMalformedPreservation(t *testing.T) {
 	}
 }
 
-func TestOnboardingFlowLivePreviewAndKeyboardSkip(t *testing.T) {
-	cfg := config.Load(filepath.Join(t.TempDir(), "config.json"))
-	h := newHarnessWithConfig(t, "", cfg)
-	h.a.showOnboarding.Set(true)
-	h.tt.Frame()
-
-	if !h.tt.HasText(locales.OnboardingTitle()) {
-		t.Fatal("expected embedded onboarding title in empty main window")
-	}
-
-	// Pressing Escape skips with lightweight defaults and marks onboarding done.
-	h.tt.Key(0, ui.KeyEscape)
-	h.tt.Frame()
-	if h.a.showOnboarding.Get() {
-		t.Fatal("Escape did not dismiss onboarding")
-	}
-	if !h.a.cfg.State().OnboardingDone {
-		t.Fatal("Escape skip did not persist OnboardingDone")
-	}
-	if h.a.cfg.Modules.GitEnabled() || h.a.cfg.Modules.RemoteEnabled() || h.a.cfg.Modules.ExtensionsEnabled() {
-		t.Fatal("skipOnboarding did not apply lightweight defaults")
-	}
-	if !h.a.cfg.Modules.TerminalEnabled() || !h.a.cfg.Modules.LSPEnabled() {
-		t.Fatal("skipOnboarding disabled core Terminal or LSP defaults")
-	}
-}
-
 func TestSettingsStartupLocaleResetAndKeymapPreset(t *testing.T) {
 	prevLocale := mygo.App.Locale()
 	t.Cleanup(func() { mygo.App.SetLocale(prevLocale) })
@@ -325,7 +298,7 @@ func TestSettingsStartupLocaleResetAndKeymapPreset(t *testing.T) {
 	cfg.Language = "zh-Hans"
 	cfg.KeymapPreset = "vscode"
 	cfg.FontSize = 18
-	cfg.State().OnboardingDone = true
+	cfg.State().LastVersion = "0.4.3"
 	h := newHarnessWithConfig(t, "", cfg)
 
 	mygo.App.SetLocale(cfg.Language)
@@ -338,7 +311,7 @@ func TestSettingsStartupLocaleResetAndKeymapPreset(t *testing.T) {
 	if h.a.cfg.Language != "" || h.a.cfg.KeymapPreset != "" {
 		t.Fatalf("ResetPreferences did not reset language/preset: (%q, %q)", h.a.cfg.Language, h.a.cfg.KeymapPreset)
 	}
-	if !h.a.cfg.State().OnboardingDone {
-		t.Fatal("ResetPreferences clobbered OnboardingDone machine state")
+	if h.a.cfg.State().LastVersion != "0.4.3" {
+		t.Fatal("ResetPreferences clobbered LastVersion machine state")
 	}
 }

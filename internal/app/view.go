@@ -129,11 +129,7 @@ func (a *App) view() {
 		return !a.hasDocuments()
 	}, func() {
 		a.welcomeShortcuts(true)
-		ui.Show(func() bool { return a.showOnboarding.Get() }, func() {
-			a.onboardingView()
-		}, func() {
-			a.welcomeWindow()
-		})
+		a.welcomeWindow()
 	}, func() {
 		a.workspaceView(vibrant)
 	})
