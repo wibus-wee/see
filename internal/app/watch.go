@@ -148,7 +148,8 @@ func (a *App) startWatchFolder(root string) {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	a.watchCancels[root] = cancel
 	gen := a.gen
-	watchExclude := workspaceExcludeRules{patterns: a.workspaceSettings.FilesWatcherExclude, clauses: a.workspaceSettings.FilesWatcherExcludeWhen}
+	rootSettings := a.settingsForRoot(root)
+	watchExclude := workspaceExcludeRules{patterns: rootSettings.FilesWatcherExclude, clauses: rootSettings.FilesWatcherExcludeWhen}
 	current := func() bool {
 		return a.gen == gen && ctx.Err() == nil && a.isWorkspaceFolder(root)
 	}
@@ -307,15 +308,26 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		server.WatchedFiles(serverChanges)
 	}
 	if folderSettingsTouched {
-		// The project's own nesting rules changed: apply them again, to
+		// The project's own nesting and exclude rules changed: apply them again, to
 		// every directory listed and not only to the one that holds them.
 		a.reloadFolderSettings()
+		for _, folder := range a.workspaceFolders {
+			a.startWatchFolder(folder.Path)
+		}
+		for dir := range a.dirs {
+			dirs[dir] = true
+		}
 	}
 	for dir := range dirs {
 		a.refreshDir(dir)
 	}
 	if folderSettingsTouched {
 		a.regroup()
+		a.invalidateQuickFiles()
+		a.filter.forQuery, a.filter.tree, a.filter.roots = "", nil, nil
+		if a.find.opts.Query != "" {
+			a.runFind()
+		}
 	}
 	if len(evs) > 0 {
 		a.quick.files, a.quick.err = nil, nil // Open Quickly lists them again when next opened

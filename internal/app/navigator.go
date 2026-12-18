@@ -903,6 +903,18 @@ func (a *App) findNavigator() {
 				} else {
 					glyphButton(icons.Expand, locales.MsgExpandAllResults(), locales.MsgExpandAllResults(), false, false).OnClick(f.expandAll)
 				}
+				treeMode := f.compactTree != nil && f.compactTree.Get()
+				glyphButton(icons.Folder, "View as Directory Tree", "Toggle Compact Directory Tree", treeMode, false).OnClick(func() {
+					if f.compactTree == nil {
+						return
+					}
+					next := !f.compactTree.Peek()
+					f.compactTree.Set(next)
+					if next && !f.collapseNew {
+						a.expandCompactFindDirs()
+					}
+					f.refreshView()
+				})
 				ui.Button(searchEditText("searchEditOpen")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7), style.NoShrink(true)).KeepFocus().
 					Disabled(f.running).Tooltip(searchEditText("searchEditOpenHint")).OnClick(a.openSearchEdit)
 			})
@@ -910,11 +922,7 @@ func (a *App) findNavigator() {
 	})
 	ui.Tree(func() []findKey {
 		f.revision.Get()
-		roots := make([]findKey, len(f.results))
-		for i, r := range f.results {
-			roots[i] = findKey{path: r.Path, match: -1}
-		}
-		return roots
+		return a.findRoots()
 	}, treeKey[findKey], func(k findKey) []findKey {
 		f.revision.Get()
 		return a.findChildren(k)
@@ -1021,6 +1029,9 @@ func (a *App) savedFindMenu() {
 			if query.Exclude != "" {
 				details = append(details, locales.MsgSavedFindExclude(query.Exclude))
 			}
+			if query.Replacement != "" {
+				details = append(details, "→ "+query.Replacement)
+			}
 			item := m.Item(query.Query).Checked(query == current)
 			if len(details) > 0 {
 				item.Subtitle(strings.Join(details, " · "))
@@ -1047,16 +1058,50 @@ func (a *App) findSummary() {
 		return
 	case f.stats.Matches == 0 && !f.running:
 		msg = "No results"
+		if f.stats.BacktrackCappedFiles > 0 {
+			msg += fmt.Sprintf(" (%d hit regex backtrack limit)", f.stats.BacktrackCappedFiles)
+			color = colors().Err
+		}
+		if f.stats.WalkErrors > 0 {
+			msg += fmt.Sprintf(" (%d unreadable)", f.stats.WalkErrors)
+		}
 	default:
 		msg = fmt.Sprintf("%d results in %d files", f.stats.Matches, f.stats.Files)
 		if f.stats.Truncated {
 			msg += " (stopped at the limit)"
 		}
+		if f.stats.BacktrackCappedFiles > 0 {
+			msg += fmt.Sprintf(" (%d hit regex backtrack limit)", f.stats.BacktrackCappedFiles)
+		}
+		if f.stats.WalkErrors > 0 {
+			msg += fmt.Sprintf(" (%d unreadable)", f.stats.WalkErrors)
+		}
 	}
-	ui.Text(msg).Style(style.FontSize(11), style.TextColor(color))
+	ui.Column().Style(style.Gap(2)).Children(func() {
+		ui.Text(msg).Style(style.FontSize(11), style.TextColor(color))
+		if f.walkFallbackNote != "" {
+			ui.Text(f.walkFallbackNote).Style(style.FontSize(10), style.TextColor(dimColor))
+		}
+	})
 }
 
 func (a *App) findRow(k findKey) {
+	if k.dir {
+		tree := a.ensureCompactFindTree()
+		node := tree.nodes[k]
+		if node == nil {
+			return
+		}
+		row := ui.Row().Style(style.Grow(1), style.Height(a.sidebarRowHeight), style.Gap(6), style.Align(style.Center))
+		row.Children(func() {
+			ui.Dynamic(func() { symbolIcon(icons.Folder, a.sidebarIconSize(), colors().Muted) })
+			ui.Text(node.label).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			ui.Box().Style(style.Grow(1))
+			ui.Text(fmt.Sprint(node.totalMatches)).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
+		})
+		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFindKey(k) })
+		return
+	}
 	file := a.findFile(k.path)
 	if file == nil || k.match >= len(file.Matches) {
 		return
@@ -1066,13 +1111,18 @@ func (a *App) findRow(k findKey) {
 		row.Children(func() {
 			ui.Dynamic(func() { fileIcon(filepath.Base(k.path), a.sidebarIconSize()) })
 			ui.Text(filepath.Base(k.path)).Style(style.FontSize(a.sidebarFontSize), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true)).TruncateMiddle()
-			if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
-				ui.Text(dir).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			if !(a.find.compactTree != nil && a.find.compactTree.Peek()) {
+				if dir := filepath.Dir(a.workspacePath(k.path)); dir != "." {
+					ui.Text(dir).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				}
 			}
 			ui.Box().Style(style.Grow(1))
+			if file.FromUnsaved {
+				ui.Text("unsaved").Style(style.FontSize(10), style.TextColor(style.Palette.Accent), style.Padding(0, 5), style.Radius(6), style.Background(pillColor))
+			}
 			ui.Text(fmt.Sprint(len(file.Matches))).Style(style.FontSize(a.sidebarFontSize), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
 		})
-		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFile(k.path) })
+		row.OnClick(func() { a.find.selected.Set(k); a.find.toggleFindKey(k) })
 		return
 	}
 	m := file.Matches[k.match]
@@ -1098,6 +1148,13 @@ func (a *App) findMatchText(k findKey, m search.Match) {
 	before := m.Preview[m.PreStart:m.PreEnd]
 	replacing := a.find.showReplace && a.find.ran == a.find.opts
 	replacement := a.find.replacement
+	if replacing && a.find.opts.Regexp {
+		if len(m.GroupTexts) > 0 {
+			replacement = search.ExpandReplacementWithGroups(replacement, m.GroupTexts, true)
+		} else {
+			replacement = search.ExpandReplacement(replacement, before, []int{0, len(before)}, true)
+		}
+	}
 	row.Children(func() {
 		// A text drops the spaces at its ends: the joins get them as room.
 		gap := func(n int) {

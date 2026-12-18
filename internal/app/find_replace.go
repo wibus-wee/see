@@ -125,7 +125,7 @@ func (a *App) replaceFind(one *findKey) {
 		}
 		targets = append(targets, file)
 	}
-	ctx, gen, replacement := a.wsCtx, a.gen, f.replacement
+	ctx, gen, replacement, regexpMode := a.wsCtx, a.gen, f.replacement, f.opts.Regexp
 	targetRoots := make([]string, len(targets))
 	for i, file := range targets {
 		targetRoots[i] = a.workspaceRootForPath(file.Path)
@@ -165,7 +165,7 @@ func (a *App) replaceFind(one *findKey) {
 			rel, err := filepath.Rel(root, file.Path)
 			var n int
 			if err == nil {
-				n, err = search.ReplaceFile(ctx, dir, rel, file.Matches, replacement)
+				n, err = search.ReplaceFileWithMode(ctx, dir, rel, file.Matches, replacement, regexpMode)
 			}
 			if err != nil {
 				skipped++

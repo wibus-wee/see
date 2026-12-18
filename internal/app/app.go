@@ -1262,11 +1262,20 @@ func (a *App) openNests(d *dirState) {
 // reloadFolderSettings reads each workspace folder's own .vscode settings. A
 // project carries its nesting rules with it, and its silence about them stays
 // See's to fill.
+func hasFolderSettings(s workspace.Settings) bool {
+	return s.FileNestingEnabled != nil || s.FileNestingExpand != nil || len(s.FileNestingPatterns) > 0 ||
+		len(s.FilesExclude) > 0 || len(s.FilesExcludeWhen) > 0 ||
+		len(s.SearchExclude) > 0 || len(s.SearchExcludeWhen) > 0 ||
+		len(s.FilesWatcherExclude) > 0 || len(s.FilesWatcherExcludeWhen) > 0 ||
+		s.SearchUseIgnoreFiles != nil || s.SearchUseGlobalIgnoreFiles != nil || s.SearchUseParentIgnoreFiles != nil ||
+		s.ExplorerExcludeGitIgnore
+}
+
 func (a *App) reloadFolderSettings() {
 	a.folderSettings = map[string]workspace.Settings{}
 	for _, folder := range a.workspaceFolders {
 		s := workspace.ReadFolderSettings(folder.Path)
-		if s.FileNestingEnabled != nil || s.FileNestingExpand != nil || len(s.FileNestingPatterns) > 0 {
+		if hasFolderSettings(s) {
 			a.folderSettings[folder.Path] = s
 		}
 	}
@@ -1311,15 +1320,18 @@ func (a *App) hiddenPath(p string) bool {
 		}
 	}
 	slashRel := filepath.ToSlash(rel)
-	filesRules := workspaceExcludeRules{patterns: a.workspaceSettings.FilesExclude, clauses: a.workspaceSettings.FilesExcludeWhen}
+	settings := a.settingsForRoot(root)
+	filesRules := workspaceExcludeRules{patterns: settings.FilesExclude, clauses: settings.FilesExcludeWhen}
 	excepted := workspace.ExceptedWithSiblings(filesRules.patterns, filesRules.clauses, slashRel, siblingChecker(root))
+	info, statErr := os.Stat(p)
+	isDir := statErr == nil && info.IsDir()
 	if root != "" && excludedByRules(filesRules, root, slashRel) {
-		if info, err := os.Stat(p); err == nil && info.IsDir() && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
+		if isDir && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
 			return false
 		}
 		return true
 	}
-	return a.workspaceSettings.ExplorerExcludeGitIgnore && !excepted && a.gitIgnores(p)
+	return settings.ExplorerExcludeGitIgnore && !excepted && (a.gitIgnores(p) || nestedGitIgnored(root, slashRel, isDir))
 }
 
 const (

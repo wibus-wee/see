@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -94,6 +95,9 @@ type Options struct {
 	NoIgnoreFiles IgnoreFileOptions
 }
 
+// Args returns ripgrep arguments (note: caller falls back to RunWalk for
+// multi-line / backtracking regexes when needed).
+
 // Match is one place the query was found.
 type Match struct {
 	Line int // from 0
@@ -103,19 +107,25 @@ type Match struct {
 	// match starts in it and PreEnd where it ends.
 	Preview          string
 	PreStart, PreEnd int
+	Multiline        bool
+	Groups           []int
+	GroupTexts       []string
 	lineHash         [sha256.Size]byte
 }
 
 // File is the matches in one file.
 type File struct {
-	Path    string
-	Matches []Match
+	Path        string
+	Matches     []Match
+	FromUnsaved bool
 }
 
 // Stats sum a search up.
 type Stats struct {
-	Files, Matches int
-	Truncated      bool // MaxMatches was reached
+	Files, Matches       int
+	Truncated            bool // MaxMatches was reached
+	BacktrackCappedFiles int
+	WalkErrors           int
 }
 
 // ignoreGlobs keep ripgrep out of the folders the tree dims and never
@@ -197,6 +207,10 @@ func Run(ctx context.Context, rg, root string, o Options, extraExcludes []string
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var regMatcher *Matcher
+	if o.Regexp {
+		regMatcher, _ = CompileMatcher(o)
+	}
 	args := Args(o)
 	if len(extraExcludes) > 0 {
 		tail := append([]string(nil), args[len(args)-4:]...)
@@ -248,12 +262,22 @@ func Run(ctx context.Context, rg, root string, o Options, extraExcludes []string
 			}
 			line := trimLineEnding(ev.Data.Lines.Text)
 			lineHash := sha256.Sum256([]byte(line))
-			for _, sm := range ev.Data.Submatches {
+			var reGroups [][]int
+			if regMatcher != nil && regMatcher.linearRe != nil {
+				reGroups = regMatcher.linearRe.FindAllStringSubmatchIndex(line, -1)
+			}
+			for smIdx, sm := range ev.Data.Submatches {
 				if sm.Start < 0 || sm.End > len(line) || sm.Start >= sm.End {
 					continue
 				}
 				m := preview(ev.Data.LineNumber-1, line, sm.Start, sm.End)
 				m.lineHash = lineHash
+				if smIdx < len(reGroups) {
+					m.Groups = reGroups[smIdx]
+					m.GroupTexts = extractGroupTexts(line, reGroups[smIdx])
+				} else {
+					m.GroupTexts = []string{line[sm.Start:sm.End]}
+				}
 				cur.Matches = append(cur.Matches, m)
 				st.Matches++
 				if st.Matches >= limit {
@@ -290,8 +314,14 @@ func Run(ctx context.Context, rg, root string, o Options, extraExcludes []string
 }
 
 func trimLineEnding(s string) string {
+	if line, ok := strings.CutSuffix(s, "\r\n"); ok {
+		return line
+	}
 	if line, ok := strings.CutSuffix(s, "\n"); ok {
-		return strings.TrimSuffix(line, "\r")
+		return line
+	}
+	if line, ok := strings.CutSuffix(s, "\r"); ok {
+		return line
 	}
 	return s
 }
@@ -371,7 +401,7 @@ func preview(line int, text string, start, end int) Match {
 //     regardless of how large the workspace is.
 func ListFiles(ctx context.Context, rg, root string, limit int, skipDir func(rel string) bool, skipFile func(rel string) bool, noIgnoreFiles IgnoreFileOptions) ([]string, bool, error) {
 	if rg == "" {
-		return walkFiles(ctx, root, limit, skipDir, skipFile)
+		return walkFiles(ctx, root, limit, skipDir, skipFile, !noIgnoreFiles.All)
 	}
 	args := append([]string{"--files", "--no-config"}, ignoreGlobs()...)
 	if noIgnoreFiles.All {
@@ -433,47 +463,84 @@ func ListFiles(ctx context.Context, rg, root string, limit int, skipDir func(rel
 	return files, truncated, nil
 }
 
-// walkFiles lists files without ripgrep.
-func walkFiles(ctx context.Context, root string, limit int, skipDir func(rel string) bool, skipFile func(rel string) bool) ([]string, bool, error) {
+// walkFiles lists files without ripgrep, respecting nested .gitignore when
+// honorGitIgnore is true.
+func walkFiles(ctx context.Context, root string, limit int, skipDir func(rel string) bool, skipFile func(rel string) bool, honorGitIgnore bool) ([]string, bool, error) {
 	var files []string
 	truncated := false
-	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	stacks := make(map[string]*workspace.GitIgnoreStack)
+	var walkErr error
+	var visit func(dir, relDir string) error
+	visit = func(dir, relDir string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		var stack *workspace.GitIgnoreStack
+		if honorGitIgnore {
+			parentRel := ""
+			if idx := strings.LastIndex(relDir, "/"); idx >= 0 {
+				parentRel = relDir[:idx]
+			}
+			stack = stacks[parentRel].Clone()
+			stack.PushDir(dir, relDir)
+			stacks[relDir] = stack
+		}
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if d != nil && d.IsDir() && p != root {
-				return filepath.SkipDir
+			if dir == root {
+				return err
 			}
 			return nil
 		}
-		if d.IsDir() {
-			if p != root && workspace.Ignored(d.Name()) {
-				return filepath.SkipDir
+		slices.SortFunc(entries, func(a, b os.DirEntry) int {
+			return strings.Compare(a.Name(), b.Name())
+		})
+		for _, entry := range entries {
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if rel, err := filepath.Rel(root, p); p != root && err == nil && skipDir != nil && skipDir(filepath.ToSlash(rel)) {
-				return filepath.SkipDir
+			name := entry.Name()
+			rel := name
+			if relDir != "" {
+				rel = relDir + "/" + name
 			}
-			return nil
+			full := filepath.Join(dir, name)
+			isDir := entry.IsDir()
+			if isDir {
+				if workspace.Ignored(name) {
+					continue
+				}
+				if honorGitIgnore && stack.Match(rel, true) {
+					continue
+				}
+				if skipDir != nil && skipDir(rel) {
+					continue
+				}
+				if err := visit(full, rel); err != nil {
+					return err
+				}
+				continue
+			}
+			if !entry.Type().IsRegular() {
+				continue
+			}
+			if len(files) >= limit {
+				truncated = true
+				return filepath.SkipAll
+			}
+			if honorGitIgnore && stack.Match(rel, false) {
+				continue
+			}
+			if skipFile != nil && skipFile(rel) {
+				continue
+			}
+			files = append(files, rel)
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if len(files) >= limit {
-			truncated = true
-			return filepath.SkipAll
-		}
-		rel, _ := filepath.Rel(root, p)
-		if skipFile != nil && skipFile(filepath.ToSlash(rel)) {
-			return nil
-		}
-		files = append(files, filepath.ToSlash(rel))
 		return nil
-	})
-	if err != nil {
-		// Like the ripgrep scan, a failed walk returns nothing: partial
-		// results of an interrupted walk are not a list anyone can use.
-		return nil, false, err
+	}
+	walkErr = visit(root, "")
+	if walkErr != nil && !errors.Is(walkErr, filepath.SkipAll) {
+		return nil, false, walkErr
 	}
 	return files, truncated, nil
 }

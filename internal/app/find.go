@@ -20,6 +20,7 @@ import (
 	"see/internal/git"
 	"see/internal/lsp"
 	"see/internal/nav"
+	"see/internal/proc"
 	"see/internal/search"
 	uriutil "see/internal/uri"
 	"see/internal/workspace"
@@ -36,6 +37,7 @@ type findState struct {
 	field                                              *ui.TextInputElement
 	query, include, exclude, replaceText               *ui.Signal[string]
 	caseSensitive, wholeWord, regexp, filters, replace *ui.Signal[bool]
+	compactTree                                        *ui.Signal[bool]
 	revision                                           *ui.Signal[int]
 	focus                                              bool
 	showFilters                                        bool
@@ -53,26 +55,32 @@ type findState struct {
 	results                                            []search.File  // by path
 	stats                                              search.Stats
 	err                                                error
+	walkFallbackNote                                   string
 	rg                                                 string // ripgrep's path, found once per workspace
 	rgErr                                              error
 	expanded                                           *ui.Set[findKey]
+	manualFolded                                       map[findKey]bool
 	selected                                           *ui.Signal[findKey]
 	collapseNew                                        bool // files a search in progress finds stay folded
+	compactCache                                       *findCompactTree
 }
 
-// findKey is a row of the results: a file, or one of its matches.
+// findKey is a row of the results: a directory, a file, or one of its matches.
 type findKey struct {
 	path  string
-	match int // -1 for the file's row
+	match int // -2 for compact directory row, -1 for file row, >= 0 for match
+	dir   bool
 }
 
 func (f *findState) init() {
 	f.expanded = ui.NewSet[findKey]()
+	f.manualFolded = make(map[findKey]bool)
 	f.selected = ui.NewSignal(findKey{})
 	f.query, f.include, f.exclude = ui.NewSignal(f.opts.Query), ui.NewSignal(f.opts.Include), ui.NewSignal(f.opts.Exclude)
 	f.replaceText = ui.NewSignal(f.replacement)
 	f.caseSensitive, f.wholeWord, f.regexp = ui.NewSignal(f.opts.CaseSensitive), ui.NewSignal(f.opts.WholeWord), ui.NewSignal(f.opts.Regexp)
 	f.filters, f.replace = ui.NewSignal(f.showFilters), ui.NewSignal(f.showReplace)
+	f.compactTree = ui.NewSignal(false)
 	f.revision = ui.NewSignal(0)
 }
 
@@ -112,11 +120,11 @@ func (f *findState) reset() {
 	opts, field := f.opts, f.field
 	query, include, exclude, replaceText := f.query, f.include, f.exclude, f.replaceText
 	caseSensitive, wholeWord, regexp, filters, replace := f.caseSensitive, f.wholeWord, f.regexp, f.filters, f.replace
-	revision, expanded, selected := f.revision, f.expanded, f.selected
+	revision, expanded, selected, compactTree := f.revision, f.expanded, f.selected, f.compactTree
 	*f = findState{
 		opts: opts, field: field, query: query, include: include, exclude: exclude, replaceText: replaceText,
 		caseSensitive: caseSensitive, wholeWord: wholeWord, regexp: regexp, filters: filters, replace: replace,
-		revision: revision, expanded: expanded, selected: selected,
+		compactTree: compactTree, revision: revision, expanded: expanded, manualFolded: make(map[findKey]bool), selected: selected,
 	}
 	f.expanded.Clear()
 	f.selected.Set(findKey{})
@@ -126,9 +134,14 @@ func (f *findState) reset() {
 
 func (f *findState) currentQuery() config.SavedFindQuery {
 	opts := f.opts
+	repl := ""
+	if f.showReplace {
+		repl = f.replacement
+	}
 	return config.SavedFindQuery{
 		Query: opts.Query, CaseSensitive: opts.CaseSensitive, WholeWord: opts.WholeWord,
 		Regexp: opts.Regexp, Include: opts.Include, Exclude: opts.Exclude,
+		Replacement: repl,
 	}
 }
 
@@ -167,8 +180,8 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 		MaxMatches: f.opts.MaxMatches,
 	}
 	f.showFilters = query.Include != "" || query.Exclude != ""
-	f.showReplace = false
-	f.replacement, f.replaceNote, f.replaceErr = "", "", false
+	f.showReplace = query.Replacement != ""
+	f.replacement, f.replaceNote, f.replaceErr = query.Replacement, "", false
 	f.syncInputs()
 	a.runFind()
 }
@@ -253,12 +266,19 @@ func (a *App) runFind() {
 		f.cancel()
 		f.cancel = nil
 	}
+	sameQuery := f.ran == f.opts && len(f.results) > 0
 	f.seq++
-	f.results, f.stats, f.err = nil, search.Stats{}, nil
+	f.results, f.stats, f.err, f.walkFallbackNote = nil, search.Stats{}, nil, ""
+	f.compactCache = nil
 
-	f.expanded.Clear()
+	if !sameQuery {
+		f.expanded.Clear()
+		f.manualFolded = make(map[findKey]bool)
+		f.collapseNew = false
+	} else if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
 	f.selected.Set(findKey{})
-	f.collapseNew = false
 	f.ran = f.opts
 	if strings.TrimSpace(f.opts.Query) == "" || a.root == "" {
 		f.running = false
@@ -267,22 +287,86 @@ func (a *App) runFind() {
 	if f.rg == "" && f.rgErr == nil {
 		f.rg, f.rgErr = findRipgrep(a.root)
 	}
+	forceWalk := false
+	fallbackNote := ""
 	if f.rgErr != nil {
-		if mobileUI && errors.Is(f.rgErr, search.ErrNoRipgrep) {
-			// A phone has no ripgrep to start: the in-process search reads
-			// the folder instead.
-			f.rg, f.rgErr = "", nil
-		} else {
+		switch {
+		case errors.Is(f.rgErr, search.ErrNoRipgrep):
+			forceWalk = true
+			fallbackNote = "Built-in search active (ripgrep not found)"
+		case errors.Is(f.rgErr, proc.ErrUntrustedExecutable):
+			forceWalk = true
+			fallbackNote = "Built-in safe search active (workspace ripgrep ignored)"
+		default:
 			f.err = f.rgErr
 			f.running = false
 			return
 		}
 	}
+	if opts := f.opts; opts.Regexp && (search.NeedsBacktrackingEngine(opts.Query) || search.IsMultilineQuery(opts.Query, true)) {
+		forceWalk = true
+	}
 	seq, gen, opts, rg := f.seq, a.gen, f.opts, f.rg
+	if forceWalk {
+		rg = ""
+	}
 	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
-	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
-	excludeArgs := ripgrepExcludeGlobsForRules(excludePatterns)
-	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
+	type findRootConfig struct {
+		root            string
+		excludePatterns workspaceExcludeRules
+		excludeArgs     []string
+		ignoreFiles     search.IgnoreFileOptions
+	}
+	rootConfigs := make([]findRootConfig, 0, len(roots))
+	rootConfigMap := make(map[string]findRootConfig, len(roots))
+	for _, root := range roots {
+		settings := a.settingsForRoot(root)
+		ep := mergedSearchExcludes(settings)
+		rc := findRootConfig{
+			root:            root,
+			excludePatterns: ep,
+			excludeArgs:     ripgrepExcludeGlobsForRules(ep),
+			ignoreFiles:     ignoreFileOptions(settings),
+		}
+		rootConfigs = append(rootConfigs, rc)
+		rootConfigMap[root] = rc
+	}
+	type dirtySnapshot struct {
+		path, canon, rel, root string
+		snap                   editor.Snapshot
+		excludes               workspaceExcludeRules
+		ignoreFiles            search.IgnoreFileOptions
+	}
+	var dirtyDocs []dirtySnapshot
+	dirtyPaths := make(map[string]bool)
+	hiddenNames := ""
+	if a.cfg != nil {
+		hiddenNames = a.cfg.HiddenNames
+	}
+	for docPath, d := range a.docs {
+		if d == nil || d.buf == nil || !d.buf.Modified() || docPath == "" {
+			continue
+		}
+		canon := canonicalDiskPath(docPath)
+		root := a.workspaceRootForPath(docPath)
+		rel := ""
+		if root != "" {
+			if r, err := filepath.Rel(root, docPath); err == nil {
+				rel = filepath.ToSlash(r)
+			}
+		}
+		rc := rootConfigMap[root]
+		dirtyPaths[canon] = true
+		dirtyDocs = append(dirtyDocs, dirtySnapshot{
+			path:        docPath,
+			canon:       canon,
+			rel:         rel,
+			root:        root,
+			snap:        d.buf.Snapshot(),
+			excludes:    rc.excludePatterns,
+			ignoreFiles: rc.ignoreFiles,
+		})
+	}
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	f.cancel = cancel
 	f.running = true
@@ -309,24 +393,61 @@ func (a *App) runFind() {
 		}
 		var total search.Stats
 		var searchErr error
-		for _, root := range roots {
+		if len(dirtyDocs) > 0 {
+			if m, err := search.CompileMatcher(opts); err == nil {
+				for _, ds := range dirtyDocs {
+					if ctx.Err() != nil || total.Matches >= limit {
+						break
+					}
+					if ds.rel != "" {
+						if excludedByRules(ds.excludes, ds.root, ds.rel) ||
+							search.MatchFilter(ds.rel, opts.Include, opts.Exclude) ||
+							matchHiddenPart(ds.rel, hiddenNames) ||
+							(!ds.ignoreFiles.All && nestedGitIgnored(ds.root, ds.rel, false)) {
+							continue
+						}
+					}
+					ms, hitCap := searchDirtySnapshot(m, ds.snap, limit-total.Matches)
+					if hitCap {
+						total.BacktrackCappedFiles++
+					}
+					if len(ms) > 0 {
+						mu.Lock()
+						batch = append(batch, search.File{Path: ds.path, Matches: ms, FromUnsaved: true})
+						mu.Unlock()
+						total.Files++
+						total.Matches += len(ms)
+						if total.Matches >= limit {
+							total.Truncated = true
+						}
+					}
+				}
+			}
+		}
+		for _, rc := range rootConfigs {
+			if total.Truncated || ctx.Err() != nil {
+				break
+			}
 			rootOpts := opts
-			rootOpts.NoIgnoreFiles = ignoreFiles
+			rootOpts.NoIgnoreFiles = rc.ignoreFiles
 			rootOpts.MaxMatches = limit - total.Matches
 			if rootOpts.MaxMatches <= 0 {
 				break
 			}
-			extra := append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...)
+			extra := append(slices.Clone(rc.excludeArgs), nestedWorkspaceRootGlobs(rc.root, roots)...)
 			run := func(emit func(search.File)) (search.Stats, error) {
-				return search.Run(ctx, rg, root, rootOpts, extra, emit)
+				return search.Run(ctx, rg, rc.root, rootOpts, extra, emit)
 			}
 			if rg == "" {
 				run = func(emit func(search.File)) (search.Stats, error) {
-					return search.RunWalk(ctx, root, rootOpts, extra, emit)
+					return search.RunWalk(ctx, rc.root, rootOpts, extra, emit)
 				}
 			}
 			st, err := run(func(file search.File) {
-				if rel, relErr := filepath.Rel(root, file.Path); relErr == nil && excludedByRules(excludePatterns, root, filepath.ToSlash(rel)) {
+				if dirtyPaths[canonicalDiskPath(file.Path)] {
+					return
+				}
+				if rel, relErr := filepath.Rel(rc.root, file.Path); relErr == nil && excludedByRules(rc.excludePatterns, rc.root, filepath.ToSlash(rel)) {
 					return
 				}
 				mu.Lock()
@@ -340,6 +461,8 @@ func (a *App) runFind() {
 			total.Files += st.Files
 			total.Matches += st.Matches
 			total.Truncated = total.Truncated || st.Truncated
+			total.BacktrackCappedFiles += st.BacktrackCappedFiles
+			total.WalkErrors += st.WalkErrors
 			if err != nil {
 				searchErr = errors.Join(searchErr, err)
 				if errors.Is(err, context.Canceled) {
@@ -363,11 +486,61 @@ func (a *App) runFind() {
 				a.find.stats.Matches += len(file.Matches)
 			}
 			a.find.stats.Truncated = total.Truncated
+			a.find.stats.BacktrackCappedFiles = total.BacktrackCappedFiles
+			a.find.stats.WalkErrors = total.WalkErrors
+			a.find.walkFallbackNote = fallbackNote
 			if searchErr != nil && !errors.Is(searchErr, context.Canceled) {
 				a.find.err = searchErr
 			}
 		})
 	}()
+}
+
+func matchHiddenPart(slashRel, hiddenNames string) bool {
+	if hiddenNames == "" || slashRel == "" {
+		return false
+	}
+	for _, part := range strings.Split(slashRel, "/") {
+		for _, name := range strings.Split(hiddenNames, ",") {
+			if name = strings.TrimSpace(name); name != "" && part == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func searchDirtySnapshot(matcher *search.Matcher, snap editor.Snapshot, limit int) ([]search.Match, bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	if matcher.Multiline() {
+		const maxMultilineDirtyBytes = 4 << 20
+		if snap.Len() > maxMultilineDirtyBytes {
+			return nil, false
+		}
+		var sb strings.Builder
+		sb.Grow(snap.Len())
+		snap.Chunks(0, snap.Len(), func(chunk string) bool {
+			sb.WriteString(chunk)
+			return true
+		})
+		return matcher.SearchText(sb.String(), limit)
+	}
+	lineCount := snap.LineCount()
+	var out []search.Match
+	capped := false
+	for i := 0; i < lineCount; i++ {
+		if len(out) >= limit {
+			break
+		}
+		found, hitCap := matcher.SearchLine(i, snap.Line(i), limit-len(out))
+		out = append(out, found...)
+		if hitCap {
+			capped = true
+		}
+	}
+	return out, capped
 }
 
 func (a *App) findResultCurrent(gen int, seq int) bool {
@@ -386,20 +559,29 @@ func (a *App) addFindResultsForSearch(gen int, seq int, files []search.File) {
 func (a *App) addFindResults(files []search.File) {
 	f := &a.find
 	defer f.refreshView()
+	f.compactCache = nil
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
 	for _, file := range files {
 		i, found := slices.BinarySearchFunc(f.results, file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
 		if found {
 			before := len(f.results[i].Matches)
 			f.results[i].Matches = mergeFindMatches(f.results[i].Matches, file.Matches)
+			f.results[i].FromUnsaved = f.results[i].FromUnsaved || file.FromUnsaved
 			f.stats.Matches += len(f.results[i].Matches) - before
 			continue
 		}
 		f.results = slices.Insert(f.results, i, file)
-		if !f.collapseNew {
-			f.expanded.Add(findKey{path: file.Path, match: -1})
+		fileKey := findKey{path: file.Path, match: -1}
+		if !f.collapseNew && !f.manualFolded[fileKey] {
+			f.expanded.Add(fileKey)
 		}
 		f.stats.Files++
 		f.stats.Matches += len(file.Matches)
+	}
+	if !f.collapseNew && f.compactTree != nil && f.compactTree.Peek() {
+		a.expandCompactFindDirs()
 	}
 }
 
@@ -434,32 +616,63 @@ func (a *App) findFile(path string) *search.File {
 
 // toggleFile folds a file's matches, or shows them again.
 func (f *findState) toggleFile(path string) {
-	key := findKey{path: path, match: -1}
+	f.toggleFindKey(findKey{path: path, match: -1})
+}
+
+func (f *findState) toggleFindKey(key findKey) {
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
 	if f.expanded.Has(key) {
 		f.expanded.Delete(key)
+		f.manualFolded[key] = true
 	} else {
 		f.expanded.Add(key)
+		delete(f.manualFolded, key)
 	}
 }
 
-// collapseAll folds every file's matches, and the files of a search still
-// running as they arrive.
+// collapseAll folds every file and directory row, and any new items arriving while searching.
 func (f *findState) collapseAll() {
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	for _, r := range f.results {
+		f.manualFolded[findKey{path: r.Path, match: -1}] = true
+	}
+	if f.compactCache != nil {
+		for k := range f.compactCache.nodes {
+			f.manualFolded[k] = true
+		}
+	}
 	f.expanded.Clear()
 	f.collapseNew = true
 }
 
-// expandAll shows every file's matches, and the files of a search still
-// running as they arrive.
+// expandAll shows every file's matches and compact directory, clearing manual folds.
 func (f *findState) expandAll() {
+	f.manualFolded = make(map[findKey]bool)
 	for _, r := range f.results {
 		f.expanded.Add(findKey{path: r.Path, match: -1})
+	}
+	if f.compactCache != nil {
+		for k := range f.compactCache.nodes {
+			f.expanded.Add(k)
+		}
 	}
 	f.collapseNew = false
 }
 
-// findChildren lists a result row's children: a file's matches.
+// findChildren lists a result row's children: a compact directory's children,
+// or a file's matches.
 func (a *App) findChildren(k findKey) []findKey {
+	if k.dir {
+		tree := a.ensureCompactFindTree()
+		if node := tree.nodes[k]; node != nil {
+			return node.childrenKeys()
+		}
+		return nil
+	}
 	if k.match >= 0 {
 		return nil
 	}
@@ -474,10 +687,154 @@ func (a *App) findChildren(k findKey) []findKey {
 	return out
 }
 
-// activateFindRow folds a file row, or opens the match a match row names.
+func (a *App) findRoots() []findKey {
+	f := &a.find
+	if f.compactTree != nil && f.compactTree.Get() {
+		return a.ensureCompactFindTree().roots
+	}
+	roots := make([]findKey, len(f.results))
+	for i, r := range f.results {
+		roots[i] = findKey{path: r.Path, match: -1}
+	}
+	return roots
+}
+
+type findCompactNode struct {
+	key          findKey
+	label        string
+	totalMatches int
+	dirs         []*findCompactNode
+	files        []string
+}
+
+func (n *findCompactNode) childrenKeys() []findKey {
+	out := make([]findKey, 0, len(n.dirs)+len(n.files))
+	for _, d := range n.dirs {
+		out = append(out, d.key)
+	}
+	for _, p := range n.files {
+		out = append(out, findKey{path: p, match: -1})
+	}
+	return out
+}
+
+type findCompactTree struct {
+	roots []findKey
+	nodes map[findKey]*findCompactNode
+}
+
+func (a *App) ensureCompactFindTree() *findCompactTree {
+	if a.find.compactCache != nil {
+		return a.find.compactCache
+	}
+	type rawDir struct {
+		name     string
+		relKey   string
+		children map[string]*rawDir
+		files    []search.File
+	}
+	rootDir := &rawDir{children: make(map[string]*rawDir)}
+	for _, f := range a.find.results {
+		display := filepath.ToSlash(a.workspacePath(f.Path))
+		dir := filepath.ToSlash(filepath.Dir(display))
+		if dir == "." || dir == "" {
+			rootDir.files = append(rootDir.files, f)
+			continue
+		}
+		cur := rootDir
+		var prefix string
+		for _, seg := range strings.Split(dir, "/") {
+			if seg == "" || seg == "." {
+				continue
+			}
+			if prefix == "" {
+				prefix = seg
+			} else {
+				prefix += "/" + seg
+			}
+			child := cur.children[seg]
+			if child == nil {
+				child = &rawDir{name: seg, relKey: prefix, children: make(map[string]*rawDir)}
+				cur.children[seg] = child
+			}
+			cur = child
+		}
+		cur.files = append(cur.files, f)
+	}
+	tree := &findCompactTree{nodes: make(map[findKey]*findCompactNode)}
+	var build func(r *rawDir) *findCompactNode
+	build = func(r *rawDir) *findCompactNode {
+		label := r.name
+		keyRel := r.relKey
+		cur := r
+		for len(cur.files) == 0 && len(cur.children) == 1 {
+			var only *rawDir
+			for _, c := range cur.children {
+				only = c
+			}
+			label += "/" + only.name
+			cur = only
+		}
+		node := &findCompactNode{
+			key:   findKey{path: keyRel, match: -2, dir: true},
+			label: label,
+		}
+		dirNames := make([]string, 0, len(cur.children))
+		for name := range cur.children {
+			dirNames = append(dirNames, name)
+		}
+		slices.Sort(dirNames)
+		for _, name := range dirNames {
+			child := build(cur.children[name])
+			node.dirs = append(node.dirs, child)
+			node.totalMatches += child.totalMatches
+		}
+		slices.SortFunc(cur.files, func(x, y search.File) int {
+			return strings.Compare(filepath.Base(x.Path), filepath.Base(y.Path))
+		})
+		for _, f := range cur.files {
+			node.files = append(node.files, f.Path)
+			node.totalMatches += len(f.Matches)
+		}
+		tree.nodes[node.key] = node
+		return node
+	}
+	topNames := make([]string, 0, len(rootDir.children))
+	for name := range rootDir.children {
+		topNames = append(topNames, name)
+	}
+	slices.Sort(topNames)
+	for _, name := range topNames {
+		node := build(rootDir.children[name])
+		tree.roots = append(tree.roots, node.key)
+	}
+	slices.SortFunc(rootDir.files, func(x, y search.File) int {
+		return strings.Compare(filepath.Base(x.Path), filepath.Base(y.Path))
+	})
+	for _, f := range rootDir.files {
+		tree.roots = append(tree.roots, findKey{path: f.Path, match: -1})
+	}
+	a.find.compactCache = tree
+	return tree
+}
+
+func (a *App) expandCompactFindDirs() {
+	f := &a.find
+	tree := a.ensureCompactFindTree()
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	for k := range tree.nodes {
+		if !f.manualFolded[k] {
+			f.expanded.Add(k)
+		}
+	}
+}
+
+// activateFindRow folds a file or directory row, or opens the match a match row names.
 func (a *App) activateFindRow(k findKey) {
-	if k.match < 0 {
-		a.find.toggleFile(k.path)
+	if k.dir || k.match < 0 {
+		a.find.toggleFindKey(k)
 		return
 	}
 	a.openMatch(k)
@@ -599,8 +956,13 @@ func (a *App) ensureFiles() {
 	seq := q.filesSeq
 	logicalMultiRoot := len(a.workspaceFolderPaths()) > 1
 	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
-	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
-	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
+	rootExcludes := make(map[string]workspaceExcludeRules, len(roots))
+	rootIgnores := make(map[string]search.IgnoreFileOptions, len(roots))
+	for _, root := range roots {
+		settings := a.settingsForRoot(root)
+		rootExcludes[root] = mergedSearchExcludes(settings)
+		rootIgnores[root] = ignoreFileOptions(settings)
+	}
 	rg, _ := findRipgrep(a.root) // "" lists by walking
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	q.filesCancel = cancel
@@ -623,18 +985,23 @@ func (a *App) ensureFiles() {
 				truncated = true
 				break
 			}
+			excludePatterns := rootExcludes[root]
+			ignoreFiles := rootIgnores[root]
 			ig := ignored[root]
 			if !ignoreFiles.All && (ignoreFiles.Global || ignoreFiles.Parent) {
 				ig, _ = git.ReadIgnoredSources(ctx, root, !ignoreFiles.Global, !ignoreFiles.Parent)
 			}
 			nestedPrefixes := nested[root]
 			skipDir := func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || !ignoreFiles.All && ig != nil && ig.Dir(rel)
+				return withinNestedWorkspaceRoot(rel, nestedPrefixes) ||
+					(!ignoreFiles.All && ((ig != nil && ig.Dir(rel)) || nestedGitIgnored(root, rel, true)))
 			}
 			var rootFiles []string
 			var rootTruncated bool
 			rootFiles, rootTruncated, err = search.ListFiles(ctx, rg, root, limit, skipDir, func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || excludedByRules(excludePatterns, root, rel)
+				return withinNestedWorkspaceRoot(rel, nestedPrefixes) ||
+					excludedByRules(excludePatterns, root, rel) ||
+					(!ignoreFiles.All && nestedGitIgnored(root, rel, false))
 			}, ignoreFiles)
 			if err != nil {
 				break

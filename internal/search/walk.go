@@ -2,34 +2,28 @@ package search
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
+	"see/internal/encoding"
 	"see/internal/workspace"
 )
 
-// RunWalk searches root in this process, without ripgrep: it reads the
-// text files under root in order and reports the lines the query matches.
-// Phones cannot start a program of their own, so they use this; it keeps
-// ripgrep's observable shape—one File per file with lines from 0—and
-// skips what the tree ignores and files larger than 4 MB.
+// RunWalk searches root in this process using the adaptive 4-tier matcher,
+// nested .gitignore stacking, include/exclude globs, bounded parallel workers,
+// deterministic non-UTF-8 decoding, and honest error propagation.
 func RunWalk(ctx context.Context, root string, o Options, extraExcludes []string, emit func(File)) (Stats, error) {
 	if o.Query == "" {
 		return Stats{}, nil
 	}
-	pattern := o.Query
-	if !o.Regexp {
-		pattern = regexp.QuoteMeta(pattern)
-	}
-	if o.WholeWord {
-		pattern = `\b(?:` + pattern + `)\b`
-	}
-	if !o.CaseSensitive {
-		pattern = `(?i)` + pattern
-	}
-	re, err := regexp.Compile(pattern)
+	matcher, err := CompileMatcher(o)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -37,73 +31,263 @@ func RunWalk(ctx context.Context, root string, o Options, extraExcludes []string
 	if limit <= 0 {
 		limit = 20000
 	}
-	skip := walkExcludes(extraExcludes)
-	var st Stats
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	skipExtra := walkExcludes(extraExcludes)
+	includeGlobs := splitCSVGlobs(o.Include)
+	excludeGlobs := splitCSVGlobs(o.Exclude)
+
+	var (
+		st           Stats
+		totalMatches atomic.Int64
+		truncated    atomic.Bool
+		walkErrCount atomic.Int64
+		cappedCount  atomic.Int64
+		mu           sync.Mutex
+		firstWalkErr error
+	)
+
+	type candidate struct {
+		path string
+		rel  string
+	}
+	jobs := make(chan candidate, 256)
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				if ctx.Err() != nil || truncated.Load() {
+					continue
+				}
+				data, rerr := os.ReadFile(job.path)
+				if rerr != nil {
+					walkErrCount.Add(1)
+					mu.Lock()
+					if firstWalkErr == nil {
+						firstWalkErr = rerr
+					}
+					mu.Unlock()
+					continue
+				}
+				if isBinary(data) {
+					continue
+				}
+				text := string(data)
+				if !matcher.IsValidUTF8Bytes(data) {
+					dec := encoding.DetectAndDecode(data, "")
+					if dec.Binary {
+						continue
+					}
+					text = dec.Text
+				}
+				rem := limit - int(totalMatches.Load())
+				if rem <= 0 {
+					truncated.Store(true)
+					continue
+				}
+				matches, hitCap := matcher.SearchText(text, rem+1)
+				if hitCap {
+					cappedCount.Add(1)
+				}
+				if len(matches) == 0 {
+					continue
+				}
+				var accepted []Match
+				for _, m := range matches {
+					for {
+						cur := int(totalMatches.Load())
+						if cur >= limit {
+							truncated.Store(true)
+							break
+						}
+						if totalMatches.CompareAndSwap(int64(cur), int64(cur+1)) {
+							accepted = append(accepted, m)
+							break
+						}
+					}
+					if truncated.Load() {
+						break
+					}
+				}
+				if len(accepted) > 0 {
+					mu.Lock()
+					st.Files++
+					emit(File{Path: job.path, Matches: accepted})
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+
+	var walkStackErr error
+	rootAbs, _ := filepath.Abs(root)
+	if rootAbs == "" {
+		rootAbs = root
+	}
+	walkStackErr = walkWithIgnoreStack(ctx, root, "", &workspace.GitIgnoreStack{}, !o.NoIgnoreFiles.All, func(p, rel string, d fs.DirEntry, stack *workspace.GitIgnoreStack) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil {
-			if d != nil && d.IsDir() && p != root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, relErr := filepath.Rel(root, p)
-		if relErr != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if p != root && (workspace.Ignored(d.Name()) || skip(rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || skip(rel) {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil || info.Size() > 4<<20 {
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil || isBinary(data) {
-			return nil
-		}
-		var matches []Match
-		line := 0
-		for _, text := range strings.Split(string(data), "\n") {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			text = strings.TrimSuffix(text, "\r")
-			for _, at := range re.FindAllStringIndex(text, -1) {
-				if st.Matches >= limit {
-					st.Truncated = true
-					break
-				}
-				matches = append(matches, preview(line, text, at[0], at[1]))
-				st.Matches++
-			}
-			if st.Truncated {
-				break
-			}
-			line++
-		}
-		if len(matches) > 0 {
-			st.Files++
-			emit(File{Path: p, Matches: matches})
-		}
-		if st.Truncated {
+		if truncated.Load() {
 			return filepath.SkipAll
 		}
+		if d.IsDir() {
+			if p != root && (workspace.Ignored(d.Name()) || skipExtra(rel) || matchAnyGlob(excludeGlobs, rel) || (!o.NoIgnoreFiles.All && stack.Match(rel, true))) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || skipExtra(rel) || matchAnyGlob(excludeGlobs, rel) || (!o.NoIgnoreFiles.All && stack.Match(rel, false)) {
+			return nil
+		}
+		if len(includeGlobs) > 0 && !matchAnyGlob(includeGlobs, rel) {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			walkErrCount.Add(1)
+			mu.Lock()
+			if firstWalkErr == nil {
+				firstWalkErr = ierr
+			}
+			mu.Unlock()
+			return nil
+		}
+		if info.Size() > 4<<20 {
+			return nil
+		}
+		select {
+		case jobs <- candidate{path: p, rel: rel}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 		return nil
+	}, func(err error) {
+		walkErrCount.Add(1)
+		mu.Lock()
+		if firstWalkErr == nil {
+			firstWalkErr = err
+		}
+		mu.Unlock()
 	})
-	if err != nil && err != filepath.SkipAll {
-		return st, err
+
+	close(jobs)
+	wg.Wait()
+
+	st.Matches = int(totalMatches.Load())
+	st.Truncated = truncated.Load()
+	st.BacktrackCappedFiles = int(cappedCount.Load())
+	st.WalkErrors = int(walkErrCount.Load())
+	if errors.Is(walkStackErr, filepath.SkipAll) {
+		walkStackErr = nil
+	}
+	if walkStackErr != nil && !errors.Is(walkStackErr, context.Canceled) {
+		return st, walkStackErr
+	}
+	if ctx.Err() != nil {
+		return st, ctx.Err()
+	}
+	if firstWalkErr != nil && st.Files == 0 && st.Matches == 0 {
+		return st, firstWalkErr
 	}
 	return st, nil
+}
+
+func walkWithIgnoreStack(ctx context.Context, dir, relDir string, stack *workspace.GitIgnoreStack, honorIgnore bool, visit func(p, rel string, d fs.DirEntry, stack *workspace.GitIgnoreStack) error, onErr func(error)) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	curStack := stack.Clone()
+	if honorIgnore {
+		curStack.PushDir(dir, relDir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if onErr != nil {
+			onErr(err)
+		}
+		if relDir == "" {
+			return err
+		}
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	for _, d := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		name := d.Name()
+		p := filepath.Join(dir, name)
+		rel := name
+		if relDir != "" {
+			rel = relDir + "/" + name
+		}
+		rel = filepath.ToSlash(rel)
+		if err := visit(p, rel, d, curStack); err != nil {
+			if errors.Is(err, filepath.SkipDir) {
+				continue
+			}
+			return err
+		}
+		if d.IsDir() {
+			if err := walkWithIgnoreStack(ctx, p, rel, curStack, honorIgnore, visit, onErr); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// MatchFilter reports whether workspace-relative path rel should be skipped
+// under comma-separated Include and Exclude globs.
+func MatchFilter(rel, includeCSV, excludeCSV string) bool {
+	rel = filepath.ToSlash(strings.TrimPrefix(rel, "./"))
+	inc := splitCSVGlobs(includeCSV)
+	if len(inc) > 0 && !matchAnyGlob(inc, rel) {
+		return true
+	}
+	exc := splitCSVGlobs(excludeCSV)
+	if len(exc) > 0 && matchAnyGlob(exc, rel) {
+		return true
+	}
+	return false
+}
+
+func splitCSVGlobs(csv string) []string {
+	var out []string
+	for g := range strings.SplitSeq(csv, ",") {
+		g = strings.TrimSpace(filepath.ToSlash(g))
+		g = strings.TrimSuffix(g, "/")
+		if g != "" {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func matchAnyGlob(globs []string, rel string) bool {
+	if len(globs) == 0 {
+		return false
+	}
+	base := filepath.Base(rel)
+	for _, g := range globs {
+		if g == rel || g == base {
+			return true
+		}
+		if ok, _ := filepath.Match(g, rel); ok {
+			return true
+		}
+		if ok, _ := filepath.Match(g, base); ok {
+			return true
+		}
+		if strings.HasSuffix(g, "/**") && strings.HasPrefix(rel, strings.TrimSuffix(g, "/**")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func isBinary(data []byte) bool {
@@ -134,21 +318,6 @@ func walkExcludes(args []string) func(string) bool {
 		return func(string) bool { return false }
 	}
 	return func(rel string) bool {
-		base := filepath.Base(rel)
-		for _, g := range globs {
-			if g == rel || g == base {
-				return true
-			}
-			if ok, _ := filepath.Match(g, rel); ok {
-				return true
-			}
-			if ok, _ := filepath.Match(g, base); ok {
-				return true
-			}
-			if strings.HasSuffix(g, "/**") && strings.HasPrefix(rel, strings.TrimSuffix(g, "/**")+"/") {
-				return true
-			}
-		}
-		return false
+		return matchAnyGlob(globs, rel)
 	}
 }

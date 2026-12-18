@@ -335,6 +335,99 @@ type workspaceExcludeRules struct {
 	clauses  map[string]string
 }
 
+func (a *App) settingsForRoot(root string) workspace.Settings {
+	base := a.workspaceSettings
+	folder, ok := a.folderSettings[root]
+	if !ok {
+		return base
+	}
+	return mergeRootWorkspaceSettings(base, folder)
+}
+
+func mergeRootWorkspaceSettings(base, folder workspace.Settings) workspace.Settings {
+	out := normalizedWorkspaceSettings(base)
+	out.FilesExclude, out.FilesExcludeWhen = mergeExcludeRuleMaps(out.FilesExclude, folder.FilesExclude, out.FilesExcludeWhen, folder.FilesExcludeWhen)
+	out.SearchExclude, out.SearchExcludeWhen = mergeExcludeRuleMaps(out.SearchExclude, folder.SearchExclude, out.SearchExcludeWhen, folder.SearchExcludeWhen)
+	out.FilesWatcherExclude, out.FilesWatcherExcludeWhen = mergeExcludeRuleMaps(out.FilesWatcherExclude, folder.FilesWatcherExclude, out.FilesWatcherExcludeWhen, folder.FilesWatcherExcludeWhen)
+	if folder.SearchUseIgnoreFiles != nil {
+		out.SearchUseIgnoreFiles = folder.SearchUseIgnoreFiles
+	}
+	if folder.SearchUseGlobalIgnoreFiles != nil {
+		out.SearchUseGlobalIgnoreFiles = folder.SearchUseGlobalIgnoreFiles
+	}
+	if folder.SearchUseParentIgnoreFiles != nil {
+		out.SearchUseParentIgnoreFiles = folder.SearchUseParentIgnoreFiles
+	}
+	if folder.ExplorerExcludeGitIgnore {
+		out.ExplorerExcludeGitIgnore = true
+	}
+	if folder.FileNestingEnabled != nil {
+		out.FileNestingEnabled = folder.FileNestingEnabled
+	}
+	if folder.FileNestingExpand != nil {
+		out.FileNestingExpand = folder.FileNestingExpand
+	}
+	if len(folder.FileNestingPatterns) > 0 {
+		merged := maps.Clone(out.FileNestingPatterns)
+		if merged == nil {
+			merged = map[string]string{}
+		}
+		for k, v := range folder.FileNestingPatterns {
+			merged[k] = v
+		}
+		out.FileNestingPatterns = merged
+	}
+	return out
+}
+
+func mergeExcludeRuleMaps(baseBool, folderBool map[string]bool, baseWhen, folderWhen map[string]string) (map[string]bool, map[string]string) {
+	if len(baseBool) == 0 && len(folderBool) == 0 && len(baseWhen) == 0 && len(folderWhen) == 0 {
+		return nil, nil
+	}
+	outBool := maps.Clone(baseBool)
+	outWhen := maps.Clone(baseWhen)
+	for k, v := range folderBool {
+		if outBool == nil {
+			outBool = map[string]bool{}
+		}
+		outBool[k] = v
+		if outWhen != nil {
+			delete(outWhen, k)
+		}
+	}
+	for k, v := range folderWhen {
+		if outWhen == nil {
+			outWhen = map[string]string{}
+		}
+		outWhen[k] = v
+		if outBool != nil {
+			delete(outBool, k)
+		}
+	}
+	return outBool, outWhen
+}
+
+func nestedGitIgnored(root, slashRel string, isDir bool) bool {
+	if root == "" || slashRel == "" || slashRel == "." {
+		return false
+	}
+	stack := &workspace.GitIgnoreStack{}
+	stack.PushDir(root, "")
+	parts := strings.Split(slashRel, "/")
+	curDir := root
+	curRel := ""
+	for i := 0; i < len(parts)-1; i++ {
+		if curRel == "" {
+			curRel = parts[i]
+		} else {
+			curRel += "/" + parts[i]
+		}
+		curDir = filepath.Join(curDir, parts[i])
+		stack.PushDir(curDir, curRel)
+	}
+	return stack.Match(slashRel, isDir)
+}
+
 func mergedSearchExcludes(settings workspace.Settings) workspaceExcludeRules {
 	out := workspaceExcludeRules{}
 	keys := map[string]bool{}
