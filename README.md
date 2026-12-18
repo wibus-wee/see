@@ -32,6 +32,27 @@ The macOS builds are ad hoc signed and not notarized, so Gatekeeper may block th
 
 Release builds check for updates in the background and offer to install them; use **See → Check for Updates…** to check manually. Development builds, and installations the current user cannot write to — including Debian package installations — cannot update themselves.
 
+
+## Features
+
+*This is not a new IDE, but rather a code reader.*
+
+- **Read** — open several folders in separate windows, keep files in tabs, and arrange editors side by side or one below another.
+- **Search and replace** — find and replace text in the current file or across the workspace. Workspace search supports case, whole-word, regular expression, and path filters.
+- **Jump** — reach files by fuzzy name, search workspace symbols, and step back and forward through your reading history.
+- **Understand** — definitions, references, callers, diagnostics, and hover help for Go, TypeScript, JavaScript, and Swift, through language servers.
+- **Review** — stage, unstage, commit, and discard changes, open a change as a diff tab, and see each file's status and line counts beside it in the navigator.
+- **Resolve merge conflicts** — open a file under **Conflicted Files** in the Git navigator. Compare **Current** and **Incoming**, then keep either side or both (current first) for each conflict. **Save & Stage** stages the resolved file without committing. Resolve binary conflicts and file deletions with Git; to keep a manually edited text file, review it before staging it in See.
+- **Compare branches** — choose a local or remote base in the Git navigator to review files changed since the branches diverged, including current working-tree changes.
+- **Worktrees** — the Repositories page lists the checkouts of the selected repository, their branch, and whether each is locked or missing. Choosing a checkout shows its changes beside the repository's own under **Working Copy → Changes**, with its own staging, commit and discard; worktrees are not scanned or counted before they are chosen, and no extra project is opened. Open one in a window of its own, copy its path, reveal it in the file manager, or remove it — git asks first for a checkout with changes or a lock, and the branch is always kept.
+- **History** — browse the branch and its upstream, or every branch, as a graph; open a commit to read its message and files, and a file as a diff. Incoming commits carry ↓ and outgoing commits ↑. **Git: Show Log** opens a table with separate branch/tag and graph columns, aligned commit messages, authors, dates and hashes, plus the chosen commit's diffs below. Narrow editors keep the message and date visible; dense graphs scroll horizontally. Filtering hides graph connections until cleared, and older commits remain available through **Load More Commits**.
+- **Branch and sync** — switch or create branches from the branch name in the toolbar, and fetch, pull and push, with incoming and outgoing commits counted. Local status refreshes when workspace files or Git metadata change. See fetches on opening a repository and every two minutes afterward when automatic fetching is enabled; fetching updates remote references without changing your files. External pushes, fetches and tags refresh the history through the same metadata events.
+- **Link** — copy a reference to the selected lines, or their link on GitHub, GitLab and similar hosts.
+- **Preview** — Markdown, images, and native video playback, plus hexadecimal bytes for saved files. macOS also offers Quick Look from the file navigator.
+- **Run** — a terminal rooted in the open workspace, with split panes and an experimental tabbed panel available in Beta Features.
+- **Settle in** — system, light, or dark appearance, editor and terminal preferences, recent folders, and a notice when files change on disk.
+
+
 ### Build from source
 
 You'll need Go 1.27.3 or later and a graphical desktop environment. From the project directory, start the development app with live reload:
@@ -91,23 +112,6 @@ The tag is what keeps this local: a build without it does not contain the pane o
 In **Settings → General → Shell Command**, click **Install**, or open the command palette with **Cmd+Shift+P** and choose **Shell Command: Install 'see' Command in PATH**. This installs the command in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows); add that directory to your `PATH` if needed. On Windows, reinstall the command to create the launcher for PowerShell and Command Prompt. The command returns immediately and launches the executable in place, so use a persistent build rather than `go run`.
 
 Use `see` or `see .` for the current folder, `see /path/to/project` to open a folder, or `see /path/to/file` to open a file in its parent folder. When See is already running, `see` hands the path to it rather than starting another copy: a folder that is open comes forward, a file opens in the window whose folder holds it, and anything else opens in a window of its own. To remove the command, click **Uninstall** in Settings or choose **Shell Command: Uninstall 'see' Command from PATH**; it removes only launchers for the running executable.
-
-## Features
-
-- **Read** — open several folders in separate windows, keep files in tabs, and arrange editors side by side or one below another.
-- **Search and replace** — find and replace text in the current file or across the workspace. Workspace search supports case, whole-word, regular expression, and path filters.
-- **Jump** — reach files by fuzzy name, search workspace symbols, and step back and forward through your reading history.
-- **Understand** — definitions, references, callers, diagnostics, and hover help for Go, TypeScript, JavaScript, and Swift, through language servers.
-- **Review** — stage, unstage, commit, and discard changes, open a change as a diff tab, and see each file's status and line counts beside it in the navigator.
-- **Resolve merge conflicts** — open a file under **Conflicted Files** in the Git navigator. Compare **Current** and **Incoming**, then keep either side or both (current first) for each conflict. **Save & Stage** stages the resolved file without committing. Resolve binary conflicts and file deletions with Git; to keep a manually edited text file, review it before staging it in See.
-- **Compare branches** — choose a local or remote base in the Git navigator to review files changed since the branches diverged, including current working-tree changes.
-- **Worktrees** — the Repositories page lists the checkouts of the selected repository, their branch, and whether each is locked or missing. Choosing a checkout shows its changes beside the repository's own under **Working Copy → Changes**, with its own staging, commit and discard; worktrees are not scanned or counted before they are chosen, and no extra project is opened. Open one in a window of its own, copy its path, reveal it in the file manager, or remove it — git asks first for a checkout with changes or a lock, and the branch is always kept.
-- **History** — browse the branch and its upstream, or every branch, as a graph; open a commit to read its message and files, and a file as a diff. Incoming commits carry ↓ and outgoing commits ↑. **Git: Show Log** opens a table with separate branch/tag and graph columns, aligned commit messages, authors, dates and hashes, plus the chosen commit's diffs below. Narrow editors keep the message and date visible; dense graphs scroll horizontally. Filtering hides graph connections until cleared, and older commits remain available through **Load More Commits**.
-- **Branch and sync** — switch or create branches from the branch name in the toolbar, and fetch, pull and push, with incoming and outgoing commits counted. Local status refreshes when workspace files or Git metadata change. See fetches on opening a repository and every two minutes afterward when automatic fetching is enabled; fetching updates remote references without changing your files. External pushes, fetches and tags refresh the history through the same metadata events.
-- **Link** — copy a reference to the selected lines, or their link on GitHub, GitLab and similar hosts.
-- **Preview** — Markdown, images, and native video playback, plus hexadecimal bytes for saved files. macOS also offers Quick Look from the file navigator.
-- **Run** — a terminal rooted in the open workspace, with split panes and an experimental tabbed panel available in Beta Features.
-- **Settle in** — system, light, or dark appearance, editor and terminal preferences, recent folders, and a notice when files change on disk.
 
 ## Review a GitHub pull request
 
