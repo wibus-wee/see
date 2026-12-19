@@ -198,6 +198,19 @@ func TestLSPHandlerPanicRecoversAndWritesCrashLog(t *testing.T) {
 	}
 }
 
+func testIPCEndpoint(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return filepath.Join(t.TempDir(), "test.endpoint")
+	}
+	dir, err := os.MkdirTemp("/tmp", "see-ipc-t-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "s.sock")
+}
+
 func TestIPCHandlerPanicRecoversAndWritesCrashLog(t *testing.T) {
 	cacheDir := t.TempDir()
 	restoreDir := datadir.SetForTest(&datadir.Root{Cache: cacheDir})
@@ -206,10 +219,7 @@ func TestIPCHandlerPanicRecoversAndWritesCrashLog(t *testing.T) {
 	_, restoreCrash := initCrashLogging("0.4.5-test")
 	defer restoreCrash()
 
-	endpoint := filepath.Join(t.TempDir(), "see-panic-test.sock")
-	if runtime.GOOS == "windows" {
-		endpoint = `\\.\pipe\see-panic-test-` + fmt.Sprintf("%d", time.Now().UnixNano())
-	}
+	endpoint := testIPCEndpoint(t)
 	srv, err := ipc.Listen(endpoint, func(sessionID string, req ipc.OpenPayload) error {
 		panic("ipc handler boom GITHUB_TOKEN=ghp_ipcsecretvalue1234567890")
 	})
