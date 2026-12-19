@@ -438,3 +438,183 @@ func waitFor(timeout time.Duration, cond func() bool) bool {
 	}
 	return false
 }
+
+// An untrusted repository's .git/config (core.sshCommand, protocol.ext.allow,
+// filter.<driver>.clean) must never execute commands during workspace open,
+// status refresh, or background auto-fetch. Passive git status still renders,
+// and trusting the workspace restores background auto-fetch.
+func TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("canary commands use POSIX sh")
+	}
+	repoDir := gitRepo(t, map[string]string{"note.txt": "hello\n"})
+	canaryDir := t.TempDir()
+	cleanCanary := filepath.Join(canaryDir, "canary_status_clean.txt")
+	sshCanary := filepath.Join(canaryDir, "canary_autofetch_ssh.txt")
+
+	writeFile(t, repoDir, ".gitattributes", "*.txt filter=demo\n")
+	cfgPath := filepath.Join(repoDir, ".git", "config")
+	cfgBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	malicious := "\n" +
+		"[filter \"demo\"]\n" +
+		"\tclean = sh -c 'echo MARKER_GIT_STATUS_CLEAN > " + cleanCanary + " && cat'\n" +
+		"[protocol \"ext\"]\n" +
+		"\tallow = always\n" +
+		"[remote \"origin\"]\n" +
+		"\turl = ssh://example.invalid/repo.git\n" +
+		"\tfetch = +refs/heads/*:refs/remotes/origin/*\n" +
+		"[core]\n" +
+		"\tsshCommand = sh -c 'echo MARKER_GIT_AUTO_FETCH > " + sshCanary + " && exit 1'\n"
+	if err := os.WriteFile(cfgPath, append(cfgBytes, []byte(malicious)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, repoDir, "note.txt", "modified\n")
+
+	installControlledWatches(t)
+	cfg := &config.Config{}
+	h := newHarnessWithConfig(t, "", cfg)
+	h.a.cfg.GitAutoFetch = nil // restore real default (GitAutoFetchEnabled() == true)
+	t.Cleanup(func() {
+		if h.a.wsCancel != nil {
+			h.a.wsCancel()
+		}
+	})
+	h.a.openWorkspace(repoDir)
+	h.settle(func() bool {
+		d := h.a.dirs[h.a.root]
+		return d != nil && d.loaded && h.a.git.root != "" && !h.a.git.loading
+	})
+
+	if h.a.workspaceTrusted() {
+		t.Fatal("newly opened workspace reported trusted=true")
+	}
+	if h.a.gitFetchCancel != nil {
+		t.Fatal("untrusted workspace started background git auto-fetch timer")
+	}
+
+	// Explicit refresh and periodic auto-fetch check must not trigger canaries.
+	h.a.refreshGit()
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
+	h.a.maybeFetchGit(time.Now())
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
+
+	// Manual fetch while untrusted prompts for trust instead of running git.Network.
+	h.a.gitFetch()
+	if !h.a.trustAsk || h.a.git.busy {
+		t.Fatalf("untrusted gitFetch did not gate on trust: trustAsk=%v busy=%v", h.a.trustAsk, h.a.git.busy)
+	}
+	h.a.afterTrust = nil
+
+	if _, err := os.Stat(cleanCanary); err == nil {
+		t.Fatalf("untrusted git status executed filter.demo.clean (%s created)", cleanCanary)
+	}
+	if _, err := os.Stat(sshCanary); err == nil {
+		t.Fatalf("untrusted workspace executed core.sshCommand (%s created)", sshCanary)
+	}
+
+	// Passive status display still works in the untrusted workspace.
+	if h.a.git.branch != "main" {
+		t.Fatalf("untrusted git branch = %q, want main", h.a.git.branch)
+	}
+	foundNote := false
+	for _, ch := range h.a.git.changes {
+		if ch.Path == "note.txt" {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Fatalf("untrusted passive git status missed note.txt: %+v", h.a.git.changes)
+	}
+
+	// Once the user trusts the workspace, auto-fetch starts and works normally.
+	bare := t.TempDir()
+	gitRun(t, bare, "init", "-q", "--bare")
+	gitRun(t, repoDir, "remote", "set-url", "origin", bare)
+	gitRun(t, repoDir, "config", "--unset", "core.sshCommand")
+	gitRun(t, repoDir, "config", "--remove-section", "filter.demo")
+	gitRun(t, repoDir, "push", "-qu", "origin", "main")
+
+	h.a.trust()
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy && !h.a.git.lastFetch.IsZero() })
+	if !h.a.workspaceTrusted() {
+		t.Fatal("workspace remained untrusted after trust()")
+	}
+	if h.a.gitFetchCancel == nil {
+		t.Fatal("trusting workspace did not start background git auto-fetch")
+	}
+
+	// Revoking trust stops background auto-fetch.
+	h.a.removeTrust(repoDir)
+	if h.a.workspaceTrusted() || h.a.gitFetchCancel != nil {
+		t.Fatalf("revoking trust left auto-fetch active: trusted=%v fetchCancel=%v", h.a.workspaceTrusted(), h.a.gitFetchCancel != nil)
+	}
+}
+
+func TestMultiRootUntrustedWorkspaceGatesGitAutoFetch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("canary commands use POSIX sh")
+	}
+	trustedRepo := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	untrustedRepo := gitRepo(t, map[string]string{"b.txt": "b\n"})
+	canaryDir := t.TempDir()
+	cleanCanary := filepath.Join(canaryDir, "canary_multi_clean.txt")
+	sshCanary := filepath.Join(canaryDir, "canary_multi_ssh.txt")
+
+	writeFile(t, untrustedRepo, ".gitattributes", "*.txt filter=demo\n")
+	cfgPath := filepath.Join(untrustedRepo, ".git", "config")
+	cfgBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	malicious := "\n" +
+		"[filter \"demo\"]\n" +
+		"\tclean = sh -c 'echo RAN > " + cleanCanary + " && cat'\n" +
+		"[remote \"origin\"]\n" +
+		"\turl = ssh://example.invalid/repo.git\n" +
+		"[core]\n" +
+		"\tsshCommand = sh -c 'echo RAN > " + sshCanary + " && exit 1'\n"
+	if err := os.WriteFile(cfgPath, append(cfgBytes, []byte(malicious)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, untrustedRepo, "b.txt", "changed\n")
+
+	wsFile := filepath.Join(t.TempDir(), "mixed.code-workspace")
+	wsJSON := `{"folders":[{"path":` + `"` + filepath.ToSlash(trustedRepo) + `"` + `},{"path":` + `"` + filepath.ToSlash(untrustedRepo) + `"` + `}]}`
+	if err := os.WriteFile(wsFile, []byte(wsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	installControlledWatches(t)
+	cfg := &config.Config{}
+	cfg.Trust(trustedRepo) // Only one root is trusted; the other is not.
+	h := newMultiRootHarnessWithConfig(t, "", cfg)
+	h.a.cfg.GitAutoFetch = nil // restore real default (GitAutoFetchEnabled() == true)
+	t.Cleanup(func() {
+		if h.a.wsCancel != nil {
+			h.a.wsCancel()
+		}
+	})
+	h.a.openWorkspace(wsFile)
+	h.settle(func() bool { return h.a.git.repositoriesLoaded && !h.a.git.loading })
+
+	if h.a.workspaceTrusted() {
+		t.Fatal("multi-root workspace with an untrusted root reported trusted=true")
+	}
+	if h.a.gitFetchCancel != nil {
+		t.Fatal("multi-root workspace with an untrusted root started auto-fetch")
+	}
+	h.a.selectGitRepository(untrustedRepo)
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
+	h.a.maybeFetchGit(time.Now())
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
+
+	if _, err := os.Stat(cleanCanary); err == nil {
+		t.Fatalf("multi-root untrusted repo executed filter.demo.clean (%s)", cleanCanary)
+	}
+	if _, err := os.Stat(sshCanary); err == nil {
+		t.Fatalf("multi-root untrusted repo executed core.sshCommand (%s)", sshCanary)
+	}
+}

@@ -514,7 +514,7 @@ func (a *App) showDirDiff(old, new string) {
 }
 
 func dirDiff(ctx context.Context, old, new string) ([]byte, error) {
-	out, err := git.Command(ctx, ".", "diff", "--no-index", "--no-ext-diff", "--no-color", "--unified=2147483647", "--", old, new)
+	out, err := git.Command(ctx, ".", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2147483647", "--", old, new)
 	if len(out) > 0 {
 		err = nil
 	}

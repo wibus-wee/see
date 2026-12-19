@@ -220,6 +220,7 @@ func TestGitFetchReliesOnMetadataEventsForStatusRefresh(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.settleFrames(func() bool {
 		return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil
 	})
@@ -251,6 +252,7 @@ func TestFetchAndRefreshScansAfterAQuietFetch(t *testing.T) {
 	installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
 	refreshes := h.a.git.refreshSeq
 

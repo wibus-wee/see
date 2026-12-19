@@ -56,7 +56,10 @@ func ReadIgnoredSources(ctx context.Context, dir string, useGlobal, useParent bo
 }
 
 func ignoreSourceCommand(ctx context.Context, dir string, input []byte, useGlobal, useParent bool, args ...string) ([]byte, error) {
-	gitArgs := []string{"-c", "core.fsmonitor=false"}
+	gitArgs := baseGitArgs()
+	if IsUntrusted(ctx) {
+		gitArgs = append(gitArgs, untrustedStaticConfigArgs()...)
+	}
 	if !useGlobal {
 		gitArgs = append(gitArgs, "-c", "core.excludesFile=")
 	}
@@ -77,6 +80,11 @@ func ignoreSourceCommand(ctx context.Context, dir string, input []byte, useGloba
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, "git", gitArgs...)
+	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
+		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
+			return nil, err
+		}
+	}
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat")
 	if input != nil {

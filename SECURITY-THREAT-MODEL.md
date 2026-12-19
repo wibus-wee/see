@@ -44,13 +44,14 @@ workspace path; `internal/config/config.go`). The division of labor:
 content the user asked to read:
 
 - reading and displaying files, syntax highlighting, search over content;
-- file watching, directory scanning, git status display;
+- file watching, directory scanning, passive git status/diff/history display (with repository-controlled executable git config — `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `core.askPass`, `credential.helper`, `protocol.ext.allow`, `diff.external`, `filter.*`, `diff.*.textconv`/`command`, `gpg.*` — disabled/isolated when untrusted; repositories relying on `.gitattributes` clean filters may report stat-dirty files differently until trusted);
 - local history capture.
 
 **Gated on trust** — because they execute or act:
 
 - language servers do not start (`internal/app/app.go` — documents are
   handed to a server only when `IsTrusted` holds);
+- background git auto-fetch and remote git operations (`fetch`, `pull`, `push`) do not run in untrusted workspaces (`internal/app/git.go`, `internal/app/remote.go`, `internal/git/remote.go`); manual remote actions prompt for trust, and trusting a workspace starts auto-fetch;
 - tasks (`go build`, `go test`, …) do not run; invoking one raises the
   trust prompt instead (`internal/app/tasks.go`);
 - GitHub pull-request review: opening the review explicitly runs the user's authenticated `gh` in the trusted repository. `internal/prreview` validates the executable, passes arguments without a shell and sends review bodies on stdin. Reading does not publish drafts. Resolving a discussion or publishing a review requires a separate user action; submission checks the remote head and includes the reviewed commit ID. GitHub credentials and permissions remain those of `gh`;
@@ -64,10 +65,11 @@ installer:
 - language server binaries, the search tool, external formatters, git, and task runners are never executed from
   inside the workspace (Policy A — hard workspace executable exclusion across all workspace roots). Every resolver — the built-in
   TypeScript/gopls/clangd/cmake/SourceKit-LSP finders, the user-configured server
-  finder, `lsp.Start`, `search.FindRipgrep`, `git.Command`, `internal/formatter`, `internal/tasks`, and `proc.RunBounded` — rejects any executable resolving
+  finder, `lsp.Start`, `search.FindRipgrep`, `git.Command`, `git.Network`, `ignoreSourceCommand`, `internal/formatter`, `internal/tasks`, and `proc.RunBounded` — rejects any executable resolving
   inside any open workspace root (`internal/proc/executable.go`,
   `internal/languages/languages.go`,
   `internal/languages/configured.go`, `internal/search/search.go`, `internal/git/git.go`,
+  `internal/git/remote.go`, `internal/git/ignore.go`,
   `internal/formatter`, `internal/tasks`;
   verified by `TestConfiguredServerInsideWorkspaceNeverStarts` in
   `internal/app/security_test.go`). A repository cannot ship
@@ -243,7 +245,7 @@ escape the text they point into. Enforcement is layered:
 
 | Claim | Evidence |
 | --- | --- |
-| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`; language servers never start untrusted |
+| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`, `internal/app/remote.go`, `internal/app/git.go`; language servers and git auto-fetch/network never start untrusted; untrusted git reads isolate executable `.git/config` (`TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch`, `TestMultiRootUntrustedWorkspaceGatesGitAutoFetch`, `TestUntrustedGitDisablesExecutableConfig`) |
 | Workspace binaries never execute, in any spelling the file system equates — containment is decided in the disk's own spelling across every executable resolver | `TestConfiguredServerInsideWorkspaceNeverStarts`; `TestValidateExecutableDeniesCaseVariant`; `TestFindRipgrepDeniesWorkspaceVariants`; resolver rejection in `internal/languages/` |
 | Secrets out of See's own logging | `TestConfiguredServerSecretsStayOutOfTheLog` |
 | Secrets out of server stderr in the log — single redaction layer, no bypass | `TestConfiguredServerSecretsStayOutOfTheLog` (unmodified), `TestStartCrashRedactsOversizeStderrSecret`, `TestTailRedactsSecretSplitAcrossWrites`; admitted residual: derived forms and strict prefixes of incomplete secrets |
