@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.source_sha }}
-      - name: Re-verify unmoved tag before draft assembly
+      - name: Re-verify unmoved tag before release assembly
         run: |
           remote_sha=$(./scripts/release/remote-tag-sha.sh "refs/tags/${GITHUB_REF_NAME}")
           if [[ -n "$remote_sha" && "$remote_sha" != "${{ needs.check.outputs.source_sha }}" ]]; then
@@ -160,7 +160,9 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: 'artifacts/**/*'
-      - name: Create/update immutable DRAFT release
+      # Assemble in a draft so partial assets never become public, then publish
+      # automatically below once the assets, sums, notes, and body are complete.
+      - name: Assemble verified release in draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -176,4 +178,11 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${files[@]}" --clobber
           python3 scripts/changelog/changelog.py notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           .github/release-body.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/body.md" --draft=true
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/body.md"
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          test "$state" = true || { echo 'Release is no longer a draft; refusing to overwrite published assets' >&2; exit 1; }
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

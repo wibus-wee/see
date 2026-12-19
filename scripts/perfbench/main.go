@@ -116,7 +116,7 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	if err != nil {
 		return rep, err
 	}
-	fixMs := float64(time.Since(t0).Microseconds()) / 1000.0
+	fixMs := durationMs(time.Since(t0))
 	rep.Metrics = append(rep.Metrics, checkMetric("fixture_gen", fixMs, budgets.FixtureGenMs, 1, ""))
 
 	// 1. LargeDoc open + 60 viewport scroll steps.
@@ -128,16 +128,19 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	var vpSamples []time.Duration
 	step := max(int64(1), totalLines/60)
 	for line := int64(0); line < totalLines && len(vpSamples) < 60; line += step {
-		s := time.Now()
-		lines, vErr := doc.Viewport(context.Background(), line, 80)
-		d := time.Since(s)
-		if vErr != nil {
+		d, err := measureOperation(func() error {
+			lines, vErr := doc.Viewport(context.Background(), line, 80)
+			if vErr != nil {
+				return fmt.Errorf("largedoc.Viewport: %w", vErr)
+			}
+			if len(lines) == 0 {
+				return errors.New("largedoc.Viewport returned zero lines")
+			}
+			return nil
+		})
+		if err != nil {
 			_ = doc.Close()
-			return rep, fmt.Errorf("largedoc.Viewport: %w", vErr)
-		}
-		if len(lines) == 0 {
-			_ = doc.Close()
-			return rep, errors.New("largedoc.Viewport returned zero lines")
+			return rep, err
 		}
 		vpSamples = append(vpSamples, d)
 	}
@@ -155,11 +158,15 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	for off := 0; off+80 < len(hkLines) && len(hlSamples) < 50; off += max(1, len(hkLines)/50) {
 		lookback := max(0, off-40)
 		slice := hkLines[lookback : off+80]
-		s := time.Now()
-		toks := eng.HighlightWindow(int64(lookback), int64(off), slice)
-		d := time.Since(s)
-		if len(toks) == 0 {
-			return rep, errors.New("HighlightWindow returned zero lines")
+		d, err := measureOperation(func() error {
+			toks := eng.HighlightWindow(int64(lookback), int64(off), slice)
+			if len(toks) == 0 {
+				return errors.New("HighlightWindow returned zero lines")
+			}
+			return nil
+		})
+		if err != nil {
+			return rep, err
 		}
 		hlSamples = append(hlSamples, d)
 	}
@@ -174,11 +181,15 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	}
 	var diffSamples []time.Duration
 	for range 12 {
-		s := time.Now()
-		res := diffview.Compute(oldSlice, newSlice, diffview.Options{IndentHeuristic: true})
-		d := time.Since(s)
-		if len(res.Hunks) == 0 {
-			return rep, errors.New("diffview.Compute produced empty diff")
+		d, err := measureOperation(func() error {
+			res := diffview.Compute(oldSlice, newSlice, diffview.Options{IndentHeuristic: true})
+			if len(res.Hunks) == 0 {
+				return errors.New("diffview.Compute produced empty diff")
+			}
+			return nil
+		})
+		if err != nil {
+			return rep, err
 		}
 		diffSamples = append(diffSamples, d)
 	}
@@ -192,11 +203,15 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	rawStr := string(rawHK)
 	var searchSamples []time.Duration
 	for range 10 {
-		s := time.Now()
-		hits, _ := m.SearchText(rawStr, 500)
-		d := time.Since(s)
-		if len(hits) == 0 {
-			return rep, errors.New("search matcher produced zero hits on deterministic fixture")
+		d, err := measureOperation(func() error {
+			hits, _ := m.SearchText(rawStr, 500)
+			if len(hits) == 0 {
+				return errors.New("search matcher produced zero hits on deterministic fixture")
+			}
+			return nil
+		})
+		if err != nil {
+			return rep, err
 		}
 		searchSamples = append(searchSamples, d)
 	}
@@ -209,11 +224,13 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	}
 	var mdSamples []time.Duration
 	for range 15 {
-		s := time.Now()
-		if err := preview.CheckMarkdown(rawMD, preview.DefaultBudgets()); err != nil {
+		d, err := measureOperation(func() error {
+			return preview.CheckMarkdown(rawMD, preview.DefaultBudgets())
+		})
+		if err != nil {
 			return rep, err
 		}
-		mdSamples = append(mdSamples, time.Since(s))
+		mdSamples = append(mdSamples, d)
 	}
 	rep.Metrics = append(rep.Metrics, checkMetric("preview_markdown_p95", p95Ms(mdSamples), budgets.PreviewMarkdownMs, len(mdSamples), ""))
 
@@ -262,6 +279,27 @@ func checkMetric(name string, observedMs, budgetMs float64, samples int, extra s
 	}
 }
 
+// measureOperation avoids reporting zero when a single operation completes
+// inside the platform's clock granularity, averaging over a short batch instead.
+func measureOperation(fn func() error) (time.Duration, error) {
+	start := time.Now()
+	iterations := 0
+	for {
+		if err := fn(); err != nil {
+			return 0, err
+		}
+		iterations++
+		avg := time.Since(start) / time.Duration(iterations)
+		if avg > 0 {
+			return avg, nil
+		}
+	}
+}
+
+func durationMs(d time.Duration) float64 {
+	return float64(d) / float64(time.Millisecond)
+}
+
 func p95Ms(samples []time.Duration) float64 {
 	if len(samples) == 0 {
 		return 0
@@ -269,5 +307,5 @@ func p95Ms(samples []time.Duration) float64 {
 	cp := slices.Clone(samples)
 	slices.Sort(cp)
 	idx := (len(cp) - 1) * 95 / 100
-	return float64(cp[idx].Microseconds()) / 1000.0
+	return durationMs(cp[idx])
 }

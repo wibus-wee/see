@@ -224,12 +224,48 @@ class CheckABITest(unittest.TestCase):
 
 
 class ReleaseWorkflowTest(unittest.TestCase):
+    @staticmethod
+    def workflow() -> str:
+        return (RELEASE_DIR.parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
     def test_workflow_uses_peeled_tag_helper_and_skips_linux_install_script(self):
-        workflow = (RELEASE_DIR.parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        workflow = self.workflow()
         self.assertNotIn("git ls-remote origin", workflow)
         self.assertEqual(workflow.count("./scripts/release/remote-tag-sha.sh"), 3)
         self.assertIn('for f in build/linux-*/*', workflow)
         self.assertIn('"$f" != */install.sh', workflow)
+
+    def test_workflow_publishes_verified_release_automatically(self):
+        workflow = self.workflow()
+        self.assertEqual(workflow.count("environment: release"), 2)
+        self.assertIn("actions/attest-build-provenance@v2", workflow)
+        self.assertIn("--draft=false", workflow)
+        self.assertNotIn("--draft=true", workflow)
+        self.assertIn('if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi', workflow)
+
+        verify_pos = workflow.index("./scripts/release/verify-assets.sh artifacts")
+        attest_pos = workflow.index("actions/attest-build-provenance@v2")
+        upload_pos = workflow.index('gh release upload "$GITHUB_REF_NAME"')
+        notes_pos = workflow.index('--notes-file "$RUNNER_TEMP/body.md"')
+        publish_pos = workflow.index("--draft=false")
+        self.assertLess(verify_pos, attest_pos)
+        self.assertLess(attest_pos, upload_pos)
+        self.assertLess(upload_pos, notes_pos)
+        self.assertLess(notes_pos, publish_pos)
+
+    def test_workflow_refuses_to_mutate_an_already_published_release(self):
+        workflow = self.workflow()
+        guard_pos = workflow.index("Release already published; refusing to replace assets")
+        upload_pos = workflow.index('gh release upload "$GITHUB_REF_NAME"')
+        notes_pos = workflow.index('--notes-file "$RUNNER_TEMP/body.md"')
+        publish_guard_pos = workflow.index("Release is no longer a draft; refusing to overwrite published assets")
+        publish_pos = workflow.index("--draft=false")
+        self.assertLess(guard_pos, upload_pos)
+        self.assertLess(guard_pos, notes_pos)
+        self.assertLess(guard_pos, publish_guard_pos)
+        self.assertLess(publish_guard_pos, publish_pos)
+        self.assertGreaterEqual(workflow.count("--json isDraft"), 2)
+        self.assertIn('gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${files[@]}" --clobber', workflow)
 
 
 class RemoteTagShaTest(unittest.TestCase):

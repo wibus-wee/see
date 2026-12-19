@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestDeterministicFixturesReproducible(t *testing.T) {
@@ -32,6 +33,12 @@ func TestDeterministicFixturesReproducible(t *testing.T) {
 	}
 }
 
+func TestP95MsPreservesSubMicrosecondMeasurements(t *testing.T) {
+	if got := p95Ms([]time.Duration{500 * time.Nanosecond}); got != 0.0005 {
+		t.Fatalf("expected 500ns to report as 0.0005ms, got %v", got)
+	}
+}
+
 func TestPerfBenchBudgetPassAndRegressionCatch(t *testing.T) {
 	rep, err := runBenchmarks(t.TempDir(), ScaleQuick, defaultBudgets(), "")
 	if err != nil {
@@ -39,6 +46,11 @@ func TestPerfBenchBudgetPassAndRegressionCatch(t *testing.T) {
 	}
 	if !rep.Passed {
 		t.Fatalf("expected quick perfbench suite to pass within budgets: %+v", rep.Metrics)
+	}
+	for _, metric := range rep.Metrics {
+		if metric.ObservedMs <= 0 {
+			t.Fatalf("expected positive measurement for %s: %+v", metric.Name, rep.Metrics)
+		}
 	}
 
 	tight := defaultBudgets()

@@ -29,7 +29,7 @@
 | SPEC-015 | [交互式 Diff、无闪烁 Blame 与原生富文档预览](15-interactive-diff-blame-and-previews.md) | 退化保护与原地可编辑 Diff、合并未提交视图、防竞态部分暂存、平移无闪烁 Blame、锚点缩放预览与拾色回写 |
 | SPEC-016 | [模块化子系统治理、配置态分离与声明式主题/扩展](16-modular-subsystems-themes-and-extensions.md) | 人类配置与机器状态分离、便携模式、真实停机开关、独立深浅色背压终端、热重载主题与逐项授权扩展 |
 | SPEC-017 | [架构边界静态守卫与端到端性能预算](17-architecture-guards-and-perf-budgets.md) | 可执行 DAG 分层白名单、危险原语禁调守卫、全量 i18n 门禁、主线程禁阻哨兵与真实二进制性能预算测试 |
-| SPEC-018 | [供应链加固发布、多渠道分发与更新后生命周期](18-release-distribution-and-update-lifecycle.md) | 不可变源码钉住、钥匙隔离与草稿门禁、两阶段签名、真环境 ABI/安装烟雾验证、渠道感知更新与诊断闭环 |
+| SPEC-018 | [供应链加固发布、多渠道分发与更新后生命周期](18-release-distribution-and-update-lifecycle.md) | 不可变源码钉住、钥匙隔离与自动发布门禁、两阶段签名、真环境 ABI/安装烟雾验证、渠道感知更新与诊断闭环 |
 
 ## 规格组合关系
 

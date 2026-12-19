@@ -39,7 +39,7 @@ See 是一款使用 Go 和 [MyGo](https://github.com/egoist/mygo) 构建的原�
 ## 发布流程
 
 1. 所有平台共用 [`mygo.json`](./mygo.json) 作为版本号真值源，变更记录维护在 [`CHANGELOG.md`](./CHANGELOG.md)。
-2. 推送匹配版本标签 `v<version>` 后，[Release 工作流](./.github/workflows/release.yml) 会在受保护 `release` 环境中钉住不可变源码提交、执行 ABI 基线与包体矩阵校验 (`scripts/release/verify-assets.sh`)、生成 `SHA256SUMS` 与 SLSA 出处证明，并创建草稿发布（Draft Release）供人工审核公开。
+2. 推送匹配版本标签 `v<version>` 后，[Release 工作流](./.github/workflows/release.yml) 会在受保护 `release` 环境中钉住不可变源码提交、执行 ABI 基线与包体矩阵校验 (`scripts/release/verify-assets.sh`)、生成 `SHA256SUMS` 与 SLSA 出处证明，并在全部校验通过后自动公开正式 Release（无需人工点击草稿发布）；已公开版本重跑会在修改任何资产前报错退出。
 
 ## 许可证与安全
 
