@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,7 +171,7 @@ func TestStoreReaddsContentFromExpiredSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := Snapshot{ID: "expired", CreatedAt: time.Now().Add(-maxAge - time.Second), Text: "same"}
-	if err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{old}}); err != nil {
+	if _, err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{old}}); err != nil {
 		t.Fatal(err)
 	}
 	got, added, err := store.Add(path, "same", time.Now())
@@ -256,7 +257,7 @@ func TestStoreReportsMalformedDigestAsCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := Snapshot{ID: "x", CreatedAt: time.Now(), Text: "text", Digest: "not-a-digest"}
-	if err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{snap}}); err != nil {
+	if _, err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{snap}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.List(path)
@@ -274,7 +275,7 @@ func TestStoreLegacySnapshotsWithoutDigestLoadUnverified(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := Snapshot{ID: "legacy", CreatedAt: time.Now(), Text: "old record\n"}
-	if err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{legacy}}); err != nil {
+	if _, err := writeHistory(store.filePath(canonical), &fileHistory{Path: canonical, Snapshots: []Snapshot{legacy}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.List(path)
@@ -300,4 +301,408 @@ func TestStoreStructuralCorruptionStillFailsToLoad(t *testing.T) {
 	if _, err := store.List(path); err == nil {
 		t.Fatal("invalid JSON must still fail to load")
 	}
+}
+
+func TestStoreListBlockedByAdd(t *testing.T) {
+	t.Run("unrelated list does not block on concurrent write", func(t *testing.T) {
+		store := New(t.TempDir())
+		workDir := t.TempDir()
+		fileA := filepath.Join(workDir, "a.go")
+		fileB := filepath.Join(workDir, "b.go")
+		now := time.Now().UTC()
+
+		if _, _, err := store.Add(fileB, "file-b-v1\n", now); err != nil {
+			t.Fatal(err)
+		}
+
+		canonicalA, err := canonicalPath(fileA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyA := fileKey(canonicalA)
+
+		enteredWrite := make(chan struct{})
+		releaseWrite := make(chan struct{})
+		store.testBeforeWrite = func(key string) {
+			if key == keyA {
+				close(enteredWrite)
+				<-releaseWrite
+			}
+		}
+
+		addErr := make(chan error, 1)
+		go func() {
+			_, _, err := store.Add(fileA, "file-a-v1\n", now.Add(time.Second))
+			addErr <- err
+		}()
+
+		<-enteredWrite
+
+		listDone := make(chan error, 1)
+		start := time.Now()
+		go func() {
+			got, err := store.List(fileB)
+			if err == nil && (len(got) != 1 || got[0].Text != "file-b-v1\n") {
+				err = fmt.Errorf("unexpected snapshots for fileB: %+v", got)
+			}
+			listDone <- err
+		}()
+
+		select {
+		case err := <-listDone:
+			if err != nil {
+				close(releaseWrite)
+				t.Fatal(err)
+			}
+			if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+				close(releaseWrite)
+				t.Fatalf("Store.List on unrelated file took %v while Add was blocked", elapsed)
+			}
+		case <-time.After(2 * time.Second):
+			close(releaseWrite)
+			t.Fatal("Store.List on unrelated file blocked on concurrent Store.Add")
+		}
+
+		close(releaseWrite)
+		if err := <-addErr; err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("unrelated list does not block on trimGlobal", func(t *testing.T) {
+		store := New(t.TempDir())
+		store.maxFiles = 3
+		workDir := t.TempDir()
+		fileB := filepath.Join(workDir, "b.go")
+		now := time.Now().UTC()
+
+		// Populate 3 files; fileB is newest so it won't be evicted.
+		for i := 0; i < 2; i++ {
+			p := filepath.Join(workDir, fmt.Sprintf("old-%d.go", i))
+			if _, _, err := store.Add(p, fmt.Sprintf("old-%d", i), now.Add(time.Duration(i-5)*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := store.Add(fileB, "file-b-keep\n", now); err != nil {
+			t.Fatal(err)
+		}
+
+		enteredTrim := make(chan struct{})
+		releaseTrim := make(chan struct{})
+		var once sync.Once
+		store.testBeforeTrim = func() {
+			once.Do(func() {
+				close(enteredTrim)
+				<-releaseTrim
+			})
+		}
+
+		fileTrigger := filepath.Join(workDir, "trigger.go")
+		addErr := make(chan error, 1)
+		go func() {
+			_, _, err := store.Add(fileTrigger, "trigger-v1\n", now.Add(time.Second))
+			addErr <- err
+		}()
+
+		<-enteredTrim
+
+		listDone := make(chan error, 1)
+		go func() {
+			got, err := store.List(fileB)
+			if err == nil && (len(got) != 1 || got[0].Text != "file-b-keep\n") {
+				err = fmt.Errorf("unexpected snapshots for fileB during trim: %+v", got)
+			}
+			listDone <- err
+		}()
+
+		select {
+		case err := <-listDone:
+			if err != nil {
+				close(releaseTrim)
+				t.Fatal(err)
+			}
+		case <-time.After(2 * time.Second):
+			close(releaseTrim)
+			t.Fatal("Store.List on unrelated file blocked on concurrent trimGlobal")
+		}
+
+		close(releaseTrim)
+		if err := <-addErr; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestStoreEnforcesFileAndByteQuotasProtectingKeepPath(t *testing.T) {
+	t.Run("enforces maxFiles and protects keepPath", func(t *testing.T) {
+		dir := t.TempDir()
+		store := New(dir)
+		store.maxFiles = 4
+		workDir := t.TempDir()
+		now := time.Now().UTC()
+
+		paths := make([]string, 6)
+		for i := range paths {
+			paths[i] = filepath.Join(workDir, fmt.Sprintf("file-%d.go", i))
+		}
+		// Add 4 files with staggered timestamps.
+		for i := 0; i < 4; i++ {
+			if _, _, err := store.Add(paths[i], fmt.Sprintf("content-%d", i), now.Add(time.Duration(i-10)*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Add a 5th file with an older timestamp than the existing files; keepPath must still be protected.
+		keepPath := paths[4]
+		if _, _, err := store.Add(keepPath, "keep-content", now.Add(-20*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) > store.maxFiles {
+			t.Fatalf("file count = %d, want <= %d", len(entries), store.maxFiles)
+		}
+		kept, err := store.List(keepPath)
+		if err != nil || len(kept) != 1 || kept[0].Text != "keep-content" {
+			t.Fatalf("keepPath was not preserved: snapshots=%+v err=%v", kept, err)
+		}
+		// Oldest non-keep file (paths[0]) should have been evicted.
+		evicted, err := store.List(paths[0])
+		if err != nil || len(evicted) != 0 {
+			t.Fatalf("expected oldest file paths[0] to be evicted, got %+v err=%v", evicted, err)
+		}
+	})
+
+	t.Run("enforces maxBytes and protects keepPath", func(t *testing.T) {
+		dir := t.TempDir()
+		store := New(dir)
+		workDir := t.TempDir()
+		now := time.Now().UTC()
+
+		payload := strings.Repeat("a", 4096)
+		// Measure approximate single-file size by writing one file first.
+		p0 := filepath.Join(workDir, "f0.go")
+		if _, _, err := store.Add(p0, payload, now.Add(-10*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(store.filePath(mustCanonical(t, p0)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		singleSize := info.Size()
+
+		// Allow roughly 2.5 files worth of bytes.
+		store.maxBytes = singleSize*2 + singleSize/2
+
+		p1 := filepath.Join(workDir, "f1.go")
+		if _, _, err := store.Add(p1, strings.Repeat("b", 4096), now.Add(-5*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Add(p1, strings.Repeat("c", 4096), now.Add(-4*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		keepPath := filepath.Join(workDir, "keep.go")
+		if _, _, err := store.Add(keepPath, strings.Repeat("k", 4096), now.Add(-30*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		total := dirJSONBytes(t, dir)
+		if total > store.maxBytes {
+			t.Fatalf("total disk bytes = %d, want <= %d", total, store.maxBytes)
+		}
+		kept, err := store.List(keepPath)
+		if err != nil || len(kept) != 1 || kept[0].Text != strings.Repeat("k", 4096) {
+			t.Fatalf("keepPath was not preserved: snapshots=%+v err=%v", kept, err)
+		}
+	})
+
+	t.Run("under quota does not read unrelated files", func(t *testing.T) {
+		dir := t.TempDir()
+		workDir := t.TempDir()
+		now := time.Now().UTC()
+
+		// Create an unrelated unreadable/corrupt .json file in the store dir.
+		// If Store.Add tried to read & unmarshal unrelated files when under quota,
+		// a permission error or read failure would surface on non-root systems.
+		// We also verify its content stays completely untouched.
+		unrelated := filepath.Join(dir, "unrelated-corrupt.json")
+		if err := os.WriteFile(unrelated, []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		store := New(dir)
+		target := filepath.Join(workDir, "target.go")
+		if _, added, err := store.Add(target, "hello\n", now); err != nil || !added {
+			t.Fatalf("Add failed: added=%v err=%v", added, err)
+		}
+		if _, added, err := store.Add(target, "hello2\n", now.Add(time.Second)); err != nil || !added {
+			t.Fatalf("second Add failed: added=%v err=%v", added, err)
+		}
+
+		raw, err := os.ReadFile(unrelated)
+		if err != nil || string(raw) != "{corrupt" {
+			t.Fatalf("unrelated file unexpectedly modified: raw=%q err=%v", raw, err)
+		}
+	})
+}
+
+func TestStorePeriodicExpirySweep(t *testing.T) {
+	dir := t.TempDir()
+	workDir := t.TempDir()
+	now := time.Now().UTC()
+
+	expiredPath := filepath.Join(workDir, "expired.go")
+	activePath := filepath.Join(workDir, "active.go")
+
+	store := New(dir)
+	store.sweepInterval = 20 * time.Millisecond
+
+	// Write an expired file directly so it exists before lazy index seeding.
+	canonicalExpired := mustCanonical(t, expiredPath)
+	old := Snapshot{ID: "old", CreatedAt: now.Add(-maxAge - time.Hour), Text: "stale"}
+	if _, err := writeHistory(store.filePath(canonicalExpired), &fileHistory{Path: canonicalExpired, Snapshots: []Snapshot{old}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// First write seeds the index and does not immediately sweep.
+	if _, _, err := store.Add(activePath, "v1", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(store.filePath(canonicalExpired)); err != nil {
+		t.Fatalf("expected expired file to remain before sweep interval elapsed: %v", err)
+	}
+
+	time.Sleep(30 * time.Millisecond)
+
+	// Next write after sweepInterval triggers periodic expiry cleanup.
+	if _, _, err := store.Add(activePath, "v2", now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(store.filePath(canonicalExpired)); !os.IsNotExist(err) {
+		t.Fatalf("expected expired file to be removed by periodic sweep, stat err=%v", err)
+	}
+}
+
+func TestStoreConcurrentAddListAndEviction(t *testing.T) {
+	dir := t.TempDir()
+	store := New(dir)
+	store.maxFiles = 8
+	store.maxBytes = 64 << 10
+	workDir := t.TempDir()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				p := filepath.Join(workDir, fmt.Sprintf("file-%d.go", (id+i)%12))
+				payload := fmt.Sprintf("goroutine-%d-iter-%d-%s", id, i, strings.Repeat("x", 1024))
+				if _, _, err := store.Add(p, payload, time.Now().UTC()); err != nil {
+					errs <- err
+					return
+				}
+				if _, err := store.List(p); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) > store.maxFiles {
+		t.Fatalf("file count after concurrent adds = %d, want <= %d", len(entries), store.maxFiles)
+	}
+	if total := dirJSONBytes(t, dir); total > store.maxBytes {
+		t.Fatalf("total bytes after concurrent adds = %d, want <= %d", total, store.maxBytes)
+	}
+}
+
+func BenchmarkStoreAddScaling(b *testing.B) {
+	for _, numFiles := range []int{10, 100, 500} {
+		b.Run(fmt.Sprintf("files=%d", numFiles), func(b *testing.B) {
+			dir := b.TempDir()
+			workDir := b.TempDir()
+			now := time.Now().UTC()
+
+			// ~250 KiB per file => ~125 MiB at 500 files, staying below 128 MiB and 512 files.
+			basePayload := strings.Repeat("a", 250<<10)
+			for i := 0; i < numFiles-1; i++ {
+				p := filepath.Join(workDir, fmt.Sprintf("cached-%03d.go", i))
+				canonical, err := canonicalPath(p)
+				if err != nil {
+					b.Fatal(err)
+				}
+				snap := Snapshot{
+					ID:        snapshotID(canonical, now, basePayload[:32]),
+					CreatedAt: now.Add(-time.Duration(i+1) * time.Second),
+					Text:      basePayload,
+				}
+				if _, err := writeHistory(filepath.Join(dir, fileKey(canonical)), &fileHistory{
+					Path:      canonical,
+					Snapshots: []Snapshot{snap},
+				}); err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			store := New(dir)
+			target := filepath.Join(workDir, "active.go")
+			// Seed the in-memory index before timing steady-state Store.Add.
+			if _, _, err := store.Add(target, "seed\n", now); err != nil {
+				b.Fatal(err)
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				text := fmt.Sprintf("revision-%d\n", i)
+				if _, _, err := store.Add(target, text, now.Add(time.Duration(i+1)*time.Millisecond)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func mustCanonical(t *testing.T, path string) string {
+	t.Helper()
+	c, err := canonicalPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func dirJSONBytes(t *testing.T, dir string) int64 {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += info.Size()
+	}
+	return total
 }
