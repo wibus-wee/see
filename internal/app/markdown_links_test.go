@@ -248,6 +248,12 @@ func TestMarkdownPreviewOnLinkRemoteFileURI(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{"README.md": "x\n"})
 	for _, dest := range []string{
 		"file://host/share/x",
+		"file:////host/share/x",
+		"file://localhost//host/share/x",
+		"file:///%2F%2Fhost/share/x",
+		"file://localhost/%2F%2Fhost/share/x",
+		"file:///%5C%5Chost/share/x",
+		"file://localhost/%5C%5Chost/share/x",
 		"file:marker.txt",
 		"file:C:/Windows/System32/marker.exe",
 	} {

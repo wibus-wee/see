@@ -104,6 +104,12 @@ func TestOpenTermLinkLeavesExternalDirAndMissing(t *testing.T) {
 		missingURI,
 		"missing.txt",
 		"file://otherhost/share/x",
+		"file:////host/share/x",
+		"file://localhost//host/share/x",
+		"file:///%2F%2Fhost/share/x",
+		"file://localhost/%2F%2Fhost/share/x",
+		"file:///%5C%5Chost/share/x",
+		"file://localhost/%5C%5Chost/share/x",
 	}
 	for _, link := range cases {
 		if h.a.openTermLink(nil, link) {

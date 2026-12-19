@@ -290,7 +290,8 @@ func markdownAnchorLine(src, name string) int {
 
 // localFileURIPath resolves a file:// URI only when it names a local
 // filesystem path (empty host or localhost), rejecting remote hosts
-// (which uri.ToPath turns into Windows UNC paths) and opaque file: URIs.
+// (which uri.ToPath turns into Windows UNC paths), UNC paths smuggled
+// through a doubled path separator, and opaque file: URIs.
 func localFileURIPath(raw string, u *url.URL) (string, bool) {
 	if u == nil || !strings.EqualFold(u.Scheme, "file") {
 		return "", false
@@ -300,6 +301,14 @@ func localFileURIPath(raw string, u *url.URL) (string, bool) {
 	}
 	p, err := uri.ToPath(raw)
 	if err != nil {
+		return "", false
+	}
+	// file:////host/share/x and file://localhost//host/share/x parse with
+	// an empty or localhost host and a //host/share/x path, which Windows
+	// turns into a UNC path (\\host\share\x) and opens over SMB. Reject
+	// any decoded path that starts with two separators, including the
+	// percent-encoded slash forms (%2F%2F, %5C%5C).
+	if strings.HasPrefix(strings.ReplaceAll(p, `\`, "/"), "//") {
 		return "", false
 	}
 	return p, true
