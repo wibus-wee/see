@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -176,7 +178,15 @@ func TestStartIPCServerLogsAndNotesFailures(t *testing.T) {
 			mu.Unlock()
 		}
 
-		ep := t.TempDir() + "/runtime.sock"
+		ep := filepath.Join(t.TempDir(), "runtime.endpoint")
+		if runtime.GOOS != "windows" {
+			d, err := os.MkdirTemp("/tmp", "see-app-ipc-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(d) })
+			ep = filepath.Join(d, "s.sock")
+		}
 		ipcEffectiveEndpoint = func() (string, error) {
 			return ep, nil
 		}
