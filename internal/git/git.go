@@ -46,6 +46,15 @@ func IsUntrusted(ctx context.Context) bool {
 	return v
 }
 
+// noTextconvInUntrusted disables configured textconv drivers only for an
+// untrusted workspace, preserving textconv output for a trusted repository.
+func noTextconvInUntrusted(ctx context.Context, flags ...string) []string {
+	if IsUntrusted(ctx) {
+		return append(flags, "--no-textconv")
+	}
+	return flags
+}
+
 func baseGitArgs() []string {
 	return []string{
 		"-c", "core.fsmonitor=false",

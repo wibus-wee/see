@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"see/internal/config"
+	"see/internal/git"
 	"see/internal/langserver"
 	"see/internal/lsp"
 )
@@ -616,5 +617,192 @@ func TestMultiRootUntrustedWorkspaceGatesGitAutoFetch(t *testing.T) {
 	}
 	if _, err := os.Stat(sshCanary); err == nil {
 		t.Fatalf("multi-root untrusted repo executed core.sshCommand (%s)", sshCanary)
+	}
+}
+
+// Resolving a conflict stages through git add, which could run a
+// repository-configured clean filter. In an untrusted workspace that add
+// must use the untrusted git context even though the conflict view was
+// opened and saved from the UI.
+func TestUntrustedWorkspaceConflictResolveDoesNotRunFilters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("canary commands use POSIX sh")
+	}
+	const name = "conflict.txt"
+	root := gitRepo(t, map[string]string{name: "base\n"})
+	gitRun(t, root, "config", "core.autocrlf", "false")
+	gitRun(t, root, "switch", "-qc", "feature")
+	writeFile(t, root, name, "incoming\n")
+	gitRun(t, root, "commit", "-qam", "incoming")
+	gitRun(t, root, "switch", "-q", "main")
+	writeFile(t, root, name, "current\n")
+	gitRun(t, root, "commit", "-qam", "current")
+	ctx := context.Background()
+	if _, err := git.Command(ctx, root, "merge", "feature"); err == nil {
+		t.Fatal("expected a conflict")
+	}
+
+	canary := filepath.Join(t.TempDir(), "canary_conflict_clean.txt")
+	writeFile(t, root, ".gitattributes", "*.txt filter=demo\n")
+	cfgPath := filepath.Join(root, ".git", "config")
+	cfgBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	malicious := "\n" +
+		"[filter \"demo\"]\n" +
+		"\tclean = sh -c 'echo RAN > " + canary + " && cat'\n" +
+		"\trequired = true\n"
+	if err := os.WriteFile(cfgPath, append(cfgBytes, []byte(malicious)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := h.tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("Resolve conflict in " + name)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.conflict != nil && !v.conflict.loading
+	})
+	click("Keep Current")
+	click("Save & Stage")
+	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
+
+	if _, err := os.Stat(canary); err == nil {
+		t.Fatalf("untrusted conflict resolve executed filter.demo.clean (%s created)", canary)
+	}
+	out, err := git.Command(ctx, root, "show", ":"+name)
+	if err != nil || string(out) != "current\n" {
+		t.Fatalf("resolved file staged as %q, %v", out, err)
+	}
+}
+
+// Reading history and revealing a commit outside the loaded page both run
+// git log. In an untrusted workspace, repository-configured log.showSignature
+// must not run gpg.program.
+func TestUntrustedWorkspaceGitLogDoesNotRunGpgProgram(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("canary program is a POSIX script")
+	}
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	ctx := context.Background()
+	head := git.Head(ctx, root)
+	treeOut, err := git.Command(ctx, root, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedCommit := "tree " + strings.TrimSpace(string(treeOut)) + "\n" +
+		"parent " + head + "\n" +
+		"author See <see@example.com> 1700000000 +0000\n" +
+		"committer See <see@example.com> 1700000000 +0000\n" +
+		"gpgsig -----BEGIN PGP SIGNATURE-----\n \n fake\n -----END PGP SIGNATURE-----\n" +
+		"\nsigned\n"
+	objPath := filepath.Join(t.TempDir(), "commit")
+	if err := os.WriteFile(objPath, []byte(signedCommit), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oidOut, err := git.Command(ctx, root, "hash-object", "-t", "commit", "-w", objPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := strings.TrimSpace(string(oidOut))
+	gitRun(t, root, "update-ref", "refs/heads/main", signed)
+
+	canaryDir := t.TempDir()
+	canary := filepath.Join(canaryDir, "canary_gpg.txt")
+	script := filepath.Join(canaryDir, "gpg.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho RAN > "+canary+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "config", "log.showSignature", "true")
+	gitRun(t, root, "config", "gpg.program", script)
+
+	// Prove the repository configuration works when git is trusted, so the
+	// absence of the canary below is the untrusted context's doing.
+	if _, err := git.ReadCommit(ctx, root, signed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(canary); err != nil {
+		t.Fatalf("setup: trusted git log did not run gpg.program: %v", err)
+	}
+	if err := os.Remove(canary); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.openGitLog()
+	h.settle(func() bool { return !h.a.git.history.loading })
+	if _, err := os.Stat(canary); err == nil {
+		t.Fatalf("untrusted history load executed gpg.program (%s created)", canary)
+	}
+
+	v := h.a.focus.diffs[gitLogTab].log
+	h.a.git.history.commits = nil
+	h.a.git.history.done = true
+	h.a.revealLogCommit(signed)
+	h.tt.Frame()
+	h.settle(func() bool { return v.selected == signed && v.detail != nil && !v.detail.loading })
+	if _, err := os.Stat(canary); err == nil {
+		t.Fatalf("untrusted reveal of an off-page commit executed gpg.program (%s created)", canary)
+	}
+}
+
+// An info/exclude change rereads ignored files through the metadata watch.
+// In an untrusted workspace that reread must carry the untrusted git context.
+func TestUntrustedGitExcludeChangeUsesUntrustedContext(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(func() {
+		if h.a.wsCancel != nil {
+			h.a.wsCancel()
+		}
+	})
+	h.readGit()
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading &&
+			watches.at(root) != nil && watches.at(filepath.Join(root, ".git")) != nil
+	})
+	watch := watches.at(filepath.Join(root, ".git"))
+	if watch == nil {
+		t.Fatal("no metadata watch")
+	}
+
+	old := readIgnored
+	calls := make(chan bool, 1)
+	readIgnored = func(ctx context.Context, root string) *git.Ignored {
+		select {
+		case calls <- git.IsUntrusted(ctx):
+		default:
+		}
+		return old(ctx, root)
+	}
+	t.Cleanup(func() { readIgnored = old })
+
+	watch.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "info/exclude"}}
+	var untrusted, got bool
+	h.settle(func() bool {
+		if got {
+			return true
+		}
+		select {
+		case untrusted = <-calls:
+			got = true
+		default:
+		}
+		return got
+	})
+	if !untrusted {
+		t.Fatal("ignore reread used a trusted git context in an untrusted workspace")
 	}
 }
