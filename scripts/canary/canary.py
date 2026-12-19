@@ -2,6 +2,8 @@
 """Prepare and describe rolling canary builds."""
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import re
@@ -13,6 +15,9 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REPO = "wibus-wee/see"
 CANARY_TAG = "canary"
+CANARY_PRIVATE_KEY_ENV = "MYGO_CANARY_UPDATER_PRIVATE_KEY"
+CANARY_PUBLIC_KEY_ENV = "MYGO_CANARY_UPDATER_PUBLIC_KEY"
+MYGO_UPDATER_PRIVATE_KEY_ENV = "MYGO_UPDATER_PRIVATE_KEY"
 
 
 def repo():
@@ -32,6 +37,41 @@ def version():
     return f"{base}-canary.{number}"
 
 
+def decode_base64_key(value, expected_len, label):
+    cleaned = value.strip()
+    try:
+        raw = base64.b64decode(cleaned, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"{label} must be valid base64") from exc
+    if len(raw) != expected_len:
+        raise ValueError(f"{label} must decode to {expected_len} bytes, got {len(raw)}")
+    return raw
+
+
+def resolve_canary_public_key(explicit_public_key=None):
+    pub_value = (explicit_public_key if explicit_public_key is not None else os.environ.get(CANARY_PUBLIC_KEY_ENV, "")).strip()
+    priv_value = os.environ.get(CANARY_PRIVATE_KEY_ENV, "").strip()
+
+    derived_pub = ""
+    if priv_value:
+        priv_raw = decode_base64_key(priv_value, 64, CANARY_PRIVATE_KEY_ENV)
+        derived_pub = base64.b64encode(priv_raw[32:]).decode("ascii")
+
+    if pub_value:
+        pub_raw = decode_base64_key(pub_value, 32, CANARY_PUBLIC_KEY_ENV)
+        canonical_pub = base64.b64encode(pub_raw).decode("ascii")
+        if derived_pub and canonical_pub != derived_pub:
+            raise ValueError(f"{CANARY_PUBLIC_KEY_ENV} does not match {CANARY_PRIVATE_KEY_ENV}")
+        return canonical_pub
+
+    if derived_pub:
+        return derived_pub
+
+    raise ValueError(
+        f"missing canary updater key: set {CANARY_PUBLIC_KEY_ENV} or {CANARY_PRIVATE_KEY_ENV} (or pass --public-key)"
+    )
+
+
 def commit():
     return git("rev-parse", "HEAD"), git("log", "-1", "--format=%s")
 
@@ -44,11 +84,15 @@ def notes_text(ver, sha, subject):
     )
 
 
-def prepare():
+def prepare(public_key=None):
     ver = version()
     sha, subject = commit()
+    canary_public_key = resolve_canary_public_key(public_key)
     path = ROOT / "mygo.json"
     data = json.loads(path.read_text(encoding="utf-8"))
+    stable_public_key = str(data.get("updates", {}).get("publicKey", "")).strip()
+    if stable_public_key and canary_public_key == stable_public_key:
+        raise ValueError("canary updater publicKey must differ from the stable publicKey in mygo.json")
     data["name"] = "See Canary"
     data["identifier"] = "io.github.wibus-wee.see.canary"
     data["icon"] = "resources/icon-canary.png"
@@ -56,12 +100,23 @@ def prepare():
     updates = data.setdefault("updates", {})
     updates.pop("github", None)
     updates.pop("tagPrefix", None)
+    updates["publicKey"] = canary_public_key
     updates["url"] = f"https://github.com/{repo()}/releases/download/{CANARY_TAG}"
     updates["changelog"] = "CANARY.md"
     updates["deltas"] = 1
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (ROOT / "CANARY.md").write_text(notes_text(ver, sha, subject), encoding="utf-8")
     print(ver)
+
+
+def build(platform):
+    private_key = os.environ.get(CANARY_PRIVATE_KEY_ENV, "").strip()
+    if not private_key:
+        raise ValueError(f"missing {CANARY_PRIVATE_KEY_ENV} secret in canary environment")
+    decode_base64_key(private_key, 64, CANARY_PRIVATE_KEY_ENV)
+    env = os.environ.copy()
+    env[MYGO_UPDATER_PRIVATE_KEY_ENV] = private_key
+    subprocess.run(["go", "tool", "mygo", "build", "-platform", platform], cwd=ROOT, env=env, check=True)
 
 
 def asset_link(files, pattern, label):
@@ -119,6 +174,7 @@ def body(artifacts):
         "",
         f"- Built from [`{short}`](https://github.com/{repo()}/commit/{sha}): {subject}",
         "- Installs alongside stable See as `See Canary`; it is an unstable development build, so use stable for normal use.",
+        "- **Key rotation notice:** Canary builds now use a dedicated canary updater signing key isolated from stable releases. Existing Canary installations that trust the old production public key require a one-time manual reinstall from the downloads above to resume automatic updates.",
         "",
     ]
     return "\n".join(lines)
@@ -127,13 +183,21 @@ def body(artifacts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("prepare", help="rewrite mygo.json and CANARY.md for this build")
+    commands.add_parser("version", help="print the canary version for this build")
+    prepare_parser = commands.add_parser("prepare", help="rewrite mygo.json and CANARY.md for this build")
+    prepare_parser.add_argument("--public-key", help="base64-encoded Ed25519 canary updater public key")
+    build_parser = commands.add_parser("build", help="build canary packages signed with the canary updater key")
+    build_parser.add_argument("--platform", required=True, help="comma-separated GOOS/GOARCH platform list")
     body_parser = commands.add_parser("body", help="write the rolling release body")
     body_parser.add_argument("artifacts", help="directory containing the release assets")
     args = parser.parse_args()
     try:
-        if args.command == "prepare":
-            prepare()
+        if args.command == "version":
+            print(version())
+        elif args.command == "prepare":
+            prepare(public_key=args.public_key)
+        elif args.command == "build":
+            build(args.platform)
         else:
             print(body(args.artifacts), end="")
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
