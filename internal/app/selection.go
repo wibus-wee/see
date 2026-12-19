@@ -64,7 +64,7 @@ func (a *App) expandSelection() {
 	docURI, path := d.uri, d.path
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.selCancel = cancel
-	go func() {
+	a.safeGo("app/selection/expandSelection", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
 		var expanded []editor.Selection
@@ -98,7 +98,7 @@ func (a *App) expandSelection() {
 			a.selStack = append(a.selStack, sels...)
 			st.SetSelections(expanded...)
 		})
-	}()
+	})
 }
 
 // shrinkSelection takes back the selections Expand Selection grew,

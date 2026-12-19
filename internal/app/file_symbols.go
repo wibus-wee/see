@@ -81,7 +81,7 @@ func (a *App) searchFileSymbols() {
 	gen, request, query := a.gen, q.gen, q.query
 	_, _, targeted := splitQuickFileSymbol(query)
 	unsupported := locales.Catalog.Format(i18n.Locale(), "fileSymbolsUnsupported", nil)
-	go func() {
+	a.safeGo("app/file_symbols/searchFileSymbols", func() {
 		defer cancel()
 		var clientStarted bool
 		client, err := m.Get(ctx)
@@ -126,5 +126,5 @@ func (a *App) searchFileSymbols() {
 			a.filterFileSymbols()
 			q.refreshView()
 		})
-	}()
+	})
 }

@@ -391,7 +391,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 	workingCopy.refreshSeq++
 	seq, gen, ctx := workingCopy.refreshSeq, a.gen, a.wsCtx
 	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
-	go func() {
+	a.safeGo("app/git_working_copies/refreshGitWorkingCopy", func() {
 		state, err := git.Sync(ctx, root, counting)
 		a.post.Post(func() {
 			if a.gen != gen || a.workingCopyAt(root) != workingCopy || workingCopy.refreshSeq != seq {
@@ -419,7 +419,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 				a.refreshGitWorkingCopy(root)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) runGitWorkingCopyAction(root string, args ...string) {
@@ -446,7 +446,7 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 		a.setGitBusy(true)
 	}
 	ctx, gen := a.wsCtx, a.gen
-	go func() {
+	a.safeGo("app/git_working_copies/runGitWorkingCopyActions", func() {
 		var err error
 		for _, args := range steps {
 			if _, err = git.Command(ctx, root, args...); err != nil {
@@ -477,7 +477,7 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 				a.refreshGitWorkingCopy(root)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) stageGitWorkingCopyChanges(root string, staged bool, changes []git.Change) {
@@ -559,7 +559,7 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 				a.setGitBusy(true)
 			}
 			ctx, gen, trash := a.wsCtx, a.gen, a.host.TrashItem
-			go func() {
+			a.safeGo("app/git_working_copies/discardGitWorkingCopyChanges", func() {
 				var firstErr error
 				for i, change := range changes {
 					var err error
@@ -608,7 +608,7 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 						a.refreshGitWorkingCopy(root)
 					}
 				})
-			}()
+			})
 		}},
 		{locales.Cancel(), func() {
 			if a.deleteConfirm.Get() == q {

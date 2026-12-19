@@ -215,7 +215,7 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 	v.opts, v.files, v.loading, v.err, v.note, v.noteErr = a.find.ran, nil, true, nil, "", false
 	v.matcher = searchMatcher(v.opts)
 	gen := a.gen
-	go func() {
+	a.safeGo("app/search_edit/loadSearchEdit", func() {
 		type read struct {
 			text string
 			err  error
@@ -247,7 +247,7 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) newSearchExcerpt(f *searchEditFile, first int, lines []string) *searchExcerpt {

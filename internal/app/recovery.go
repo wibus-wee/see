@@ -83,7 +83,7 @@ func (a *App) cacheRecovery(d *doc) {
 	snap := d.buf.Snapshot()
 	root, path, base, bom := a.root, d.path, d.diskText, d.bom
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/recovery/cacheRecovery", func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		if cache.removed || snap.Version() < cache.version {
@@ -114,7 +114,7 @@ func (a *App) cacheRecovery(d *doc) {
 		} else {
 			post(func() { a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error()) })
 		}
-	}()
+	})
 }
 
 func (a *App) removeRecovery(d *doc) {

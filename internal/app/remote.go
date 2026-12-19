@@ -58,7 +58,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 	a.git.autoFetching = background
 	a.git.lastFetch = time.Now()
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
-	go func() {
+	a.safeGo("app/remote/runSyncGit", func() {
 		if background {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
@@ -106,7 +106,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 				a.refreshGit()
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) gitFetch() { a.gitFetchAfter(false) }

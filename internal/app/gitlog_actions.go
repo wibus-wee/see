@@ -63,7 +63,7 @@ func (a *App) revealLogRef(revision string) {
 		return
 	}
 	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
-	go func() {
+	a.safeGo("app/gitlog_actions/revealLogRef", func() {
 		hash := git.Resolve(ctx, root, revision)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -75,7 +75,7 @@ func (a *App) revealLogRef(revision string) {
 			}
 			a.revealLogCommit(hash)
 		})
-	}()
+	})
 }
 
 // openJumpToDate shows the date field of the log's Jump to Date.
@@ -149,7 +149,7 @@ func (a *App) jumpLogToDate() {
 	j.loading, j.err = true, ""
 	bumpGitView(j.status)
 	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
-	go func() {
+	a.safeGo("app/gitlog_actions/jumpLogToDate", func() {
 		hash, err := git.CommitBefore(ctx, root, date)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -170,7 +170,7 @@ func (a *App) jumpLogToDate() {
 				a.revealLogCommit(hash)
 			}
 		})
-	}()
+	})
 }
 
 // changedPaths are the paths a commit changed, one a line: the new
@@ -210,7 +210,7 @@ func (a *App) copyChangedPaths(cm git.Commit) {
 		return
 	}
 	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
-	go func() {
+	a.safeGo("app/gitlog_actions/copyChangedPaths", func() {
 		d, err := git.Show(ctx, root, cm.Hash)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -228,7 +228,7 @@ func (a *App) copyChangedPaths(cm git.Commit) {
 			a.copyText(text)
 			a.flash(locales.MsgCopied() + firstPath(text))
 		})
-	}()
+	})
 }
 
 // firstPath is a changed-paths text's first line, for the note.

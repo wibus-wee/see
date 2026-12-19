@@ -81,7 +81,7 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 	e.loading = true
 	e.retry = time.Time{}
 	urls := avatar.URLs(key, hostName(a.git.web) == "GitHub", 128)
-	go func() {
+	a.safeGo("app/avatars/avatarOf", func() {
 		avatarSlots <- struct{}{}
 		defer func() { <-avatarSlots }()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -100,7 +100,7 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 				e.retry = avatarNow().Add(avatarRetryAfter)
 			}
 		})
-	}()
+	})
 	return nil
 }
 

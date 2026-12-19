@@ -233,7 +233,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 	in.loading = true
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	in.cancel = cancel
-	go func() {
+	a.safeGo("app/quickhelp/requestInspector", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
 		if err == nil {
@@ -278,7 +278,7 @@ func (a *App) requestInspector(sub inspectorSubject) {
 				in.scroll.ScrollTo(0, 0)
 			}
 		})
-	}()
+	})
 }
 
 // pinInspector holds the shown symbol against the caret's moves, or lets

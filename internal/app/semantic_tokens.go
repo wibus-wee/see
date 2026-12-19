@@ -9,6 +9,7 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/lsp"
+	"see/internal/safego"
 )
 
 // semanticTokensClient is a language client that answers semantic
@@ -185,7 +186,9 @@ func mergeTokens(base []editor.Token, sems []semanticToken) []editor.Token {
 // wake starts a fetch of snap's tokens when none is running.
 func (h *semanticHighlighter) wake(snap editor.Snapshot) {
 	if h.fetching.CompareAndSwap(false, true) {
-		go h.fetch(snap)
+		safego.Go("app/semantic-tokens", func() {
+			h.fetch(snap)
+		})
 	}
 }
 

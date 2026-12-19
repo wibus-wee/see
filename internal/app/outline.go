@@ -173,7 +173,7 @@ func (a *App) refreshOutline() {
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	o.cancel, o.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
-	go func() {
+	a.safeGo("app/outline/refreshOutline", func() {
 		defer cancel()
 		var symbols []lsp.DocumentSymbol
 		var enc string
@@ -220,7 +220,7 @@ func (a *App) refreshOutline() {
 				o.symbols, o.enc = symbols, enc
 			}
 		})
-	}()
+	})
 }
 
 // currentSymbol is the innermost symbol around the active editor's cursor.

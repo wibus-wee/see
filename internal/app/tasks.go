@@ -98,7 +98,7 @@ func (a *App) runGoTask(kind tasks.Kind) {
 		}
 	}
 	roots := a.workspaceFolderPaths()
-	go func() {
+	a.safeGo("app/tasks/runGoTask", func() {
 		defer cancel()
 		err := shellpath.Wait(ctx)
 		if err == nil {
@@ -131,7 +131,7 @@ func (a *App) runGoTask(kind tasks.Kind) {
 			}
 			a.notifyTaskDone(run)
 		})
-	}()
+	})
 }
 
 func (a *App) stopGoTask() {
@@ -215,7 +215,7 @@ func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
 			envList = append(envList, k+"="+v)
 		}
 	}
-	go func() {
+	a.safeGo("app/tasks/executeDiscoveredTask", func() {
 		defer cancel()
 		_ = shellpath.Wait(ctx)
 		res, err := proc.RunBounded(ctx, proc.RunSpec{
@@ -249,7 +249,7 @@ func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
 			}
 			a.notifyTaskDone(run)
 		})
-	}()
+	})
 }
 
 var _ = regexp.MustCompile

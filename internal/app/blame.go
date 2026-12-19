@@ -102,7 +102,7 @@ func (a *App) syncBlame(d *doc) {
 			return
 		}
 		contents := []byte(d.buf.String())
-		go func() {
+		a.safeGo("app/blame/syncBlame", func() {
 			defer cancel()
 			_, err := git.Command(ctx, root, "ls-files", "--error-unmatch", "--", rel)
 			var lines []git.BlameLine
@@ -121,7 +121,7 @@ func (a *App) syncBlame(d *doc) {
 				}
 				bumpGitView(d.blameRevision)
 			})
-		}()
+		})
 	}
 	d.blameTimer = time.AfterFunc(250*time.Millisecond, func() { a.post.Post(start) })
 }

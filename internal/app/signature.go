@@ -204,7 +204,7 @@ func (a *App) askSignature(g *group, d *doc) {
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	s.cancel = cancel
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/signature/askSignature", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		var help *lsp.SignatureHelp
@@ -243,7 +243,7 @@ func (a *App) askSignature(g *group, d *doc) {
 				s.active = *help.ActiveSignature
 			}
 		})
-	}()
+	})
 }
 
 // cancelSignature stops a pending request or debounce without clearing

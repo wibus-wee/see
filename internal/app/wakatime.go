@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"see/internal/safego"
 	"see/internal/wakatime"
 )
 
@@ -74,7 +75,7 @@ func (w *wakaTimeIntegration) validate(key string) {
 	w.validation = validationState{keyHash: hash, state: validationChecking}
 	w.mu.Unlock()
 	notify := w.notify
-	go func() {
+	safego.Go("app/wakatime/validate", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		result := wakatime.ValidateKey(ctx, key, wakatime.UserAPIURL())
@@ -86,7 +87,7 @@ func (w *wakaTimeIntegration) validate(key string) {
 		if notify != nil {
 			notify()
 		}
-	}()
+	})
 }
 
 // validationOutcome reads the validation of the current key: unknown,

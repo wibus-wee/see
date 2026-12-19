@@ -100,7 +100,7 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.symbolHighlights.cancel = cancel
-	go func() {
+	a.safeGo("app/symbol_highlight/requestSymbolHighlights", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
@@ -137,5 +137,5 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 			}
 			bumpGitView(s.revision)
 		})
-	}()
+	})
 }

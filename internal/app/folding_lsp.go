@@ -57,7 +57,9 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 			if ctx.Err() != nil || a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq || d.buf.Version() != version {
 				return
 			}
-			go a.fetchFoldingRanges(ctx, d, m, snap, docURI, seq, gen)
+			a.safeGo("app/folding-ranges", func() {
+				a.fetchFoldingRanges(ctx, d, m, snap, docURI, seq, gen)
+			})
 		})
 	})
 }

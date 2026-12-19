@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"see/internal/cli"
 	"see/internal/config"
 	"see/internal/datadir"
 	"see/internal/ipc"
+	"see/internal/safego"
 	"see/locales"
 	"slices"
 	"strings"
@@ -48,6 +50,14 @@ func Main() {
 		}
 		return
 	}
+	crashRT, restoreCrashHandler := initCrashLogging("")
+	defer restoreCrashHandler()
+	defer func() {
+		if r := recover(); r != nil {
+			handleMainPanic(crashRT, r, debug.Stack())
+			os.Exit(1)
+		}
+	}()
 	name := appName()
 	mygo.App.SetName(name)
 	earlyReq, hasEarlyReq := cli.OpenRequest(os.Args[1:], "")
@@ -72,6 +82,7 @@ func Main() {
 	mygo.App.SetLocale(cfg.Language)
 	applyIconThemes(cfg)
 	a := newApp(cfg)
+	crashRT.setUINotifier(a.notifyWorkerPanic)
 	if r, err := datadir.Resolve(); err == nil && r.Portable {
 		if hostDir, err := datadir.HostUserConfigDir(); err == nil && datadir.HasHostConfigToImport(r, hostDir) {
 			a.portableImportAvailable = true
@@ -148,6 +159,7 @@ func Main() {
 	})
 	mygo.App.WhenReady(func() {
 		a.version = mygo.App.Version()
+		crashRT.setVersion(a.version)
 		a.wakaTime = &wakaTimeIntegration{editorVersion: a.version}
 		// A validation finishing off the UI thread redraws the windows so
 		// the settings pane shows the answer it waited for. The integration's
@@ -421,14 +433,14 @@ func Main() {
 
 		a.post.set(platform.SchedulerFunc(func(fn func()) { win.Update(func() { fn(); wins.sync() }) }))
 		if ready := shellpath.Ready(); ready != nil {
-			go func() {
+			safego.Go("app/main/Main", func() {
 				<-ready
 				win.Update(func() {
 					for _, project := range projects {
 						project.app.host.RefreshSettings()
 					}
 				})
-			}()
+			})
 		}
 		win.OnResize(func() {
 			win.Update(func() {
