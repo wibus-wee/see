@@ -25,6 +25,9 @@ func (a *App) initLogs() {
 	a.logf = defaultLogf
 	a.defaultLogfPC = reflect.ValueOf(defaultLogf).Pointer()
 	a.logs.SetOnChange(func(uint64) { a.notifyLogsChanged() })
+}
+
+func (a *App) attachDefaultLogSink() {
 	if r, err := datadir.Resolve(); err == nil && r.LogsDir() != "" {
 		if sink, err := logs.NewFileSink(logs.FileSinkOptions{Dir: r.LogsDir()}); err == nil {
 			a.logs.SetSink(sink)

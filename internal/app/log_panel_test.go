@@ -155,16 +155,27 @@ func TestSeverityHelpersRecordWarnAndError(t *testing.T) {
 }
 
 func TestDefaultDiskSinkConfinedToLogsDir(t *testing.T) {
-	r, err := datadir.Resolve()
-	if err != nil || r.LogsDir() == "" {
-		t.Skip("no resolved datadir in environment")
+	base := t.TempDir()
+	r := datadir.Root{
+		Portable: true,
+		Base:     base,
+		Config:   filepath.Join(base, "config"),
+		Cache:    filepath.Join(base, "cache"),
 	}
+	t.Cleanup(datadir.SetForTest(&r))
+
 	h := newHarness(t, "")
+	h.a.logErrorf("memory-only-before-attach")
+	logFile := filepath.Join(r.LogsDir(), "see.log")
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("expected no disk log before attachDefaultLogSink, got err=%v", err)
+	}
+
+	h.a.attachDefaultLogSink()
 	marker := "confined-disk-log-" + time.Now().Format("150405.000000000")
 	h.a.logErrorf("%s", marker)
 	h.a.closeLogs()
 
-	logFile := filepath.Join(r.LogsDir(), "see.log")
 	data, err := os.ReadFile(logFile)
 	if err != nil {
 		t.Fatalf("expected log file in datadir.Root.LogsDir() (%s): %v", logFile, err)
