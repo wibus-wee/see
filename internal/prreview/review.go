@@ -12,6 +12,7 @@ import (
 	"see/internal/proc"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type Review struct {
@@ -38,14 +39,26 @@ type Draft struct {
 	Line             int
 }
 
-func (r *Review) run(ctx context.Context, input any, args ...string) (string, error) {
+func resolveGH(dir string) (string, error) {
 	path, err := exec.LookPath("gh")
 	if err != nil {
 		return "", err
 	}
-	if err = proc.ValidateExecutable(r.dir, path); err != nil {
+	if err = proc.ValidateExecutable(dir, path); err != nil {
 		return "", err
 	}
+	return path, nil
+}
+
+func (r *Review) run(ctx context.Context, input any, args ...string) (string, error) {
+	path, err := resolveGH(r.dir)
+	if err != nil {
+		return "", err
+	}
+	return r.runPath(ctx, path, input, args...)
+}
+
+func (r *Review) runPath(ctx context.Context, path string, input any, args ...string) (string, error) {
 	c := proc.CommandContext(ctx, path, args...)
 	c.Dir = r.dir
 	c.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
@@ -87,19 +100,30 @@ func (b *bounded) Write(p []byte) (int, error) {
 	return n, nil
 }
 func (r *Review) api(ctx context.Context, input any, args ...string) (string, error) {
+	path, err := resolveGH(r.dir)
+	if err != nil {
+		return "", err
+	}
+	return r.apiPath(ctx, path, input, args...)
+}
+func (r *Review) apiPath(ctx context.Context, path string, input any, args ...string) (string, error) {
 	a := []string{"api", "--hostname", r.host}
 	if input != nil {
 		a = append(a, "--input", "-")
 	}
-	return r.run(ctx, input, append(a, args...)...)
+	return r.runPath(ctx, path, input, append(a, args...)...)
 }
 func Load(ctx context.Context, dir string, number int) (*Review, error) {
+	ghPath, e := resolveGH(dir)
+	if e != nil {
+		return nil, e
+	}
 	r := &Review{dir: dir}
 	a := []string{"pr", "view"}
 	if number != 0 {
 		a = append(a, strconv.Itoa(number))
 	}
-	s, e := r.run(ctx, nil, append(a, "--json", "number,title,url,baseRefOid,headRefOid,author,baseRefName,headRefName,state")...)
+	s, e := r.runPath(ctx, ghPath, nil, append(a, "--json", "number,title,url,baseRefOid,headRefOid,author,baseRefName,headRefName,state")...)
 	if e != nil {
 		return nil, e
 	}
@@ -124,77 +148,170 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 	r.host = u.Host
 	r.Number, r.Title, r.URL, r.BaseSHA, r.HeadSHA = p.Number, p.Title, p.URL, p.BaseRefOid, p.HeadRefOid
 	r.Author, r.BaseRefName, r.HeadRefName, r.State = p.Author.Login, p.BaseRefName, p.HeadRefName, p.State
-	r.Diff, e = r.api(ctx, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/compare/"+r.BaseSHA+"..."+r.HeadSHA)
-	if e != nil {
-		return nil, e
-	}
-	login, e := r.api(ctx, nil, "user", "--jq", ".login")
-	if e != nil {
-		return nil, e
-	}
-	s, e = r.api(ctx, nil, "--paginate", "--slurp", r.endpoint()+"/reviews?per_page=100")
-	if e != nil {
-		return nil, e
-	}
-	var pages [][]struct {
-		User      struct{ Login string }
-		Commit    string `json:"commit_id"`
-		Submitted string `json:"submitted_at"`
-	}
-	if e = json.Unmarshal([]byte(s), &pages); e != nil {
-		return nil, e
-	}
-	latest := ""
-	for _, page := range pages {
-		for _, v := range page {
-			if strings.EqualFold(v.User.Login, strings.TrimSpace(login)) && v.Submitted != "" && v.Submitted >= latest && v.Commit != "" {
-				latest = v.Submitted
-				r.PreviousSHA = v.Commit
-			}
+
+	branchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		errOnce       sync.Once
+		firstErr      error
+		wg            sync.WaitGroup
+		fullDiff      string
+		threads       []Thread
+		previousSHA   string
+		intervalDiff  string
+		intervalError string
+	)
+	fail := func(err error) {
+		if err == nil {
+			return
 		}
+		errOnce.Do(func() {
+			firstErr = err
+			cancel()
+		})
 	}
-	if r.PreviousSHA != "" && r.PreviousSHA != r.HeadSHA {
-		status, err := r.api(ctx, nil, "repos/"+r.repo+"/compare/"+r.PreviousSHA+"..."+r.HeadSHA+"?per_page=1", "--jq", ".status")
-		if err != nil || strings.TrimSpace(status) != "ahead" {
-			r.IntervalError = "Previous review commit is unavailable or no longer an ancestor"
-		} else {
-			r.IntervalDiff, e = r.api(ctx, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/compare/"+r.PreviousSHA+"..."+r.HeadSHA)
-			if e != nil {
-				r.IntervalError = e.Error()
-			}
+
+	// Branch A: fetch full compare diff.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		diff, err := r.apiPath(branchCtx, ghPath, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/compare/"+r.BaseSHA+"..."+r.HeadSHA)
+		if err != nil {
+			fail(err)
+			return
 		}
-	}
-	s, e = r.api(ctx, nil, "graphql", "--paginate", "--slurp", "-f", "query="+threadQuery, "-f", "owner="+parts[0], "-f", "repo="+parts[1], "-F", "number="+strconv.Itoa(r.Number))
-	if e != nil {
-		return nil, e
-	}
-	var responses []struct {
-		Data struct {
-			Repository struct {
-				PullRequest struct {
-					HeadRefOid    string
-					ReviewThreads struct {
-						Nodes []struct {
-							Thread
-							Comments struct{ Nodes []Comment }
+		fullDiff = diff
+	}()
+
+	// Branch B: fetch paginated GraphQL review threads and verify head SHA.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		raw, err := r.apiPath(branchCtx, ghPath, nil, "graphql", "--paginate", "--slurp", "-f", "query="+threadQuery, "-f", "owner="+parts[0], "-f", "repo="+parts[1], "-F", "number="+strconv.Itoa(r.Number))
+		if err != nil {
+			fail(err)
+			return
+		}
+		var responses []struct {
+			Data struct {
+				Repository struct {
+					PullRequest struct {
+						HeadRefOid    string
+						ReviewThreads struct {
+							Nodes []struct {
+								Thread
+								Comments struct{ Nodes []Comment }
+							}
 						}
 					}
 				}
 			}
 		}
-	}
-	if e = json.Unmarshal([]byte(s), &responses); e != nil {
-		return nil, e
-	}
-	for _, res := range responses {
-		if res.Data.Repository.PullRequest.HeadRefOid != r.HeadSHA {
-			return nil, fmt.Errorf("pull request changed while loading discussions; reload to review the latest head")
+		if err = json.Unmarshal([]byte(raw), &responses); err != nil {
+			fail(err)
+			return
 		}
-		for _, n := range res.Data.Repository.PullRequest.ReviewThreads.Nodes {
-			n.Thread.Comments = n.Comments.Nodes
-			r.Threads = append(r.Threads, n.Thread)
+		var loaded []Thread
+		for _, res := range responses {
+			if res.Data.Repository.PullRequest.HeadRefOid != r.HeadSHA {
+				fail(fmt.Errorf("pull request changed while loading discussions; reload to review the latest head"))
+				return
+			}
+			for _, n := range res.Data.Repository.PullRequest.ReviewThreads.Nodes {
+				n.Thread.Comments = n.Comments.Nodes
+				loaded = append(loaded, n.Thread)
+			}
 		}
+		threads = loaded
+	}()
+
+	// Branch C: fetch viewer login and reviews concurrently, then conditional interval compare.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		var (
+			login      string
+			reviewsRaw string
+			loginErr   error
+			reviewsErr error
+			cwg        sync.WaitGroup
+		)
+		cwg.Add(2)
+		go func() {
+			defer cwg.Done()
+			login, loginErr = r.apiPath(branchCtx, ghPath, nil, "user", "--jq", ".login")
+			if loginErr != nil {
+				fail(loginErr)
+			}
+		}()
+		go func() {
+			defer cwg.Done()
+			reviewsRaw, reviewsErr = r.apiPath(branchCtx, ghPath, nil, "--paginate", "--slurp", r.endpoint()+"/reviews?per_page=100")
+			if reviewsErr != nil {
+				fail(reviewsErr)
+			}
+		}()
+		cwg.Wait()
+		if loginErr != nil || reviewsErr != nil {
+			return
+		}
+		var pages [][]struct {
+			User      struct{ Login string }
+			Commit    string `json:"commit_id"`
+			Submitted string `json:"submitted_at"`
+		}
+		if err := json.Unmarshal([]byte(reviewsRaw), &pages); err != nil {
+			fail(err)
+			return
+		}
+		latest := ""
+		for _, page := range pages {
+			for _, v := range page {
+				if strings.EqualFold(v.User.Login, strings.TrimSpace(login)) && v.Submitted != "" && v.Submitted >= latest && v.Commit != "" {
+					latest = v.Submitted
+					previousSHA = v.Commit
+				}
+			}
+		}
+		if previousSHA != "" && previousSHA != r.HeadSHA {
+			if branchCtx.Err() != nil {
+				return
+			}
+			status, err := r.apiPath(branchCtx, ghPath, nil, "repos/"+r.repo+"/compare/"+previousSHA+"..."+r.HeadSHA+"?per_page=1", "--jq", ".status")
+			if err != nil && branchCtx.Err() != nil {
+				fail(branchCtx.Err())
+				return
+			}
+			if err != nil || strings.TrimSpace(status) != "ahead" {
+				intervalError = "Previous review commit is unavailable or no longer an ancestor"
+			} else {
+				diff, err := r.apiPath(branchCtx, ghPath, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/compare/"+previousSHA+"..."+r.HeadSHA)
+				if err != nil && branchCtx.Err() != nil {
+					fail(branchCtx.Err())
+					return
+				}
+				if err != nil {
+					intervalError = err.Error()
+				} else {
+					intervalDiff = diff
+				}
+			}
+		}
+	}()
+
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.Diff = fullDiff
+	r.Threads = threads
+	r.PreviousSHA = previousSHA
+	r.IntervalDiff = intervalDiff
+	r.IntervalError = intervalError
 	return r, nil
 }
 
