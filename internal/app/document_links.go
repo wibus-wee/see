@@ -106,6 +106,7 @@ func (a *App) fetchDocumentLinks(ctx context.Context, d *doc, m *langserver.Serv
 	}()
 	c, err := m.Get(ctx)
 	if err != nil {
+		a.logLSPWorkerError(m, "document-links", err)
 		return
 	}
 	linksClient, ok := c.(documentLinkClient)
@@ -113,11 +114,13 @@ func (a *App) fetchDocumentLinks(ctx context.Context, d *doc, m *langserver.Serv
 		return
 	}
 	if err := m.Sync(ctx, c, docURI, snap); err != nil {
+		a.logLSPWorkerError(m, "document-links", err)
 		return
 	}
 	enc := c.Encoding()
 	raw, err := linksClient.DocumentLinks(ctx, docURI)
 	if err != nil {
+		a.logLSPWorkerError(m, "document-links", err)
 		return // a failed link is invisible, not an error the reader asked for
 	}
 	resolve := linksClient.DocumentLinkResolveSupport()
@@ -130,6 +133,8 @@ func (a *App) fetchDocumentLinks(ctx context.Context, d *doc, m *langserver.Serv
 			}
 			if r, err := linksClient.DocumentLinkResolve(ctx, &raw[i]); err == nil && r != nil {
 				raw[i] = *r
+			} else if err != nil {
+				a.logLSPWorkerError(m, "document-links", err)
 			}
 			if ctx.Err() != nil {
 				return
@@ -230,6 +235,7 @@ func (a *App) resolveAndOpenDocLink(d *doc, l *docLink) {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
+			a.logLSPWorkerError(m, "document-links/resolve", err)
 			return
 		}
 		lc, ok := c.(documentLinkClient)
@@ -237,10 +243,15 @@ func (a *App) resolveAndOpenDocLink(d *doc, l *docLink) {
 			return
 		}
 		if err := m.Sync(ctx, c, d.uri, d.buf.Snapshot()); err != nil {
+			a.logLSPWorkerError(m, "document-links/resolve", err)
 			return
 		}
 		resolved, err := lc.DocumentLinkResolve(ctx, &l.data)
-		if err != nil || resolved == nil || resolved.Target == "" {
+		if err != nil {
+			a.logLSPWorkerError(m, "document-links/resolve", err)
+			return
+		}
+		if resolved == nil || resolved.Target == "" {
 			return
 		}
 		target := resolved.Target
@@ -332,6 +343,7 @@ func (a *App) followDocLink(d *doc, target string) {
 		}
 	}
 	if err != nil {
+		a.logLSPWorkerError(a.serverFor(d.path), "document-links/follow", err)
 		return
 	}
 	// A Windows path parses as a one-letter scheme: c:/x.md as scheme c

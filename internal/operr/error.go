@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io/fs"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,6 +49,77 @@ type Error struct {
 
 func (e *Error) Error() string { return string(e.Kind) + " (" + string(e.Status) + ")" }
 func (e *Error) Unwrap() error { return e.cause }
+
+// FormatTrace formats captured stack frames for diagnostic logs.
+func (e *Error) FormatTrace() string {
+	if e == nil || len(e.Trace) == 0 {
+		return ""
+	}
+	frames := runtime.CallersFrames(e.Trace)
+	var out []string
+	for {
+		frame, more := frames.Next()
+		if frame.Function != "" || frame.File != "" {
+			var fb strings.Builder
+			if frame.Function != "" {
+				fb.WriteString(frame.Function)
+			} else {
+				fb.WriteString("unknown")
+			}
+			if frame.File != "" {
+				fb.WriteString(" (")
+				fb.WriteString(filepath.Base(frame.File))
+				if frame.Line > 0 {
+					fb.WriteByte(':')
+					fb.WriteString(strconv.Itoa(frame.Line))
+				}
+				fb.WriteByte(')')
+			}
+			out = append(out, fb.String())
+		}
+		if !more {
+			break
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// DiagnosticString renders structured diagnostic metadata for output logs
+// without including untrusted cause messages.
+func (e *Error) DiagnosticString() string {
+	if e == nil {
+		return ""
+	}
+	var b strings.Builder
+	if e.Operation != "" {
+		b.WriteString(e.Operation)
+		b.WriteString(": ")
+	}
+	b.WriteString(string(e.Kind))
+	if e.Status != "" {
+		b.WriteString(" (")
+		b.WriteString(string(e.Status))
+		b.WriteByte(')')
+	}
+	if e.Finality != "" {
+		b.WriteString(" finality=")
+		b.WriteString(string(e.Finality))
+	}
+	if e.Attempt > 0 {
+		b.WriteString(" attempt=")
+		b.WriteString(strconv.Itoa(e.Attempt))
+	}
+	if e.Duration > 0 {
+		b.WriteString(" duration=")
+		b.WriteString(e.Duration.String())
+	}
+	if trace := e.FormatTrace(); trace != "" {
+		b.WriteString(" trace=[")
+		b.WriteString(trace)
+		b.WriteByte(']')
+	}
+	return b.String()
+}
 
 // New accepts trusted classification constants, never protocol messages.
 func New(k Kind, s Status, cause error) *Error {
