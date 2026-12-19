@@ -20,6 +20,7 @@ import (
 	"see/internal/datadir"
 	"see/internal/ipc"
 	"see/internal/lsp"
+	"see/internal/platform"
 	"see/internal/safego"
 )
 
@@ -79,6 +80,11 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 	feedbackLog = &recorded
 	defer func() { feedbackLog = prevLog }()
 
+	posted := make(chan func(), 1)
+	a.post.set(platform.SchedulerFunc(func(fn func()) {
+		posted <- fn
+	}))
+
 	done := make(chan struct{})
 	a.safeGo("test/worker-panic", func() {
 		defer close(done)
@@ -118,16 +124,16 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 	}
 
 	// Verify non-blocking UI notice via a.note and a.logf.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		logMu.Lock()
-		hasLog := len(logMsgs) > 0
-		logMu.Unlock()
-		if hasLog && len(recorded) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	// Execute the posted UI callback on the test goroutine (mirroring the main
+	// UI thread in production) so feedbackLog/recorded are never accessed
+	// concurrently.
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for posted UI notice")
 	}
+
 	logMu.Lock()
 	defer logMu.Unlock()
 	if len(logMsgs) == 0 {
