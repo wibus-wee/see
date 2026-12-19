@@ -96,3 +96,9 @@ closest public or consumer entry point, and make the test fail for that fault.
 Use controlled completion signals for asynchronous work. Keep a small pure
 boundary test when it catches malformed inputs more directly than a full UI
 scenario; do not repeat the same implementation assertion at several layers.
+
+The architecture-derived live journey model is in
+[E2E assurance](./e2e-assurance.md). It defines multi-link user journeys,
+state ownership, interaction performance boundaries, and the tooling decision;
+the deterministic checks above remain their own verification layer rather than
+the source of journey coverage.
