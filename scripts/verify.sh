@@ -28,10 +28,12 @@ CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go test -count=1 ./internal/arch ./locales ./scripts/perfbench
 CGO_ENABLED=0 go run ./scripts/perfbench -suite quick -json >/dev/null
 
-if [[ "${OS:-}" != "Windows_NT" ]]; then
-  CGO_ENABLED=1 go run ./scripts/verifyapp -race
-else
-  CGO_ENABLED=0 go run ./scripts/verifyapp
+if [[ "${SEE_SKIP_VERIFYAPP:-0}" != "1" ]]; then
+  if [[ "${OS:-}" != "Windows_NT" ]]; then
+    CGO_ENABLED=1 go run ./scripts/verifyapp -race
+  else
+    CGO_ENABLED=0 go run ./scripts/verifyapp
+  fi
 fi
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...

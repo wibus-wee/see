@@ -74,13 +74,18 @@ jobs:
           # gopls rejects Windows 8.3 aliases in the default user temp path.
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
+          # Linux runs verifyapp -race in the dedicated step below to avoid duplicating it.
+          SEE_SKIP_VERIFYAPP: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: |
           go test -count=1 ./internal/arch ./locales
           go tool mygo vet .
           ./scripts/verify.sh
       - name: Check all packages with race detector
         if: runner.os == 'Linux'
-        run: CGO_ENABLED=1 go run ./scripts/verifyapp -race
+        run: |
+          export SEE_RG="$(command -v rg)"
+          export SEE_GOPLS="$(command -v gopls)"
+          CGO_ENABLED=1 go run ./scripts/verifyapp -race
 
   ci:
     name: CI
