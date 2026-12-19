@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -376,5 +377,43 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	}
 	if out := run("ls-remote", "--heads", "origin"); strings.Contains(out, "feature") {
 		t.Fatalf("remote branch remains:\n%s", out)
+	}
+}
+
+// Trusted repositories keep configured textconv output; the no-textconv
+// safeguard applies only when the context is marked untrusted.
+func TestTrustedDiffKeepsConfiguredTextconv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("textconv driver is a POSIX script")
+	}
+	root, run := newRepo(t)
+	ctx := context.Background()
+	write(t, root, "a.txt", "one\n")
+	write(t, root, ".gitattributes", "*.txt diff=upper\n")
+	run("add", ".")
+	run("commit", "-qm", "base")
+	write(t, root, "a.txt", "two\n")
+	run("commit", "-qam", "change")
+	head := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	script := filepath.Join(t.TempDir(), "upper.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsed 's/^/textconv: /' \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("config", "diff.upper.textconv", script)
+
+	patch, err := CommitFileDiff(ctx, root, head, FileStat{Path: "a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(patch), "+textconv: two") {
+		t.Fatalf("trusted CommitFileDiff lost configured textconv:\n%s", patch)
+	}
+	summary, err := CommitPatchSummary(ctx, root, head, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(summary, "+textconv: two") {
+		t.Fatalf("trusted CommitPatchSummary lost configured textconv:\n%s", summary)
 	}
 }

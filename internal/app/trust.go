@@ -19,6 +19,7 @@ func (a *App) enforceTrust() {
 	if a.root == "" || a.workspaceTrusted() {
 		return
 	}
+	a.stopGitAutoFetch()
 	a.stopLanguageServers()
 	a.initLanguageServers()
 	a.cancelNav()

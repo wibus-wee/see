@@ -230,7 +230,7 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 		workingCopy.loading = false
 		workingCopy.diffSeq++
 	}
-	ctx, gen, scopeSeq := a.wsCtx, a.gen, a.git.scopeSeq
+	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
 	name, staged, digest, preimageOID := v.name, v.staged, v.partial.digest, v.partial.preimageOID
 	go func() {
 		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, preimageOID, part)
@@ -358,7 +358,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 	for _, change := range changes {
 		byPath[change.Path] = change
 	}
-	ctx, gen := a.wsCtx, a.gen
+	ctx, gen := a.gitCtx(), a.gen
 	workingCopy := a.workingCopyAt(root)
 	for _, g := range a.groups() {
 		for key, view := range g.diffs {
