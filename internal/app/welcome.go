@@ -96,7 +96,7 @@ func (a *App) welcomeIntro() {
 					if a.cfg == nil || (a.cfg.Modules.GitEnabled() && a.cfg.Modules.RemoteEnabled()) {
 						a.welcomeAction(icons.WelcomeClone, welcomeText("welcomeCloneRepository"), welcomeText("welcomeCloneDetail"), "", a.clone.show)
 					}
-					ui.DynamicOn(func() string { a.workspace.Get(); return a.lastFolder() }, func(last string) {
+					ui.DynamicOn(func() string { a.workspace.Get(); a.recentRev.Get(); return a.lastFolder() }, func(last string) {
 						if last != "" {
 							a.welcomeAction(icons.WelcomeReopen, welcomeText("welcomeReopenRecent"), filepath.Base(last)+" — "+tildePath(last), "", func() { a.openRecent(last) })
 						}
@@ -153,6 +153,7 @@ func (a *App) welcomeRecent() {
 		ui.Box().Style(s.Height(func() float32 { return max(bar.Get().Bottom-10, 0) })).Hidden(func() bool { return bar.Get().Right <= 0 })
 		ui.Dynamic(func() {
 			a.workspace.Get()
+			a.recentRev.Get()
 			edited.Get()
 			recent := a.cfg.Recent
 			if len(recent) == 0 {

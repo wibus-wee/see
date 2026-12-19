@@ -134,8 +134,9 @@ type Config struct {
 	// wires in code, given by hand in the configuration file.
 	LSP []LSPConfig `json:"lsp,omitempty"`
 
-	path     string // where it is saved; "" saves nowhere, as in tests
-	onRecent func() // called when the recent folders change
+	path        string   // where it is saved; "" saves nowhere, as in tests
+	onRecent    func()   // called when the recent folders change
+	recentHooks []func() // additional listeners, such as a window's welcome list
 
 	// extras holds what the in-memory state cannot represent: keys this
 	// build does not know, and values that do not fit their key's type.
@@ -833,7 +834,7 @@ const MaxRecent = 12
 
 // addRecent puts root first among the recent folders.
 func (c *Config) AddRecent(root string) {
-	c.RemoveRecent(root)
+	c.Recent = slices.DeleteFunc(c.Recent, func(p string) bool { return p == root })
 	c.Recent = slices.Insert(c.Recent, 0, root)
 	if len(c.Recent) > MaxRecent {
 		c.Recent = c.Recent[:MaxRecent]
@@ -857,9 +858,20 @@ func (c *Config) ClearRecent() {
 // SetRecentHook sets what runs when the recent folders change.
 func (c *Config) SetRecentHook(fn func()) { c.onRecent = fn }
 
+// AddRecentHook adds a listener that runs whenever the recent folders
+// change, alongside the main recent hook.
+func (c *Config) AddRecentHook(fn func()) {
+	if fn != nil {
+		c.recentHooks = append(c.recentHooks, fn)
+	}
+}
+
 func (c *Config) recentChanged() {
 	if c.onRecent != nil {
 		c.onRecent()
+	}
+	for _, fn := range c.recentHooks {
+		fn()
 	}
 }
 
