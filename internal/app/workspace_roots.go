@@ -98,12 +98,25 @@ func (a *App) gitRepositorySelectionEnabled() bool {
 }
 
 func (a *App) isWorkspaceFolder(path string) bool {
+	return a.workspaceFolderForDiskPath(path) != ""
+}
+
+// workspaceFolderForDiskPath names the workspace folder path belongs to.
+// Git reports canonical paths, while a folder may have been opened through
+// a symlink (macOS /var for /private/var), so a differing spelling is
+// compared by what it resolves to on disk.
+func (a *App) workspaceFolderForDiskPath(path string) string {
 	for _, folder := range a.workspaceFolders {
 		if path == folder.Path {
-			return true
+			return folder.Path
 		}
 	}
-	return false
+	for _, folder := range a.workspaceFolders {
+		if sameDiskPath(path, folder.Path) {
+			return folder.Path
+		}
+	}
+	return ""
 }
 
 func (a *App) workspaceRootForPath(path string) string {

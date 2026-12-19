@@ -215,8 +215,8 @@ func (a *App) applyGitMetadataEvents(dir string, evs []mygo.FileEvent) {
 	}
 	if excludes {
 		for root := range watch.commonRoots {
-			if a.isWorkspaceFolder(root) {
-				a.rereadIgnoredAt(root, a.gitCtx(), a.gen)
+			if folder := a.workspaceFolderForDiskPath(root); folder != "" {
+				a.rereadIgnoredAt(folder, a.gitCtx(), a.gen)
 			}
 		}
 	}
