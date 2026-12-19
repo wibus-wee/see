@@ -21,25 +21,24 @@ import (
 )
 
 const (
-	maxTextBytes        = 1 << 20
-	maxRecentVersions   = 100
-	maxCoarseVersions   = 128
-	maxRetainedVersions = maxRecentVersions + maxCoarseVersions
-	maxAge              = 7 * 24 * time.Hour
-	maxStoreBytes       = 128 << 20
-	maxStoreFiles       = 512
-	recentWindow        = 15 * time.Minute
-	recentInterval      = 30 * time.Second
-	middleWindow        = 2 * time.Hour
-	middleInterval      = 5 * time.Minute
-	dayWindow           = 24 * time.Hour
-	dayInterval         = 30 * time.Minute
-	oldInterval         = 6 * time.Hour
+	maxTextBytes               = 1 << 20
+	maxRecentVersions          = 100
+	maxCoarseVersions          = 128
+	maxRetainedVersions        = maxRecentVersions + maxCoarseVersions
+	maxAge                     = 7 * 24 * time.Hour
+	maxStoreBytes              = 128 << 20
+	maxStoreFiles              = 512
+	recentWindow               = 15 * time.Minute
+	recentInterval             = 30 * time.Second
+	middleWindow               = 2 * time.Hour
+	middleInterval             = 5 * time.Minute
+	dayWindow                  = 24 * time.Hour
+	dayInterval                = 30 * time.Minute
+	oldInterval                = 6 * time.Hour
+	defaultExpirySweepInterval = 10 * time.Minute
 )
 
 const MaxTextBytes = maxTextBytes
-
-var storeMu sync.Mutex
 
 type Snapshot struct {
 	ID        string    `json:"id"`
@@ -62,9 +61,195 @@ type fileHistory struct {
 	Snapshots []Snapshot `json:"snapshots"`
 }
 
-type Store struct{ dir string }
+type fileLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+type indexEntry struct {
+	size    int64
+	modTime time.Time
+}
+
+type Store struct {
+	dir string
+
+	// Optional per-store overrides used in tests; zero values fall back to
+	// maxStoreBytes, maxStoreFiles, and defaultExpirySweepInterval.
+	maxBytes      int64
+	maxFiles      int
+	sweepInterval time.Duration
+
+	fileLocksMu sync.Mutex
+	fileLocks   map[string]*fileLockEntry
+
+	seedMu sync.Mutex
+	trimMu sync.Mutex
+
+	indexMu       sync.Mutex
+	indexLoaded   bool
+	index         map[string]indexEntry
+	totalBytes    int64
+	lastSweepTime time.Time
+
+	// Test-only hooks; nil in production.
+	testBeforeWrite func(key string)
+	testBeforeTrim  func()
+}
 
 func New(dir string) *Store { return &Store{dir: dir} }
+
+func (s *Store) byteLimit() int64 {
+	if s.maxBytes > 0 {
+		return s.maxBytes
+	}
+	return maxStoreBytes
+}
+
+func (s *Store) fileLimit() int {
+	if s.maxFiles > 0 {
+		return s.maxFiles
+	}
+	return maxStoreFiles
+}
+
+func (s *Store) expirySweepInterval() time.Duration {
+	if s.sweepInterval > 0 {
+		return s.sweepInterval
+	}
+	return defaultExpirySweepInterval
+}
+
+func (s *Store) lockFile(key string) func() {
+	s.fileLocksMu.Lock()
+	if s.fileLocks == nil {
+		s.fileLocks = make(map[string]*fileLockEntry)
+	}
+	entry, ok := s.fileLocks[key]
+	if !ok {
+		entry = &fileLockEntry{}
+		s.fileLocks[key] = entry
+	}
+	entry.refs++
+	s.fileLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.fileLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(s.fileLocks, key)
+		}
+		s.fileLocksMu.Unlock()
+	}
+}
+
+func (s *Store) ensureIndex() error {
+	s.indexMu.Lock()
+	loaded := s.indexLoaded
+	s.indexMu.Unlock()
+	if loaded {
+		return nil
+	}
+
+	s.seedMu.Lock()
+	defer s.seedMu.Unlock()
+
+	s.indexMu.Lock()
+	if s.indexLoaded {
+		s.indexMu.Unlock()
+		return nil
+	}
+	s.indexMu.Unlock()
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	seeded := make(map[string]indexEntry, len(entries))
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return err
+		}
+		size := info.Size()
+		seeded[entry.Name()] = indexEntry{
+			size:    size,
+			modTime: info.ModTime(),
+		}
+		total += size
+	}
+
+	s.indexMu.Lock()
+	if s.index == nil {
+		s.index = seeded
+		s.totalBytes = total
+	} else {
+		for name, ent := range seeded {
+			if _, exists := s.index[name]; !exists {
+				s.index[name] = ent
+				s.totalBytes += ent.size
+			}
+		}
+	}
+	s.indexLoaded = true
+	if s.lastSweepTime.IsZero() {
+		s.lastSweepTime = time.Now()
+	}
+	s.indexMu.Unlock()
+	return nil
+}
+
+func (s *Store) indexSet(key string, size int64, modTime time.Time) {
+	s.indexMu.Lock()
+	if s.index == nil {
+		s.index = make(map[string]indexEntry)
+	}
+	if prev, ok := s.index[key]; ok {
+		s.totalBytes -= prev.size
+	}
+	s.index[key] = indexEntry{size: size, modTime: modTime}
+	s.totalBytes += size
+	s.indexMu.Unlock()
+}
+
+func (s *Store) indexDelete(key string) {
+	s.indexMu.Lock()
+	if prev, ok := s.index[key]; ok {
+		s.totalBytes -= prev.size
+		delete(s.index, key)
+	}
+	s.indexMu.Unlock()
+}
+
+func (s *Store) needsTrim() bool {
+	s.indexMu.Lock()
+	over := len(s.index) > s.fileLimit() || s.totalBytes > s.byteLimit()
+	s.indexMu.Unlock()
+	return over
+}
+
+func (s *Store) shouldSweepExpired(now time.Time) bool {
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	if s.lastSweepTime.IsZero() {
+		s.lastSweepTime = now
+		return false
+	}
+	if now.Sub(s.lastSweepTime) < s.expirySweepInterval() {
+		return false
+	}
+	s.lastSweepTime = now
+	return true
+}
 
 func CacheDir() (string, error) {
 	r, err := datadir.Resolve()
@@ -98,49 +283,82 @@ func (s *Store) Add(path, text string, at time.Time) (Snapshot, bool, error) {
 		at = time.Now()
 	}
 	at = at.UTC()
-	storeMu.Lock()
-	defer storeMu.Unlock()
 	if err := s.ensureDir(); err != nil {
 		return Snapshot{}, false, err
 	}
-	name := s.filePath(canonical)
-	record, err := readHistory(name, canonical)
+	if err := s.ensureIndex(); err != nil {
+		return Snapshot{}, false, err
+	}
+
+	key := fileKey(canonical)
+	name := filepath.Join(s.dir, key)
+	now := time.Now()
+	cutoff := now.Add(-maxAge)
+
+	snap, added, wrote, err := s.addToFile(key, name, canonical, text, at, cutoff)
 	if err != nil {
 		return Snapshot{}, false, err
+	}
+	if wrote {
+		if s.needsTrim() {
+			if err := s.trimGlobal(key, cutoff); err != nil {
+				return Snapshot{}, false, err
+			}
+		}
+		if s.shouldSweepExpired(now) {
+			if err := s.sweepExpired(cutoff); err != nil {
+				return Snapshot{}, false, err
+			}
+		}
+	}
+	return snap, added, nil
+}
+
+func (s *Store) addToFile(key, name, canonical, text string, at, cutoff time.Time) (Snapshot, bool, bool, error) {
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	record, err := readHistory(name, canonical)
+	if err != nil {
+		return Snapshot{}, false, false, err
 	}
 	if record == nil {
 		record = &fileHistory{Path: canonical}
 	}
-	cutoff := time.Now().Add(-maxAge)
 	oldCount := len(record.Snapshots)
 	record.Snapshots = slices.DeleteFunc(record.Snapshots, func(v Snapshot) bool { return v.CreatedAt.Before(cutoff) })
 	for _, old := range record.Snapshots {
 		if old.Text == text {
 			if len(record.Snapshots) != oldCount {
-				if err := writeHistory(name, record); err != nil {
-					return Snapshot{}, false, err
+				if s.testBeforeWrite != nil {
+					s.testBeforeWrite(key)
 				}
-				if err := s.trimGlobal(canonical, cutoff); err != nil {
-					return Snapshot{}, false, err
+				size, err := writeHistory(name, record)
+				if err != nil {
+					return Snapshot{}, false, false, err
 				}
+				s.indexSet(key, size, latestTimestamp(record))
+				return old, false, true, nil
 			}
-			return old, false, nil
+			return old, false, false, nil
 		}
 	}
 	digest, err := fileobs.DigestSHA256(strings.NewReader(text))
 	if err != nil {
-		return Snapshot{}, false, err
+		return Snapshot{}, false, false, err
 	}
 	snap := Snapshot{ID: snapshotID(canonical, at, text), CreatedAt: at, Text: text, Digest: fileobs.HexDigest(digest)}
 	record.Snapshots = append(record.Snapshots, snap)
 	record.Snapshots = retainSnapshots(record.Snapshots)
-	if err := writeHistory(name, record); err != nil {
-		return Snapshot{}, false, err
+	if s.testBeforeWrite != nil {
+		s.testBeforeWrite(key)
 	}
-	if err := s.trimGlobal(canonical, cutoff); err != nil {
-		return Snapshot{}, false, err
+	size, err := writeHistory(name, record)
+	if err != nil {
+		return Snapshot{}, false, false, err
 	}
-	return snap, true, nil
+	s.indexSet(key, size, latestTimestamp(record))
+	return snap, true, true, nil
 }
 
 func (s *Store) List(path string) ([]Snapshot, error) {
@@ -148,13 +366,19 @@ func (s *Store) List(path string) ([]Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	record, err := readHistory(s.filePath(canonical), canonical)
+	key := fileKey(canonical)
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	record, err := readHistory(filepath.Join(s.dir, key), canonical)
 	if errors.Is(err, fs.ErrNotExist) {
+		s.indexDelete(key)
 		return nil, nil
 	}
 	if err != nil || record == nil {
+		if err == nil && record == nil {
+			s.indexDelete(key)
+		}
 		return nil, err
 	}
 	cutoff := time.Now().Add(-maxAge)
@@ -198,122 +422,328 @@ func (s *Store) ensureDir() error {
 	return os.Chmod(s.dir, 0o700)
 }
 
-func (s *Store) filePath(path string) string {
+func fileKey(path string) string {
 	sum := sha256.Sum256([]byte(path))
-	return filepath.Join(s.dir, hex.EncodeToString(sum[:])+".json")
+	return hex.EncodeToString(sum[:]) + ".json"
 }
 
-func (s *Store) trimGlobal(keepPath string, cutoff time.Time) error {
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return err
+func (s *Store) filePath(path string) string {
+	return filepath.Join(s.dir, fileKey(path))
+}
+
+type indexedCandidate struct {
+	key     string
+	size    int64
+	modTime time.Time
+}
+
+func (s *Store) snapshotIndex() ([]indexedCandidate, int, int64) {
+	s.indexMu.Lock()
+	candidates := make([]indexedCandidate, 0, len(s.index))
+	for key, ent := range s.index {
+		candidates = append(candidates, indexedCandidate{
+			key:     key,
+			size:    ent.size,
+			modTime: ent.modTime,
+		})
 	}
-	type stored struct {
-		name   string
-		record *fileHistory
+	count := len(s.index)
+	total := s.totalBytes
+	s.indexMu.Unlock()
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].modTime.Equal(candidates[j].modTime) {
+			return candidates[i].key < candidates[j].key
+		}
+		return candidates[i].modTime.Before(candidates[j].modTime)
+	})
+	return candidates, count, total
+}
+
+func (s *Store) indexStats() (int, int64) {
+	s.indexMu.Lock()
+	count := len(s.index)
+	total := s.totalBytes
+	s.indexMu.Unlock()
+	return count, total
+}
+
+func (s *Store) trimGlobal(keepKey string, cutoff time.Time) error {
+	s.trimMu.Lock()
+	defer s.trimMu.Unlock()
+
+	if s.testBeforeTrim != nil {
+		s.testBeforeTrim()
 	}
-	var files []stored
-	var bytes int64
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
+
+	fileLimit := s.fileLimit()
+	byteLimit := s.byteLimit()
+
+	for {
+		candidates, count, total := s.snapshotIndex()
+		if count <= fileLimit && total <= byteLimit {
+			return nil
 		}
-		name := filepath.Join(s.dir, entry.Name())
-		data, err := os.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		var record fileHistory
-		if err := json.Unmarshal(data, &record); err != nil {
-			continue
-		}
-		if len(record.Snapshots) == 0 {
-			_ = os.Remove(name)
-			continue
-		}
-		oldCount := len(record.Snapshots)
-		record.Snapshots = slices.DeleteFunc(record.Snapshots, func(v Snapshot) bool { return v.CreatedAt.Before(cutoff) })
-		if len(record.Snapshots) == 0 {
-			_ = os.Remove(name)
-			continue
-		}
-		if len(record.Snapshots) != oldCount {
-			if err := writeHistory(name, &record); err != nil {
-				return err
-			}
-		}
-		encoded, err := json.Marshal(record)
-		if err != nil {
-			return err
-		}
-		bytes += int64(len(encoded))
-		files = append(files, stored{name, &record})
-	}
-	if bytes <= maxStoreBytes && len(files) <= maxStoreFiles {
-		return nil
-	}
-	for len(files) > 0 && (bytes > maxStoreBytes || len(files) > maxStoreFiles) {
-		idx := -1
-		for i, f := range files {
-			if len(files) > maxStoreFiles && f.record.Path != keepPath {
-				if idx < 0 || latest(f.record).CreatedAt.Before(latest(files[idx].record).CreatedAt) {
-					idx = i
+
+		madeProgress := false
+
+		// Phase A: Enforce maxStoreFiles by removing oldest non-keep files
+		// directly without reading or unmarshaling them.
+		if count > fileLimit {
+			for _, cand := range candidates {
+				if cand.key == keepKey {
+					continue
+				}
+				curCount, _ := s.indexStats()
+				if curCount <= fileLimit {
+					break
+				}
+				removed, err := s.removeIndexedFile(cand.key)
+				if err != nil {
+					return err
+				}
+				if removed {
+					madeProgress = true
 				}
 			}
 		}
-		if idx >= 0 {
-			f := files[idx]
-			encoded, err := json.Marshal(f.record)
-			if err != nil {
-				return err
+
+		// Phase B: Enforce maxStoreBytes by evicting oldest candidate files
+		// or oldest snapshots, reading only the files needed for eviction.
+		curCount, curTotal := s.indexStats()
+		if curTotal > byteLimit {
+			// Try non-keep candidates first; only trim keepKey if it is the
+			// sole remaining file and still exceeds byteLimit.
+			ordered := make([]indexedCandidate, 0, len(candidates))
+			var keepCand *indexedCandidate
+			for i := range candidates {
+				if candidates[i].key == keepKey {
+					c := candidates[i]
+					keepCand = &c
+					continue
+				}
+				ordered = append(ordered, candidates[i])
 			}
-			if err := os.Remove(f.name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
+			if keepCand != nil {
+				ordered = append(ordered, *keepCand)
 			}
-			bytes -= int64(len(encoded))
-			files = slices.Delete(files, idx, idx+1)
-			continue
+
+			for _, cand := range ordered {
+				curCount, curTotal = s.indexStats()
+				if curTotal <= byteLimit {
+					break
+				}
+				if cand.key == keepKey && curCount > 1 {
+					continue
+				}
+				progressed, err := s.trimCandidateForBytes(cand.key, cand.key == keepKey, byteLimit, cutoff)
+				if err != nil {
+					return err
+				}
+				if progressed {
+					madeProgress = true
+				}
+			}
 		}
-		oldestFile, oldestSnap := -1, -1
-		for i, f := range files {
-			if f.record.Path == keepPath && len(files) > 1 {
-				continue
-			}
-			candidate := len(f.record.Snapshots) - 1
-			if oldestFile < 0 || f.record.Snapshots[candidate].CreatedAt.Before(files[oldestFile].record.Snapshots[oldestSnap].CreatedAt) {
-				oldestFile, oldestSnap = i, candidate
-			}
-		}
-		if oldestFile < 0 {
+
+		if !madeProgress {
 			return nil
 		}
-		f := files[oldestFile]
-		oldSize, err := json.Marshal(f.record)
-		if err != nil {
-			return err
+	}
+}
+
+func (s *Store) removeIndexedFile(key string) (bool, error) {
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	fullPath := filepath.Join(s.dir, key)
+	if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	s.indexDelete(key)
+	return true, nil
+}
+
+func (s *Store) trimCandidateForBytes(key string, isKeep bool, byteLimit int64, cutoff time.Time) (bool, error) {
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	s.indexMu.Lock()
+	ent, exists := s.index[key]
+	total := s.totalBytes
+	s.indexMu.Unlock()
+	if !exists || total <= byteLimit {
+		return false, nil
+	}
+
+	fullPath := filepath.Join(s.dir, key)
+
+	// If removing this entire non-keep file still leaves us at or above the
+	// byte limit, delete it directly without reading or unmarshaling.
+	if !isKeep && total-ent.size >= byteLimit {
+		if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
 		}
-		f.record.Snapshots = slices.Delete(f.record.Snapshots, oldestSnap, oldestSnap+1)
-		if len(f.record.Snapshots) == 0 {
-			if err := os.Remove(f.name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
+		s.indexDelete(key)
+		return true, nil
+	}
+
+	data, err := os.ReadFile(fullPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.indexDelete(key)
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	actualSize := int64(len(data))
+	if actualSize != ent.size {
+		s.indexSet(key, actualSize, ent.modTime)
+	}
+	_, curTotal := s.indexStats()
+	if curTotal <= byteLimit {
+		return actualSize != ent.size, nil
+	}
+
+	var record fileHistory
+	if err := json.Unmarshal(data, &record); err != nil {
+		return actualSize != ent.size, nil
+	}
+
+	origLen := len(record.Snapshots)
+	record.Snapshots = slices.DeleteFunc(record.Snapshots, func(v Snapshot) bool { return v.CreatedAt.Before(cutoff) })
+	if len(record.Snapshots) == 0 {
+		if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		s.indexDelete(key)
+		return true, nil
+	}
+
+	sortSnapshots(record.Snapshots)
+	dirty := len(record.Snapshots) != origLen
+	wrote := false
+
+	for {
+		_, curTotal = s.indexStats()
+		excess := curTotal - byteLimit
+		if excess <= 0 {
+			break
+		}
+		if len(record.Snapshots) == 0 {
+			if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false, err
 			}
-			files = slices.Delete(files, oldestFile, oldestFile+1)
-			bytes -= int64(len(oldSize))
-		} else {
-			newSize, err := json.Marshal(f.record)
-			if err != nil {
-				return err
+			s.indexDelete(key)
+			return true, nil
+		}
+
+		// Drop oldest snapshots from the tail until we estimate enough bytes
+		// freed to cover excess (always dropping at least one snapshot).
+		var freed int64
+		dropCount := 0
+		for dropCount < len(record.Snapshots) && (dropCount == 0 || freed < excess) {
+			snap := record.Snapshots[len(record.Snapshots)-1-dropCount]
+			freed += int64(len(snap.Text))
+			dropCount++
+		}
+		record.Snapshots = record.Snapshots[:len(record.Snapshots)-dropCount]
+
+		if len(record.Snapshots) == 0 {
+			if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false, err
 			}
-			if err := writeHistory(f.name, f.record); err != nil {
-				return err
-			}
-			bytes += int64(len(newSize) - len(oldSize))
+			s.indexDelete(key)
+			return true, nil
+		}
+
+		newSize, err := writeHistory(fullPath, &record)
+		if err != nil {
+			return false, err
+		}
+		s.indexSet(key, newSize, latestTimestamp(&record))
+		dirty = false
+		wrote = true
+	}
+
+	if dirty {
+		// Expired snapshots were pruned and brought us under byteLimit before
+		// entering the drop loop.
+		newSize, err := writeHistory(fullPath, &record)
+		if err != nil {
+			return false, err
+		}
+		s.indexSet(key, newSize, latestTimestamp(&record))
+		return true, nil
+	}
+	return wrote || actualSize != ent.size, nil
+}
+
+func (s *Store) sweepExpired(cutoff time.Time) error {
+	s.trimMu.Lock()
+	defer s.trimMu.Unlock()
+
+	candidates, _, _ := s.snapshotIndex()
+	for _, cand := range candidates {
+		if err := s.sweepFileExpired(cand.key, cand.size, cand.modTime, cutoff); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func latest(record *fileHistory) Snapshot { return record.Snapshots[0] }
+func (s *Store) sweepFileExpired(key string, indexedSize int64, indexedMod time.Time, cutoff time.Time) error {
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	fullPath := filepath.Join(s.dir, key)
+	data, err := os.ReadFile(fullPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.indexDelete(key)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var record fileHistory
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil
+	}
+	if len(record.Snapshots) == 0 {
+		_ = os.Remove(fullPath)
+		s.indexDelete(key)
+		return nil
+	}
+	oldCount := len(record.Snapshots)
+	record.Snapshots = slices.DeleteFunc(record.Snapshots, func(v Snapshot) bool { return v.CreatedAt.Before(cutoff) })
+	if len(record.Snapshots) == 0 {
+		if err := os.Remove(fullPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		s.indexDelete(key)
+		return nil
+	}
+	if len(record.Snapshots) != oldCount {
+		sortSnapshots(record.Snapshots)
+		newSize, err := writeHistory(fullPath, &record)
+		if err != nil {
+			return err
+		}
+		s.indexSet(key, newSize, latestTimestamp(&record))
+		return nil
+	}
+	if actualSize := int64(len(data)); actualSize != indexedSize {
+		s.indexSet(key, actualSize, indexedMod)
+	}
+	return nil
+}
+
+func latestTimestamp(record *fileHistory) time.Time {
+	if record == nil || len(record.Snapshots) == 0 {
+		return time.Now().UTC()
+	}
+	return record.Snapshots[0].CreatedAt
+}
 
 func sortSnapshots(snapshots []Snapshot) {
 	sort.SliceStable(snapshots, func(i, j int) bool {
@@ -390,34 +820,37 @@ func readHistory(name, path string) (*fileHistory, error) {
 	return &record, nil
 }
 
-func writeHistory(name string, record *fileHistory) error {
+func writeHistory(name string, record *fileHistory) (int64, error) {
 	data, err := json.Marshal(record)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	dir := filepath.Dir(name)
 	tmp, err := os.CreateTemp(dir, ".local-history-")
 	if err != nil {
-		return err
+		return 0, err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return err
+		return 0, err
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return err
+		return 0, err
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return err
+		return 0, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return 0, err
 	}
-	return os.Rename(tmpName, name)
+	if err := os.Rename(tmpName, name); err != nil {
+		return 0, err
+	}
+	return int64(len(data)), nil
 }
 
 func canonicalPath(path string) (string, error) {
