@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -180,4 +181,77 @@ func TestStdinStreamConcurrentIsolationBoundsAndCancel(t *testing.T) {
 	if !bytes.Equal(comp, []byte("hi")) || len(carry) != 3 {
 		t.Fatalf("CompleteUTF8Prefix = (%q, %d), want (\"hi\", 3)", comp, len(carry))
 	}
+}
+
+type fakeAcceptListener struct {
+	acceptErr chan error
+	closed    chan struct{}
+	once      sync.Once
+}
+
+func newFakeAcceptListener() *fakeAcceptListener {
+	return &fakeAcceptListener{
+		acceptErr: make(chan error, 1),
+		closed:    make(chan struct{}),
+	}
+}
+
+func (l *fakeAcceptListener) Accept() (net.Conn, error) {
+	select {
+	case err := <-l.acceptErr:
+		return nil, err
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *fakeAcceptListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *fakeAcceptListener) Addr() net.Addr {
+	return &net.UnixAddr{Name: "fake-ipc", Net: "unix"}
+}
+
+func TestServerAcceptLoopErrorCallbackAndCloseSilence(t *testing.T) {
+	t.Run("silent on Server.Close", func(t *testing.T) {
+		ep := testEndpoint(t)
+		errCh := make(chan error, 1)
+		srv, err := Listen(ep, nil, WithErrorHandler(func(err error) {
+			errCh <- err
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.Close(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-errCh:
+			t.Fatalf("expected no error callback on Server.Close, got %v", got)
+		default:
+		}
+	})
+
+	t.Run("invokes callback on unexpected Accept error", func(t *testing.T) {
+		ln := newFakeAcceptListener()
+		errCh := make(chan error, 1)
+		srv := newServer(ln, "fake-ep", "", nil, nil, WithErrorHandler(func(err error) {
+			errCh <- err
+		}))
+		defer srv.Close()
+
+		wantErr := errors.New("socket accept failed")
+		ln.acceptErr <- wantErr
+
+		select {
+		case got := <-errCh:
+			if !errors.Is(got, wantErr) {
+				t.Fatalf("error callback got %v, want %v", got, wantErr)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for error callback")
+		}
+	})
 }

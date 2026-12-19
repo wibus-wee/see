@@ -89,12 +89,24 @@ type waitConn struct {
 	ch chan ClosePayload
 }
 
+// ListenOption configures optional Server behavior.
+type ListenOption func(*Server)
+
+// WithErrorHandler registers a callback invoked if the listener's Accept loop
+// exits due to an unexpected runtime error (never on intentional Server.Close).
+func WithErrorHandler(fn func(error)) ListenOption {
+	return func(s *Server) {
+		s.onError = fn
+	}
+}
+
 // Server listens on a user-private endpoint and coordinates --wait sessions.
 type Server struct {
 	ln        net.Listener
 	endpoint  string
 	authToken string
 	handler   Handler
+	onError   func(error)
 
 	mu      sync.Mutex
 	closed  bool
@@ -106,7 +118,7 @@ type Server struct {
 }
 
 // Listen starts a user-private IPC server on endpoint (empty uses DefaultEndpoint()).
-func Listen(endpoint string, handler Handler) (*Server, error) {
+func Listen(endpoint string, handler Handler, opts ...ListenOption) (*Server, error) {
 	if endpoint == "" {
 		var err error
 		endpoint, err = DefaultEndpoint()
@@ -118,18 +130,27 @@ func Listen(endpoint string, handler Handler) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newServer(ln, actualEndpoint, token, handler, cleanup, opts...), nil
+}
+
+func newServer(ln net.Listener, endpoint, token string, handler Handler, cleanup func(), opts ...ListenOption) *Server {
 	s := &Server{
 		ln:        ln,
-		endpoint:  actualEndpoint,
+		endpoint:  endpoint,
 		authToken: token,
 		handler:   handler,
 		waiters:   make(map[string]*waitConn),
 		conns:     make(map[net.Conn]struct{}),
 		cleanup:   cleanup,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
 	s.wg.Add(1)
 	go s.acceptLoop()
-	return s, nil
+	return s
 }
 
 // Endpoint returns the active IPC endpoint string suitable for SEE_IPC_ENDPOINT.
@@ -151,6 +172,13 @@ func (s *Server) acceptLoop() {
 	for {
 		conn, err := s.ln.Accept()
 		if err != nil {
+			s.mu.Lock()
+			closed := s.closed
+			onError := s.onError
+			s.mu.Unlock()
+			if !closed && onError != nil {
+				onError(err)
+			}
 			return
 		}
 		s.mu.Lock()

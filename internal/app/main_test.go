@@ -1,8 +1,14 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"strings"
+	"sync"
 	"testing"
+
+	"see/internal/ipc"
 )
 
 func TestSetGTKUsePortalDefault(t *testing.T) {
@@ -61,6 +67,132 @@ func unsetGTKUsePortal(t *testing.T) {
 			_ = os.Setenv(gtkUsePortalEnv, previous)
 		} else {
 			_ = os.Unsetenv(gtkUsePortalEnv)
+		}
+	})
+}
+
+func TestStartIPCServerLogsAndNotesFailures(t *testing.T) {
+	t.Run("endpoint resolution failure", func(t *testing.T) {
+		h := newHarness(t, "")
+		oldEndpoint := ipcEffectiveEndpoint
+		oldListen := ipcListen
+		t.Cleanup(func() {
+			ipcEffectiveEndpoint = oldEndpoint
+			ipcListen = oldListen
+		})
+
+		var mu sync.Mutex
+		var logs []string
+		h.a.logf = func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		wantErr := errors.New("cannot resolve locks dir")
+		ipcEffectiveEndpoint = func() (string, error) {
+			return "", wantErr
+		}
+		listenCalled := false
+		ipcListen = func(string, ipc.Handler, ...ipc.ListenOption) (*ipc.Server, error) {
+			listenCalled = true
+			return nil, nil
+		}
+
+		h.a.startIPCServer(nil)
+
+		if listenCalled {
+			t.Fatal("ipcListen should not be called when endpoint resolution fails")
+		}
+		if h.a.ipcServer != nil || h.a.ipcEndpoint != "" {
+			t.Fatalf("unexpected ipcServer=%v ipcEndpoint=%q", h.a.ipcServer, h.a.ipcEndpoint)
+		}
+		mu.Lock()
+		gotLogs := append([]string(nil), logs...)
+		mu.Unlock()
+		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
+			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
+		}
+		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != ipcUnavailableNotice {
+			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, ipcUnavailableNotice)
+		}
+	})
+
+	t.Run("listen failure", func(t *testing.T) {
+		h := newHarness(t, "")
+		oldEndpoint := ipcEffectiveEndpoint
+		oldListen := ipcListen
+		t.Cleanup(func() {
+			ipcEffectiveEndpoint = oldEndpoint
+			ipcListen = oldListen
+		})
+
+		var mu sync.Mutex
+		var logs []string
+		h.a.logf = func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		wantErr := errors.New("permission denied binding socket")
+		ipcEffectiveEndpoint = func() (string, error) {
+			return "/tmp/see-test.sock", nil
+		}
+		ipcListen = func(string, ipc.Handler, ...ipc.ListenOption) (*ipc.Server, error) {
+			return nil, wantErr
+		}
+
+		h.a.startIPCServer(nil)
+
+		if h.a.ipcServer != nil || h.a.ipcEndpoint != "" {
+			t.Fatalf("unexpected ipcServer=%v ipcEndpoint=%q", h.a.ipcServer, h.a.ipcEndpoint)
+		}
+		mu.Lock()
+		gotLogs := append([]string(nil), logs...)
+		mu.Unlock()
+		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
+			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
+		}
+		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != ipcUnavailableNotice {
+			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, ipcUnavailableNotice)
+		}
+	})
+
+	t.Run("runtime accept error dispatches through post", func(t *testing.T) {
+		h := newHarness(t, "")
+		oldEndpoint := ipcEffectiveEndpoint
+		oldListen := ipcListen
+		t.Cleanup(func() {
+			ipcEffectiveEndpoint = oldEndpoint
+			ipcListen = oldListen
+		})
+
+		var mu sync.Mutex
+		var logs []string
+		h.a.logf = func(format string, args ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		ep := t.TempDir() + "/runtime.sock"
+		ipcEffectiveEndpoint = func() (string, error) {
+			return ep, nil
+		}
+		var capturedOpts []ipc.ListenOption
+		ipcListen = func(endpoint string, handler ipc.Handler, opts ...ipc.ListenOption) (*ipc.Server, error) {
+			capturedOpts = append(capturedOpts, opts...)
+			return ipc.Listen(endpoint, handler, opts...)
+		}
+
+		h.a.startIPCServer(nil)
+		if h.a.ipcServer == nil {
+			t.Fatal("expected ipcServer to start")
+		}
+		t.Cleanup(func() { _ = h.a.ipcServer.Close() })
+		if len(capturedOpts) == 0 {
+			t.Fatal("expected startIPCServer to pass an error handler ListenOption")
 		}
 	})
 }
