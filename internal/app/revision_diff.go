@@ -73,11 +73,18 @@ func (a *App) loadRevision(v *gitDiffTab, hash string) {
 		return
 	}
 	root, path, post := r.root, r.path, a.post.Post
+	ctx := a.gitCtx()
+	if ctx == nil {
+		ctx = context.Background()
+		if !a.workspaceTrusted() {
+			ctx = git.WithUntrusted(ctx)
+		}
+	}
 	a.safeGo("app/revision_diff/loadRevision", func() {
 		rel, err := filepath.Rel(standalonePathKey(root), standalonePathKey(path))
 		var commits []git.Commit
 		if err == nil {
-			commits, err = git.LogFile(context.Background(), root, false, 0, 50, filepath.ToSlash(rel))
+			commits, err = git.LogFile(ctx, root, false, 0, 50, filepath.ToSlash(rel))
 		}
 		post(func() {
 			if r.seq != seq || !a.hasRevision(v) {
@@ -112,11 +119,18 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 	r.loading, r.err = true, nil
 	defer bumpGitView(r.viewRevision)
 	root, path, hash, current, post := r.root, r.path, r.commits[index].Hash, r.current, a.post.Post
+	ctx := a.gitCtx()
+	if ctx == nil {
+		ctx = context.Background()
+		if !a.workspaceTrusted() {
+			ctx = git.WithUntrusted(ctx)
+		}
+	}
 	a.safeGo("app/revision_diff/selectRevision", func() {
 		rel, err := filepath.Rel(standalonePathKey(root), standalonePathKey(path))
 		var old []byte
 		if err == nil {
-			old, err = git.FileAtCommit(context.Background(), root, rel, hash)
+			old, err = git.FileAtCommit(ctx, root, rel, hash)
 		}
 		var d *editor.DiffState
 		if err == nil {

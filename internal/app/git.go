@@ -400,12 +400,24 @@ func (a *App) startGit() {
 	a.startGitAutoFetch()
 }
 
+// gitCtx returns a context for git commands, marked untrusted whenever the
+// current workspace is not explicitly trusted.
+func (a *App) gitCtx() context.Context {
+	if a.wsCtx == nil {
+		return nil
+	}
+	if !a.workspaceTrusted() {
+		return git.WithUntrusted(a.wsCtx)
+	}
+	return a.wsCtx
+}
+
 // startGitAutoFetch keeps the remote check itself periodic. Repository
 // status is event-driven; this timer exists only because a remote can
 // change without any local filesystem event.
 func (a *App) startGitAutoFetch() {
 	a.stopGitAutoFetch()
-	if a.wsCtx == nil || a.cfg == nil || !a.cfg.Modules.GitEnabled() || !a.cfg.GitAutoFetchEnabled() {
+	if a.wsCtx == nil || a.cfg == nil || !a.cfg.Modules.GitEnabled() || !a.cfg.GitAutoFetchEnabled() || !a.workspaceTrusted() {
 		return
 	}
 	ctx, cancel := context.WithCancel(a.wsCtx)
@@ -470,7 +482,7 @@ func (a *App) refreshSelectedGit() {
 	}
 	a.git.loading = true
 	a.git.refreshSeq++
-	ctx, gen, seq := a.wsCtx, a.gen, a.git.refreshSeq
+	ctx, gen, seq := a.gitCtx(), a.gen, a.git.refreshSeq
 	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
 	a.safeGo("app/git/refreshSelectedGit", func() {
 		// One status --porcelain=v2 --branch names HEAD, the branch and
@@ -613,7 +625,7 @@ func (a *App) scanGitRepositories() {
 	}
 	a.git.repositoryScanSeq++
 	a.git.repositoryScanLoading = true
-	seq, gen, scopeSeq, ctx, workspaceRoot := a.git.repositoryScanSeq, a.gen, a.git.scopeSeq, a.wsCtx, a.realRoot
+	seq, gen, scopeSeq, ctx, workspaceRoot := a.git.repositoryScanSeq, a.gen, a.git.scopeSeq, a.gitCtx(), a.realRoot
 	roots := a.workspaceFolderPaths()
 	workspaceRoots := make([]repositoryWorkspaceRoot, 0, len(a.workspaceFolders))
 	for _, folder := range a.workspaceFolders {
@@ -786,7 +798,7 @@ func (a *App) loadGitBase(d *doc) {
 		return
 	}
 	a.clearGitBase(d)
-	seq, gen, scopeSeq, root, ctx, path := d.gitBaseSeq, a.gen, a.git.scopeSeq, a.git.root, a.wsCtx, d.path
+	seq, gen, scopeSeq, root, ctx, path := d.gitBaseSeq, a.gen, a.git.scopeSeq, a.git.root, a.gitCtx(), d.path
 	if root == "" || ctx == nil || d.untitled {
 		return
 	}
@@ -961,7 +973,7 @@ func (a *App) gitActions(steps [][]string) {
 		return
 	}
 	a.setGitBusy(true)
-	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
+	ctx, root, gen, scopeSeq := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq
 	a.safeGo("app/git/gitActions", func() {
 		var err error
 		for _, args := range steps {
@@ -1045,7 +1057,7 @@ func (a *App) discardGitChange(ch git.Change) {
 				return
 			}
 			a.setGitBusy(true)
-			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
+			ctx, root, gen, scopeSeq, trash := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
 			a.safeGo("app/git/discardGitChange", func() {
 				var err error
 				if ch.Index == '?' {
@@ -1108,7 +1120,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 			}
 			a.deleteConfirm.Set(nil)
 			a.setGitBusy(true)
-			ctx, root, gen, scopeSeq, trash := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
+			ctx, root, gen, scopeSeq, trash := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
 			a.safeGo("app/git/discardGitChanges", func() {
 				var firstErr error
 				for _, ch := range chs {
@@ -1320,7 +1332,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 		a.git.diffSeq++
 		seq = a.git.diffSeq
 	}
-	gen, ctx := a.gen, a.wsCtx
+	gen, ctx := a.gen, a.gitCtx()
 	a.safeGo("app/git/showGitDiffInRepository", func() {
 		view, err := readGitChangeView(ctx, root, ch, staged)
 		var state *editor.DiffState

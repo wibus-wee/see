@@ -37,7 +37,7 @@ func (a *App) stashBar(level int) {
 		if !can {
 			return
 		}
-		ctx, root, message := a.wsCtx, a.git.root, a.git.stashMessage
+		ctx, root, message := a.gitCtx(), a.git.root, a.git.stashMessage
 		a.stashJob(locales.GitStashedChanges(), func() error { return git.StashPush(ctx, root, message) }, func() {
 			a.git.stashesClosed = false
 			a.endStash()
@@ -149,7 +149,7 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 // openStash shows a stash's changes in a commit tab: a stash is a commit
 // whose first parent is the commit it was taken on.
 func (a *App) openStash(s git.Stash) {
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/stash/openStash", func() {
 		cm, err := git.ReadCommit(ctx, root, s.Hash)
 		a.post.Post(func() {
@@ -167,7 +167,7 @@ func (a *App) openStash(s git.Stash) {
 }
 
 func (a *App) applyStash(s git.Stash, drop bool) {
-	ctx, root := a.wsCtx, a.git.root
+	ctx, root := a.gitCtx(), a.git.root
 	done := locales.MsgAppliedStashedChanges()
 	if drop {
 		done = locales.MsgAppliedAndDroppedTheStash()
@@ -187,7 +187,7 @@ func (a *App) dropStash(s git.Stash) {
 				return
 			}
 			a.deleteConfirm.Set(nil)
-			ctx, root := a.wsCtx, a.git.root
+			ctx, root := a.gitCtx(), a.git.root
 			a.stashJob(locales.MsgDroppedTheStash(), func() error { return git.StashDrop(ctx, root, s) }, nil)
 		}},
 		{locales.Cancel(), func() {

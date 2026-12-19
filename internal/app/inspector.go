@@ -480,7 +480,7 @@ func (a *App) syncInspectorHistory() {
 		return
 	}
 	h.loading = true
-	seq, gen, scopeSeq, ctx, path := h.seq, a.gen, a.git.scopeSeq, a.wsCtx, rel
+	seq, gen, scopeSeq, ctx, path := h.seq, a.gen, a.git.scopeSeq, a.gitCtx(), rel
 	a.safeGo("app/inspector/syncInspectorHistory", func() {
 		commits, err := git.LogFile(ctx, root, false, 0, inspectorHistoryPage, path)
 		a.post.Post(func() {

@@ -94,7 +94,7 @@ func (a *App) loadHistory(reset bool) {
 	if reset {
 		skip, lanes = 0, nil
 	}
-	seq, gen, ctx, root, all, head, path := h.seq, a.gen, a.wsCtx, a.git.root, h.all, a.git.head, h.path
+	seq, gen, ctx, root, all, head, path := h.seq, a.gen, a.gitCtx(), a.git.root, h.all, a.git.head, h.path
 	a.safeGo("app/history/loadHistory", func() {
 		commits, err := git.LogFile(ctx, root, all, skip, historyPage, path)
 		lanes = git.Graph(commits, lanes)
@@ -596,7 +596,7 @@ func (a *App) loadCommitViewWhen(v *commitView, valid func() bool) {
 	cm := v.commit
 	v.loading, v.err = true, ""
 	v.filesLoaded, v.filesLoading = false, false
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/history/loadCommitViewWhen", func() {
 		d, msg, files, err := a.readCommitDetails(ctx, root, cm.Hash, cm.Email)
 		a.post.Post(func() {
@@ -625,7 +625,7 @@ func (a *App) loadCommitFilesView(v *commitView) {
 	}
 	v.filesLoading = true
 	cm, d := v.commit, v.details
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/history/loadCommitFilesView", func() {
 		files := a.readCommitFiles(ctx, root, cm.Hash, d)
 		a.post.Post(func() {
@@ -649,7 +649,7 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 		return
 	}
 	a.git.diffSeq++
-	seq, gen, ctx, root := a.git.diffSeq, a.gen, a.wsCtx, a.git.root
+	seq, gen, ctx, root := a.git.diffSeq, a.gen, a.gitCtx(), a.git.root
 	a.safeGo("app/history/openCommitFile", func() {
 		out, err := git.CommitFileDiff(ctx, root, hash, f)
 		patches, parseErr := editor.ParsePatch(string(out))

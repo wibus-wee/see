@@ -88,7 +88,7 @@ func (a *App) syncGitWorktrees() {
 	}
 	w.loading, w.stale, w.err, w.root = true, false, "", root
 	w.seq++
-	seq, gen, scopeSeq, ctx := w.seq, a.gen, a.git.scopeSeq, a.wsCtx
+	seq, gen, scopeSeq, ctx := w.seq, a.gen, a.git.scopeSeq, a.gitCtx()
 	a.safeGo("app/git_worktrees/syncGitWorktrees", func() {
 		list, err := git.Worktrees(ctx, root)
 		a.post.Post(func() {
@@ -325,7 +325,7 @@ func (a *App) canRemoveGitWorktree(path string) bool {
 // refusal asks again, and the third attempt gives up rather than asking
 // forever.
 func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
-	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
+	ctx, root, gen, scopeSeq := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq
 	a.setGitBusy(true)
 	a.safeGo("app/git_worktrees/removeGitWorktree", func() {
 		err := git.RemoveWorktree(ctx, root, worktree.Path, force)

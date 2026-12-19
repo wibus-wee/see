@@ -1194,6 +1194,7 @@ func TestPushFetchPull(t *testing.T) {
 	gitRun(t, bare, "init", "-q", "--bare")
 	gitRun(t, root, "remote", "add", "origin", bare)
 	h := newHarness(t, root)
+	h.a.trust()
 	h.readGit()
 	idle := func() bool { return !h.a.git.busy && !h.a.git.loading }
 
@@ -1245,6 +1246,7 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.navigator.Set(navGit)
 	h.a.fail("an unacknowledged error")
 	h.a.cfg.SetGitAutoFetch(true)
@@ -1353,6 +1355,7 @@ func TestGitAutoFetchWithoutRefChangesSkipsStatusRefresh(t *testing.T) {
 	gitRun(t, root, "push", "-qu", "origin", "main")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
@@ -1370,6 +1373,7 @@ func TestGitAutoFetchFailureRetriesAndDiscoversRemotes(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.lastFetch.IsZero() {
@@ -1413,6 +1417,7 @@ func TestGitAutoFetchStandsDownOffline(t *testing.T) {
 	gitRun(t, root, "remote", "add", "origin", "https://127.0.0.1:1/r.git")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.offline || h.a.git.fetchFailures != 0 {

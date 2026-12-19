@@ -89,7 +89,12 @@ func CommitPatchSummary(ctx context.Context, root, hash string, maxLines int) (s
 	if maxLines <= 0 {
 		maxLines = 40
 	}
-	out, stderr, err := commandSeparateOutput(ctx, root, "show", "--stat", "--patch", "--no-color", "--format=medium", hash)
+	args := []string{"show", "--stat", "--patch", "--no-color", "--format=medium"}
+	if IsUntrusted(ctx) {
+		args = append(args, "--no-ext-diff", "--no-textconv")
+	}
+	args = append(args, hash)
+	out, stderr, err := commandSeparateOutput(ctx, root, args...)
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(stderr)))
 	}

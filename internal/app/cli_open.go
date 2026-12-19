@@ -455,10 +455,13 @@ func (a *App) newCLIBufferDiff(old, new *editor.Buffer, name string) *gitDiffTab
 }
 
 func (a *App) showDirDiff(old, new string) {
-	gen, ctx := a.gen, a.wsCtx
+	gen, ctx := a.gen, a.gitCtx()
 	post := a.post.Post
 	if ctx == nil {
 		ctx = context.Background()
+		if !a.workspaceTrusted() {
+			ctx = git.WithUntrusted(ctx)
+		}
 	}
 	a.safeGo("app/cli_open/showDirDiff", func() {
 		out, err := dirDiff(ctx, old, new)
@@ -514,7 +517,12 @@ func (a *App) showDirDiff(old, new string) {
 }
 
 func dirDiff(ctx context.Context, old, new string) ([]byte, error) {
-	out, err := git.Command(ctx, ".", "diff", "--no-index", "--no-ext-diff", "--no-color", "--unified=2147483647", "--", old, new)
+	args := []string{"diff", "--no-index", "--no-ext-diff", "--no-color", "--unified=2147483647"}
+	if git.IsUntrusted(ctx) {
+		args = append(args, "--no-textconv")
+	}
+	args = append(args, "--", old, new)
+	out, err := git.Command(ctx, ".", args...)
 	if len(out) > 0 {
 		err = nil
 	}

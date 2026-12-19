@@ -2611,6 +2611,10 @@ func (a *App) trust() {
 	if a.navigator.Get() == navProblems {
 		a.startProjectDiagnostics()
 	}
+	if !mobileUI && watchFiles != nil && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
+		a.startGitAutoFetch()
+		a.refreshGit()
+	}
 	if fn := a.afterTrust; fn != nil {
 		a.afterTrust = nil
 		fn()

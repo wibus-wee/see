@@ -62,7 +62,7 @@ func (a *App) revealLogRef(revision string) {
 	if a.git.root == "" {
 		return
 	}
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/gitlog_actions/revealLogRef", func() {
 		hash := git.Resolve(ctx, root, revision)
 		a.post.Post(func() {
@@ -148,7 +148,7 @@ func (a *App) jumpLogToDate() {
 	}
 	j.loading, j.err = true, ""
 	bumpGitView(j.status)
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/gitlog_actions/jumpLogToDate", func() {
 		hash, err := git.CommitBefore(ctx, root, date)
 		a.post.Post(func() {
@@ -209,7 +209,7 @@ func (a *App) copyChangedPaths(cm git.Commit) {
 	if a.git.root == "" {
 		return
 	}
-	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	a.safeGo("app/gitlog_actions/copyChangedPaths", func() {
 		d, err := git.Show(ctx, root, cm.Hash)
 		a.post.Post(func() {
