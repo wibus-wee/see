@@ -117,7 +117,8 @@ type App struct {
 
 	diffWhitespaceHidden bool
 
-	logf func(string, ...any)
+	logf          func(string, ...any)
+	defaultLogfPC uintptr
 
 	// The workspace.
 	root                string // the first folder root
@@ -264,6 +265,8 @@ type App struct {
 	repoSettingDiagnostics []string
 	term                   termPanel
 	logs                   logs.Store
+	logRev                 *ui.Signal[uint64]
+	logNotifyPending       atomic.Bool
 	settings               settingsState
 	find                   findState
 	problems               problemsState
@@ -493,6 +496,7 @@ func newApp(cfg *config.Config) *App {
 		localHistoryErr:        localHistoryErr,
 		dirs:                   map[string]*dirState{},
 		dirsRevision:           ui.NewSignal(uint64(0)),
+		logRev:                 ui.NewSignal(uint64(0)),
 		scopeRevision:          ui.NewSignal(uint64(0)),
 		editorSettingsRevision: ui.NewSignal(uint64(0)),
 		post:                   newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
@@ -526,11 +530,7 @@ func newApp(cfg *config.Config) *App {
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
 	}
-	a.logf = func(format string, args ...any) {
-		message := fmt.Sprintf(format, args...)
-		a.logs.Add(slog.LevelInfo, "app", message)
-		log.Print(message)
-	}
+	a.initLogs()
 	a.resetLayout()
 	a.mobile.appearance.Set(cfg.Appearance)
 	a.mobile.wrap.Set(cfg.SoftWrap)
@@ -541,6 +541,9 @@ func newApp(cfg *config.Config) *App {
 	}
 	return a
 }
+
+func (a *App) logWarnf(format string, args ...any)  { a.logLevel(slog.LevelWarn, format, args...) }
+func (a *App) logErrorf(format string, args ...any) { a.logLevel(slog.LevelError, format, args...) }
 
 func uriOf(path string) string { return uri.FromPath(path) }
 
@@ -1085,7 +1088,7 @@ func (a *App) saveConfig() {
 		a.captureSession()
 	}
 	if err := a.cfg.Save(); err != nil {
-		a.logf("saving settings: %v", err)
+		a.logErrorf("saving settings: %v", err)
 		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}
 }

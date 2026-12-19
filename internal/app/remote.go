@@ -79,7 +79,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 					// and the log line would repeat with every retry.
 					if git.Reachable(err) {
 						a.git.fetchFailures++
-						a.logf("git auto-fetch: %v", err)
+						a.logWarnf("git auto-fetch: %v", err)
 					} else {
 						a.git.offline = true
 					}
