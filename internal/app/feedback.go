@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -95,6 +96,9 @@ func (a *App) failAction(msg string, recovery action) {
 }
 
 func (a *App) record(e feedbackEvent) {
+	if e.kind == feedbackFailure {
+		a.logs.Add(slog.LevelError, "ui", e.msg)
+	}
 	if e.id == "" {
 		e.id = e.msg
 	}

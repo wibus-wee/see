@@ -124,7 +124,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 					if a.git.metadataWatches[dir] == watch {
 						delete(a.git.metadataWatches, dir)
 					}
-					a.logf("git metadata watch: %v", err)
+					a.logWarnf("git metadata watch: %v", err)
 				}
 			})
 			return
@@ -357,7 +357,7 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 					if a.git.workingTreeWatches[root] == watch {
 						delete(a.git.workingTreeWatches, root)
 					}
-					a.logf("git working tree watch: %v", err)
+					a.logWarnf("git working tree watch: %v", err)
 				}
 			})
 			return

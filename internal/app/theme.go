@@ -78,7 +78,7 @@ func (a *App) reloadActiveTheme() {
 	p := filepath.Join(dir, a.cfg.ColorTheme+".json")
 	ct, err := theme.LoadThemeFile(p)
 	if err != nil {
-		a.logf("theme reload: %v", err)
+		a.logErrorf("theme reload: %v", err)
 		a.fail(err.Error())
 		return
 	}

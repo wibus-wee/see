@@ -343,7 +343,7 @@ func (a *App) startProjectDiagnostics() {
 			a.problems.starting--
 			defer a.problems.refreshView()
 			if scanErr != nil {
-				a.logf("project diagnostics: %v", scanErr)
+				a.logErrorf("project diagnostics: %v", scanErr)
 			}
 			for _, path := range found {
 				a.startProblemServer(path)

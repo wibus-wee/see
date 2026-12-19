@@ -340,6 +340,7 @@ func Main() {
 							return
 						}
 						child.closeWorkspace()
+						child.closeLogs()
 						projects = slices.DeleteFunc(projects, func(item *projectWindow) bool { return item == p })
 						child.host.CloseSettings()
 						childWin.Destroy()
@@ -742,6 +743,7 @@ func Main() {
 					m.StopWait(2 * time.Second)
 				}
 			}
+			p.app.closeLogs()
 		}
 	})
 	if uiguard.EnabledFromEnv() {
