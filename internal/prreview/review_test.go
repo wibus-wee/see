@@ -107,24 +107,31 @@ func TestLoadParallelSpeedup(t *testing.T) {
 		t.Skip("shell fixture")
 	}
 	bin := t.TempDir()
-	// Each of the 4 independent calls sleeps 250ms and the 2 sequential interval
-	// calls sleep 50ms each.
-	// Parallel critical path: max(250, 250, max(250, 250) + 50 + 50) = 350ms.
-	// Reverting any independent call to sequential adds >= 250ms (>= 600ms total;
-	// fully sequential is 1100ms).
+	barrier := t.TempDir()
+	// Each of the 4 independent gh calls records its arrival in BARRIER_DIR and
+	// waits until all 4 are simultaneously in-flight before returning. If any of
+	// the 4 calls were reverted to run sequentially, the barrier would never
+	// complete and the context timeout would fail the test deterministically
+	// without depending on tight wall-clock thresholds under -race CI load.
 	script := `#!/bin/sh
 if [ "$GH_PROMPT_DISABLED" != "1" ]; then
 	echo "missing GH_PROMPT_DISABLED=1" >&2
 	exit 8
 fi
+wait_barrier() {
+	: > "$BARRIER_DIR/$1"
+	while [ ! -f "$BARRIER_DIR/diff" ] || [ ! -f "$BARRIER_DIR/user" ] || [ ! -f "$BARRIER_DIR/reviews" ] || [ ! -f "$BARRIER_DIR/graphql" ]; do
+		sleep 0.02
+	done
+}
 case "$*" in
 'pr view 42 '*) echo '{"number":42,"title":"Parallel load","url":"https://github.com/o/r/pull/42","baseRefOid":"base","headRefOid":"head","author":{"login":"author"},"baseRefName":"main","headRefName":"feat","state":"OPEN"}';;
-*base...head*) sleep 0.25; echo full-patch;;
-*'user --jq'*) sleep 0.25; echo viewer;;
-*reviews\?*) sleep 0.25; echo '[[{"user":{"login":"viewer"},"submitted_at":"2026-01-01T00:00:00Z","commit_id":"old"}]]';;
-*old...head\?per_page=1*) sleep 0.05; echo ahead;;
-*old...head*) sleep 0.05; echo interval-patch;;
-*graphql*) sleep 0.25; echo '[{"data":{"repository":{"pullRequest":{"headRefOid":"head","reviewThreads":{"nodes":[{"id":"t1","path":"a.go","line":10,"diffSide":"RIGHT","comments":{"nodes":[{"author":{"login":"reviewer"},"diffHunk":"@@ h","body":"looks good"}]}}]}}}}}]';;
+*base...head*) wait_barrier diff; echo full-patch;;
+*'user --jq'*) wait_barrier user; echo viewer;;
+*reviews\?*) wait_barrier reviews; echo '[[{"user":{"login":"viewer"},"submitted_at":"2026-01-01T00:00:00Z","commit_id":"old"}]]';;
+*old...head\?per_page=1*) echo ahead;;
+*old...head*) echo interval-patch;;
+*graphql*) wait_barrier graphql; echo '[{"data":{"repository":{"pullRequest":{"headRefOid":"head","reviewThreads":{"nodes":[{"id":"t1","path":"a.go","line":10,"diffSide":"RIGHT","comments":{"nodes":[{"author":{"login":"reviewer"},"diffHunk":"@@ h","body":"looks good"}]}}]}}}}}]';;
 *) echo "unexpected args: $*" >&2; exit 9;;
 esac
 `
@@ -132,12 +139,21 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("BARRIER_DIR", barrier)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 
 	start := time.Now()
-	r, err := Load(context.Background(), t.TempDir(), 42)
+	r, err := Load(ctx, t.TempDir(), 42)
 	elapsed := time.Since(start)
 	if err != nil {
-		t.Fatal(err)
+		entries, _ := os.ReadDir(barrier)
+		arrived := make([]string, 0, len(entries))
+		for _, e := range entries {
+			arrived = append(arrived, e.Name())
+		}
+		t.Fatalf("Load failed after %v (barrier arrivals: %v): %v", elapsed, arrived, err)
 	}
 	if r.Number != 42 || r.Title != "Parallel load" || r.Author != "author" ||
 		r.Diff != "full-patch\n" || r.PreviousSHA != "old" ||
@@ -145,10 +161,12 @@ esac
 		len(r.Threads) != 1 || r.Threads[0].ID != "t1" {
 		t.Fatalf("unexpected review %+v", r)
 	}
-	if elapsed >= 550*time.Millisecond {
-		t.Fatalf("Load took %v, expected < 550ms (independent gh calls must run in parallel)", elapsed)
+	for _, name := range []string{"diff", "user", "reviews", "graphql"} {
+		if _, err := os.Stat(filepath.Join(barrier, name)); err != nil {
+			t.Fatalf("expected barrier marker %q: %v", name, err)
+		}
 	}
-	t.Logf("parallel Load completed in %v", elapsed)
+	t.Logf("parallel Load rendezvous completed in %v", elapsed)
 }
 
 func TestLoadFatalErrorCancelsSiblings(t *testing.T) {
