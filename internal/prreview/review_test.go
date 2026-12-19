@@ -11,6 +11,7 @@ import (
 	"see/internal/proc"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRejectUnanchoredDraft(t *testing.T) {
@@ -98,5 +99,159 @@ esac
 	}
 	if r.Diff != "patch\n" || r.IntervalError == "" || r.PreviousSHA != "old" || len(r.Threads) != 1 || !r.Threads[0].IsOutdated || r.Threads[0].Comments[0].OriginalDiffHunk != "@@ hunk" {
 		t.Fatalf("unexpected review %+v", r)
+	}
+}
+
+func TestLoadParallelSpeedup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	// Each of the 4 independent calls sleeps 250ms and the 2 sequential interval
+	// calls sleep 50ms each.
+	// Parallel critical path: max(250, 250, max(250, 250) + 50 + 50) = 350ms.
+	// Reverting any independent call to sequential adds >= 250ms (>= 600ms total;
+	// fully sequential is 1100ms).
+	script := `#!/bin/sh
+if [ "$GH_PROMPT_DISABLED" != "1" ]; then
+	echo "missing GH_PROMPT_DISABLED=1" >&2
+	exit 8
+fi
+case "$*" in
+'pr view 42 '*) echo '{"number":42,"title":"Parallel load","url":"https://github.com/o/r/pull/42","baseRefOid":"base","headRefOid":"head","author":{"login":"author"},"baseRefName":"main","headRefName":"feat","state":"OPEN"}';;
+*base...head*) sleep 0.25; echo full-patch;;
+*'user --jq'*) sleep 0.25; echo viewer;;
+*reviews\?*) sleep 0.25; echo '[[{"user":{"login":"viewer"},"submitted_at":"2026-01-01T00:00:00Z","commit_id":"old"}]]';;
+*old...head\?per_page=1*) sleep 0.05; echo ahead;;
+*old...head*) sleep 0.05; echo interval-patch;;
+*graphql*) sleep 0.25; echo '[{"data":{"repository":{"pullRequest":{"headRefOid":"head","reviewThreads":{"nodes":[{"id":"t1","path":"a.go","line":10,"diffSide":"RIGHT","comments":{"nodes":[{"author":{"login":"reviewer"},"diffHunk":"@@ h","body":"looks good"}]}}]}}}}}]';;
+*) echo "unexpected args: $*" >&2; exit 9;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	start := time.Now()
+	r, err := Load(context.Background(), t.TempDir(), 42)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Number != 42 || r.Title != "Parallel load" || r.Author != "author" ||
+		r.Diff != "full-patch\n" || r.PreviousSHA != "old" ||
+		r.IntervalDiff != "interval-patch\n" || r.IntervalError != "" ||
+		len(r.Threads) != 1 || r.Threads[0].ID != "t1" {
+		t.Fatalf("unexpected review %+v", r)
+	}
+	if elapsed >= 550*time.Millisecond {
+		t.Fatalf("Load took %v, expected < 550ms (independent gh calls must run in parallel)", elapsed)
+	}
+	t.Logf("parallel Load completed in %v", elapsed)
+}
+
+func TestLoadFatalErrorCancelsSiblings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+'pr view 7 '*) echo '{"number":7,"url":"https://github.com/o/r/pull/7","baseRefOid":"base","headRefOid":"head","author":{"login":"author"}}';;
+*reviews\?*) echo 'reviews failed' >&2; exit 1;;
+*base...head*|*'user --jq'*|*graphql*) exec sleep 5;;
+*) exit 9;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	start := time.Now()
+	_, err := Load(context.Background(), t.TempDir(), 7)
+	elapsed := time.Since(start)
+	if err == nil || !strings.Contains(err.Error(), "reviews failed") {
+		t.Fatalf("expected reviews error, got %v", err)
+	}
+	if elapsed >= 2*time.Second {
+		t.Fatalf("Load took %v after fatal error, sibling subprocesses were not cancelled promptly", elapsed)
+	}
+}
+
+func TestLoadParentContextCancel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+'pr view 7 '*) echo '{"number":7,"url":"https://github.com/o/r/pull/7","baseRefOid":"base","headRefOid":"head","author":{"login":"author"}}';;
+*base...head*|*'user --jq'*|*reviews\?*|*graphql*) exec sleep 5;;
+*) exit 9;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+
+	start := time.Now()
+	_, err := Load(ctx, t.TempDir(), 7)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected cancellation error, got nil")
+	}
+	if elapsed >= 2*time.Second {
+		t.Fatalf("Load took %v after context cancellation, subprocesses were not terminated promptly", elapsed)
+	}
+}
+
+func TestLoadIntervalDiffErrorNonFatal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+'pr view 7 '*) echo '{"number":7,"url":"https://github.com/o/r/pull/7","baseRefOid":"base","headRefOid":"head","author":{"login":"author"}}';;
+*base...head*) echo full-patch;;
+*'user --jq'*) echo viewer;;
+*reviews\?*) echo '[[{"user":{"login":"viewer"},"submitted_at":"2026-01-01T00:00:00Z","commit_id":"old"}]]';;
+*old...head\?per_page=1*) echo ahead;;
+*old...head*) echo 'compare too large' >&2; exit 1;;
+*graphql*) echo '[{"data":{"repository":{"pullRequest":{"headRefOid":"head","reviewThreads":{"nodes":[]}}}}}]';;
+*) exit 9;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	r, err := Load(context.Background(), t.TempDir(), 7)
+	if err != nil {
+		t.Fatalf("expected non-fatal interval error, got %v", err)
+	}
+	if r.Diff != "full-patch\n" || r.PreviousSHA != "old" || r.IntervalDiff != "" || !strings.Contains(r.IntervalError, "compare too large") {
+		t.Fatalf("unexpected review %+v", r)
+	}
+}
+
+func TestLoadRejectsUntrustedExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if _, err := Load(context.Background(), bin, 7); !errors.Is(err, proc.ErrUntrustedExecutable) {
+		t.Fatalf("expected ErrUntrustedExecutable, got %v", err)
 	}
 }
