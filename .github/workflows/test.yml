@@ -78,13 +78,9 @@ jobs:
           go test -count=1 ./internal/arch ./locales
           go tool mygo vet .
           ./scripts/verify.sh
-      - name: Check concurrent boundaries with race detector
+      - name: Check all packages with race detector
         if: runner.os == 'Linux'
-        run: |
-          go test -race -count=1 -timeout=5m \
-            ./internal/ipc ./internal/proc ./internal/tasks ./internal/formatter \
-            ./internal/preview ./internal/uiguard ./internal/atomicfile \
-            ./internal/langserver ./internal/lsp ./internal/logs ./internal/avatar
+        run: CGO_ENABLED=1 go run ./scripts/verifyapp -race
 
   ci:
     name: CI

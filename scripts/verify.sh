@@ -29,21 +29,10 @@ CGO_ENABLED=0 go test -count=1 ./internal/arch ./locales ./scripts/perfbench
 CGO_ENABLED=0 go run ./scripts/perfbench -suite quick -json >/dev/null
 
 if [[ "${OS:-}" != "Windows_NT" ]]; then
-  CGO_ENABLED=1 go test -race -count=1 \
-    ./internal/ipc \
-    ./internal/proc \
-    ./internal/tasks \
-    ./internal/formatter \
-    ./internal/preview \
-    ./internal/uiguard \
-    ./internal/atomicfile \
-    ./internal/langserver \
-    ./internal/lsp \
-    ./internal/logs \
-    ./internal/avatar
+  CGO_ENABLED=1 go run ./scripts/verifyapp -race
+else
+  CGO_ENABLED=0 go run ./scripts/verifyapp
 fi
-
-CGO_ENABLED=0 go run ./scripts/verifyapp
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 

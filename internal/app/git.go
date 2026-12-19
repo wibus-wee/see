@@ -1325,7 +1325,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 		view, err := readGitChangeView(ctx, root, ch, staged)
 		var state *editor.DiffState
 		if err == nil {
-			state = a.newGitChangeState(view, 0)
+			state = prepareGitChangeState(view)
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.layout.find(target) == nil {
@@ -1347,7 +1347,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 				return
 			}
 			v := &gitDiffTab{name: ch.Path, root: root, staged: staged, change: true}
-			a.setGitChangeViewState(v, view, state)
+			a.setGitChangeViewState(v, view, state, 0)
 			key := a.gitChangeTabKey(root, ch, staged)
 			if placement != sideNone {
 				target = a.splitBeside(target, placement)
