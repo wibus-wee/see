@@ -94,7 +94,7 @@ func (a *App) showBranchPicker(at ui.Rect, compare bool, target *group) {
 	p.open, p.query, p.appliedQuery, p.sel, p.err, p.loading, p.at = true, "", "", 0, "", true, at
 	p.compare, p.target = compare, target
 	p.seq++
-	seq, gen, scopeSeq, ctx, root := p.seq, a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+	seq, gen, scopeSeq, ctx, root := p.seq, a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 	go func() {
 		bs, err := git.Branches(ctx, root)
 		a.post.Post(func() {
@@ -170,7 +170,7 @@ func (a *App) previewBranchItem(it branchItem) {
 	p.previewOpenCount = len(openFiles)
 	branches := slices.Clone(p.branches)
 	root, gen, seq := a.git.root, a.gen, p.previewSeq
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	ctx, cancel := context.WithCancel(a.gitCtx())
 	p.previewCancel = cancel
 	p.previewTimer = time.AfterFunc(branchPreviewDebounce, func() {
 		if ctx.Err() != nil {
@@ -354,7 +354,7 @@ func (a *App) chooseBranch(it branchItem) {
 	switch {
 	case it.create != "":
 		a.closeBranchPicker()
-		ctx, root := a.wsCtx, a.git.root
+		ctx, root := a.gitCtx(), a.git.root
 		a.runBranchJob("Created and switched to "+it.create+".", func() error {
 			return git.CreateBranch(ctx, root, it.create)
 		})
@@ -371,7 +371,7 @@ func (a *App) chooseBranch(it branchItem) {
 			a.selectBranchBase(*it.branch, p.target)
 		} else {
 			b, all := *it.branch, p.branches
-			ctx, root := a.wsCtx, a.git.root
+			ctx, root := a.gitCtx(), a.git.root
 			a.runBranchJob("Switched to "+b.LocalName()+".", func() error {
 				return git.Switch(ctx, root, b, all)
 			})

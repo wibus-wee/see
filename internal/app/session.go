@@ -460,7 +460,7 @@ func (a *App) loadPendingTabs(repo bool) {
 			continue
 		}
 		v := p.v
-		gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+		gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 		change := git.Change{Path: v.name, Index: ' ', Work: ' '}
 		if v.untracked {
 			change.Index = '?'

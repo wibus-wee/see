@@ -317,7 +317,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	v.seq++
 	v.loading, v.err = true, ""
 	bumpGitView(v.viewRevision)
-	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.wsCtx
+	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.gitCtx()
 	hadResult := v.result != nil
 	previousPatch := v.patch
 	go func() {
