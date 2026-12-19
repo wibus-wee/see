@@ -246,16 +246,50 @@ func TestMarkdownPreviewOnLinkRejectsUnsafe(t *testing.T) {
 
 func TestMarkdownPreviewOnLinkRemoteFileURI(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{"README.md": "x\n"})
-	// A file URI of another host is a UNC path on Windows, which
-	// uri.ToPath resolves to a local path and opens as a document; on
-	// other platforms it is a remote file and goes to the system.
-	h.a.openMarkdownLink(d, nil, "file://host/share/x")
-	if runtime.GOOS == "windows" {
-		h.settle(func() bool {
-			return h.a.docs[`\\host\share\x`] != nil
-		})
-	} else if got := h.tt.OpenedURLs(); !slices.Equal(got, []string{"file://host/share/x"}) {
-		t.Fatalf("opened %q", got)
+	for _, dest := range []string{
+		"file://host/share/x",
+		"file:marker.txt",
+		"file:C:/Windows/System32/marker.exe",
+	} {
+		before := len(h.a.docs)
+		h.a.openMarkdownLink(d, nil, dest)
+		h.tt.Frame()
+		if len(h.a.docs) != before {
+			t.Fatalf("%q opened a document: %+v", dest, h.a.docs)
+		}
+	}
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("remote or opaque file URI called OpenURL: %q", got)
+	}
+}
+
+func TestMarkdownLinkClickRejectsRemoteAndOpaqueFileURIs(t *testing.T) {
+	h, d := markdownLinkHarness(t, map[string]string{
+		"README.md": "Click [remote](file://example.invalid/share/marker.txt) or [opaque](file:marker.txt).\n",
+		"local.md":  "# Local\n",
+	})
+	h.tt.Frame()
+	if len(d.docLinks) != 2 {
+		t.Fatalf("docLinks = %+v, want 2 links", d.docLinks)
+	}
+	before := len(h.a.docs)
+	h.a.goToDefinition(h.a.focus, d, d.docLinks[0].start+1)
+	h.a.goToDefinition(h.a.focus, d, d.docLinks[1].start+1)
+	h.tt.Frame()
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("remote/opaque file URIs called OpenURL: %q", got)
+	}
+	if len(h.a.docs) != before {
+		t.Fatalf("remote/opaque file URIs opened documents: %+v", h.a.docs)
+	}
+
+	// Local file://localhost/... URIs must still open in the editor.
+	localPath := filepath.Join(h.a.root, "local.md")
+	localHostURI := "file://localhost" + uri.FromPath(localPath)[len("file://"):]
+	h.a.openMarkdownLink(d, nil, localHostURI)
+	h.settle(func() bool { return h.a.docs[localPath] != nil })
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("local file://localhost URI called OpenURL: %q", got)
 	}
 }
 

@@ -2,7 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -104,9 +103,7 @@ func TestOpenTermLinkLeavesExternalDirAndMissing(t *testing.T) {
 		dirURI,
 		missingURI,
 		"missing.txt",
-	}
-	if runtime.GOOS != "windows" {
-		cases = append(cases, "file://otherhost/share/x")
+		"file://otherhost/share/x",
 	}
 	for _, link := range cases {
 		if h.a.openTermLink(nil, link) {
