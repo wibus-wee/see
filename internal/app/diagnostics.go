@@ -15,6 +15,7 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 	return func(m *langserver.Server, report langserver.DiagnosticReport) {
 		path, err := uri.ToPath(report.URI)
 		if err != nil {
+			a.logLSPWorkerError(m, "diagnostics", err)
 			return
 		}
 		// A server spells a path as it was given it, which need not be the

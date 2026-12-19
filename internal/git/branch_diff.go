@@ -95,7 +95,7 @@ func noIndexDiff(ctx context.Context, root, path string, options ...string) ([]b
 	}
 	output := append(stderr, out...)
 	if len(output) > 0 {
-		return nil, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(output)))
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil, err
 }

@@ -264,6 +264,7 @@ type App struct {
 	repoSettingDiagnostics []string
 	term                   termPanel
 	logs                   logs.Store
+	lspWorkerLog           lspWorkerLogger
 	settings               settingsState
 	find                   findState
 	problems               problemsState

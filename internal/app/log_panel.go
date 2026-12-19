@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
+	"see/internal/operr"
 )
 
 // serverLog is a logger for a language server: it keeps the line in the
@@ -24,6 +26,14 @@ func (a *App) serverLog(source string) func(string, ...any) {
 	}
 }
 
+func formatLogError(err error) string {
+	var oe *operr.Error
+	if errors.As(err, &oe) {
+		return oe.DiagnosticString()
+	}
+	return err.Error()
+}
+
 // serverStateLog notes a language server's state in the output log.
 func (a *App) serverStateLog(source string, state langserver.State, err error) {
 	msg := ""
@@ -33,9 +43,20 @@ func (a *App) serverStateLog(source string, state langserver.State, err error) {
 		msg = "Starting"
 	case langserver.Ready:
 		msg = "Ready"
+	case langserver.Degraded:
+		level = slog.LevelWarn
+		if err != nil {
+			msg = "Degraded: " + formatLogError(err)
+		} else {
+			msg = "Degraded"
+		}
 	case langserver.Failed:
 		level = slog.LevelError
-		msg = fmt.Sprintf("Failed: %v", err)
+		if err != nil {
+			msg = "Failed: " + formatLogError(err)
+		} else {
+			msg = "Failed"
+		}
 	}
 	if msg != "" {
 		a.logs.Add(level, source, msg)
