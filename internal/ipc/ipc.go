@@ -133,6 +133,11 @@ func Listen(endpoint string, handler Handler, opts ...ListenOption) (*Server, er
 	return newServer(ln, actualEndpoint, token, handler, cleanup, opts...), nil
 }
 
+// Serve starts an IPC Server on an existing net.Listener.
+func Serve(ln net.Listener, endpoint string, handler Handler, opts ...ListenOption) *Server {
+	return newServer(ln, endpoint, "", handler, nil, opts...)
+}
+
 func newServer(ln net.Listener, endpoint, token string, handler Handler, cleanup func(), opts ...ListenOption) *Server {
 	s := &Server{
 		ln:        ln,

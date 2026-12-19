@@ -3,9 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -178,31 +177,74 @@ func TestStartIPCServerLogsAndNotesFailures(t *testing.T) {
 			mu.Unlock()
 		}
 
-		ep := filepath.Join(t.TempDir(), "runtime.endpoint")
-		if runtime.GOOS != "windows" {
-			d, err := os.MkdirTemp("/tmp", "see-app-ipc-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(d) })
-			ep = filepath.Join(d, "s.sock")
+		ln := &fakeIPCListener{
+			acceptErr: make(chan error, 1),
+			closed:    make(chan struct{}),
 		}
 		ipcEffectiveEndpoint = func() (string, error) {
-			return ep, nil
+			return "fake-ipc-endpoint", nil
 		}
 		var capturedOpts []ipc.ListenOption
+		var listenErr error
 		ipcListen = func(endpoint string, handler ipc.Handler, opts ...ipc.ListenOption) (*ipc.Server, error) {
 			capturedOpts = append(capturedOpts, opts...)
-			return ipc.Listen(endpoint, handler, opts...)
+			srv := ipc.Serve(ln, endpoint, handler, opts...)
+			return srv, listenErr
 		}
 
 		h.a.startIPCServer(nil)
 		if h.a.ipcServer == nil {
-			t.Fatal("expected ipcServer to start")
+			mu.Lock()
+			gotLogs := append([]string(nil), logs...)
+			mu.Unlock()
+			t.Fatalf("expected ipcServer to start (listenErr=%v, logs=%v)", listenErr, gotLogs)
 		}
 		t.Cleanup(func() { _ = h.a.ipcServer.Close() })
 		if len(capturedOpts) == 0 {
 			t.Fatal("expected startIPCServer to pass an error handler ListenOption")
 		}
+
+		wantErr := errors.New("ipc accept loop broken")
+		ln.acceptErr <- wantErr
+
+		h.settle(func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(logs) > 0
+		})
+
+		mu.Lock()
+		gotLogs := append([]string(nil), logs...)
+		mu.Unlock()
+		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], "ipc accept") || !strings.Contains(gotLogs[0], wantErr.Error()) {
+			t.Fatalf("logs = %v, want 1 log containing \"ipc accept\" and %q", gotLogs, wantErr.Error())
+		}
+		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != ipcUnavailableNotice {
+			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, ipcUnavailableNotice)
+		}
 	})
+}
+
+type fakeIPCListener struct {
+	acceptErr chan error
+	closed    chan struct{}
+	once      sync.Once
+}
+
+func (l *fakeIPCListener) Accept() (net.Conn, error) {
+	select {
+	case err := <-l.acceptErr:
+		return nil, err
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *fakeIPCListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *fakeIPCListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0}
 }
