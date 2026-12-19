@@ -48,8 +48,20 @@ func secretsInEnv(env []string) []string {
 			secrets = append(secrets, pass)
 		}
 	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	return secrets
+	return dedupeLongestFirst(secrets)
+}
+
+func dedupeLongestFirst(secrets []string) []string {
+	if len(secrets) <= 1 {
+		return secrets
+	}
+	slices.SortFunc(secrets, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	return slices.Compact(secrets)
 }
 
 // urlPassword extracts the password of the first URL userinfo in value:
@@ -101,7 +113,24 @@ type Tail struct {
 // NewTail makes a Tail holding at most max bytes, redacting secrets found
 // in env from its output.
 func NewTail(max int, env []string) *Tail {
+	return NewTailWithSecrets(max, env, nil)
+}
+
+// NewTailWithSecrets makes a Tail holding at most max bytes, redacting both
+// sensitive values found in env and any explicitly supplied secret values
+// regardless of their environment variable names.
+func NewTailWithSecrets(max int, env []string, extraSecrets []string) *Tail {
 	secrets := secretsInEnv(env)
+	for _, secret := range extraSecrets {
+		if len(strings.TrimSpace(secret)) < 6 {
+			continue
+		}
+		secrets = append(secrets, secret)
+		if pass := urlPassword(secret); len(pass) >= 6 {
+			secrets = append(secrets, pass)
+		}
+	}
+	secrets = dedupeLongestFirst(secrets)
 	hold := 0
 	for _, secret := range secrets {
 		if len(secret) > hold {

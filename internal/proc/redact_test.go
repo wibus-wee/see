@@ -71,3 +71,40 @@ func TestTailRedactsEnvironmentSecrets(t *testing.T) {
 		t.Fatalf("redaction marker missing: %q", got)
 	}
 }
+
+func TestNewTailWithSecretsRedactsNonStandardAndExtraSecrets(t *testing.T) {
+	env := []string{
+		"HOME=/Users/someone",
+		"CUSTOM_FIELD=myval-1234",
+		"PASSPHRASE_BOX=pass phrase here",
+	}
+	extra := []string{
+		"myval-1234",
+		"pass phrase here",
+		"https://user:urlpass99@example.com/api",
+		"",
+		"   ",
+		"/",
+		"abc",
+	}
+	tail := NewTailWithSecrets(1024, env, extra)
+	input := "field=myval-1234 phrase=pass phrase here url=urlpass99 path=/usr/local/abc/ok\n"
+	for i := 0; i < len(input); i += 3 {
+		end := min(i+3, len(input))
+		if _, err := tail.Write([]byte(input[i:end])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := tail.String()
+	for _, secret := range []string{"myval-1234", "pass phrase here", "urlpass99"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("extra secret %q survived redaction: %q", secret, got)
+		}
+	}
+	if !strings.Contains(got, "field=<redacted> phrase=<redacted> url=<redacted>") {
+		t.Fatalf("unexpected redacted output: %q", got)
+	}
+	if !strings.Contains(got, "path=/usr/local/abc/ok") {
+		t.Fatalf("short placeholder corrupted ordinary path: %q", got)
+	}
+}

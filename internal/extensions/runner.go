@@ -1,7 +1,6 @@
 package extensions
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -86,23 +85,26 @@ func RunCommand(ctx context.Context, st *config.State, ext *Extension, cmdID str
 	for k, v := range spec.Env {
 		env = append(env, k+"="+substituteInputs(v, inputs))
 	}
+	var extraSecrets []string
 	if sec != nil && Check(st, ext, CapSecrets) == GrantAllowed {
 		for _, k := range ext.Manifest.SecretKeys {
 			if val, err := sec.Get(ext.Manifest.ID, k); err == nil {
 				env = append(env, k+"="+val)
+				extraSecrets = append(extraSecrets, val)
 			}
 		}
 	}
 	cmd.Env = env
 
-	var out limitedBuffer
-	out.limit = maxCmdOutputBytes
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		return out.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(out.String()))
+	out := proc.NewTailWithSecrets(maxCmdOutputBytes, cmd.Env, extraSecrets)
+	cmd.Stdout = out
+	cmd.Stderr = out
+	err = cmd.Run()
+	output := out.String()
+	if err != nil {
+		return output, fmt.Errorf("%w: %s", err, strings.TrimSpace(output))
 	}
-	return out.String(), nil
+	return output, nil
 }
 
 func substituteInputs(s string, inputs map[string]string) string {
@@ -111,23 +113,3 @@ func substituteInputs(s string, inputs map[string]string) string {
 	}
 	return s
 }
-
-type limitedBuffer struct {
-	buf       bytes.Buffer
-	limit     int
-	truncated bool
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	rem := b.limit - b.buf.Len()
-	if rem > 0 {
-		n := min(len(p), rem)
-		b.buf.Write(p[:n])
-	}
-	if len(p) > rem {
-		b.truncated = true
-	}
-	return len(p), nil
-}
-
-func (b *limitedBuffer) String() string { return b.buf.String() }
