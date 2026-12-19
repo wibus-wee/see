@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -341,5 +342,20 @@ func TestFileNestingExpandChoicePersists(t *testing.T) {
 	}
 	if loaded := Load(path); loaded.FileNestingExpanded() {
 		t.Fatal("explicit false did not persist")
+	}
+}
+
+func TestRecentHookSeesUpdatedList(t *testing.T) {
+	c := Load("")
+	c.Recent = []string{"/a", "/b"}
+	var got [][]string
+	c.SetRecentHook(func() { got = append(got, slices.Clone(c.Recent)) })
+	c.AddRecent("/c")
+	if len(got) == 0 || !slices.Equal(got[0], []string{"/c", "/a", "/b"}) {
+		t.Fatalf("AddRecent hook saw %v, want [/c /a /b]", got)
+	}
+	c.AddRecent("/a")
+	if len(got) < 2 || !slices.Equal(got[len(got)-1], []string{"/a", "/c", "/b"}) {
+		t.Fatalf("AddRecent existing hook saw %v, want [/a /c /b]", got)
 	}
 }

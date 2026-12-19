@@ -292,9 +292,11 @@ func (c *Config) ReplacePreferences(next *Config) {
 	}
 	st := c.ensureState()
 	hook := c.onRecent
+	hooks := c.recentHooks
 	savedQueries := c.SavedFindQueries
 	*c = *next
 	c.onRecent = hook
+	c.recentHooks = hooks
 	c.state = st
 	if len(c.SavedFindQueries) == 0 && len(savedQueries) > 0 {
 		c.SavedFindQueries = savedQueries

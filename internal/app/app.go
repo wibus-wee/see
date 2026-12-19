@@ -280,6 +280,7 @@ type App struct {
 
 	navigator               *ui.Signal[int]    // the primary sidebar's navigator
 	workspace               *ui.Signal[string] // root, for the views that follow it
+	recentRev               *ui.Signal[uint64] // bumped as the recent folders change
 	rightNavigator          int                // the view moved into the right sidebar, or navNone
 	navigatorDragging       bool               // a primary navigator view is being dragged
 	sidebarOff              *ui.Signal[bool]
@@ -502,6 +503,7 @@ func newApp(cfg *config.Config) *App {
 		sidebarW:               ui.NewSignal[float32](260),
 		navigator:              ui.NewSignal(navFiles),
 		workspace:              ui.NewSignal(""),
+		recentRev:              ui.NewSignal(uint64(0)),
 		welcomeNote:            ui.NewSignal(""),
 		serverJobs:             ui.NewSignal(0),
 		clone:                  newWelcomeClone(),
@@ -520,6 +522,7 @@ func newApp(cfg *config.Config) *App {
 		standaloneSessionDocs:  make(map[string]struct{}),
 		discardedSessionDocs:   make(map[string]struct{}),
 	}
+	cfg.AddRecentHook(func() { a.recentRev.Set(a.recentRev.Peek() + 1) })
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
 	}
