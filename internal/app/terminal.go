@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"see/internal/config"
 	"see/internal/ipc"
-	"see/internal/uri"
 	"see/locales"
 	"slices"
 	"strings"
@@ -922,8 +921,9 @@ func (a *App) openTermLink(p *termPane, link string) bool {
 		if err != nil {
 			return false
 		}
-		path, err = uri.ToPath(link)
-		if err != nil {
+		var ok bool
+		path, ok = localFileURIPath(link, u)
+		if !ok {
 			return false
 		}
 		fragment = u.Fragment

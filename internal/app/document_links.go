@@ -288,6 +288,32 @@ func markdownAnchorLine(src, name string) int {
 	return -1
 }
 
+// localFileURIPath resolves a file:// URI only when it names a local
+// filesystem path (empty host or localhost), rejecting remote hosts
+// (which uri.ToPath turns into Windows UNC paths), UNC paths smuggled
+// through a doubled path separator, and opaque file: URIs.
+func localFileURIPath(raw string, u *url.URL) (string, bool) {
+	if u == nil || !strings.EqualFold(u.Scheme, "file") {
+		return "", false
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+		return "", false
+	}
+	p, err := uri.ToPath(raw)
+	if err != nil {
+		return "", false
+	}
+	// file:////host/share/x and file://localhost//host/share/x parse with
+	// an empty or localhost host and a //host/share/x path, which Windows
+	// turns into a UNC path (\\host\share\x) and opens over SMB. Reject
+	// any decoded path that starts with two separators, including the
+	// percent-encoded slash forms (%2F%2F, %5C%5C).
+	if strings.HasPrefix(strings.ReplaceAll(p, `\`, "/"), "//") {
+		return "", false
+	}
+	return p, true
+}
+
 // followDocLink opens a resolved target by its scheme: file opens in a
 // tab at the link's position where it has one, http and https in the
 // browser, and a bare path relative to the document's directory.
@@ -321,9 +347,8 @@ func (a *App) followDocLink(d *doc, target string) {
 	case "file", "":
 		var path string
 		if u.Scheme == "file" {
-			p, err := uri.ToPath(target)
-			if err != nil {
-				a.ctx.OpenURL(target) // a host of its own, as a remote file
+			p, ok := localFileURIPath(target, u)
+			if !ok {
 				return
 			}
 			path = p
