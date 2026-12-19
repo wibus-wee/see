@@ -50,6 +50,9 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 # Release-body and release-asset fixtures execute POSIX shell scripts directly.
 if [[ "${OS:-}" != "Windows_NT" ]]; then
   python3 -m unittest discover -s scripts/changelog -p 'test_*.py'
+  if [[ -d scripts/canary ]]; then
+    python3 -m unittest discover -s scripts/canary -p 'test_*.py'
+  fi
   if [[ -d scripts/release ]]; then
     python3 -m unittest discover -s scripts/release -p 'test_*.py'
   fi
