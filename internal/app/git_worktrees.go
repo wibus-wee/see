@@ -89,7 +89,7 @@ func (a *App) syncGitWorktrees() {
 	w.loading, w.stale, w.err, w.root = true, false, "", root
 	w.seq++
 	seq, gen, scopeSeq, ctx := w.seq, a.gen, a.git.scopeSeq, a.wsCtx
-	go func() {
+	a.safeGo("app/git_worktrees/syncGitWorktrees", func() {
 		list, err := git.Worktrees(ctx, root)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || a.git.worktrees.seq != seq {
@@ -118,7 +118,7 @@ func (a *App) syncGitWorktrees() {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // gitWorktreesNavigator is the Worktrees section of the Repositories
@@ -327,7 +327,7 @@ func (a *App) canRemoveGitWorktree(path string) bool {
 func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
 	a.setGitBusy(true)
-	go func() {
+	a.safeGo("app/git_worktrees/removeGitWorktree", func() {
 		err := git.RemoveWorktree(ctx, root, worktree.Path, force)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -354,7 +354,7 @@ func (a *App) removeGitWorktree(worktree git.Worktree, force bool, asked int) {
 			a.markGitWorktreesStale()
 			a.refreshGit()
 		})
-	}()
+	})
 }
 
 // confirmForceRemoveGitWorktree asks again where git refused to remove a

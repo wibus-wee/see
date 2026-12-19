@@ -135,7 +135,7 @@ func (a *App) findHex(d *doc, s *hexControl) {
 	seq := s.seq
 	s.searching, s.message = true, "Searching…"
 	path, sess, gen, version := d.path, d.hex.sess, a.gen, d.seq
-	go func() {
+	a.safeGo("app/hex_controls/findHex", func() {
 		defer cancel()
 		off, err := hexview.Find(ctx, sess, start, pattern)
 		a.post.Post(func() {
@@ -169,7 +169,7 @@ func (a *App) findHex(d *doc, s *hexControl) {
 			s.message = locales.Catalog.Format(i18n.Locale(), "msgMatchAtX", map[string]any{"offset": fmt.Sprintf("0x%X", off)})
 			s.scrollToRow(off/hexview.RowBytes, hexview.Rows(hexViewSize(d)), true)
 		})
-	}()
+	})
 }
 
 func (a *App) copyHex(d *doc, s *hexControl, c *ui.Context) {
@@ -186,7 +186,7 @@ func (a *App) copyHex(d *doc, s *hexControl, c *ui.Context) {
 		return
 	}
 	path, sess, gen, version := d.path, d.hex.sess, a.gen, d.seq
-	go func() {
+	a.safeGo("app/hex_controls/copyHex", func() {
 		data, _, err := sess.ReadAt(a.wsCtx, start, end-start)
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[path] != d || d.seq != version {
@@ -214,5 +214,5 @@ func (a *App) copyHex(d *doc, s *hexControl, c *ui.Context) {
 			c.WriteClipboard(b.String())
 			s.message = locales.Catalog.Format(i18n.Locale(), "msgCopiedDBytesAsHex", map[string]any{"count": len(data)})
 		})
-	}()
+	})
 }

@@ -320,7 +320,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.wsCtx
 	hadResult := v.result != nil
 	previousPatch := v.patch
-	go func() {
+	a.safeGo("app/branch_diff/loadBranchDiff", func() {
 		result, err := git.CompareBranch(ctx, root, baseRef)
 		var files []branchDiffFile
 		if err == nil && !(hadResult && bytes.Equal(previousPatch, result.Patch)) {
@@ -333,7 +333,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 		a.post.Post(func() {
 			a.acceptBranchDiff(v, seq, gen, baseRef, root, fingerprint, result, files, err)
 		})
-	}()
+	})
 }
 
 func (a *App) branchDiffFiles(stats []git.BranchDiffFile, patches []editor.FilePatch) []branchDiffFile {

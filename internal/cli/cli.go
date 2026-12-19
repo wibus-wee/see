@@ -18,6 +18,7 @@ import (
 	"see/internal/datadir"
 	"see/internal/ipc"
 	"see/internal/proc"
+	"see/internal/safego"
 )
 
 // OpenArg is the argument the app process is started with to open a path,
@@ -257,9 +258,9 @@ func runWithIO(args []string, stdin io.Reader, stderr io.Writer) error {
 		}
 		req.Path = stream.Path
 		pumpDone = make(chan ipc.StdinPumpResult, 1)
-		go func() {
+		safego.Go("cli/stdin-pump", func() {
 			pumpDone <- stream.Pump(context.Background(), stdin)
-		}()
+		})
 		_ = ipc.WaitUntilStdinReadyOrClosed(context.Background(), stream.Path, 150*time.Millisecond)
 	}
 

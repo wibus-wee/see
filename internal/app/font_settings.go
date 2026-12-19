@@ -85,14 +85,14 @@ func (a *App) fontPopover(terminal bool) {
 	families := ui.NewSignalFunc(s.fontFamilies, nil)
 	loading := ui.NewSignal(s.fontFamilies == nil)
 	if s.fontFamilies == nil {
-		go func() {
+		a.safeGo("app/font_settings/fontPopover", func() {
 			list := ui.FontFamilies()
 			c.Post(func() {
 				s.fontFamilies = list
 				families.Set(list)
 				loading.Set(false)
 			})
-		}()
+		})
 	}
 	query := ui.NewSignal(s.fontQuery)
 	filter := ui.NewSignal(s.fontFilter)

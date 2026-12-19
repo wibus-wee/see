@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"see/internal/proc"
+	"see/internal/safego"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +75,9 @@ func New(apiKey, editorVersion string) *Tracker {
 	plugin := "See/" + editorVersion + " see-wakatime/1.0.0"
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Tracker{cancel: cancel, done: make(chan struct{}), events: make(chan event, 64), slots: make(chan struct{}, 32)}
-	go t.run(ctx, key, plugin)
+	safego.Go("wakatime/tracker", func() {
+		t.run(ctx, key, plugin)
+	})
 	return t
 }
 

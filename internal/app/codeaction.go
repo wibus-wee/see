@@ -132,7 +132,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 	a.navCancel = cancel
 	a.finding = true
 	a.findingLabel = locales.CodeActionFinding()
-	go func() {
+	a.safeGo("app/codeaction/codeActionAtPoint", func() {
 		defer cancel()
 		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
 			a.post.Post(func() {
@@ -162,7 +162,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 			}
 			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: ui.NewSignal(true)}
 		})
-	}()
+	})
 }
 
 // lineDiagnostics is the diagnostics the server published for d that
@@ -373,7 +373,7 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 	a.navCancel = cancel
 	a.finding = true
 	a.findingLabel = locales.CodeActionResolving()
-	go func() {
+	a.safeGo("app/codeaction/resolveCodeAction", func() {
 		defer cancel()
 		resolved, err := cs.client.ResolveCodeAction(ctx, action)
 		a.post.Post(func() {
@@ -388,7 +388,7 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 			}
 			a.applyCodeAction(cs, resolved)
 		})
-	}()
+	})
 }
 
 // applyCodeAction applies the action's workspace edit across the docs
@@ -416,7 +416,7 @@ func (a *App) executeCommand(cs *codeActions, command lsp.Command) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	go func() {
+	a.safeGo("app/codeaction/executeCommand", func() {
 		defer cancel()
 		err := cs.client.ExecuteCommand(ctx, command)
 		a.post.Post(func() {
@@ -428,7 +428,7 @@ func (a *App) executeCommand(cs *codeActions, command lsp.Command) {
 				a.lspFailure(err)
 			}
 		})
-	}()
+	})
 }
 
 // applyWorkspaceEdit applies edit to the documents it names: an open

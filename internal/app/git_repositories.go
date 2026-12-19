@@ -449,7 +449,7 @@ func (a *App) submitTag(q *gitTagDialog) {
 	q.saving, q.err = true, ""
 	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq, hash, message := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq, q.hash, q.message
-	go func() {
+	a.safeGo("app/git_repositories/submitTag", func() {
 		err := git.CreateTag(ctx, root, name, message, hash)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -465,7 +465,7 @@ func (a *App) submitTag(q *gitTagDialog) {
 			}
 			a.refreshGit()
 		})
-	}()
+	})
 }
 
 // gitNavigatorEmpty is the Git navigator before a repository is known:
@@ -505,7 +505,7 @@ func (a *App) initGitRepository() {
 	}
 	a.git.initializing = true
 	ctx, root, gen := a.wsCtx, a.root, a.gen
-	go func() {
+	a.safeGo("app/git_repositories/initGitRepository", func() {
 		err := git.Init(ctx, root)
 		a.post.Post(func() {
 			if a.gen != gen {
@@ -519,7 +519,7 @@ func (a *App) initGitRepository() {
 			a.flash(locales.GitInitializedRepository())
 			a.refreshGitDiscovery()
 		})
-	}()
+	})
 }
 
 func (a *App) cherryPick(cm git.Commit) {
@@ -528,7 +528,7 @@ func (a *App) cherryPick(cm git.Commit) {
 	}
 	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
-	go func() {
+	a.safeGo("app/git_repositories/cherryPick", func() {
 		err := git.CherryPick(ctx, root, cm.Hash)
 		head, paused := "", false
 		if err == nil {
@@ -558,5 +558,5 @@ func (a *App) cherryPick(cm git.Commit) {
 				a.refreshGit()
 			}
 		})
-	}()
+	})
 }

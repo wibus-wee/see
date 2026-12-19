@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"see/internal/proc"
+	"see/internal/safego"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,7 +175,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 
 	// Branch A: fetch full compare diff.
 	wg.Add(1)
-	go func() {
+	safego.Go("prreview/diff", func() {
 		defer wg.Done()
 		diff, err := r.apiPath(branchCtx, ghPath, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/compare/"+r.BaseSHA+"..."+r.HeadSHA)
 		if err != nil {
@@ -182,11 +183,11 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 			return
 		}
 		fullDiff = diff
-	}()
+	})
 
 	// Branch B: fetch paginated GraphQL review threads and verify head SHA.
 	wg.Add(1)
-	go func() {
+	safego.Go("prreview/threads", func() {
 		defer wg.Done()
 		raw, err := r.apiPath(branchCtx, ghPath, nil, "graphql", "--paginate", "--slurp", "-f", "query="+threadQuery, "-f", "owner="+parts[0], "-f", "repo="+parts[1], "-F", "number="+strconv.Itoa(r.Number))
 		if err != nil {
@@ -224,11 +225,11 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 			}
 		}
 		threads = loaded
-	}()
+	})
 
 	// Branch C: fetch viewer login and reviews concurrently, then conditional interval compare.
 	wg.Add(1)
-	go func() {
+	safego.Go("prreview/reviews", func() {
 		defer wg.Done()
 		var (
 			login      string
@@ -238,20 +239,20 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 			cwg        sync.WaitGroup
 		)
 		cwg.Add(2)
-		go func() {
+		safego.Go("prreview/login", func() {
 			defer cwg.Done()
 			login, loginErr = r.apiPath(branchCtx, ghPath, nil, "user", "--jq", ".login")
 			if loginErr != nil {
 				fail(loginErr)
 			}
-		}()
-		go func() {
+		})
+		safego.Go("prreview/review-list", func() {
 			defer cwg.Done()
 			reviewsRaw, reviewsErr = r.apiPath(branchCtx, ghPath, nil, "--paginate", "--slurp", r.endpoint()+"/reviews?per_page=100")
 			if reviewsErr != nil {
 				fail(reviewsErr)
 			}
-		}()
+		})
 		cwg.Wait()
 		if loginErr != nil || reviewsErr != nil {
 			return
@@ -298,7 +299,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 				}
 			}
 		}
-	}()
+	})
 
 	wg.Wait()
 	if firstErr != nil {

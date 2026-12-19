@@ -39,7 +39,7 @@ func (a *App) startConfigWatch() {
 	cfgPath := a.cfg.Path()
 	dir := filepath.Dir(cfgPath)
 	base := filepath.Base(cfgPath)
-	go func() {
+	a.safeGo("app/config_watch/startConfigWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
 			return
@@ -61,7 +61,7 @@ func (a *App) startConfigWatch() {
 				a.post.Post(func() { a.reloadConfigLive(cfgPath) })
 			}
 		}
-	}()
+	})
 }
 
 // reloadConfigLive reloads user configuration on disk edits while preserving

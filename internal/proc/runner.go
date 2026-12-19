@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"see/internal/safego"
 	"see/internal/uiguard"
 )
 
@@ -215,28 +216,28 @@ func RunBounded(ctx context.Context, spec RunSpec) (RunResult, error) {
 
 	var pipeWG sync.WaitGroup
 	pipeWG.Add(2)
-	go func() {
+	safego.Go("proc/stdout", func() {
 		defer pipeWG.Done()
 		_, _ = io.Copy(outBuf, outR)
-	}()
-	go func() {
+	})
+	safego.Go("proc/stderr", func() {
 		defer pipeWG.Done()
 		_, _ = io.Copy(errBuf, errR)
-	}()
+	})
 	pipesDone := make(chan struct{})
-	go func() {
+	safego.Go("proc/pipes-done", func() {
 		pipeWG.Wait()
 		close(pipesDone)
-	}()
+	})
 
 	waitCh := make(chan error, 1)
-	go func() {
+	safego.Go("proc/wait", func() {
 		werr := cmd.Wait()
 		reapMu.Lock()
 		reaped.Store(true)
 		reapMu.Unlock()
 		waitCh <- werr
-	}()
+	})
 
 	var (
 		waitErr          error

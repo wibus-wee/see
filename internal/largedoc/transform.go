@@ -9,6 +9,7 @@ import (
 
 	"see/internal/atomicfile"
 	"see/internal/encoding"
+	"see/internal/safego"
 )
 
 // LineEnding specifies the normalized newline sequence produced by TransformStream.
@@ -49,20 +50,20 @@ func TransformFileStream(srcPath, dstPath string, srcSpec encoding.Spec, opts Tr
 	return atomicfile.WriteFilePerm(dstPath, 0o600, func(w io.Writer) error {
 		decR, decW := io.Pipe()
 		decErr := make(chan error, 1)
-		go func() {
+		safego.Go("largedoc/decode", func() {
 			err := encoding.DecodeStream(src, decW, srcSpec)
 			_ = decW.CloseWithError(err)
 			decErr <- err
-		}()
+		})
 
 		txR, txW := io.Pipe()
 		txErr := make(chan error, 1)
-		go func() {
+		safego.Go("largedoc/transform", func() {
 			err := streamLineTransform(decR, txW, opts)
 			_ = txW.CloseWithError(err)
 			_ = decR.Close()
 			txErr <- err
-		}()
+		})
 
 		encErr := encoding.EncodeStream(txR, w, outSpec)
 		_ = txR.Close()

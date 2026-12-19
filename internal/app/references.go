@@ -282,7 +282,7 @@ func (a *App) findUsagesPinned() {
 	a.finding = true
 	a.findingLabel = "Finding references…"
 	seq, gen := a.navSeq, a.gen
-	go func() {
+	a.safeGo("app/references/findUsagesPinned", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		var locations []lsp.Location
@@ -338,7 +338,7 @@ func (a *App) findUsagesPinned() {
 			a.loadRelatedPreviews(ch)
 			a.selectRelated(ch, ch.selected)
 		})
-	}()
+	})
 }
 
 // symbolAt is the identifier at col of line, for labelling a pinned list.

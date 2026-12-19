@@ -73,7 +73,7 @@ func (a *App) loadRevision(v *gitDiffTab, hash string) {
 		return
 	}
 	root, path, post := r.root, r.path, a.post.Post
-	go func() {
+	a.safeGo("app/revision_diff/loadRevision", func() {
 		rel, err := filepath.Rel(standalonePathKey(root), standalonePathKey(path))
 		var commits []git.Commit
 		if err == nil {
@@ -98,7 +98,7 @@ func (a *App) loadRevision(v *gitDiffTab, hash string) {
 			}
 			a.selectRevision(v, index)
 		})
-	}()
+	})
 }
 
 func (a *App) selectRevision(v *gitDiffTab, index int) {
@@ -112,7 +112,7 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 	r.loading, r.err = true, nil
 	defer bumpGitView(r.viewRevision)
 	root, path, hash, current, post := r.root, r.path, r.commits[index].Hash, r.current, a.post.Post
-	go func() {
+	a.safeGo("app/revision_diff/selectRevision", func() {
 		rel, err := filepath.Rel(standalonePathKey(root), standalonePathKey(path))
 		var old []byte
 		if err == nil {
@@ -144,7 +144,7 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 			v.lineSelOn = false
 			v.state = d
 		})
-	}()
+	})
 }
 
 func (a *App) refreshRevision(v *gitDiffTab) {

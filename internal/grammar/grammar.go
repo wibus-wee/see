@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"see/internal/safego"
 )
 
 // Hard ReDoS & memory budgets protecting UI responsiveness from untrusted
@@ -277,7 +279,7 @@ func (r *Registry) HighlightLineCached(g *CompiledGrammar, line string) LineHigh
 // atomically publishes a new generation snapshot without blocking callers.
 func (r *Registry) LoadAsync(ctx context.Context, files []string) <-chan error {
 	done := make(chan error, 1)
-	go func() {
+	safego.Go("grammar/load", func() {
 		defer close(done)
 		if len(files) > MaxDynamicLanguages {
 			err := fmt.Errorf("%w: %d > %d", ErrTooManyLanguages, len(files), MaxDynamicLanguages)
@@ -339,7 +341,7 @@ func (r *Registry) LoadAsync(ctx context.Context, files []string) <-chan error {
 		joined := errors.Join(errs...)
 		r.recordErr(joined)
 		done <- joined
-	}()
+	})
 	return done
 }
 

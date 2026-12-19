@@ -187,7 +187,7 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 		})
 	})
 
-	go func() {
+	a.safeGo("app/static_nav/startStaticNavigation", func() {
 		defer cancel()
 		res, err := staticnav.Find(ctx, staticnav.Request{
 			Kind:                goal,
@@ -258,7 +258,7 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 			}
 			a.locationFound(g, from, targets, "utf-8", 0, err, navKind)
 		})
-	}()
+	})
 }
 
 func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path string, snap editor.Snapshot, pos editor.Pos, version uint64) {
@@ -292,7 +292,7 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 		})
 	})
 
-	go func() {
+	a.safeGo("app/static_nav/staticFallbackPinnedReferences", func() {
 		defer cancel()
 		res, err := staticnav.Find(ctx, staticnav.Request{
 			Kind:       staticnav.QueryReferences,
@@ -352,7 +352,7 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 			a.loadRelatedPreviews(ch)
 			a.selectRelated(ch, ch.selected)
 		})
-	}()
+	})
 }
 
 // goToDiffLocation supports Go-to-Definition / Peek / Impl / TypeDef inside an

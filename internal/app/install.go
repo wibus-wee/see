@@ -36,7 +36,7 @@ func (a *App) removeManagedTypeScript() {
 	a.tsState, a.tsErr = langserver.Off, nil
 	gen := a.gen
 	dest := languages.ManagedTypeScriptDir()
-	go func() {
+	a.safeGo("app/install/removeManagedTypeScript", func() {
 		if old != nil {
 			old.StopWait(2 * time.Second)
 		}
@@ -56,5 +56,5 @@ func (a *App) removeManagedTypeScript() {
 			}
 			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
-	}()
+	})
 }

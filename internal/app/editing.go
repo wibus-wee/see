@@ -18,13 +18,14 @@ import (
 	"see/internal/encoding"
 	"see/internal/fileobs"
 	"see/internal/platform"
+	"see/internal/safego"
 	"see/internal/workspace"
 )
 
 // openFileDialog asks for a file, off the UI thread, and opens it.
 func (a *App) openFileDialog() {
 	pick := a.host.PickFile
-	go func() {
+	a.safeGo("app/editing/openFileDialog", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -44,7 +45,7 @@ func (a *App) openFileDialog() {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) newFile() {
@@ -189,7 +190,7 @@ func validDraftPath(path string) bool {
 func (a *App) cacheDraft(d *doc) {
 	cache, path, snap := d.cache, d.path, d.buf.Snapshot()
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/editing/cacheDraft", func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		if cache.removed || snap.Version() < cache.version {
@@ -221,17 +222,17 @@ func (a *App) cacheDraft(d *doc) {
 				a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error())
 			}
 		})
-	}()
+	})
 }
 
 func removeDraft(d *doc) {
 	cache, path := d.cache, d.path
-	go func() {
+	safego.Go("app/editing/removeDraft", func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		cache.removed = true
 		_ = os.Remove(path)
-	}()
+	})
 }
 
 type confirmation struct {
@@ -280,7 +281,7 @@ func (a *App) guardDirty(docs []*doc, proceed func()) bool {
 		{locales.Cancel(), func() { a.confirm.Set(nil) }},
 	}
 	q, ask, post := a.confirm.Get(), a.host.ConfirmDirty, a.post.Post
-	go func() {
+	a.safeGo("app/editing/guardDirty", func() {
 		choice, err := ask(q.message)
 		post(func() {
 			if a.confirm.Get() != q {
@@ -299,7 +300,7 @@ func (a *App) guardDirty(docs []*doc, proceed func()) bool {
 				q.actions[choice].fn()
 			}
 		})
-	}()
+	})
 	return true
 }
 
@@ -363,7 +364,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 	}
 	d.saving = true
 	root, name, gen, pick := a.root, d.name, a.gen, a.host.PickNewFile
-	go func() {
+	a.safeGo("app/editing/saveUntitled", func() {
 		path, err := pick(root, name)
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d {
@@ -403,7 +404,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 			var write func()
 			write = func() {
 				snap := d.buf.Snapshot()
-				go func() {
+				a.safeGo("app/editing/saveUntitled", func() {
 					err := writeFileAtomically(path, func(w io.Writer) error {
 						_, err := snap.WriteTo(w)
 						return err
@@ -482,7 +483,10 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						}
 						if m := a.serverFor(path); m != nil {
 							if a.workspaceTrusted() {
-								go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+								wsCtx, docURI := a.wsCtx, d.uri
+								a.safeGo("app/lsp-open", func() {
+									a.openLanguageDocument(m, wsCtx, d, docURI)
+								})
 							} else if !a.trustDismissed {
 								a.trustAsk = true
 							}
@@ -491,11 +495,11 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						a.saveConfig()
 						done(!d.buf.Modified())
 					})
-				}()
+				})
 			}
 			write()
 		})
-	}()
+	})
 }
 
 // expectationBytes are the on-disk bytes a document's text represents:
@@ -538,10 +542,10 @@ func writeBufferEncoded(snap editor.Snapshot, charset encoding.Charset, bom bool
 	}
 	pr, pw := io.Pipe()
 	errCh := make(chan error, 1)
-	go func() {
+	safego.Go("app/editing/writeBufferEncoded", func() {
 		errCh <- encoding.EncodeStream(pr, w, encoding.Spec{Charset: charset, BOM: bom})
 		_ = pr.Close()
-	}()
+	})
 	_, writeErr := snap.WriteTo(pw)
 	_ = pw.CloseWithError(writeErr)
 	encErr := <-errCh
@@ -683,7 +687,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 	d.saving = true
 	snap := d.buf.Snapshot()
 	path, charset, bom, expect, pendingCreate, gen := d.path, d.charset, d.bom, d.expectation, d.pendingCreate, a.gen
-	go func() {
+	a.safeGo("app/editing/saveDocAsync", func() {
 		var err error
 		writeFn := func(w io.Writer) error { return writeBufferEncoded(snap, charset, bom, w) }
 		if pendingCreate {
@@ -723,7 +727,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 				done(true)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot) {

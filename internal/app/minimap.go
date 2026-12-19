@@ -308,14 +308,14 @@ func (a *App) renderMinimap(m *minimap, d *doc, first, last int, repaint func())
 		lang = d.buf.Language()
 	}
 	m.busy = true
-	go func() {
+	a.safeGo("app/minimap/renderMinimap", func() {
 		img := drawMinimap(snap, lang, &t, from, to)
 		a.post.Post(func() {
 			m.busy = false
 			m.bmp, m.from, m.to, m.version, m.language, m.themeGen = ui.NewBitmap(img), from, to, snap.Version(), lang, gen
 			repaint()
 		})
-	}()
+	})
 }
 
 // drawMinimap draws lines from to to of text as blocks of their tokens'
@@ -407,14 +407,14 @@ func (a *App) findMinimapMatches(m *minimap, d *doc, repaint func()) {
 		return
 	}
 	m.matchBusy = true
-	go func() {
+	a.safeGo("app/minimap/findMinimapMatches", func() {
 		lines := minimapMatches(snap, key)
 		a.post.Post(func() {
 			m.matchBusy = false
 			m.matchKey, m.matchVer, m.matches = key, snap.Version(), lines
 			repaint()
 		})
-	}()
+	})
 }
 
 // minimapMatches returns the lines that the find bar's query matches in,

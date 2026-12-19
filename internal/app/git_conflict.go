@@ -114,7 +114,7 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 	bumpGitView(m.viewRevision)
 	workingCopy := a.workingCopyAt(root)
 	ctx, gen, scopeSeq, name := a.wsCtx, a.gen, a.git.scopeSeq, v.name
-	go func() {
+	a.safeGo("app/git_conflict/loadGitConflict", func() {
 		file, err := git.LoadConflict(ctx, root, name)
 		a.post.Post(func() {
 			if a.gen != gen || root == a.git.root && a.git.scopeSeq != scopeSeq ||
@@ -130,7 +130,7 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) selectGitConflict(v *gitDiffTab, i int) {
@@ -214,7 +214,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 	m.saving = true
 	bumpGitView(m.viewRevision)
 	file, choices := m.file, slices.Clone(m.choices)
-	go func() {
+	a.safeGo("app/git_conflict/saveGitConflict", func() {
 		err := file.Resolve(ctx, choices)
 		a.post.Post(func() {
 			if a.gen != gen || groupScoped && a.workingCopyAt(root) != workingCopy ||
@@ -254,7 +254,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 				a.refreshGitWorkingCopy(root)
 			}
 		})
-	}()
+	})
 }
 
 func gitConflictError(err error) string {

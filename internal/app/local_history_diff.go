@@ -88,7 +88,7 @@ func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 		return
 	}
 	store, path, post := a.localHistoryStore, lh.path, a.post.Post
-	go func() {
+	a.safeGo("app/local_history_diff/loadLocalHistory", func() {
 		snapshots, err := store.List(path)
 		post(func() {
 			if v.localHistory != lh || lh.seq != seq || !a.hasLocalHistoryView(lh) {
@@ -116,7 +116,7 @@ func (a *App) loadLocalHistory(v *gitDiffTab, keepID string) {
 			}
 			a.selectLocalHistorySnapshot(v, index)
 		})
-	}()
+	})
 }
 
 func (a *App) hasLocalHistoryView(lh *localHistoryView) bool {
@@ -158,7 +158,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 		lh.state, v.state = state, state
 		return
 	}
-	go func() {
+	a.safeGo("app/local_history_diff/selectLocalHistorySnapshot", func() {
 		state := a.newLocalHistoryDiffState(lh, snapshotText, currentText, hideWhitespace)
 		a.post.Post(func() {
 			if lh.selectSeq != seq || lh.selected != index || !a.hasLocalHistoryView(lh) {
@@ -167,7 +167,7 @@ func (a *App) selectLocalHistorySnapshot(v *gitDiffTab, index int) {
 			lh.state, v.state = state, state
 			bumpGitView(lh.viewRevision)
 		})
-	}()
+	})
 }
 
 func (a *App) newLocalHistoryDiffState(lh *localHistoryView, snapshotText, currentText string, hideWhitespace bool) *editor.DiffState {

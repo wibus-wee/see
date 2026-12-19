@@ -29,20 +29,21 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/filekind":          nil,
 	"see/internal/filenesting":       nil,
 	"see/internal/fileobs":           nil,
-	"see/internal/grammar":           nil,
 	"see/internal/logs":              nil,
 	"see/internal/nav":               nil,
 	"see/internal/operr":             nil,
 	"see/internal/platform":          nil,
 	"see/internal/preview":           nil,
 	"see/internal/regexplayground":   nil,
+	"see/internal/safego":            nil,
 	"see/internal/syntaxhl":          nil,
 	"see/internal/testutil/randhist": nil,
 	"see/internal/uiguard":           nil,
 	"see/internal/uri":               nil,
 
 	// Layer 1 adapters & primitives
-	"see/internal/proc":       {"see/internal/operr", "see/internal/uiguard", "see/internal/workspace"},
+	"see/internal/grammar":    {"see/internal/safego"},
+	"see/internal/proc":       {"see/internal/operr", "see/internal/safego", "see/internal/uiguard", "see/internal/workspace"},
 	"see/internal/rangeio":    {"see/internal/uiguard"},
 	"see/internal/workspace":  {"see/internal/uri"},
 	"see/internal/datadir":    {"see/internal/atomicfile", "see/internal/workspace"},
@@ -56,24 +57,24 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/formatter":    {"see/internal/proc"},
 	"see/internal/git":          {"see/internal/proc"},
 	"see/internal/hexview":      {"see/internal/rangeio"},
-	"see/internal/ipc":          {"see/internal/atomicfile", "see/internal/datadir"},
-	"see/internal/largedoc":     {"see/internal/atomicfile", "see/internal/encoding", "see/internal/rangeio"},
+	"see/internal/ipc":          {"see/internal/atomicfile", "see/internal/datadir", "see/internal/safego"},
+	"see/internal/largedoc":     {"see/internal/atomicfile", "see/internal/encoding", "see/internal/rangeio", "see/internal/safego"},
 	"see/internal/localhistory": {"see/internal/datadir", "see/internal/fileobs"},
-	"see/internal/lsp":          {"see/internal/operr", "see/internal/proc", "see/internal/uri"},
-	"see/internal/prreview":     {"see/internal/proc"},
+	"see/internal/lsp":          {"see/internal/operr", "see/internal/proc", "see/internal/safego", "see/internal/uri"},
+	"see/internal/prreview":     {"see/internal/proc", "see/internal/safego"},
 	"see/internal/reviewstate":  {"see/internal/atomicfile", "see/internal/datadir"},
-	"see/internal/search":       {"see/internal/encoding", "see/internal/proc", "see/internal/workspace"},
+	"see/internal/search":       {"see/internal/encoding", "see/internal/proc", "see/internal/safego", "see/internal/workspace"},
 	"see/internal/secrets":      {"see/internal/atomicfile", "see/internal/datadir"},
-	"see/internal/shellpath":    {"see/internal/proc"},
-	"see/internal/wakatime":     {"see/internal/datadir", "see/internal/proc"},
+	"see/internal/shellpath":    {"see/internal/proc", "see/internal/safego"},
+	"see/internal/wakatime":     {"see/internal/datadir", "see/internal/proc", "see/internal/safego"},
 
 	// Layer 3 domain orchestrators
-	"see/internal/cli":        {"see/internal/datadir", "see/internal/ipc", "see/internal/proc"},
+	"see/internal/cli":        {"see/internal/datadir", "see/internal/ipc", "see/internal/proc", "see/internal/safego"},
 	"see/internal/extensions": {"see/internal/config", "see/internal/proc", "see/internal/secrets", "see/internal/workspace"},
-	"see/internal/langserver": {"see/internal/lsp", "see/internal/operr", "see/internal/uri"},
+	"see/internal/langserver": {"see/internal/lsp", "see/internal/operr", "see/internal/safego", "see/internal/uri"},
 	"see/internal/languages":  {"see/internal/config", "see/internal/datadir", "see/internal/langserver", "see/internal/lsp", "see/internal/proc", "see/internal/shellpath", "see/internal/uri"},
 	"see/internal/modal":      {"see/internal/config"},
-	"see/internal/staticnav":  {"see/internal/encoding", "see/internal/lsp", "see/internal/workspace"},
+	"see/internal/staticnav":  {"see/internal/encoding", "see/internal/lsp", "see/internal/safego", "see/internal/workspace"},
 	"see/internal/tasks":      {"see/internal/approval", "see/internal/operr", "see/internal/proc"},
 	"see/internal/updater":    {"see/internal/proc"},
 
@@ -115,6 +116,7 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/rangeio",
 		"see/internal/regexplayground",
 		"see/internal/reviewstate",
+		"see/internal/safego",
 		"see/internal/search",
 		"see/internal/secrets",
 		"see/internal/shellpath",
@@ -340,4 +342,84 @@ func TestCISyncGuards(t *testing.T) {
 			t.Errorf("found fail-open pattern %q in CI/verify scripts", forbidden)
 		}
 	}
+}
+
+// TestNoUnrecoveredGoroutines verifies that production packages launch
+// goroutines through internal/safego (or an inline deferred recover() handler)
+// rather than raw unrecovered `go` statements.
+func TestNoUnrecoveredGoroutines(t *testing.T) {
+	dirs := []string{"."}
+	for _, pkg := range internalPackages(t) {
+		if pkg == "see/internal/safego" {
+			continue
+		}
+		dirs = append(dirs, filepath.FromSlash(strings.TrimPrefix(pkg, "see/")))
+	}
+	fset := token.NewFileSet()
+	for _, dir := range dirs {
+		for _, name := range goFiles(t, dir) {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			full := filepath.Join(root, dir, name)
+			raw, err := os.ReadFile(full)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.HasPrefix(raw, []byte("// Code generated")) {
+				continue
+			}
+			file, err := parser.ParseFile(fset, full, raw, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				goStmt, ok := n.(*ast.GoStmt)
+				if !ok {
+					return true
+				}
+				if hasDirectRecoverDefer(goStmt.Call) {
+					return true
+				}
+				t.Errorf("%s: raw unrecovered go statement; use safego.Go or a.safeGo", fset.Position(goStmt.Pos()))
+				return true
+			})
+		}
+	}
+}
+
+func hasDirectRecoverDefer(call *ast.CallExpr) bool {
+	fn, ok := call.Fun.(*ast.FuncLit)
+	if !ok || fn.Body == nil {
+		return false
+	}
+	for _, stmt := range fn.Body.List {
+		deferStmt, ok := stmt.(*ast.DeferStmt)
+		if !ok {
+			continue
+		}
+		if sel, ok := deferStmt.Call.Fun.(*ast.SelectorExpr); ok {
+			if sel.Sel.Name == "RecoverAndLog" || sel.Sel.Name == "RecoverAndLogWithCallback" {
+				return true
+			}
+		}
+		if deferFn, ok := deferStmt.Call.Fun.(*ast.FuncLit); ok && deferFn.Body != nil {
+			found := false
+			ast.Inspect(deferFn.Body, func(n ast.Node) bool {
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "recover" {
+					found = true
+					return false
+				}
+				return true
+			})
+			if found {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -1509,7 +1509,7 @@ func (a *App) notificationsPane() {
 			settingHint(locales.MsgTestNotification(), locales.MsgSendATestNotification())
 			ui.Button(locales.MsgTest()).OnClick(func() {
 				n := mygo.NewNotification(mygo.NotificationOptions{Title: appName(), Body: "Test notification", Silent: !a.cfg.NotifySound})
-				go func() { _ = n.Show() }()
+				a.safeGo("app/settings/notificationsPane", func() { _ = n.Show() })
 			})
 		},
 	)
@@ -1862,7 +1862,7 @@ func (a *App) shortcutsPane() {
 			labeled("VS Code Keymap", "Import keybindings from a keybindings.json file")
 			ui.Button("Import Keymap…").OnClick(func() {
 				pick := a.host.PickFile
-				go func() {
+				a.safeGo("app/settings/shortcutsPane", func() {
 					p, err := pick()
 					a.post.Post(func() {
 						if err != nil || p == "" {
@@ -1875,7 +1875,7 @@ func (a *App) shortcutsPane() {
 						}
 						a.flash(fmt.Sprintf("Imported %d shortcuts", n))
 					})
-				}()
+				})
 			})
 		},
 	)
@@ -2098,7 +2098,7 @@ func (a *App) advancedPane() {
 					if path != "" {
 						dir = filepath.Dir(path)
 					}
-					go func() {
+					a.safeGo("app/settings/advancedPane", func() {
 						dst, err := pickNew(dir, "see-settings.json")
 						a.post.Post(func() {
 							if err != nil || dst == "" {
@@ -2106,11 +2106,11 @@ func (a *App) advancedPane() {
 							}
 							a.exportConfigTo(dst)
 						})
-					}()
+					})
 				})
 				ui.Button(locales.SettingsImportConfig()).OnClick(func() {
 					pick := a.host.PickFile
-					go func() {
+					a.safeGo("app/settings/advancedPane", func() {
 						src, err := pick()
 						a.post.Post(func() {
 							if err != nil || src == "" {
@@ -2118,7 +2118,7 @@ func (a *App) advancedPane() {
 							}
 							a.importConfigFrom(src)
 						})
-					}()
+					})
 				})
 			})
 		},

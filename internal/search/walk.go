@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"see/internal/encoding"
+	"see/internal/safego"
 	"see/internal/workspace"
 )
 
@@ -54,7 +55,7 @@ func RunWalk(ctx context.Context, root string, o Options, extraExcludes []string
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
-		go func() {
+		safego.Go("search/walk-worker", func() {
 			defer wg.Done()
 			for job := range jobs {
 				if ctx.Err() != nil || truncated.Load() {
@@ -117,7 +118,7 @@ func RunWalk(ctx context.Context, root string, o Options, extraExcludes []string
 					mu.Unlock()
 				}
 			}
-		}()
+		})
 	}
 
 	var walkStackErr error

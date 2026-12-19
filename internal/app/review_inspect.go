@@ -29,7 +29,7 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 	}
 	ctx := a.wsCtx
 	r := v.review
-	go func() {
+	a.safeGo("app/review_inspect/inspectPRCallers", func() {
 		p, file, ok := matchingReviewSource(ctx, v.root, r.HeadSHA, path, line)
 		a.post.Post(func() {
 			if ctx.Err() != nil || v.review != r || g.active != v.key || a.focus != g {
@@ -62,7 +62,7 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 			v.msg = ""
 			a.recordSourceOpen(a.openIn(g, p, goTo{pos: &editor.Pos{Line: line - 1}}))
 		})
-	}()
+	})
 }
 func matchingReviewSource(ctx context.Context, root, head, path string, line int) (string, workspace.File, bool) {
 	if root == "" || head == "" || line < 1 || !fs.ValidPath(path) || path == "." || strings.Contains(path, "\\") || !filepath.IsLocal(filepath.FromSlash(path)) {
