@@ -136,15 +136,239 @@ func TestBundledPatterns(t *testing.T) {
 	}
 }
 
-func BenchmarkParents(b *testing.B) {
-	var files []string
+func benchmarkFiles() []string {
+	files := make([]string, 0, 10000)
 	for i := range 2000 {
 		for _, ext := range []string{".tsx", ".ts", ".js", ".test.ts", ".module.css"} {
 			files = append(files, fmt.Sprintf("component%04d%s", i, ext))
 		}
 	}
+	return files
+}
+
+func BenchmarkParents(b *testing.B) {
+	files := benchmarkFiles()
 	for b.Loop() {
 		Parents(files, Related)
+	}
+}
+
+func BenchmarkParentsFull(b *testing.B) {
+	files := benchmarkFiles()
+	for b.Loop() {
+		Parents(files, Full)
+	}
+}
+
+func TestWildcardLeadingChildren(t *testing.T) {
+	files := []string{
+		".env", "dev.env", "prod.env", "日本語.env", "env.txt",
+		"BUILD.bazel", "defs.bzl", "extra.bazel", "custom.bazelrc",
+		"CMakeLists.txt", "FindFoo.cmake", "Config.cmake.in",
+	}
+	got := Parents(files, Full)
+	want := map[string]string{
+		"dev.env":         ".env",
+		"prod.env":        ".env",
+		"日本語.env":         ".env",
+		"defs.bzl":        "BUILD.bazel",
+		"extra.bazel":     "BUILD.bazel",
+		"custom.bazelrc":  "BUILD.bazel",
+		"FindFoo.cmake":   "CMakeLists.txt",
+		"Config.cmake.in": "CMakeLists.txt",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("Parents(Full) = %v, want %v", got, want)
+	}
+
+	gotCustom := FromPatterns(
+		[]string{"root", "a.log", "b.log", "log.txt"},
+		map[string]string{"root": "*.log"},
+	)
+	if wantCustom := map[string]string{"a.log": "root", "b.log": "root"}; !maps.Equal(gotCustom, wantCustom) {
+		t.Fatalf("FromPatterns(*.log) = %v, want %v", gotCustom, wantCustom)
+	}
+
+	gotAll := FromPatterns(
+		[]string{"root", "a.txt", "b.txt"},
+		map[string]string{"root": "*"},
+	)
+	if wantAll := map[string]string{"a.txt": "root", "b.txt": "root"}; !maps.Equal(gotAll, wantAll) {
+		t.Fatalf("FromPatterns(*) = %v, want %v", gotAll, wantAll)
+	}
+}
+
+func TestMultiDotSuffixRules(t *testing.T) {
+	files := []string{
+		"counter.bloc.dart", "counter.event.dart", "counter.state.dart",
+		"main.dart", "main.g.dart", "main.event.dart",
+		"hero.component.ts", "hero.component.html", "hero.component.spec.ts",
+		"util.ts", "util.component.html",
+	}
+	got := Parents(files, Related)
+	want := map[string]string{
+		"counter.event.dart":     "counter.bloc.dart",
+		"counter.state.dart":     "counter.bloc.dart",
+		"main.g.dart":            "main.dart",
+		"hero.component.html":    "hero.component.ts",
+		"hero.component.spec.ts": "hero.component.ts",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("Parents(Related) = %v, want %v", got, want)
+	}
+}
+
+func TestFromPatternsEdgeCases(t *testing.T) {
+	t.Run("dotless suffix parent", func(t *testing.T) {
+		got := FromPatterns(
+			[]string{"foo_test", "foo_helper", "bar_fixture", "plain"},
+			map[string]string{"*_test": "$(capture)_helper, *_fixture"},
+		)
+		want := map[string]string{"foo_helper": "foo_test", "bar_fixture": "foo_test"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	})
+	t.Run("bare star parent", func(t *testing.T) {
+		got := FromPatterns(
+			[]string{"notes", "notes.bak", "other.bak"},
+			map[string]string{"*": "$(capture).bak"},
+		)
+		want := map[string]string{"notes.bak": "notes"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	})
+	t.Run("prefix and suffix parent", func(t *testing.T) {
+		got := FromPatterns(
+			[]string{"IService.cs", "Service.cs", "Index.cs", "IService.ts"},
+			map[string]string{"I*.cs": "$(capture).cs"},
+		)
+		want := map[string]string{"Service.cs": "IService.cs"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	})
+	t.Run("multiple captures and capture after star", func(t *testing.T) {
+		got := FromPatterns(
+			[]string{"a.src", "a_a.out", "pre_a.extra", "pre_b.extra"},
+			map[string]string{"*.src": "$(capture)_$(capture).out, *$(capture).extra"},
+		)
+		want := map[string]string{"a_a.out": "a.src", "pre_a.extra": "a.src"}
+		if !maps.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	})
+	t.Run("empty children list", func(t *testing.T) {
+		if got := FromPatterns([]string{"a.txt", "b.txt"}, map[string]string{"a.txt": " , "}); len(got) != 0 {
+			t.Fatalf("got %v, want empty", got)
+		}
+	})
+}
+
+func TestCyclesMultipleRoots(t *testing.T) {
+	config := map[string]string{
+		"a":      "b",
+		"b":      "a, leaf",
+		"z_root": "a",
+		"m_root": "b",
+	}
+	files := []string{"z_root", "leaf", "a", "b", "m_root"}
+	want := map[string]string{"a": "m_root", "b": "m_root", "leaf": "m_root"}
+	for range 2 {
+		if got := FromPatterns(files, config); !maps.Equal(got, want) {
+			t.Fatalf("FromPatterns(%v) = %v, want %v", files, got, want)
+		}
+		slices.Reverse(files)
+	}
+}
+
+func TestIndexedMatchesReference(t *testing.T) {
+	reference := func(names []string, config map[string]string) map[string]string {
+		sorted := slices.Clone(names)
+		slices.Sort(sorted)
+		sorted = slices.Compact(sorted)
+		ancestors := map[string][]string{}
+		for _, parent := range sorted {
+			for pSrc, cSrc := range config {
+				pp := compile(pSrc)
+				capture, ok := pp.match(parent)
+				if !ok {
+					continue
+				}
+				for _, child := range split(cSrc) {
+					cp := compile(substitute(child, capture))
+					for _, name := range sorted {
+						if _, ok := cp.match(name); ok && name != parent {
+							ancestors[name] = append(ancestors[name], parent)
+						}
+					}
+				}
+			}
+		}
+		res := map[string]string{}
+		for _, name := range sorted {
+			seen := map[string]bool{}
+			root := ""
+			var visit func(string)
+			visit = func(p string) {
+				if seen[p] {
+					return
+				}
+				seen[p] = true
+				if len(ancestors[p]) == 0 && (root == "" || p < root) {
+					root = p
+				}
+				for _, parent := range ancestors[p] {
+					visit(parent)
+				}
+			}
+			visit(name)
+			if root != "" && root != name {
+				res[name] = root
+			}
+		}
+		return res
+	}
+
+	files := []string{
+		"package.json", "pnpm-lock.yaml", ".npmrc", "eslint-suppressions.json", "oxlint-suppressions.json",
+		".env", "local.env", "日本語.env",
+		"BUILD.bazel", "rules.bzl", "MODULE.bazel.lock",
+		"CMakeLists.txt", "foo.cmake",
+		"next.config.mjs", "postcss.config.js",
+		"IWidget.cs", "Widget.cs",
+		"counter.bloc.dart", "counter.event.dart", "counter.state.dart",
+		"app.component.ts", "app.component.html", "app.component.spec.ts",
+		"a.tsx", "a.ts", "a.js", "a.js.map", "a.test.ts", "a.module.css",
+		"a.c", "a.cpp", "a.h",
+		"Dockerfile", "Dockerfile.dev", "docker-compose.yml",
+		"README.md", "LICENSE",
+		"go.mod", "go.sum", "main.go", "main_test.go",
+		"package.json", // duplicate input
+	}
+
+	if got, want := Parents(files, Full), reference(files, bundled); !maps.Equal(got, want) {
+		t.Fatalf("Full mismatch:\ngot:  %v\nwant: %v", got, want)
+	}
+
+	relatedConfig := map[string]string{}
+	for parent, children := range bundled {
+		var keep []string
+		for _, child := range split(children) {
+			if hasCapture(child) {
+				keep = append(keep, child)
+			}
+		}
+		if owned := split(derivedChildren[parent]); len(owned) > 0 {
+			keep = append(keep, owned...)
+		}
+		if len(keep) > 0 {
+			relatedConfig[parent] = strings.Join(keep, ", ")
+		}
+	}
+	if got, want := Parents(files, Related), reference(files, relatedConfig); !maps.Equal(got, want) {
+		t.Fatalf("Related mismatch:\ngot:  %v\nwant: %v", got, want)
 	}
 }
 
