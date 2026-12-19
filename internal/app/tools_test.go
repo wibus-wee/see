@@ -305,7 +305,7 @@ func TestInstallGoplsBuildsWithGoToolchain(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 	dest := filepath.Join(t.TempDir(), "tools", "gopls")
-	if err := installGopls(context.Background(), dest); err != nil {
+	if err := installGopls(context.Background(), dest, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !regularFile(filepath.Join(dest, "bin", "gopls")) {
@@ -320,9 +320,50 @@ func TestInstallGoplsBuildsWithGoToolchain(t *testing.T) {
 	}
 	// Without a Go toolchain, the row says what is missing.
 	t.Setenv("PATH", t.TempDir())
-	err = installGopls(context.Background(), filepath.Join(t.TempDir(), "gopls"))
+	err = installGopls(context.Background(), filepath.Join(t.TempDir(), "gopls"), nil)
 	if err == nil || !strings.Contains(err.Error(), "install Go first") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestInstallGoplsRejectsWorkspaceGo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	ws := t.TempDir()
+	marker := filepath.Join(ws, "executed")
+	script := "#!/bin/sh\necho pwned > " + marker + "\n"
+	fakeGo := filepath.Join(ws, "go")
+	if err := os.WriteFile(fakeGo, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", ws+string(os.PathListSeparator)+os.Getenv("PATH"))
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "gopls")
+	err := installGopls(context.Background(), dest, []string{ws})
+	if !errors.Is(err, proc.ErrUntrustedExecutable) {
+		t.Fatalf("installGopls() err = %v, want %v", err, proc.ErrUntrustedExecutable)
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("workspace go was executed: marker stat err = %v", statErr)
+	}
+	if entries, readErr := os.ReadDir(parent); readErr != nil || len(entries) != 0 {
+		t.Fatalf("denied install created files: %v, %v", entries, readErr)
+	}
+
+	// A symlink outside the workspace that resolves into the workspace is also rejected.
+	aliasDir := t.TempDir()
+	alias := filepath.Join(aliasDir, "go")
+	if err := os.Symlink(fakeGo, alias); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("PATH", aliasDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = installGopls(context.Background(), dest, []string{ws})
+	if !errors.Is(err, proc.ErrUntrustedExecutable) {
+		t.Fatalf("installGopls() via symlink err = %v, want %v", err, proc.ErrUntrustedExecutable)
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("workspace go symlink was executed: marker stat err = %v", statErr)
 	}
 }
 

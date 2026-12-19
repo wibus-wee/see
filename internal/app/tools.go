@@ -274,7 +274,7 @@ func goplsInstallCommand() string {
 
 // installGopls builds gopls into a stage with the Go toolchain, which is
 // what ships gopls: installing Go alone does not bring it.
-func installGopls(ctx context.Context, dest string) error {
+func installGopls(ctx context.Context, dest string, roots []string) error {
 	if err := shellpath.Wait(ctx); err != nil {
 		return err
 	}
@@ -289,6 +289,14 @@ func installGopls(ctx context.Context, dest string) error {
 	gocmd, err := exec.LookPath("go")
 	if err != nil {
 		return errors.New("install Go first: gopls is built by the Go toolchain")
+	}
+	if !filepath.IsAbs(gocmd) {
+		if abs, absErr := filepath.Abs(gocmd); absErr == nil {
+			gocmd = abs
+		}
+	}
+	if err := proc.ValidateExecutableRoots(roots, gocmd); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
@@ -496,8 +504,12 @@ func (a *App) removeManagedRipgrep() {
 }
 
 func (a *App) installManagedGopls() {
+	roots := a.workspaceFolderPaths()
+	if len(roots) == 0 && a.root != "" {
+		roots = []string{a.root}
+	}
 	a.runInstallJob("gopls", func(ctx context.Context) error {
-		return installGopls(ctx, managedGoplsDir())
+		return installGopls(ctx, managedGoplsDir(), roots)
 	}, func() {
 		if a.serverJobErr == "" {
 			a.retryLSP()
