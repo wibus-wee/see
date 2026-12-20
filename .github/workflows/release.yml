@@ -14,8 +14,8 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       source_sha: ${{ steps.meta.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - id: meta
@@ -69,7 +69,7 @@ jobs:
               build/*/*.delta
               build/*/update-*.json
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.check.outputs.source_sha }}
       - name: Verify immutable source SHA & unmoved tag
@@ -80,7 +80,7 @@ jobs:
             echo "Refusing build after tag moved away from pinned source SHA" >&2
             exit 1
           fi
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Install NSIS
@@ -124,7 +124,7 @@ jobs:
               [[ -d "$app" ]] && ./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0
             done
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.name }}
           path: ${{ matrix.files }}
@@ -139,7 +139,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.check.outputs.source_sha }}
       - name: Re-verify unmoved tag before release assembly
@@ -149,7 +149,7 @@ jobs:
             echo "Refusing release assembly: tag moved from pinned SHA" >&2
             exit 1
           fi
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: artifacts
@@ -157,7 +157,7 @@ jobs:
       - name: Enforce exact asset matrix & generate unified SHA256SUMS
         run: ./scripts/release/verify-assets.sh artifacts "${{ needs.check.outputs.version }}" --out-sums artifacts/SHA256SUMS
       - name: Generate SLSA provenance attestation
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: 'artifacts/**/*'
       # Assemble in a draft so partial assets never become public, then publish

@@ -6,15 +6,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: screenshots-update
+  cancel-in-progress: false
 
 jobs:
   capture:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Install gopls
@@ -49,13 +52,17 @@ jobs:
             '<key>LSMinimumSystemVersion</key><string>12.0</string>' \
             '</dict></plist>' > "$app/Info.plist"
           # libghostty-vt: packaged apps never download it, they expect it
-          # among the resources; the pin lives in mygo's plugin manifest.
+          # among the resources; the pin and sha256 live in mygo's plugin manifest.
           moddir=$(go list -m -f '{{.Dir}}' github.com/wibus-wee/mygo 2>/dev/null || go list -m -f '{{.Dir}}' github.com/egoist/mygo)
-          url=$(python3 -c "import json; print(json.load(open('$moddir/plugins/terminal/mygo-plugin.json'))['libraries'][0]['files']['darwin-arm64']['url'])")
-          curl -sL "$url" -o "$app/Resources/libghostty-vt.dylib"
+          manifest="$moddir/plugins/terminal/mygo-plugin.json"
+          url=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["libraries"][0]["files"]["darwin-arm64"]["url"])' "$manifest")
+          expected_sha256=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["libraries"][0]["files"]["darwin-arm64"]["sha256"])' "$manifest")
+          test -n "$url" && [[ "$expected_sha256" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Invalid libghostty-vt manifest entry" >&2; exit 1; }
+          curl -fsSL "$url" -o "$app/Resources/libghostty-vt.dylib"
+          echo "${expected_sha256}  ${app}/Resources/libghostty-vt.dylib" | shasum -a 256 -c -
           ls -la "$app/Resources/"
       - name: Install Pillow
-        run: pip3 install --user --break-system-packages pillow
+        run: pip3 install --user --break-system-packages "pillow==13.0.0"
       - name: Display information
         run: system_profiler SPDisplaysDataType || true
       - name: Set the display to 1920x1080
@@ -78,7 +85,7 @@ jobs:
           osascript -e "tell application \"System Events\" to set picture of every desktop to POSIX file \"$picture\"" || true
       - name: Capture the scenes
         run: python3 scripts/screenshots/shots.py capture --see build/See.app/Contents/MacOS/See --out shots --screencapture
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shots
           path: shots/
@@ -88,9 +95,12 @@ jobs:
     needs: capture
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shots
           path: shots
