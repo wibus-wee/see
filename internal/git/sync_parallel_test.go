@@ -54,7 +54,7 @@ func sequentialSyncBaseline(ctx context.Context, dir string, opts SyncOptions) (
 		readNumstat := func(args ...string) map[string]FileStat {
 			flags := []string{"diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff"}
 			flags = noTextconvInUntrusted(ctx, flags...)
-			diffOut, diffErr := Command(ctx, s.Root, append(flags, args...)...)
+			diffOut, _, diffErr := commandSeparateOutput(ctx, s.Root, append(flags, args...)...)
 			if diffErr != nil {
 				return nil
 			}
@@ -239,6 +239,39 @@ func TestSyncCleanLeavesCountsNil(t *testing.T) {
 	}
 	if s.Staged != nil || s.Unstaged != nil {
 		t.Fatalf("expected nil Staged and Unstaged on clean repo, got staged=%v unstaged=%v", s.Staged, s.Unstaged)
+	}
+}
+
+func TestLineCountsAndSyncWithAutoCRLF(t *testing.T) {
+	ctx := context.Background()
+	root, run := newRepo(t)
+	run("config", "core.autocrlf", "true")
+
+	write(t, root, "a.txt", "one\n")
+	write(t, root, "b.txt", "two\n")
+	run("add", "a.txt", "b.txt")
+	run("commit", "-qm", "initial")
+
+	write(t, root, "a.txt", "one\nstaged\n")
+	run("add", "a.txt")
+	write(t, root, "a.txt", "one\nstaged\nunstaged\n")
+	write(t, root, "b.txt", "two\nunstaged\n")
+
+	staged, unstaged := LineCounts(ctx, root)
+	if staged["a.txt"].Added != 1 || staged["a.txt"].Deleted != 0 {
+		t.Fatalf("unexpected staged counts with core.autocrlf=true: %+v", staged)
+	}
+	if unstaged["a.txt"].Added != 1 || unstaged["a.txt"].Deleted != 0 ||
+		unstaged["b.txt"].Added != 1 || unstaged["b.txt"].Deleted != 0 {
+		t.Fatalf("unexpected unstaged counts with core.autocrlf=true: %+v", unstaged)
+	}
+
+	s, err := SyncWithOptions(ctx, root, SyncOptions{Counts: true, Stashes: true})
+	if err != nil {
+		t.Fatalf("SyncWithOptions failed: %v", err)
+	}
+	if s.Staged["a.txt"].Added != 1 || s.Unstaged["a.txt"].Added != 1 || s.Unstaged["b.txt"].Added != 1 {
+		t.Fatalf("unexpected SyncWithOptions counts with core.autocrlf=true: staged=%+v unstaged=%+v", s.Staged, s.Unstaged)
 	}
 }
 

@@ -491,7 +491,11 @@ func ParseNumstat(out []byte) []FileStat {
 			continue
 		}
 		fs := FileStat{Path: f[2], Added: -1, Deleted: -1}
-		if n, err := strconv.Atoi(f[0]); err == nil {
+		added := f[0]
+		if idx := strings.LastIndexByte(added, '\n'); idx >= 0 {
+			added = added[idx+1:]
+		}
+		if n, err := strconv.Atoi(added); err == nil {
 			fs.Added = n
 		}
 		if n, err := strconv.Atoi(f[1]); err == nil {
@@ -540,7 +544,7 @@ func LineCounts(ctx context.Context, root string) (staged, unstaged map[string]F
 	read := func(args ...string) map[string]FileStat {
 		flags := []string{"diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff"}
 		flags = noTextconvInUntrusted(ctx, flags...)
-		out, err := Command(ctx, root, append(flags, args...)...)
+		out, _, err := commandSeparateOutput(ctx, root, append(flags, args...)...)
 		if err != nil {
 			return nil
 		}

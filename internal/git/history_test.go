@@ -294,6 +294,20 @@ func TestParseNumstatRename(t *testing.T) {
 	}
 }
 
+func TestParseNumstatIgnoresLeadingWarningLines(t *testing.T) {
+	out := []byte("warning: in the working copy of 'a.txt', LF will be replaced by CRLF the next time Git touches it\n1\t0\ta.txt\x00-\t-\tbin.dat\x00")
+	files := ParseNumstat(out)
+	if len(files) != 2 {
+		t.Fatalf("got %d files, want 2: %+v", len(files), files)
+	}
+	if files[0].Path != "a.txt" || files[0].Added != 1 || files[0].Deleted != 0 {
+		t.Fatalf("unexpected first file: %+v", files[0])
+	}
+	if files[1].Path != "bin.dat" || files[1].Added != -1 || files[1].Deleted != -1 {
+		t.Fatalf("unexpected binary file: %+v", files[1])
+	}
+}
+
 func TestCoAuthorsFromTheLog(t *testing.T) {
 	root, run := newRepo(t)
 	run("commit", "-q", "--allow-empty", "-m", "pair\n\nCo-authored-by: Ada <ada@x.org>\nCo-Authored-By: Bob <bob@x.org>\nco-authored-by: Ada again <ADA@x.org>\nCo-authored-by: See <see@example.com>")
