@@ -246,7 +246,7 @@ func commandEnv(ctx context.Context, dir string, input []byte, env []string, arg
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return out, nil
 }

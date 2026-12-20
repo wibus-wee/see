@@ -39,7 +39,7 @@ func ChangePatch(ctx context.Context, root, name string, staged, untracked bool)
 		defer os.RemoveAll(dir)
 		env = []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
 		if _, stderr, err := commandOutputEnv(ctx, root, env, "add", "--intent-to-add", "--", name); err != nil {
-			return nil, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(stderr)))
+			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(stderr)))
 		}
 	}
 	if staged {
@@ -47,7 +47,7 @@ func ChangePatch(ctx context.Context, root, name string, staged, untracked bool)
 	}
 	out, stderr, err := commandOutputEnv(ctx, root, env, append(args, "--", name)...)
 	if err != nil {
-		return out, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(stderr)))
+		return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(stderr)))
 	}
 	return out, nil
 }
