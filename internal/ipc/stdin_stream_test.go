@@ -28,6 +28,20 @@ func (r *errAfterBytesReader) Read(p []byte) (int, error) {
 	return 0, r.err
 }
 
+func closeAndCleanupStdinStream(t *testing.T, s *StdinStream) {
+	t.Helper()
+	t.Cleanup(func() {
+		if s == nil {
+			return
+		}
+		if s.f != nil {
+			_ = s.f.Close()
+			s.f = nil
+		}
+		_ = CleanupStdinStream(s.Path)
+	})
+}
+
 func TestStdinStatusStates(t *testing.T) {
 	// Empty path reports done=true, truncated=false.
 	if done, truncated := StdinStatus(""); !done || truncated {
@@ -39,7 +53,7 @@ func TestStdinStatusStates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateStdinStream: %v", err)
 	}
-	defer CleanupStdinStream(s.Path)
+	closeAndCleanupStdinStream(t, s)
 
 	// Active stream (no .done marker yet).
 	if done, truncated := StdinStatus(s.Path); done || truncated {
@@ -208,7 +222,7 @@ func TestStdinStreamHelpersAndEdgeCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer CleanupStdinStream(s.Path)
+		closeAndCleanupStdinStream(t, s)
 
 		// Timeout returns nil.
 		if err := WaitUntilStdinReadyOrClosed(context.Background(), s.Path, 5*time.Millisecond); err != nil {
@@ -235,7 +249,7 @@ func TestStdinStreamHelpersAndEdgeCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer CleanupStdinStream(s2.Path)
+		closeAndCleanupStdinStream(t, s2)
 		_ = os.WriteFile(s2.DonePath, []byte("eof\n"), 0o600)
 		if err := WaitUntilStdinReadyOrClosed(context.Background(), s2.Path, time.Second); err != nil {
 			t.Fatalf("done marker WaitUntilStdinReadyOrClosed = %v, want nil", err)
