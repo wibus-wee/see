@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"see/internal/proc"
@@ -294,12 +295,12 @@ type State struct {
 	// Root is the repository's top level; Branch the name HEAD names, or
 	// HEAD's short hash detached. Head is HEAD's commit, "" without one.
 	Root, Branch, Head string
-	// GitDir is the checkout's metadata directory, and CommonDir the
-	// metadata the repository's worktrees share. They differ in a linked
-	// worktree and are the same in the repository's own checkout.
-	GitDir, CommonDir string
-	Changes           []Change
-	Merging           bool
+	// GitDir is the checkout's metadata directory, CommonDir the metadata the
+	// repository's worktrees share (differing in a linked worktree), and
+	// IndexPath the checkout's index file.
+	GitDir, CommonDir, IndexPath string
+	Changes                      []Change
+	Merging                      bool
 	// Upstream is the branch HEAD's tracks, and Ahead and Behind how far
 	// apart they are; "" without one.
 	Upstream      string
@@ -315,6 +316,25 @@ type State struct {
 	// Staged and Unstaged are each changed file's added and deleted
 	// lines, read only when asked for.
 	Staged, Unstaged map[string]FileStat
+	// Stashes holds the repository's stash list when requested via SyncOptions.
+	Stashes []Stash
+}
+
+// SyncOptions configures optional read-only queries run during SyncWithOptions.
+type SyncOptions struct {
+	Counts  bool
+	Stashes bool
+}
+
+func runConcurrent(wg *sync.WaitGroup, fn func()) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer func() {
+			_ = recover()
+		}()
+		fn()
+	}()
 }
 
 // Read returns the root of the repository holding dir, its branch (or
@@ -331,13 +351,21 @@ func Read(ctx context.Context, dir string) (root, branch string, changes []Chang
 // and one remote listing; counts asks for the lines each change adds and
 // deletes besides.
 func Sync(ctx context.Context, dir string, counts bool) (State, error) {
+	return SyncWithOptions(ctx, dir, SyncOptions{Counts: counts})
+}
+
+// SyncWithOptions reads repository state like Sync and runs all independent
+// post-rev-parse read-only queries concurrently, optionally including line
+// counts and the stash list.
+func SyncWithOptions(ctx context.Context, dir string, opts SyncOptions) (State, error) {
 	var s State
-	out, err := Command(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
+	out, err := Command(ctx, dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--git-path", "index")
 	if err == nil {
-		if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); len(lines) == 3 {
+		if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); len(lines) == 4 {
 			s.Root = filepath.Clean(lines[0])
 			s.GitDir = filepath.Clean(lines[1])
 			s.CommonDir = filepath.Clean(lines[2])
+			s.IndexPath = filepath.Clean(lines[3])
 		} else {
 			err = fmt.Errorf("unexpected rev-parse output: %s", strings.TrimSpace(string(out)))
 		}
@@ -347,7 +375,13 @@ func Sync(ctx context.Context, dir string, counts bool) (State, error) {
 		out, err = Command(ctx, dir, "rev-parse", "--show-toplevel")
 		if err == nil {
 			s.Root = filepath.Clean(strings.TrimSpace(string(out)))
-			if dirs, dirsErr := Command(ctx, s.Root, "rev-parse", "--git-dir", "--git-common-dir"); dirsErr == nil {
+			if dirs, dirsErr := Command(ctx, s.Root, "rev-parse", "--git-dir", "--git-common-dir", "--git-path", "index"); dirsErr == nil {
+				if lines := strings.Split(strings.TrimSpace(string(dirs)), "\n"); len(lines) == 3 {
+					s.GitDir = absoluteGitPath(s.Root, lines[0])
+					s.CommonDir = absoluteGitPath(s.Root, lines[1])
+					s.IndexPath = absoluteGitPath(s.Root, lines[2])
+				}
+			} else if dirs, dirsErr := Command(ctx, s.Root, "rev-parse", "--git-dir", "--git-common-dir"); dirsErr == nil {
 				if lines := strings.Split(strings.TrimSpace(string(dirs)), "\n"); len(lines) == 2 {
 					s.GitDir = absoluteGitPath(s.Root, lines[0])
 					s.CommonDir = absoluteGitPath(s.Root, lines[1])
@@ -358,11 +392,57 @@ func Sync(ctx context.Context, dir string, counts bool) (State, error) {
 	if s.Root == "" {
 		return s, err
 	}
-	out, err = Command(ctx, s.Root, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
-	if err != nil {
-		return s, err
+
+	qCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		statusOut []byte
+		statusErr error
+		mergeErr  error
+		refs      string
+		refsErr   error
+		remoteOut []byte
+		remoteErr error
+		staged    map[string]FileStat
+		unstaged  map[string]FileStat
+		stashes   []Stash
+		wg        sync.WaitGroup
+	)
+
+	runConcurrent(&wg, func() {
+		statusOut, statusErr = Command(qCtx, s.Root, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+		if statusErr != nil {
+			cancel()
+		}
+	})
+	runConcurrent(&wg, func() {
+		_, mergeErr = Command(qCtx, s.Root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	})
+	runConcurrent(&wg, func() {
+		refs, refsErr = Refs(qCtx, s.Root)
+	})
+	runConcurrent(&wg, func() {
+		remoteOut, remoteErr = readRemotesVerbose(qCtx, s.Root)
+	})
+	if opts.Counts {
+		runConcurrent(&wg, func() {
+			staged, unstaged = LineCounts(qCtx, s.Root)
+		})
 	}
-	s.Branch, s.Head, s.Changes = parseStatusV2(out)
+	if opts.Stashes {
+		runConcurrent(&wg, func() {
+			stashes, _ = Stashes(qCtx, s.Root)
+		})
+	}
+
+	wg.Wait()
+
+	if statusErr != nil {
+		return s, statusErr
+	}
+
+	s.Branch, s.Head, s.Changes = parseStatusV2(statusOut)
 	localBranch := s.Branch
 	if s.Head != "" && s.Branch == "" {
 		// Detached: the branch shows as the commit's short hash, as
@@ -375,16 +455,20 @@ func Sync(ctx context.Context, dir string, counts bool) (State, error) {
 			s.Branch = shortHash(s.Head)
 		}
 	}
-	s.Upstream, s.Ahead, s.Behind = parseBranchStatus(out)
-	_, mergeErr := Command(ctx, s.Root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	s.Upstream, s.Ahead, s.Behind = parseBranchStatus(statusOut)
 	s.Merging = mergeErr == nil
-	s.Refs, s.RefsErr = Refs(ctx, s.Root)
-	if counts && len(s.Changes) > 0 {
-		s.Staged, s.Unstaged = LineCounts(ctx, s.Root)
+	s.Refs, s.RefsErr = refs, refsErr
+	if opts.Counts && len(s.Changes) > 0 {
+		s.Staged, s.Unstaged = staged, unstaged
 	}
-	s.Remotes, s.Web = remoteInfo(ctx, s.Root, s.Upstream)
+	if remoteErr == nil {
+		s.Remotes, s.Web = parseRemoteInfo(remoteOut, s.Upstream)
+	}
 	if s.RefsErr == nil {
 		s.Repository = parseRepositoryRefs(s.Refs, localBranch, s.Remotes)
+	}
+	if opts.Stashes {
+		s.Stashes = stashes
 	}
 	return s, nil
 }

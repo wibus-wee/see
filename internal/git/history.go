@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -549,5 +550,11 @@ func LineCounts(ctx context.Context, root string) (staged, unstaged map[string]F
 		}
 		return m
 	}
-	return read("--cached"), read()
+	var wg sync.WaitGroup
+	runConcurrent(&wg, func() {
+		staged = read("--cached")
+	})
+	unstaged = read()
+	wg.Wait()
+	return staged, unstaged
 }
