@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -588,7 +589,7 @@ func (a *App) checkDiskPrecondition(d *doc) (ok bool, readErr error) {
 		}
 		return false, nil
 	}
-	if d.buf.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
+	if !d.diskTextOmitted && d.buf.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
 		current, err := os.ReadFile(d.path)
 		if err != nil && !os.IsNotExist(err) {
 			return false, err
@@ -606,6 +607,25 @@ func (a *App) checkDiskPrecondition(d *doc) (ok bool, readErr error) {
 		return false, nil
 	}
 	return true, nil
+}
+
+// loadedDiskChanged reports whether a reloaded text file differs from the
+// document's last-saved expectation when d.diskText was omitted for a large
+// or non-UTF-8 file.
+func loadedDiskChanged(d *doc, f workspace.File) bool {
+	if d.charset != "" && d.charset != encoding.CharsetUTF8 {
+		cur, err := fileobs.ObserveContent(fileobs.SourceRead, d.path)
+		return err != nil || fileobs.Check(d.expectation, cur) != nil
+	}
+	h := sha256.New()
+	if f.BOM {
+		_, _ = h.Write([]byte{0xef, 0xbb, 0xbf})
+	}
+	_, _ = io.WriteString(h, f.Text)
+	var digest [32]byte
+	copy(digest[:], h.Sum(nil))
+	obs := fileobs.ExpectDigest(fileobs.SourceRead, d.path, digest)
+	return fileobs.Check(d.expectation, obs) != nil
 }
 
 // saveDoc checks the last-read disk contents before writing, streaming directly
@@ -636,7 +656,11 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 	a.formatOnSave(d)
 	snap := d.buf.Snapshot()
 	var err error
-	writeFn := func(w io.Writer) error { return writeBufferEncoded(snap, d.charset, d.bom, w) }
+	h := sha256.New()
+	writeFn := func(w io.Writer) error {
+		h.Reset()
+		return writeBufferEncoded(snap, d.charset, d.bom, io.MultiWriter(w, h))
+	}
 	if d.pendingCreate {
 		err = writeFileIfMissing(d.path, overwrite, writeFn)
 	} else {
@@ -655,7 +679,10 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 		a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDoc(d, overwrite) }})
 		return false
 	}
-	a.finishSaveDoc(d, snap)
+	var digest [32]byte
+	copy(digest[:], h.Sum(nil))
+	writtenObs := fileobs.ExpectDigest(fileobs.SourceRead, d.path, digest)
+	a.finishSaveDoc(d, snap, writtenObs)
 	return true
 }
 
@@ -689,11 +716,21 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 	path, charset, bom, expect, pendingCreate, gen := d.path, d.charset, d.bom, d.expectation, d.pendingCreate, a.gen
 	a.safeGo("app/editing/saveDocAsync", func() {
 		var err error
-		writeFn := func(w io.Writer) error { return writeBufferEncoded(snap, charset, bom, w) }
+		h := sha256.New()
+		writeFn := func(w io.Writer) error {
+			h.Reset()
+			return writeBufferEncoded(snap, charset, bom, io.MultiWriter(w, h))
+		}
 		if pendingCreate {
 			err = writeFileIfMissing(path, overwrite, writeFn)
 		} else {
 			err = writeFileIfUnchanged(path, expect, overwrite, writeFn)
+		}
+		var writtenObs fileobs.Observation
+		if err == nil {
+			var digest [32]byte
+			copy(digest[:], h.Sum(nil))
+			writtenObs = fileobs.ExpectDigest(fileobs.SourceRead, path, digest)
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[path] != d {
@@ -722,7 +759,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 				}
 				return
 			}
-			a.finishSaveDoc(d, snap)
+			a.finishSaveDoc(d, snap, writtenObs)
 			if done != nil {
 				done(true)
 			}
@@ -730,29 +767,36 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 	})
 }
 
-func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot) {
+func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot, writtenObs fileobs.Observation) {
 	a.recordWakaTime(d.path, false, true)
 	d.pendingCreate = false
 	d.seq++ // an older asynchronous read must not replace the saved text
 	a.finishDocLoading(d)
-	if d.buf.Version() == snap.Version() {
+	if snap.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
+		d.diskText = snap.String()
+		d.diskTextOmitted = false
+	} else {
+		d.diskText = ""
+		d.diskTextOmitted = true
+	}
+	d.expectation = writtenObs
+	clean := d.buf.Version() == snap.Version()
+	if clean {
 		d.buf.MarkSaved()
 	}
 	a.captureCurrentLocalHistory(d)
-	a.removeRecovery(d)
-	if snap.Len() <= largeSaveThreshold && (d.charset == "" || d.charset == encoding.CharsetUTF8) {
-		d.diskText = snap.String()
+	if clean {
+		a.removeRecovery(d)
 	} else {
-		d.diskText = ""
+		a.cacheRecovery(d)
 	}
-	expectOnDisk(d)
 	if fi, err := os.Stat(d.path); err == nil {
 		d.stamp = fileStamp{fi.Size(), fi.ModTime()}
 	}
 	d.setDiskStatus(false, false)
 	d.blameKey = ""
 	a.syncBlame(d)
-	if a.root == "" {
+	if clean && a.root == "" {
 		// A clean saved file is no longer crash-recovery state.
 		a.saveConfig()
 	}

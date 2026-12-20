@@ -352,3 +352,75 @@ func TestParseHexDigestFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestExpectDigest(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "a.txt")
+	content := []byte("streamed content")
+	writeFile(t, p, string(content))
+
+	digest, err := DigestSHA256(bytes.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := ExpectDigest(SourceRead, p, digest)
+	if !expect.Exists() {
+		t.Fatal("ExpectDigest observation should exist")
+	}
+	if expect.Source() != SourceRead || expect.Path() != p {
+		t.Fatalf("ExpectDigest source/path = %q/%q, want %q/%q", expect.Source(), expect.Path(), SourceRead, p)
+	}
+	if got, ok := expect.Digest(); !ok || got != digest {
+		t.Fatalf("ExpectDigest digest = %x, %v; want %x, true", got, ok, digest)
+	}
+	if _, ok := expect.Size(); ok {
+		t.Fatal("ExpectDigest should not carry size")
+	}
+	if _, ok := expect.ModTime(); ok {
+		t.Fatal("ExpectDigest should not carry mtime")
+	}
+	if _, ok := expect.ETag(); ok {
+		t.Fatal("ExpectDigest should not carry etag")
+	}
+	if _, ok := expect.Version(); ok {
+		t.Fatal("ExpectDigest should not carry version")
+	}
+
+	// Matches ObserveContent of unchanged file, even after an identical-byte rewrite.
+	writeFile(t, p, string(content))
+	cur, err := ObserveContent(SourceRead, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(expect, cur); err != nil {
+		t.Fatalf("ExpectDigest vs matching ObserveContent = %v, want nil", err)
+	}
+
+	// Weak ObservePath lacks digest and must be incomparable, never a silent pass.
+	weak, err := ObservePath(SourceRead, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(expect, weak); !errors.Is(err, ErrIncomparableIdentity) {
+		t.Fatalf("ExpectDigest vs ObservePath = %v, want ErrIncomparableIdentity", err)
+	}
+
+	// Different source is incomparable.
+	otherSource, err := ObserveContent(SourceGit, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(expect, otherSource); !errors.Is(err, ErrIncomparableIdentity) {
+		t.Fatalf("ExpectDigest vs different source = %v, want ErrIncomparableIdentity", err)
+	}
+
+	// Same-length modified content produces ErrConditionMismatch.
+	writeFile(t, p, "STREAMED CONTENT")
+	changed, err := ObserveContent(SourceRead, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(expect, changed); !errors.Is(err, ErrConditionMismatch) {
+		t.Fatalf("ExpectDigest vs changed content = %v, want ErrConditionMismatch", err)
+	}
+}

@@ -565,7 +565,13 @@ func (a *App) document(g *group, d *doc) {
 		})
 		ui.DynamicOn(d.diskStatusSignal().Get, func(status documentDiskStatus) {
 			if status.conflict {
-				a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() { a.saveDoc(d, true) }}})
+				a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() {
+					if d.buf != nil && d.buf.Len() > largeSaveThreshold {
+						a.saveDocAsync(d, true, nil)
+					} else {
+						a.saveDoc(d, true)
+					}
+				}}})
 			}
 			if status.gone {
 				a.banner(colors().WarnBg, locales.FileDeletedBanner(), []action{
