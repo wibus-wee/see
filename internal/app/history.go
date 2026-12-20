@@ -653,15 +653,10 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 	go func() {
 		out, err := git.CommitFileDiff(ctx, root, hash, f)
 		patches, parseErr := editor.ParsePatch(string(out))
-		var v *gitDiffTab
-		if err == nil && parseErr == nil && len(patches) > 0 && !patches[0].Binary {
-			v = a.newGitDiffTab(patches[0], f.Path, false)
-			v.rev, v.hash, v.oldPath = cm.Short, hash, f.OldPath
-			v.state.LineSelection = true
-			v.state.NoLineNumbers = false
-			v.state.OnLineSelection = func(r editor.DiffLineRange) {
-				v.lineSel, v.lineSelOn = r, true
-			}
+		var patch editor.FilePatch
+		hasPatch := err == nil && parseErr == nil && len(patches) > 0 && !patches[0].Binary
+		if hasPatch {
+			patch = patches[0]
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.diffSeq != seq || a.layout.find(g) == nil {
@@ -671,9 +666,16 @@ func (a *App) openCommitFile(g *group, cm git.Commit, f git.FileStat) {
 			case err != nil:
 				a.fail(locales.MsgGitDiff() + gitErrLine(err))
 				return
-			case v == nil:
+			case !hasPatch:
 				a.fail(locales.MsgNoTextDiffAvailableFor() + f.Path)
 				return
+			}
+			v := a.newGitDiffTab(patch, f.Path, false)
+			v.rev, v.hash, v.oldPath = cm.Short, hash, f.OldPath
+			v.state.LineSelection = true
+			v.state.NoLineNumbers = false
+			v.state.OnLineSelection = func(r editor.DiffLineRange) {
+				v.lineSel, v.lineSelOn = r, true
 			}
 			if g.diffs == nil {
 				g.diffs = map[string]*gitDiffTab{}

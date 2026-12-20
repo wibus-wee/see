@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -21,45 +22,64 @@ const app = "see/internal/app"
 const patternLimit = 24 << 10
 
 func main() {
-	if err := verify(); err != nil {
+	race := flag.Bool("race", false, "run tests with the Go race detector")
+	flag.Parse()
+	if err := verify(*race); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func verify() error {
+func nonAppTestArgs(pkgs []string, race bool) []string {
+	args := []string{"test"}
+	if race {
+		args = append(args, "-race")
+	}
+	args = append(args, "-count=1", "-timeout=5m")
+	return append(args, pkgs...)
+}
+
+func appBuildArgs(binary string, race bool) []string {
+	args := []string{"test"}
+	if race {
+		args = append(args, "-race")
+	}
+	return append(args, "-c", "-o", binary, app)
+}
+
+func verify(race bool) error {
 	list := exec.Command("go", "list", "./...")
 	list.Stderr = os.Stderr
 	out, err := list.Output()
 	if err != nil {
 		return fmt.Errorf("list packages: %w", err)
 	}
-	args := []string{"test", "-count=1", "-timeout=5m"}
+	var nonApp []string
 	foundApp := false
 	for _, pkg := range strings.Fields(string(out)) {
 		if pkg == app {
 			foundApp = true
 		} else {
-			args = append(args, pkg)
+			nonApp = append(nonApp, pkg)
 		}
 	}
 	if !foundApp {
 		return fmt.Errorf("go list did not include %s", app)
 	}
 
-	rest := exec.Command("go", args...)
+	rest := exec.Command("go", nonAppTestArgs(nonApp, race)...)
 	rest.Stdout, rest.Stderr = os.Stdout, os.Stderr
 	if err := rest.Start(); err != nil {
 		return fmt.Errorf("start non-app tests: %w", err)
 	}
-	appErr := runApp()
+	appErr := runApp(race)
 	if err := rest.Wait(); err != nil {
 		return errors.Join(appErr, fmt.Errorf("non-app tests: %w", err))
 	}
 	return appErr
 }
 
-func runApp() error {
+func runApp(race bool) error {
 	dir, err := os.MkdirTemp("", "see-verify-")
 	if err != nil {
 		return err
@@ -69,7 +89,7 @@ func runApp() error {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := exec.Command("go", "test", "-c", "-o", binary, app)
+	build := exec.Command("go", appBuildArgs(binary, race)...)
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		return fmt.Errorf("build app tests: %w", err)

@@ -81,17 +81,18 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 	e.loading = true
 	e.retry = time.Time{}
 	urls := avatar.URLs(key, hostName(a.git.web) == "GitHub", 128)
+	fetch, post := avatarFetch, a.post
 	go func() {
 		avatarSlots <- struct{}{}
 		defer func() { <-avatarSlots }()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		data, err := avatarFetch(ctx, avatarClient, avatar.CacheDir(), urls)
+		data, err := fetch(ctx, avatarClient, avatar.CacheDir(), urls)
 		var bmp *ui.Bitmap
 		if err == nil {
 			bmp, err = bitmapOf(data)
 		}
-		a.post.Post(func() {
+		post.Post(func() {
 			e.loading = false
 			e.bitmap.Set(bmp)
 			if err != nil && !errors.Is(err, avatar.ErrNone) {
