@@ -1,10 +1,12 @@
 import hashlib
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 RELEASE_DIR = Path(__file__).resolve().parent
+ATTEST_ACTION_RE = re.compile(r"uses:\s+actions/attest-build-provenance@[0-9a-f]{40}\s+#\s+v2(?:\.\d+)*\b")
 
 
 def make_full_matrix(root: Path, version: str = "0.4.3", *, prefix: str = "See", deb_prefix: str = "see", deb_version: str | None = None) -> None:
@@ -305,13 +307,14 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def test_workflow_publishes_verified_release_automatically(self):
         workflow = self.workflow()
         self.assertEqual(workflow.count("environment: release"), 2)
-        self.assertIn("actions/attest-build-provenance@v2", workflow)
+        attest_match = ATTEST_ACTION_RE.search(workflow)
+        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v2 step")
         self.assertIn("--draft=false", workflow)
         self.assertNotIn("--draft=true", workflow)
         self.assertIn('if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi', workflow)
 
         verify_pos = workflow.index("./scripts/release/verify-assets.sh artifacts")
-        attest_pos = workflow.index("actions/attest-build-provenance@v2")
+        attest_pos = attest_match.start()
         upload_pos = workflow.index('gh release upload "$GITHUB_REF_NAME"')
         notes_pos = workflow.index('--notes-file "$RUNNER_TEMP/body.md"')
         publish_pos = workflow.index("--draft=false")
@@ -363,10 +366,11 @@ class CanaryWorkflowTest(unittest.TestCase):
         self.assertIn("id-token: write", workflow)
         self.assertIn("attestations: write", workflow)
         self.assertIn('./scripts/release/verify-assets.sh artifacts "$canary_version" --out-sums artifacts/SHA256SUMS', workflow)
-        self.assertIn("actions/attest-build-provenance@v2", workflow)
+        attest_match = ATTEST_ACTION_RE.search(workflow)
+        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v2 step")
         self.assertIn("subject-path: 'artifacts/**/*'", workflow)
         verify_pos = workflow.index("./scripts/release/verify-assets.sh artifacts")
-        attest_pos = workflow.index("actions/attest-build-provenance@v2")
+        attest_pos = attest_match.start()
         upload_pos = workflow.index("gh release upload canary")
         self.assertLess(verify_pos, attest_pos)
         self.assertLess(attest_pos, upload_pos)
