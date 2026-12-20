@@ -215,6 +215,7 @@ func TestServerRecoverHooks(t *testing.T) {
 	t.Run("NewTypeScriptServer recovers when tsrs appears", func(t *testing.T) {
 		root := t.TempDir()
 		cfgDir := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", cfgDir)
 		t.Setenv("HOME", cfgDir)
 		t.Setenv("APPDATA", cfgDir)
@@ -231,7 +232,7 @@ func TestServerRecoverHooks(t *testing.T) {
 			t.Fatalf("initial Get = %v, want ErrNoTypeScriptServer", err)
 		}
 
-		fake := installFakeBinary(t, t.TempDir(), "tsrs")
+		fake := installFakeBinary(t, binDir, "tsrs")
 		t.Setenv("SEE_TYPESCRIPT_LANGUAGE_SERVER", fake)
 
 		c, err := s.Get(ctx)
@@ -242,6 +243,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewTypeScriptServer does not recover from trust denial", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		wsBin := installFakeBinary(t, root, "tsrs")
 		t.Setenv("SEE_TYPESCRIPT_LANGUAGE_SERVER", wsBin)
 		t.Setenv("PATH", t.TempDir())
@@ -254,7 +256,7 @@ func TestServerRecoverHooks(t *testing.T) {
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("initial Get = %v, want ErrUntrustedExecutable", err)
 		}
-		t.Setenv("SEE_TYPESCRIPT_LANGUAGE_SERVER", installFakeBinary(t, t.TempDir(), "tsrs"))
+		t.Setenv("SEE_TYPESCRIPT_LANGUAGE_SERVER", installFakeBinary(t, binDir, "tsrs"))
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("second Get should stay failed with ErrUntrustedExecutable, got %v", err)
 		}
@@ -262,6 +264,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewClangdServer recovers when clangd appears", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_CLANGD", "")
 		t.Setenv("PATH", t.TempDir())
 		t.Setenv(envHelperMode, "lsp")
@@ -275,7 +278,7 @@ func TestServerRecoverHooks(t *testing.T) {
 			t.Fatalf("initial Get = %v, want ErrNoClangd", err)
 		}
 
-		t.Setenv("SEE_CLANGD", installFakeBinary(t, t.TempDir(), "clangd"))
+		t.Setenv("SEE_CLANGD", installFakeBinary(t, binDir, "clangd"))
 		c, err := s.Get(ctx)
 		if err != nil || c == nil {
 			t.Fatalf("recovered Get = %v, %v", c, err)
@@ -284,6 +287,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewClangdServer does not recover from trust denial", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_CLANGD", installFakeBinary(t, root, "clangd"))
 		t.Setenv("PATH", t.TempDir())
 
@@ -295,7 +299,7 @@ func TestServerRecoverHooks(t *testing.T) {
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("initial Get = %v, want ErrUntrustedExecutable", err)
 		}
-		t.Setenv("SEE_CLANGD", installFakeBinary(t, t.TempDir(), "clangd"))
+		t.Setenv("SEE_CLANGD", installFakeBinary(t, binDir, "clangd"))
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("second Get = %v, want ErrUntrustedExecutable", err)
 		}
@@ -303,6 +307,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewCMakeServer recovers when cmake-language-server appears", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", "")
 		t.Setenv("PATH", t.TempDir())
 		t.Setenv(envHelperMode, "lsp")
@@ -316,7 +321,7 @@ func TestServerRecoverHooks(t *testing.T) {
 			t.Fatalf("initial Get = %v, want ErrNoCMakeServer", err)
 		}
 
-		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", installFakeBinary(t, t.TempDir(), "cmake-language-server"))
+		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", installFakeBinary(t, binDir, "cmake-language-server"))
 		c, err := s.Get(ctx)
 		if err != nil || c == nil {
 			t.Fatalf("recovered Get = %v, %v", c, err)
@@ -325,6 +330,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewCMakeServer does not recover from trust denial", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", installFakeBinary(t, root, "cmake-language-server"))
 		t.Setenv("PATH", t.TempDir())
 
@@ -336,7 +342,7 @@ func TestServerRecoverHooks(t *testing.T) {
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("initial Get = %v, want ErrUntrustedExecutable", err)
 		}
-		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", installFakeBinary(t, t.TempDir(), "cmake-language-server"))
+		t.Setenv("SEE_CMAKE_LANGUAGE_SERVER", installFakeBinary(t, binDir, "cmake-language-server"))
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("second Get = %v, want ErrUntrustedExecutable", err)
 		}
@@ -394,6 +400,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewSwiftServer recovers when sourcekit-lsp appears", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_SOURCEKIT_LSP", "")
 		t.Setenv("PATH", t.TempDir())
 		t.Setenv(envHelperMode, "lsp")
@@ -407,7 +414,7 @@ func TestServerRecoverHooks(t *testing.T) {
 			t.Fatalf("initial Get = %v, want ErrNoSourceKitLSP", err)
 		}
 
-		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, t.TempDir(), "sourcekit-lsp"))
+		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, binDir, "sourcekit-lsp"))
 		c, err := s.Get(ctx)
 		if err != nil || c == nil {
 			t.Fatalf("recovered Get = %v, %v", c, err)
@@ -416,6 +423,7 @@ func TestServerRecoverHooks(t *testing.T) {
 
 	t.Run("NewSwiftServer does not recover from trust denial", func(t *testing.T) {
 		root := t.TempDir()
+		binDir := t.TempDir()
 		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, root, "sourcekit-lsp"))
 		t.Setenv("PATH", t.TempDir())
 
@@ -427,7 +435,7 @@ func TestServerRecoverHooks(t *testing.T) {
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("initial Get = %v, want ErrUntrustedExecutable", err)
 		}
-		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, t.TempDir(), "sourcekit-lsp"))
+		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, binDir, "sourcekit-lsp"))
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("second Get = %v, want ErrUntrustedExecutable", err)
 		}

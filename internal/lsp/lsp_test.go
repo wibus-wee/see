@@ -308,10 +308,10 @@ func (f *fakeServer) serve() {
 			"textDocument/diagnostic", "textDocument/references":
 			if f.navigation == nil {
 				reply("null")
-			} else if r := f.navigation(m.Method, m.Params); r != "" {
-				reply(r)
-			} else {
+			} else if r := f.navigation(m.Method, m.Params); r == "ERROR" {
 				f.send(`{"jsonrpc":"2.0","id":` + string(m.ID) + `,"error":{"code":-32603,"message":"fake error"}}`)
+			} else if r != "" {
+				reply(r)
 			}
 		case "workspace/didChangeWatchedFiles":
 			if f.watchedFiles != nil {

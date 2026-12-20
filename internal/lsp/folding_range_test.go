@@ -91,7 +91,7 @@ func TestHasFoldingRangeAndFoldingRanges(t *testing.T) {
 			if calls == 1 {
 				return "null"
 			}
-			return "" // triggers JSON-RPC error in fakeServer
+			return "ERROR" // triggers JSON-RPC error in fakeServer
 		}
 
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

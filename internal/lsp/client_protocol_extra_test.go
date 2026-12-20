@@ -56,7 +56,7 @@ func TestWorkspaceSymbols(t *testing.T) {
 				{"name":"NoURI","location":{"uri":""}}
 			]`
 		}
-		return ""
+		return "ERROR"
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -134,7 +134,7 @@ func TestPullDiagnostics(t *testing.T) {
 			case 2:
 				return `{"kind":"unchanged"}`
 			default:
-				return ""
+				return "ERROR"
 			}
 		}
 
@@ -173,7 +173,7 @@ func TestResolveCodeAction(t *testing.T) {
 			// Server fills Command only; original Edit must be preserved.
 			return `{"title":"Lazy2","command":{"title":"Run","command":"gopls.run"}}`
 		default:
-			return ""
+			return "ERROR"
 		}
 	}
 
@@ -241,7 +241,7 @@ func TestReferences(t *testing.T) {
 		case 2:
 			return `null`
 		default:
-			return ""
+			return "ERROR"
 		}
 	}
 
