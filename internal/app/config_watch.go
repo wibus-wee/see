@@ -73,7 +73,7 @@ func (a *App) reloadConfigLive(path string) {
 	next := config.Load(path)
 	if diags := next.Diagnostics(); len(diags) > 0 {
 		for _, d := range diags {
-			a.logf("see: settings: %s", d.Error())
+			a.logWarnf("see: settings: %s", d.Error())
 		}
 		a.fail(configDiagnosticsNote(next))
 	}
