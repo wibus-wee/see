@@ -72,6 +72,7 @@ func Main() {
 	mygo.App.SetLocale(cfg.Language)
 	applyIconThemes(cfg)
 	a := newApp(cfg)
+	a.attachDefaultLogSink()
 	if r, err := datadir.Resolve(); err == nil && r.Portable {
 		if hostDir, err := datadir.HostUserConfigDir(); err == nil && datadir.HasHostConfigToImport(r, hostDir) {
 			a.portableImportAvailable = true
@@ -277,6 +278,7 @@ func Main() {
 				}
 			}
 			child := newApp(cfg)
+			child.attachDefaultLogSink()
 			child.wakaTime = a.wakaTime
 			child.trustChanged = a.trustChanged
 			child.editorPrefsChanged = refreshEditorPrefs
@@ -340,6 +342,7 @@ func Main() {
 							return
 						}
 						child.closeWorkspace()
+						child.closeLogs()
 						projects = slices.DeleteFunc(projects, func(item *projectWindow) bool { return item == p })
 						child.host.CloseSettings()
 						childWin.Destroy()
@@ -735,6 +738,7 @@ func Main() {
 					m.StopWait(2 * time.Second)
 				}
 			}
+			p.app.closeLogs()
 		}
 	})
 	if uiguard.EnabledFromEnv() {

@@ -244,6 +244,7 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.a.cfg.DockBadge, h.a.cfg.BounceDock = true, true
 	idle := func() bool { return !h.a.git.busy && !h.a.git.loading }

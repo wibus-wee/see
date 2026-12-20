@@ -63,7 +63,7 @@ func (a *App) startWorkspaceFileWatch() {
 			if err != nil {
 				a.post.Post(func() {
 					if a.gen == gen {
-						a.logf("workspace watch: %v", err)
+						a.logWarnf("workspace watch: %v", err)
 					}
 				})
 				return
@@ -127,7 +127,7 @@ func (a *App) reloadCodeWorkspace(workspaceFile string) {
 		// Editors replace workspace files through a temporary name; a remove
 		// or half-written rename is followed by the complete file. Keeping the
 		// last valid membership is safer than dropping the workspace under the user.
-		a.logf("workspace reload: %v", err)
+		a.logWarnf("workspace reload: %v", err)
 		return
 	}
 	a.applyWorkspaceSettings(parsed.Settings)
@@ -145,7 +145,7 @@ func (a *App) startWatchFolder(root string) {
 	if cancel := a.watchCancels[root]; cancel != nil {
 		cancel()
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.watchCancels[root] = cancel
 	gen := a.gen
 	rootSettings := a.settingsForRoot(root)
@@ -241,7 +241,7 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 	}
 	for _, ev := range evs {
 		if path.Base(ev.Path) == ".gitignore" || path.Base(ev.Path) == "exclude" && strings.Contains(ev.Path, ".git/info") {
-			a.rereadIgnoredAt(root, a.wsCtx, a.gen)
+			a.rereadIgnoredAt(root, a.gitCtx(), a.gen)
 		}
 		// What a watch reports is relative to the root; joining it
 		// confined keeps a malformed report from naming anything outside
@@ -396,7 +396,7 @@ var readIgnored = func(ctx context.Context, root string) *git.Ignored {
 // for the tree; the watch keeps what it was started with until the
 // workspace opens again.
 func (a *App) rereadIgnored() {
-	root, ctx, gen := a.root, a.wsCtx, a.gen
+	root, ctx, gen := a.root, a.gitCtx(), a.gen
 	a.rereadIgnoredAt(root, ctx, gen)
 }
 

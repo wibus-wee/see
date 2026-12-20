@@ -313,6 +313,7 @@ func TestCommitFailureRetainsTheDraft(t *testing.T) {
 	}
 
 	h := newHarness(t, root)
+	h.a.trust()
 	h.readGit()
 	h.a.navigator.Set(navGit)
 	h.tt.Frame()

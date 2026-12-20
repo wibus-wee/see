@@ -16,6 +16,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     name: Build ${{ matrix.name }}
+    environment: canary
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -38,7 +39,7 @@ jobs:
               build/*/*.delta
               build/*/update-*.json
           - name: Linux
-            os: ubuntu-24.04
+            os: ubuntu-22.04
             platform: linux/amd64,linux/arm64
             files: |
               build/*/*.deb
@@ -61,14 +62,14 @@ jobs:
       - name: Prepare the canary build
         env:
           CANARY_BUILD_NUMBER: ${{ github.run_number }}
+          MYGO_CANARY_UPDATER_PUBLIC_KEY: ${{ vars.MYGO_CANARY_UPDATER_PUBLIC_KEY }}
+          MYGO_CANARY_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_CANARY_UPDATER_PRIVATE_KEY }}
         run: python3 scripts/canary/canary.py prepare
       - name: Build packages
         env:
           GH_TOKEN: ${{ github.token }}
-          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: |
-          test -n "$MYGO_UPDATER_PRIVATE_KEY" || { echo 'Missing MYGO_UPDATER_PRIVATE_KEY secret' >&2; exit 1; }
-          go tool mygo build -platform '${{ matrix.platform }}'
+          MYGO_CANARY_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_CANARY_UPDATER_PRIVATE_KEY }}
+        run: python3 scripts/canary/canary.py build --platform '${{ matrix.platform }}'
       - name: Normalize Linux package filenames
         if: matrix.name == 'Linux'
         run: |
@@ -116,6 +117,25 @@ jobs:
           PY
             compgen -G "build/$os-$arch/*-$os-$arch.tar.gz" > /dev/null || { echo "Missing update archive for $os/$arch" >&2; exit 1; }
           done
+          if [[ "$PLATFORM_NAME" == "Linux" ]]; then
+            checked=0
+            for f in build/linux-*/*; do
+              if [[ -x "$f" && ! -d "$f" && "$f" != *.deb && "$f" != *.tar.gz && "$f" != *.delta && "$f" != */install.sh ]]; then
+                ./scripts/release/check-abi.sh --linux "$f" --max-glibc 2.35
+                checked=$((checked + 1))
+              fi
+            done
+            test "$checked" -gt 0 || { echo "No Linux binaries found for ABI check" >&2; exit 1; }
+          elif [[ "$PLATFORM_NAME" == "macOS" ]]; then
+            checked=0
+            for app in build/darwin-*/*.app; do
+              if [[ -d "$app" ]]; then
+                ./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0
+                checked=$((checked + 1))
+              fi
+            done
+            test "$checked" -gt 0 || { echo "No macOS app bundles found for ABI check" >&2; exit 1; }
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: canary-${{ matrix.name }}
@@ -127,6 +147,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -134,12 +156,17 @@ jobs:
           pattern: canary-*
           path: artifacts
           merge-multiple: true
-      - name: Generate unified SHA256SUMS & release body
+      - name: Enforce exact asset matrix, generate unified SHA256SUMS & release body
         env:
           CANARY_BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          (cd artifacts && find . -type f ! -name SHA256SUMS -execdir shasum -a 256 {} + | sort -k2 > SHA256SUMS)
+          canary_version="$(python3 scripts/canary/canary.py version)"
+          ./scripts/release/verify-assets.sh artifacts "$canary_version" --out-sums artifacts/SHA256SUMS
           python3 scripts/canary/canary.py body artifacts > "$RUNNER_TEMP/body.md"
+      - name: Generate SLSA provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'artifacts/**/*'
       - name: Update the rolling release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -95,7 +95,7 @@ func (a *App) syncBlame(d *doc) {
 		return
 	}
 	seq, gen, scopeSeq, root := d.blameSeq, a.gen, a.git.scopeSeq, a.git.root
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	ctx, cancel := context.WithCancel(a.gitCtx())
 	d.blameCancel = cancel
 	start := func() {
 		if ctx.Err() != nil || a.gen != gen || a.git.scopeSeq != scopeSeq || a.docs[d.path] != d || d.blameSeq != seq || d.buf.Version() != version {
@@ -270,7 +270,7 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(textColor))
 		}
 		if root := a.git.root; root != "" && b.Hash != "" {
-			if patch, err := git.CommitPatchSummary(a.wsCtx, root, b.Hash, 12); err == nil && patch != "" {
+			if patch, err := git.CommitPatchSummary(a.gitCtx(), root, b.Hash, 12); err == nil && patch != "" {
 				ui.Text(patch).Style(s.FontSize(10.5), s.TextColor(mutedColor))
 			}
 		}

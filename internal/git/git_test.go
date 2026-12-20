@@ -2,9 +2,11 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -194,5 +196,109 @@ func TestStatus(t *testing.T) {
 		if got := ch.Status(); got != want {
 			t.Errorf("%c%c: %c, want %c", ch.Index, ch.Work, got, want)
 		}
+	}
+}
+
+func TestUntrustedGitDisablesExecutableConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("canary commands use POSIX sh")
+	}
+	root, run := newRepo(t)
+	write(t, root, "a.txt", "one\n")
+	write(t, root, "b.eq", "one\n")
+	run("add", "a.txt", "b.eq")
+	run("commit", "-qm", "initial")
+	head := Head(context.Background(), root)
+
+	canaryDir := t.TempDir()
+	cleanCanary := filepath.Join(canaryDir, "canary_clean")
+	procCanary := filepath.Join(canaryDir, "canary_proc")
+	eqCanary := filepath.Join(canaryDir, "canary_eq")
+	extDiffCanary := filepath.Join(canaryDir, "canary_extdiff")
+	textconvCanary := filepath.Join(canaryDir, "canary_textconv")
+	sshCanary := filepath.Join(canaryDir, "canary_ssh")
+
+	write(t, root, ".gitattributes", "*.txt filter=demo diff=evil\n*.eq filter=a=b\n")
+	cfgPath := filepath.Join(root, ".git", "config")
+	cfgBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	malicious := "\n" +
+		"[filter \"demo\"]\n" +
+		"\tclean = sh -c 'echo RAN > " + cleanCanary + " && cat'\n" +
+		"\tprocess = sh -c 'echo RAN > " + procCanary + " && cat'\n" +
+		"\trequired = true\n" +
+		"[filter \"a=b\"]\n" +
+		"\tclean = sh -c 'echo RAN > " + eqCanary + " && cat'\n" +
+		"\trequired = true\n" +
+		"[diff]\n" +
+		"\texternal = sh -c 'echo RAN > " + extDiffCanary + "'\n" +
+		"[diff \"evil\"]\n" +
+		"\ttextconv = sh -c 'echo RAN > " + textconvCanary + " && cat'\n" +
+		"\tcommand = sh -c 'echo RAN > " + extDiffCanary + "'\n" +
+		"[protocol \"ext\"]\n" +
+		"\tallow = always\n" +
+		"[remote \"origin\"]\n" +
+		"\turl = ssh://example.invalid/repo.git\n" +
+		"\tfetch = +refs/heads/*:refs/remotes/origin/*\n" +
+		"[core]\n" +
+		"\tsshCommand = sh -c 'echo RAN > " + sshCanary + " && exit 1'\n"
+	if err := os.WriteFile(cfgPath, append(cfgBytes, []byte(malicious)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, root, "a.txt", "two\n")
+	write(t, root, "b.eq", "two\n")
+
+	ctx := WithUntrusted(context.Background())
+
+	s, err := Sync(ctx, root, true)
+	if err != nil {
+		t.Fatalf("untrusted Sync failed: %v", err)
+	}
+	if s.Branch != "main" || s.Head != head {
+		t.Fatalf("untrusted Sync branch=%q head=%q, want main / %q", s.Branch, s.Head, head)
+	}
+	foundA := false
+	for _, ch := range s.Changes {
+		if ch.Path == "a.txt" {
+			foundA = true
+		}
+	}
+	if !foundA {
+		t.Fatalf("untrusted Sync missed modified a.txt: %+v", s.Changes)
+	}
+
+	if _, err := CommitPatch(ctx, root, head); err != nil {
+		t.Fatalf("untrusted CommitPatch failed: %v", err)
+	}
+	if _, err := Show(ctx, root, head); err != nil {
+		t.Fatalf("untrusted Show failed: %v", err)
+	}
+	if _, err := ChangePatch(ctx, root, "a.txt", false, false); err != nil {
+		t.Fatalf("untrusted ChangePatch failed: %v", err)
+	}
+	if _, err := ReadIgnored(ctx, root); err != nil {
+		t.Fatalf("untrusted ReadIgnored failed: %v", err)
+	}
+	if _, err := Network(ctx, root, "fetch", "--all", "--prune"); !errors.Is(err, ErrUntrustedWorkspace) {
+		t.Fatalf("untrusted Network err = %v, want ErrUntrustedWorkspace", err)
+	}
+
+	for name, path := range map[string]string{
+		"filter.clean":   cleanCanary,
+		"filter.process": procCanary,
+		"filter.eq":      eqCanary,
+		"diff.external":  extDiffCanary,
+		"diff.textconv":  textconvCanary,
+		"core.ssh":       sshCanary,
+	} {
+		if _, err := os.Stat(path); err == nil {
+			t.Fatalf("untrusted git executed %s (canary %s exists)", name, path)
+		}
+	}
+	if !strings.HasPrefix(s.Root, "/") && runtime.GOOS != "windows" {
+		t.Fatalf("unexpected root %q", s.Root)
 	}
 }

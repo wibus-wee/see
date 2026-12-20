@@ -125,7 +125,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 						if a.git.metadataWatches[dir] == watch {
 							delete(a.git.metadataWatches, dir)
 						}
-						a.logf("git metadata watch: %v", err)
+						a.logWarnf("git metadata watch: %v", err)
 					}
 				})
 			}
@@ -141,7 +141,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 							if a.git.metadataWatches[dir] == watch {
 								delete(a.git.metadataWatches, dir)
 							}
-							a.logf("git metadata watch: %v", err)
+							a.logWarnf("git metadata watch: %v", err)
 						}
 					})
 				}
@@ -227,8 +227,8 @@ func (a *App) applyGitMetadataEvents(dir string, evs []mygo.FileEvent) {
 	}
 	if excludes {
 		for root := range watch.commonRoots {
-			if a.isWorkspaceFolder(root) {
-				a.rereadIgnoredAt(root, a.wsCtx, a.gen)
+			if folder := a.workspaceFolderForDiskPath(root); folder != "" {
+				a.rereadIgnoredAt(folder, a.gitCtx(), a.gen)
 			}
 		}
 	}
@@ -370,7 +370,7 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 						if a.git.workingTreeWatches[root] == watch {
 							delete(a.git.workingTreeWatches, root)
 						}
-						a.logf("git working tree watch: %v", err)
+						a.logWarnf("git working tree watch: %v", err)
 					}
 				})
 			}
@@ -386,7 +386,7 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 							if a.git.workingTreeWatches[root] == watch {
 								delete(a.git.workingTreeWatches, root)
 							}
-							a.logf("git working tree watch: %v", err)
+							a.logWarnf("git working tree watch: %v", err)
 						}
 					})
 				}
