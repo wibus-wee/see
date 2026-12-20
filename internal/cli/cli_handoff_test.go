@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"see/internal/datadir"
 	"see/internal/ipc"
 )
 
@@ -67,6 +68,25 @@ func startRawCLIEndpoint(t *testing.T, handle func(net.Conn)) string {
 		wg.Wait()
 	})
 	return ep
+}
+
+func TestStdinPath(t *testing.T) {
+	cacheDir := t.TempDir()
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Cache: cacheDir}))
+
+	got, err := StdinPath()
+	if err != nil {
+		t.Fatalf("StdinPath(): %v", err)
+	}
+	want := filepath.Join(cacheDir, "stdin")
+	if got != want {
+		t.Fatalf("StdinPath() = %q, want %q", got, want)
+	}
+
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Cache: ""}))
+	if got, err := StdinPath(); err == nil || !strings.Contains(err.Error(), "cannot locate cache directory") {
+		t.Fatalf("StdinPath() with empty cache = (%q, %v), want cache error", got, err)
+	}
 }
 
 func TestHandoffArgsAndLaunchArgs(t *testing.T) {
