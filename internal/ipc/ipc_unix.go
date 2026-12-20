@@ -4,6 +4,7 @@ package ipc
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -68,6 +69,32 @@ func DefaultEndpoint() (string, error) {
 // DefaultLockPath returns the mutex file paired with endpoint for cold-start races.
 func DefaultLockPath(endpoint string) string {
 	return endpoint + ".lock"
+}
+
+// IsolatedEndpoint returns a unique user-private Unix socket path for an isolated
+// (-n / --new-instance) See process, staying within macOS's 104-byte sun_path limit.
+func IsolatedEndpoint() (string, error) {
+	var raw [6]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	suffix := hex.EncodeToString(raw[:])
+	if r, err := datadir.Resolve(); err == nil {
+		if locksDir := r.LocksDir(); locksDir != "" {
+			sock := filepath.Join(locksDir, fmt.Sprintf("see-ipc-v%d-%s.sock", ProtocolVersion, suffix))
+			if len(sock) <= maxUnixSunPath {
+				return sock, nil
+			}
+		}
+	}
+	baseDir := os.TempDir()
+	shortDir := filepath.Join(baseDir, fmt.Sprintf("see-ipc-%d-%s", os.Getuid(), suffix))
+	shortSock := filepath.Join(shortDir, fmt.Sprintf("v%d.sock", ProtocolVersion))
+	if len(shortSock) > maxUnixSunPath {
+		shortDir = filepath.Join("/tmp", fmt.Sprintf("see-ipc-%d-%s", os.Getuid(), suffix))
+		shortSock = filepath.Join(shortDir, fmt.Sprintf("v%d.sock", ProtocolVersion))
+	}
+	return shortSock, nil
 }
 
 // AcquireStartupLock acquires an exclusive lock serializing instance startup.

@@ -690,14 +690,18 @@ func (a *App) closeTab(g *group, path string) {
 		v.search.note, v.search.noteErr = searchEditText("searchEditCloseDirty"), true
 		return
 	}
+	var closedDiff *gitDiffTab
 	if isDiffTab(path) {
-		if d := g.diffs[path]; d != nil && d.review != nil {
-			if d.review.mutating {
-				return
+		if d := g.diffs[path]; d != nil {
+			if d.review != nil {
+				if d.review.mutating {
+					return
+				}
+				if d.review.cancel != nil {
+					d.review.cancel()
+				}
 			}
-			if d.review.cancel != nil {
-				d.review.cancel()
-			}
+			closedDiff = d
 		}
 		delete(g.diffs, path)
 	}
@@ -709,7 +713,14 @@ func (a *App) closeTab(g *group, path string) {
 				break
 			}
 		}
-		if last && a.guardDirty([]*doc{d}, func() { a.closeTab(g, path) }) {
+		isPreview := path != docPath
+		if last && a.guardDirty([]*doc{d}, func() {
+			closePath := d.path
+			if isPreview {
+				closePath = markdownTab(d.path)
+			}
+			a.closeTab(g, closePath)
+		}) {
 			return
 		}
 	}
@@ -759,9 +770,8 @@ func (a *App) closeTab(g *group, path string) {
 		}
 	}
 	a.releaseIfUnused(docPath)
-	a.notifyWaitTabClosed(path)
-	if docPath != path {
-		a.notifyWaitTabClosed(docPath)
+	if closedDiff != nil && !a.hasDiffTab(closedDiff) {
+		a.releaseWaitDiff(closedDiff)
 	}
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
 		a.host.SetTitle(appName())
@@ -790,6 +800,7 @@ func (a *App) releaseIfUnused(path string) {
 	stopLoadingIndicator(d)
 	a.captureCurrentLocalHistory(d)
 	delete(a.docs, path)
+	a.releaseWaitDoc(d)
 	if a.root == "" && !d.untitled {
 		releaseStandalonePathIfIdle(a, d, path)
 	}

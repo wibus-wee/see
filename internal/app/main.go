@@ -61,8 +61,7 @@ func Main() {
 	name := appName()
 	mygo.App.SetName(name)
 	earlyReq, hasEarlyReq := cli.OpenRequest(os.Args[1:], "")
-	newInstance := hasEarlyReq && (strings.Contains(strings.Join(os.Args[1:], " "), `"newInstance":true`) || slices.Contains(os.Args[1:], "--new-instance") || slices.Contains(os.Args[1:], "-n"))
-	_ = earlyReq
+	newInstance := (hasEarlyReq && earlyReq.NewInstance) || slices.Contains(os.Args[1:], "--new-instance") || slices.Contains(os.Args[1:], "-n")
 	// One See at a time, as Xcode: `see` and a second launch hand their
 	// folder to the app that runs, which opens it (OnSecondInstance). iOS
 	// runs one instance of an app itself.
@@ -82,6 +81,8 @@ func Main() {
 	mygo.App.SetLocale(cfg.Language)
 	applyIconThemes(cfg)
 	a := newApp(cfg)
+	waitCoord := NewWaitCoordinator(nil)
+	a.waitCoord = waitCoord
 	a.attachDefaultLogSink()
 	crashRT.setUINotifier(a.notifyWorkerPanic)
 	if r, err := datadir.Resolve(); err == nil && r.Portable {
@@ -290,6 +291,9 @@ func Main() {
 				}
 			}
 			child := newApp(cfg)
+			child.waitCoord = waitCoord
+			child.ipcServer = a.ipcServer
+			child.ipcEndpoint = a.ipcEndpoint
 			child.attachDefaultLogSink()
 			child.wakaTime = a.wakaTime
 			child.trustChanged = a.trustChanged
@@ -354,6 +358,7 @@ func Main() {
 							return
 						}
 						child.closeWorkspace()
+						waitCoord.ReleaseApp(child)
 						child.closeLogs()
 						projects = slices.DeleteFunc(projects, func(item *projectWindow) bool { return item == p })
 						child.host.CloseSettings()
@@ -477,7 +482,9 @@ func Main() {
 						a.closeWorkspace()
 						a.showWelcome.Set(false)
 						wins.sync()
-						if varSetMenu != nil {
+						if active == primary && len(projects) > 1 {
+							activate(projects[1])
+						} else if varSetMenu != nil {
 							varSetMenu()
 						}
 					}
@@ -489,7 +496,7 @@ func Main() {
 			if !quitting {
 				e.PreventDefault()
 				win.Update(func() {
-					if wins.closeWelcome(runtime.GOOS == "darwin") {
+					if wins.closeWelcome(runtime.GOOS == "darwin" || len(projects) > 1) {
 						mygo.App.Quit()
 					}
 				})
@@ -623,64 +630,29 @@ func Main() {
 		setMenu()
 		a.startConfigWatch()
 		a.startThemeWatch()
-		if !newInstance {
-			a.startIPCServer(func(sessionID string, payload ipc.OpenPayload) error {
-				ipcReq := cli.FromIPCPayload(payload, "")
-				win.Update(func() {
-					target := primary
-					switch {
-					case ipcReq.Diff[0] != "", ipcReq.Stdin, ipcReq.Merge[0] != "":
-						if ipcReq.NewWindow {
-							target = openProject("")
-						}
-						keys := target.app.revealRequest(ipcReq)
-						target.app.ipcServer = a.ipcServer
-						target.app.registerWaitTabs(sessionID, keys)
-					case ipcReq.AddFolder:
-						keys := primary.app.revealRequest(ipcReq)
-						primary.app.registerWaitTabs(sessionID, keys)
-					case len(ipcReq.Targets) > 1:
-						if ipcReq.NewWindow {
-							target = openProject("")
-						}
-						keys := target.app.openRequest(ipcReq)
-						target.app.ipcServer = a.ipcServer
-						target.app.registerWaitTabs(sessionID, keys)
-					default:
-						path := ipcReq.Path
-						if !ipcReq.NewWindow {
-							if existing := projectHolding(projects, path); existing != nil {
-								keys := existing.app.revealRequest(ipcReq)
-								existing.app.ipcServer = a.ipcServer
-								existing.app.registerWaitTabs(sessionID, keys)
-								wins.sync()
-								existing.win.Show()
-								existing.win.Focus()
-								existing.win.Update(func() {})
-								return
-							}
-						}
-						if a.root == "" && !ipcReq.NewWindow {
-							keys := a.openRequest(ipcReq)
-							a.registerWaitTabs(sessionID, keys)
-						} else {
-							dir, _ := cli.Split(path)
-							forceNewWindow = ipcReq.NewWindow
-							p := openProject(dir)
-							forceNewWindow = false
-							keys := p.app.revealRequest(ipcReq)
-							p.app.ipcServer = a.ipcServer
-							p.app.registerWaitTabs(sessionID, keys)
-							target = p
-						}
-					}
-					wins.sync()
-					target.win.Show()
-					target.win.Focus()
-					target.win.Update(func() {})
-				})
-				return nil
+		ipcHandler := func(sessionID string, payload ipc.OpenPayload) error {
+			ipcReq := cli.FromIPCPayload(payload, "")
+			win.Update(func() {
+				routeIPCRequest(ipcRouteContext{
+					projects:  projects,
+					primary:   primary,
+					active:    active,
+					waitCoord: waitCoord,
+					openProject: func(path string, forceNew bool) *projectWindow {
+						forceNewWindow = forceNew
+						p := openProject(path)
+						forceNewWindow = false
+						return p
+					},
+					syncWins: wins.sync,
+				}, sessionID, ipcReq)
 			})
+			return nil
+		}
+		if newInstance && os.Getenv(ipc.EnvEndpoint) == "" {
+			a.startIsolatedIPCServer(ipcHandler)
+		} else {
+			a.startIPCServer(ipcHandler)
 		}
 		// A folder on the command line, else the welcome window, or the
 		// last folder when the user asked for it at launch.
@@ -688,6 +660,10 @@ func Main() {
 		defer wins.sync()
 		req, fromCLI := cli.OpenRequest(os.Args[1:], "")
 		switch {
+		case fromCLI && req.Wait && req.IsEmpty():
+			// Cold-start --wait bootstrap: keep the window quiet until the CLI
+			// delivers its OpenPayload over the IPC endpoint.
+			a.showWelcome.Set(false)
 		case fromCLI && (req.Diff[0] != "" || req.Stdin || req.Merge[0] != "" || len(req.Targets) > 0 || req.AddFolder):
 			a.openRequest(req)
 		case fromCLI:
@@ -712,8 +688,8 @@ func Main() {
 	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.wakaTime.configure("")
+		waitCoord.CompleteAll(0)
 		for _, p := range projects {
-			p.app.completeAllWaitSessions(0)
 			p.app.saveConfig()
 			p.app.stopGitAutoFetch()
 			if p.app.configWatchCancel != nil {
@@ -724,10 +700,6 @@ func Main() {
 			}
 			if p.app.wsCancel != nil {
 				p.app.wsCancel()
-			}
-			if p.app.ipcServer != nil {
-				_ = p.app.ipcServer.Close()
-				p.app.ipcServer = nil
 			}
 			p.app.closeTerminals()
 			if p.app.lsp != nil {
@@ -751,6 +723,13 @@ func Main() {
 				}
 			}
 			p.app.closeLogs()
+		}
+		if srv := a.ipcServer; srv != nil {
+			srv.WaitFlushed(500 * time.Millisecond)
+			_ = srv.Close()
+		}
+		for _, p := range projects {
+			p.app.ipcServer = nil
 		}
 	})
 	if uiguard.EnabledFromEnv() {
@@ -846,6 +825,7 @@ const ipcUnavailableNotice = "Single-instance CLI handoff is unavailable."
 
 var (
 	ipcEffectiveEndpoint = ipc.EffectiveEndpoint
+	ipcIsolatedEndpoint  = ipc.IsolatedEndpoint
 	ipcListen            = ipc.Listen
 )
 
@@ -855,6 +835,19 @@ func (a *App) startIPCServer(handler ipc.Handler) {
 		a.reportIPCError("endpoint", err)
 		return
 	}
+	a.startIPCServerAt(ep, handler)
+}
+
+func (a *App) startIsolatedIPCServer(handler ipc.Handler) {
+	ep, err := ipcIsolatedEndpoint()
+	if err != nil {
+		a.reportIPCError("endpoint", err)
+		return
+	}
+	a.startIPCServerAt(ep, handler)
+}
+
+func (a *App) startIPCServerAt(ep string, handler ipc.Handler) {
 	if ep == "" {
 		return
 	}
@@ -869,6 +862,9 @@ func (a *App) startIPCServer(handler ipc.Handler) {
 	}
 	a.ipcServer = srv
 	a.ipcEndpoint = srv.Endpoint()
+	if a.waitCoord != nil {
+		a.waitCoord.SetServer(srv)
+	}
 }
 
 func (a *App) reportIPCError(stage string, err error) {

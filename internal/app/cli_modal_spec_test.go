@@ -55,8 +55,8 @@ func TestCLIModalSpecStatFirstMultiTargetCreatableMergeAndWait(t *testing.T) {
 	srv, err := ipc.Listen(ep, func(sessionID string, p ipc.OpenPayload) error {
 		req := cli.FromIPCPayload(p, root)
 		h.a.post.Post(func() {
-			keys := h.a.openRequest(req)
-			h.a.registerWaitTabs(sessionID, keys)
+			handles := h.a.openRequest(req)
+			h.a.registerWaitSession(sessionID, handles)
 		})
 		return nil
 	})

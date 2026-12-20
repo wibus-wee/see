@@ -60,16 +60,25 @@ func (w *windows) sync() {
 	// it changed, or the two would draw each other forever.
 }
 
+func (w *windows) hasMainContent() bool {
+	return w.a.root != "" || len(w.a.docs) > 0 || w.a.hasTabs()
+}
+
 func (w *windows) closeWelcome(keepRunning bool) (quit bool) {
 	w.a.showWelcome.Set(false)
 	w.sync()
-	return w.a.root == "" && !keepRunning
+	return !w.hasMainContent() && !keepRunning
 }
 
-// closeMain is the main window's close button: it closes the folder and
-// goes back to the welcome window.
+// closeMain is the main window's close button: it closes the folder (or
+// standalone tabs in a folderless primary window) and goes back to the welcome
+// window.
 func (w *windows) closeMain() {
-	w.a.closeFolder()
+	if !w.hasMainContent() {
+		w.sync()
+		return
+	}
+	w.a.closeWindow(w.sync)
 	w.sync()
 }
 

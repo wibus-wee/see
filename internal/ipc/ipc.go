@@ -16,6 +16,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"see/internal/safego"
 )
@@ -52,6 +53,7 @@ type OpenPayload struct {
 	Merge          [4]string `json:"merge,omitempty"` // ours, theirs, base, result
 	AddFolder      bool      `json:"addFolder,omitempty"`
 	NewWindow      bool      `json:"newWindow,omitempty"`
+	NewInstance    bool      `json:"newInstance,omitempty"`
 	StdinFile      string    `json:"stdinFile,omitempty"`
 	StdinStreaming bool      `json:"stdinStreaming,omitempty"`
 	Wait           bool      `json:"wait,omitempty"`
@@ -88,7 +90,8 @@ type Envelope struct {
 type Handler func(sessionID string, req OpenPayload) error
 
 type waitConn struct {
-	ch chan ClosePayload
+	ch   chan ClosePayload
+	done chan struct{}
 }
 
 // ListenOption configures optional Server behavior.
@@ -110,13 +113,14 @@ type Server struct {
 	handler   Handler
 	onError   func(error)
 
-	mu      sync.Mutex
-	closed  bool
-	waiters map[string]*waitConn
-	conns   map[net.Conn]struct{}
-	wg      sync.WaitGroup
-	seq     atomic.Uint64
-	cleanup func()
+	mu       sync.Mutex
+	closed   bool
+	waiters  map[string]*waitConn
+	flushing map[string]chan struct{}
+	conns    map[net.Conn]struct{}
+	wg       sync.WaitGroup
+	seq      atomic.Uint64
+	cleanup  func()
 }
 
 // Listen starts a user-private IPC server on endpoint (empty uses DefaultEndpoint()).
@@ -147,6 +151,7 @@ func newServer(ln net.Listener, endpoint, token string, handler Handler, cleanup
 		authToken: token,
 		handler:   handler,
 		waiters:   make(map[string]*waitConn),
+		flushing:  make(map[string]chan struct{}),
 		conns:     make(map[net.Conn]struct{}),
 		cleanup:   cleanup,
 	}
@@ -257,7 +262,10 @@ func (s *Server) serveConn(conn net.Conn) {
 	var wc *waitConn
 	if req.Wait {
 		sessionID = s.nextSessionID()
-		wc = &waitConn{ch: make(chan ClosePayload, 1)}
+		wc = &waitConn{
+			ch:   make(chan ClosePayload, 1),
+			done: make(chan struct{}),
+		}
 		s.mu.Lock()
 		if s.closed {
 			s.mu.Unlock()
@@ -265,6 +273,13 @@ func (s *Server) serveConn(conn net.Conn) {
 		}
 		s.waiters[sessionID] = wc
 		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			delete(s.waiters, sessionID)
+			delete(s.flushing, sessionID)
+			s.mu.Unlock()
+			close(wc.done)
+		}()
 	}
 
 	if s.handler != nil {
@@ -272,6 +287,7 @@ func (s *Server) serveConn(conn net.Conn) {
 			if sessionID != "" {
 				s.mu.Lock()
 				delete(s.waiters, sessionID)
+				delete(s.flushing, sessionID)
 				s.mu.Unlock()
 			}
 			_ = writeEnvelope(conn, Envelope{
@@ -291,6 +307,7 @@ func (s *Server) serveConn(conn net.Conn) {
 		if sessionID != "" {
 			s.mu.Lock()
 			delete(s.waiters, sessionID)
+			delete(s.flushing, sessionID)
 			s.mu.Unlock()
 		}
 		return
@@ -333,6 +350,9 @@ func (s *Server) CompleteSession(sessionID string, exitCode int) {
 	s.mu.Lock()
 	wc := s.waiters[sessionID]
 	delete(s.waiters, sessionID)
+	if wc != nil {
+		s.flushing[sessionID] = wc.done
+	}
 	s.mu.Unlock()
 	if wc != nil {
 		select {
@@ -340,6 +360,65 @@ func (s *Server) CompleteSession(sessionID string, exitCode int) {
 		default:
 		}
 		close(wc.ch)
+	}
+}
+
+// CompleteAll wakes all active waiting CLI processes with exitCode without
+// closing the listener or tearing down connections prematurely.
+func (s *Server) CompleteAll(exitCode int) {
+	if s == nil {
+		return
+	}
+	type pending struct {
+		id string
+		wc *waitConn
+	}
+	s.mu.Lock()
+	items := make([]pending, 0, len(s.waiters))
+	for id, wc := range s.waiters {
+		delete(s.waiters, id)
+		s.flushing[id] = wc.done
+		items = append(items, pending{id: id, wc: wc})
+	}
+	s.mu.Unlock()
+	for _, it := range items {
+		select {
+		case it.wc.ch <- ClosePayload{SessionID: it.id, ExitCode: exitCode}:
+		default:
+		}
+		close(it.wc.ch)
+	}
+}
+
+// WaitFlushed waits up to timeout for all completed wait sessions to finish
+// writing their ClosePayload envelopes before Server.Close tears down sockets.
+func (s *Server) WaitFlushed(timeout time.Duration) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	chans := make([]chan struct{}, 0, len(s.flushing))
+	for _, ch := range s.flushing {
+		chans = append(chans, ch)
+	}
+	s.mu.Unlock()
+	if len(chans) == 0 {
+		return
+	}
+	if timeout <= 0 {
+		for _, ch := range chans {
+			<-ch
+		}
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, ch := range chans {
+		select {
+		case <-ch:
+		case <-timer.C:
+			return
+		}
 	}
 }
 
@@ -371,66 +450,55 @@ func (s *Server) Close() error {
 	return err
 }
 
-// Send dispatches an OpenPayload to an existing See instance on endpoint.
-// If req.Wait is true, Send blocks until the host closes the session (returning its
-// ExitCode) or disconnects unexpectedly (returning ErrHostDisconnected).
-func Send(ctx context.Context, endpoint string, req OpenPayload) (exitCode int, err error) {
-	if endpoint == "" {
-		endpoint, err = DefaultEndpoint()
-		if err != nil {
-			return 1, err
-		}
+// WaitSession represents an accepted --wait IPC connection awaiting a ClosePayload.
+type WaitSession struct {
+	conn      net.Conn
+	reader    *bufio.Reader
+	sessionID string
+	closeOnce sync.Once
+}
+
+// SessionID returns the host-assigned wait session identifier.
+func (w *WaitSession) SessionID() string {
+	if w == nil {
+		return ""
 	}
-	conn, token, err := dialPlatform(ctx, endpoint)
-	if err != nil {
-		return 1, err
+	return w.sessionID
+}
+
+// Close closes the underlying IPC connection.
+func (w *WaitSession) Close() error {
+	if w == nil || w.conn == nil {
+		return nil
 	}
-	defer conn.Close()
+	var err error
+	w.closeOnce.Do(func() {
+		err = w.conn.Close()
+	})
+	return err
+}
+
+// Wait blocks until the host sends a ClosePayload (returning its ExitCode),
+// ctx is canceled, or the host disconnects unexpectedly (returning ErrHostDisconnected).
+func (w *WaitSession) Wait(ctx context.Context) (int, error) {
+	if w == nil {
+		return 0, nil
+	}
+	defer w.Close()
 
 	doneWatch := make(chan struct{})
 	defer close(doneWatch)
 	if ctx != nil {
-		safego.Go("ipc/send-cancel", func() {
+		safego.Go("ipc/wait-cancel", func() {
 			select {
 			case <-ctx.Done():
-				_ = conn.Close()
+				_ = w.Close()
 			case <-doneWatch:
 			}
 		})
 	}
 
-	if err := writeEnvelope(conn, Envelope{
-		Version:   ProtocolVersion,
-		Kind:      "open",
-		AuthToken: token,
-		Open:      &req,
-	}); err != nil {
-		return 1, err
-	}
-
-	reader := bufio.NewReaderSize(conn, 64<<10)
-	ackLine, err := reader.ReadBytes('\n')
-	if err != nil {
-		return 1, ErrHostDisconnected
-	}
-	var ack Envelope
-	if err := json.Unmarshal(ackLine, &ack); err != nil {
-		return 1, err
-	}
-	if ack.Version != ProtocolVersion {
-		return 1, ErrVersionMismatch
-	}
-	if ack.Kind != "ack" || ack.Ack == nil {
-		return 1, errors.New("unexpected ipc handshake reply")
-	}
-	if !ack.Ack.Accepted {
-		return 1, errors.New(ack.Ack.Error)
-	}
-	if !req.Wait {
-		return 0, nil
-	}
-
-	closeLine, err := reader.ReadBytes('\n')
+	closeLine, err := w.reader.ReadBytes('\n')
 	if err != nil {
 		if ctx != nil && ctx.Err() != nil {
 			return 1, ctx.Err()
@@ -445,6 +513,100 @@ func Send(ctx context.Context, endpoint string, req OpenPayload) (exitCode int, 
 		return closeEnv.Close.ExitCode, nil
 	}
 	return 1, ErrHostDisconnected
+}
+
+// Open dials endpoint, sends req, and completes the immediate AckPayload handshake.
+// When req.Wait is true, Open returns an active *WaitSession whose Wait method blocks
+// until the host closes the awaited targets; callers can release startup locks before
+// calling Wait. When req.Wait is false, the connection is closed before Open returns.
+func Open(ctx context.Context, endpoint string, req OpenPayload) (*WaitSession, error) {
+	if endpoint == "" {
+		var err error
+		endpoint, err = DefaultEndpoint()
+		if err != nil {
+			return nil, err
+		}
+	}
+	conn, token, err := dialPlatform(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+
+	doneWatch := make(chan struct{})
+	if ctx != nil {
+		safego.Go("ipc/open-cancel", func() {
+			select {
+			case <-ctx.Done():
+				_ = conn.Close()
+			case <-doneWatch:
+			}
+		})
+	}
+	finishHandshake := func() {
+		close(doneWatch)
+	}
+
+	if err := writeEnvelope(conn, Envelope{
+		Version:   ProtocolVersion,
+		Kind:      "open",
+		AuthToken: token,
+		Open:      &req,
+	}); err != nil {
+		finishHandshake()
+		_ = conn.Close()
+		return nil, err
+	}
+
+	reader := bufio.NewReaderSize(conn, 64<<10)
+	ackLine, err := reader.ReadBytes('\n')
+	finishHandshake()
+	if err != nil {
+		_ = conn.Close()
+		if ctx != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrHostDisconnected
+	}
+	var ack Envelope
+	if err := json.Unmarshal(ackLine, &ack); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if ack.Version != ProtocolVersion {
+		_ = conn.Close()
+		return nil, ErrVersionMismatch
+	}
+	if ack.Kind != "ack" || ack.Ack == nil {
+		_ = conn.Close()
+		return nil, errors.New("unexpected ipc handshake reply")
+	}
+	if !ack.Ack.Accepted {
+		_ = conn.Close()
+		return nil, errors.New(ack.Ack.Error)
+	}
+	if !req.Wait {
+		_ = conn.Close()
+		return nil, nil
+	}
+	return &WaitSession{
+		conn:      conn,
+		reader:    reader,
+		sessionID: ack.Ack.SessionID,
+	}, nil
+}
+
+// Send dispatches an OpenPayload to an existing See instance on endpoint.
+// If req.Wait is true, Send blocks until the host closes the session (returning its
+// ExitCode) or disconnects unexpectedly (returning ErrHostDisconnected).
+func Send(ctx context.Context, endpoint string, req OpenPayload) (exitCode int, err error) {
+	sess, err := Open(ctx, endpoint, req)
+	if err != nil {
+		return 1, err
+	}
+	if sess == nil {
+		return 0, nil
+	}
+	return sess.Wait(ctx)
 }
 
 // Probe checks whether a responsive See IPC host is listening on endpoint.

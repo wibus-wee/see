@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -87,6 +88,11 @@ type Request struct {
 	Targets     []TargetSpec // resolved targets when parsed/expanded
 }
 
+// IsEmpty reports whether the request carries no targets, diff, merge, or stdin.
+func (r Request) IsEmpty() bool {
+	return r.Diff[0] == "" && r.Merge[0] == "" && !r.Stdin && len(r.Targets) == 0 && r.Path == ""
+}
+
 func (r Request) toIPCPayload(wd string) ipc.OpenPayload {
 	var targets []ipc.Target
 	for _, t := range r.Targets {
@@ -107,6 +113,7 @@ func (r Request) toIPCPayload(wd string) ipc.OpenPayload {
 		Merge:          r.Merge,
 		AddFolder:      r.AddFolder,
 		NewWindow:      r.NewWindow,
+		NewInstance:    r.NewInstance,
 		StdinFile:      map[bool]string{true: r.Path}[r.Stdin],
 		StdinStreaming: r.Stdin,
 		Wait:           r.Wait,
@@ -267,66 +274,105 @@ func runWithIO(args []string, stdin io.Reader, stderr io.Writer) error {
 	payload := req.toIPCPayload(wd)
 	endpoint, _ := ipc.EffectiveEndpoint()
 
+	var lk *ipc.Lock
+	unlock := func() {
+		if lk != nil {
+			lk.Unlock()
+			lk = nil
+		}
+	}
+	defer unlock()
+
 	// Try connecting to running instance first unless --new-instance (`REQ-CLI-030`, `REQ-CLI-040`).
+	// Scope the startup lock strictly to the dial-and-spawn handshake; never hold it across Wait().
 	if !req.NewInstance && endpoint != "" {
 		lockPath := ipc.DefaultLockPath(endpoint)
 		lockCtx, cancelLock := context.WithTimeout(context.Background(), 3*time.Second)
-		lk, _ := ipc.AcquireStartupLock(lockCtx, lockPath)
+		lk, _ = ipc.AcquireStartupLock(lockCtx, lockPath)
 		cancelLock()
 
-		code, sendErr := ipc.Send(context.Background(), endpoint, payload)
-		if lk != nil {
-			lk.Unlock()
+		dialCtx, cancelDial := context.WithTimeout(context.Background(), 2*time.Second)
+		sess, openErr := ipc.Open(dialCtx, endpoint, payload)
+		cancelDial()
+		if openErr == nil {
+			unlock()
+			return finishWaitSession(sess, stream, pumpDone)
 		}
-		if sendErr == nil {
-			if pumpDone != nil {
-				<-pumpDone
-			}
-			if code != 0 {
-				return fmt.Errorf("wait exited with status %d", code)
-			}
-			return nil
-		}
-		if req.Wait && errors.Is(sendErr, ipc.ErrHostDisconnected) {
-			return sendErr
+		if errors.Is(openErr, ipc.ErrVersionMismatch) || errors.Is(openErr, ipc.ErrUnauthorized) || (req.Wait && errors.Is(openErr, ipc.ErrHostDisconnected)) {
+			unlock()
+			return openErr
 		}
 	}
 
-	// Cold start: spawn app executable cleanly.
-	exe, err := os.Executable()
-	if err != nil {
-		if stream != nil {
-			_ = ipc.CleanupStdinStream(stream.Path)
+	// Cold start: determine target IPC endpoint (isolated for -n / --new-instance).
+	targetEndpoint := endpoint
+	var env []string
+	if req.NewInstance {
+		if iso, isoErr := ipc.IsolatedEndpoint(); isoErr == nil && iso != "" {
+			targetEndpoint = iso
+			env = withEnv(os.Environ(), ipc.EnvEndpoint, targetEndpoint)
+		} else {
+			targetEndpoint = ""
 		}
-		return err
-	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		if stream != nil {
-			_ = ipc.CleanupStdinStream(stream.Path)
-		}
-		return err
+	} else if targetEndpoint != "" {
+		env = withEnv(os.Environ(), ipc.EnvEndpoint, targetEndpoint)
 	}
 
+	// Unified cold-start --wait over IPC: spawn GUI in wait-bootstrap mode and connect
+	// over IPC so closing the awaited tab/window exits with code 0 without full app quit.
+	if req.Wait && targetEndpoint != "" {
+		bootPayload := ipc.OpenPayload{
+			NewInstance: req.NewInstance,
+			Wait:        true,
+		}
+		b, _ := json.Marshal(bootPayload)
+		child, startErr := spawnProcess([]string{OpenPayloadArg, string(b)}, env)
+		if startErr != nil {
+			unlock()
+			if stream != nil {
+				_ = ipc.CleanupStdinStream(stream.Path)
+			}
+			return fmt.Errorf("cannot start See: %w", startErr)
+		}
+
+		procDone := make(chan error, 1)
+		safego.Go("cli/cold-wait-proc", func() {
+			procDone <- child.Wait()
+		})
+
+		sess, openErr := dialColdStartIPC(targetEndpoint, payload, procDone, 15*time.Second)
+		unlock()
+		if openErr != nil {
+			if stream != nil {
+				_ = ipc.SignalStdinCancel(stream.Path)
+				_ = ipc.CleanupStdinStream(stream.Path)
+			}
+			return openErr
+		}
+		return finishWaitSession(sess, stream, pumpDone)
+	}
+
+	// Cold start without --wait (or fallback when no IPC endpoint is available).
 	argv := launchArgs(req, payload)
-	cmd := proc.Command(exe, argv...)
-	if err := cmd.Start(); err != nil {
+	child, startErr := spawnProcess(argv, env)
+	unlock()
+	if startErr != nil {
 		if stream != nil {
 			_ = ipc.CleanupStdinStream(stream.Path)
 		}
-		return fmt.Errorf("cannot start See: %w", err)
+		return fmt.Errorf("cannot start See: %w", startErr)
 	}
 	if !req.Wait && pumpDone == nil {
-		return cmd.Process.Release()
+		return child.Release()
 	}
 
 	if pumpDone != nil && !req.Wait {
 		res := <-pumpDone
-		_ = cmd.Process.Release()
+		_ = child.Release()
 		return res.Err
 	}
 
-	waitErr := cmd.Wait()
+	waitErr := child.Wait()
 	if pumpDone != nil {
 		select {
 		case res := <-pumpDone:
@@ -340,6 +386,121 @@ func runWithIO(args []string, stdin io.Reader, stderr io.Writer) error {
 		}
 	}
 	return waitErr
+}
+
+type spawnedProcess interface {
+	Wait() error
+	Release() error
+}
+
+type execSpawnedProcess struct {
+	cmd *exec.Cmd
+}
+
+func (p *execSpawnedProcess) Wait() error {
+	return p.cmd.Wait()
+}
+
+func (p *execSpawnedProcess) Release() error {
+	return p.cmd.Process.Release()
+}
+
+var spawnProcess = defaultSpawnProcess
+
+func defaultSpawnProcess(argv []string, env []string) (spawnedProcess, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return nil, err
+	}
+	cmd := proc.Command(exe, argv...)
+	if len(env) > 0 {
+		cmd.Env = env
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &execSpawnedProcess{cmd: cmd}, nil
+}
+
+func withEnv(base []string, key, val string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(base)+1)
+	replaced := false
+	for _, entry := range base {
+		if strings.HasPrefix(entry, prefix) {
+			if !replaced {
+				out = append(out, prefix+val)
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !replaced {
+		out = append(out, prefix+val)
+	}
+	return out
+}
+
+func dialColdStartIPC(endpoint string, payload ipc.OpenPayload, procDone <-chan error, timeout time.Duration) (*ipc.WaitSession, error) {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for {
+		dialCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		sess, err := ipc.Open(dialCtx, endpoint, payload)
+		cancel()
+		if err == nil {
+			return sess, nil
+		}
+		if errors.Is(err, ipc.ErrVersionMismatch) || errors.Is(err, ipc.ErrUnauthorized) {
+			return nil, err
+		}
+		lastErr = err
+		if time.Now().After(deadline) {
+			if lastErr != nil {
+				return nil, fmt.Errorf("timed out connecting to See IPC host: %w", lastErr)
+			}
+			return nil, fmt.Errorf("timed out connecting to See IPC host")
+		}
+		select {
+		case perr := <-procDone:
+			if perr != nil {
+				return nil, perr
+			}
+			return nil, ipc.ErrHostDisconnected
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+func finishWaitSession(sess *ipc.WaitSession, stream *ipc.StdinStream, pumpDone <-chan ipc.StdinPumpResult) error {
+	var code int
+	var waitErr error
+	if sess != nil {
+		code, waitErr = sess.Wait(context.Background())
+	}
+	if pumpDone != nil {
+		if sess != nil && stream != nil {
+			select {
+			case <-pumpDone:
+			default:
+				_ = ipc.SignalStdinCancel(stream.Path)
+			}
+		} else {
+			<-pumpDone
+		}
+	}
+	if waitErr != nil {
+		return waitErr
+	}
+	if code != 0 {
+		return fmt.Errorf("wait exited with status %d", code)
+	}
+	return nil
 }
 
 func launchArgs(req Request, payload ipc.OpenPayload) []string {
@@ -556,12 +717,13 @@ func FromIPCPayload(p ipc.OpenPayload, wd string) Request {
 		wd = p.WorkingDir
 	}
 	req := Request{
-		Diff:      p.Diff,
-		Merge:     p.Merge,
-		AddFolder: p.AddFolder,
-		NewWindow: p.NewWindow,
-		Wait:      p.Wait,
-		Stdin:     p.StdinFile != "" || p.StdinStreaming,
+		Diff:        p.Diff,
+		Merge:       p.Merge,
+		AddFolder:   p.AddFolder,
+		NewWindow:   p.NewWindow,
+		NewInstance: p.NewInstance,
+		Wait:        p.Wait,
+		Stdin:       p.StdinFile != "" || p.StdinStreaming,
 	}
 	if p.StdinFile != "" {
 		if abs, ok := resolve(p.StdinFile, wd); ok {

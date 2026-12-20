@@ -237,7 +237,7 @@ func TestServerAcceptLoopErrorCallbackAndCloseSilence(t *testing.T) {
 	t.Run("invokes callback on unexpected Accept error", func(t *testing.T) {
 		ln := newFakeAcceptListener()
 		errCh := make(chan error, 1)
-		srv := newServer(ln, "fake-ep", "", nil, nil, WithErrorHandler(func(err error) {
+		srv := newServer(ln, "fake-ipc", "", nil, nil, WithErrorHandler(func(err error) {
 			errCh <- err
 		}))
 		defer srv.Close()
@@ -254,4 +254,103 @@ func TestServerAcceptLoopErrorCallbackAndCloseSilence(t *testing.T) {
 			t.Fatal("timed out waiting for error callback")
 		}
 	})
+}
+
+func TestOpenHandshakeCompleteAllAndWaitFlushed(t *testing.T) {
+	ep := testEndpoint(t)
+	srv, err := Listen(ep, func(sessionID string, req OpenPayload) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// Open two concurrent --wait sessions via Open() so handshake completes immediately.
+	s1, err := Open(context.Background(), ep, OpenPayload{
+		Targets: []Target{{Path: "/tmp/one.go"}},
+		Wait:    true,
+	})
+	if err != nil || s1 == nil || s1.SessionID() == "" {
+		t.Fatalf("Open s1: sess=%v err=%v", s1, err)
+	}
+	s2, err := Open(context.Background(), ep, OpenPayload{
+		Targets:     []Target{{Path: "/tmp/two.go"}},
+		Wait:        true,
+		NewInstance: true,
+	})
+	if err != nil || s2 == nil || s2.SessionID() == "" {
+		t.Fatalf("Open s2: sess=%v err=%v", s2, err)
+	}
+
+	type waitRes struct {
+		code int
+		err  error
+	}
+	r1 := make(chan waitRes, 1)
+	r2 := make(chan waitRes, 1)
+	go func() {
+		c, e := s1.Wait(context.Background())
+		r1 <- waitRes{c, e}
+	}()
+	go func() {
+		c, e := s2.Wait(context.Background())
+		r2 <- waitRes{c, e}
+	}()
+
+	// Clean quit ordering: CompleteAll(0) -> WaitFlushed -> Close().
+	srv.CompleteAll(0)
+	srv.WaitFlushed(2 * time.Second)
+	if err := srv.Close(); err != nil {
+		t.Fatalf("srv.Close: %v", err)
+	}
+
+	for i, ch := range []chan waitRes{r1, r2} {
+		select {
+		case got := <-ch:
+			if got.err != nil || got.code != 0 {
+				t.Fatalf("waiter %d got code=%d err=%v, want code=0 err=nil", i+1, got.code, got.err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for waiter %d after clean quit flush", i+1)
+		}
+	}
+}
+
+func TestIsolatedEndpointDistinctAndUsable(t *testing.T) {
+	ep1, err := IsolatedEndpoint()
+	if err != nil {
+		t.Fatalf("IsolatedEndpoint 1: %v", err)
+	}
+	ep2, err := IsolatedEndpoint()
+	if err != nil {
+		t.Fatalf("IsolatedEndpoint 2: %v", err)
+	}
+	if ep1 == "" || ep2 == "" || ep1 == ep2 {
+		t.Fatalf("expected distinct non-empty endpoints, got %q and %q", ep1, ep2)
+	}
+	if runtime.GOOS != "windows" && len(ep1) > 96 {
+		t.Fatalf("unix isolated endpoint %q exceeds 96-byte budget (%d)", ep1, len(ep1))
+	}
+
+	var got OpenPayload
+	srv, err := Listen(ep1, func(sessionID string, req OpenPayload) error {
+		got = req
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Listen(%q): %v", ep1, err)
+	}
+	defer srv.Close()
+
+	code, err := Send(context.Background(), ep1, OpenPayload{
+		Targets:     []Target{{Path: "/tmp/iso.go"}},
+		NewInstance: true,
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("Send to isolated endpoint: code=%d err=%v", code, err)
+	}
+	if !got.NewInstance || len(got.Targets) != 1 || got.Targets[0].Path != "/tmp/iso.go" {
+		t.Fatalf("unexpected payload at isolated endpoint: %+v", got)
+	}
 }

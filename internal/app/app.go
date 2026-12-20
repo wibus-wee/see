@@ -69,8 +69,7 @@ type App struct {
 	cfg                  *config.Config
 	ipcServer            *ipc.Server
 	ipcEndpoint          string
-	waitMu               sync.Mutex
-	waitSessions         map[string]map[string]struct{}
+	waitCoord            *WaitCoordinator
 	modalEngine          *modal.Engine
 	modalLastPhysicalHID uint16
 	modalLastShift       bool
@@ -987,6 +986,7 @@ func (a *App) closeWorkspace() {
 	a.docs = map[string]*doc{}
 	a.closed = nil
 	a.resetLayout()
+	a.releaseWaitApp()
 	a.hist.Clear()
 	a.setChoices(nil)
 	a.setPeek(nil)
