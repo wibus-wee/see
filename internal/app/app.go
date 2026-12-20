@@ -352,6 +352,7 @@ type doc struct {
 	charset           encoding.Charset // resolved encoding for round-trip save
 	syntaxEng         *syntaxhl.Engine // bounded highlighting tracker for large docs
 	diskText          string
+	diskTextOmitted   bool
 	expectation       fileobs.Observation // the on-disk bytes this buffer saves against
 	conflict          bool
 	diskStatus        *ui.Signal[documentDiskStatus]
@@ -1881,14 +1882,14 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 		return
 	}
 	if d.buf != nil && d.buf.Modified() {
-		if f.Kind != workspace.Text || f.Text != d.diskText || f.BOM != d.bom {
+		if f.Kind != workspace.Text || (d.diskTextOmitted && loadedDiskChanged(d, f)) || (!d.diskTextOmitted && (f.Text != d.diskText || f.BOM != d.bom)) {
 			d.setDiskStatus(true, d.gone)
 		}
 		return
 	}
 	d.err = nil
 	d.setDiskStatus(false, false)
-	d.bom, d.diskText = f.BOM, f.Text
+	d.bom, d.diskText, d.diskTextOmitted = f.BOM, f.Text, false
 	expectOnDisk(d)
 	d.kind, d.size, d.plain = f.Kind, f.Size, f.Plain
 	d.video = isVideoPath(d.path) && f.Kind == workspace.Binary

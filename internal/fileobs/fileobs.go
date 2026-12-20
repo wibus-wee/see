@@ -217,6 +217,16 @@ func ObserveContent(source Source, path string) (Observation, error) {
 // incomparable, never a silent pass.
 func ExpectContent(source Source, path string, content []byte) Observation {
 	digest, _ := DigestSHA256(bytes.NewReader(content)) // bytes.Reader never fails
+	return ExpectDigest(source, path, digest)
+}
+
+// ExpectDigest is the expectation half of a content condition for a
+// SHA-256 digest the caller already computed, such as while streaming a
+// save to staging. Like ExpectContent, the observation is digest-only —
+// no size, no modification time — so callers can construct
+// content-strength expectations without allocating extra buffers or
+// re-reading disk.
+func ExpectDigest(source Source, path string, digest [32]byte) Observation {
 	return Observation{
 		path:   path,
 		exists: true,

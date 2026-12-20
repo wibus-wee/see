@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"see/internal/fileobs"
+	"see/internal/workspace"
 	"slices"
 	"strings"
 	"testing"
@@ -458,5 +459,232 @@ func TestWriteFileIfUnchangedOverwriteBypassesCondition(t *testing.T) {
 	disk, _ := os.ReadFile(target)
 	if string(disk) != "editor content\n" {
 		t.Fatalf("disk %q after explicit overwrite", disk)
+	}
+}
+
+func makeLargeUTF8(prefix string) string {
+	const targetSize = largeSaveThreshold + 64
+	if len(prefix) >= targetSize {
+		return prefix
+	}
+	return prefix + strings.Repeat("a", targetSize-len(prefix))
+}
+
+func TestLargeUTF8RepeatedSavesAndExternalConflict(t *testing.T) {
+	initial := makeLargeUTF8("v0\n")
+	h := newHarness(t, writeTree(t, map[string]string{"large.txt": initial}))
+	d := h.open("large.txt")
+
+	first := makeLargeUTF8("v1\n")
+	d.buf.Set(first)
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if d.conflict || d.diskText != "" || !d.diskTextOmitted {
+		t.Fatalf("after first large save: conflict=%v diskTextLen=%d omitted=%v", d.conflict, len(d.diskText), d.diskTextOmitted)
+	}
+	disk, err := os.ReadFile(d.path)
+	if err != nil || string(disk) != first {
+		t.Fatalf("disk mismatch after first large save: len=%d err=%v", len(disk), err)
+	}
+
+	second := makeLargeUTF8("v2\n")
+	d.buf.Set(second)
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if d.conflict || !d.diskTextOmitted {
+		t.Fatalf("second large save falsely conflicted: conflict=%v omitted=%v", d.conflict, d.diskTextOmitted)
+	}
+	disk, err = os.ReadFile(d.path)
+	if err != nil || string(disk) != second {
+		t.Fatalf("disk mismatch after second large save: len=%d err=%v", len(disk), err)
+	}
+
+	// Real external modification (same length) must still trigger a conflict.
+	external := makeLargeUTF8("ex\n")
+	if err := os.WriteFile(d.path, []byte(external), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	third := makeLargeUTF8("v3\n")
+	d.buf.Set(third)
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && d.conflict })
+	if !d.buf.Modified() {
+		t.Fatal("refused large save cleared modified flag")
+	}
+	disk, err = os.ReadFile(d.path)
+	if err != nil || string(disk) != external {
+		t.Fatalf("external large edit was overwritten: prefix=%q err=%v", string(disk[:min(8, len(disk))]), err)
+	}
+}
+
+func TestLargeUTF8ShrinkBelowThresholdAndEmptyFile(t *testing.T) {
+	initial := makeLargeUTF8("big0\n")
+	h := newHarness(t, writeTree(t, map[string]string{"shrink.txt": initial, "empty.txt": ""}))
+
+	// Save a >2 MiB file so diskText is omitted, then shrink it below 2 MiB and save again.
+	d := h.open("shrink.txt")
+	d.buf.Set(makeLargeUTF8("big1\n"))
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if !d.diskTextOmitted {
+		t.Fatal("expected diskTextOmitted after saving >2 MiB file")
+	}
+
+	d.buf.Set("small now\n")
+	if !h.a.saveDoc(d, false) {
+		t.Fatal("saving a shrunk file after large save falsely conflicted")
+	}
+	if d.conflict || d.diskTextOmitted || d.diskText != "small now\n" {
+		t.Fatalf("after shrinking save: conflict=%v omitted=%v diskText=%q", d.conflict, d.diskTextOmitted, d.diskText)
+	}
+	disk, err := os.ReadFile(d.path)
+	if err != nil || string(disk) != "small now\n" {
+		t.Fatalf("disk after shrinking save = %q, err=%v", disk, err)
+	}
+
+	// An empty 0-byte file has diskText == "" with diskTextOmitted == false.
+	empty := h.open("empty.txt")
+	if empty.diskText != "" || empty.diskTextOmitted {
+		t.Fatalf("empty file state: diskText=%q omitted=%v", empty.diskText, empty.diskTextOmitted)
+	}
+	empty.buf.Set("first line\n")
+	if !h.a.saveDoc(empty, false) {
+		t.Fatal("saving an edited 0-byte file failed")
+	}
+	if empty.conflict || empty.diskText != "first line\n" || empty.diskTextOmitted {
+		t.Fatalf("after empty file save: conflict=%v diskText=%q omitted=%v", empty.conflict, empty.diskText, empty.diskTextOmitted)
+	}
+}
+
+func TestLargeUTF8DirtyReloadUsesExpectationDigest(t *testing.T) {
+	initial := makeLargeUTF8("r0\n")
+	h := newHarness(t, writeTree(t, map[string]string{"reload.txt": initial}))
+	d := h.open("reload.txt")
+
+	saved := makeLargeUTF8("r1\n")
+	d.buf.Set(saved)
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if !d.diskTextOmitted {
+		t.Fatal("expected diskTextOmitted after large save")
+	}
+
+	// Make a local unsaved edit so the document is dirty.
+	d.buf.Set(makeLargeUTF8("local-dirty\n"))
+	if !d.buf.Modified() {
+		t.Fatal("expected buffer to be modified")
+	}
+
+	// Unchanged dirty reload must NOT flag a false conflict.
+	h.a.loaded(d, workspace.File{Kind: workspace.Text, Text: saved, BOM: d.bom}, nil, false, nil)
+	if d.conflict {
+		t.Fatal("unchanged dirty reload of large file raised a false conflict")
+	}
+
+	// Externally modified dirty reload MUST flag a conflict.
+	external := makeLargeUTF8("ext\n")
+	h.a.loaded(d, workspace.File{Kind: workspace.Text, Text: external, BOM: d.bom}, nil, false, nil)
+	if !d.conflict {
+		t.Fatal("externally modified dirty reload of large file missed conflict")
+	}
+}
+
+func TestLargeUTF8ConflictOverwriteRunsAsyncAndReanchors(t *testing.T) {
+	initial := makeLargeUTF8("o0\n")
+	h := newHarness(t, writeTree(t, map[string]string{"overwrite.txt": initial}))
+	d := h.open("overwrite.txt")
+
+	edited := makeLargeUTF8("o1\n")
+	d.buf.Set(edited)
+	external := makeLargeUTF8("ex\n")
+	if err := os.WriteFile(d.path, []byte(external), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && d.conflict })
+	h.tt.Frame()
+
+	if err := h.tt.Click("Overwrite"); err != nil {
+		t.Fatalf("missing Overwrite action on conflict banner: %v", err)
+	}
+	if !d.saving {
+		t.Fatal("Overwrite on a >2 MiB file did not dispatch asynchronously via saveDocAsync")
+	}
+	h.settle(func() bool { return !d.saving && !d.conflict && !d.buf.Modified() })
+	disk, err := os.ReadFile(d.path)
+	if err != nil || string(disk) != edited {
+		t.Fatalf("disk after async Overwrite mismatch: len=%d err=%v", len(disk), err)
+	}
+
+	// Subsequent normal save must succeed without false conflict.
+	nextEdit := makeLargeUTF8("o2\n")
+	d.buf.Set(nextEdit)
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if d.conflict {
+		t.Fatal("normal save after large Overwrite falsely conflicted")
+	}
+	disk, err = os.ReadFile(d.path)
+	if err != nil || string(disk) != nextEdit {
+		t.Fatalf("disk after follow-up save mismatch: len=%d err=%v", len(disk), err)
+	}
+}
+
+func TestLargeUTF8ConcurrentEditDuringAsyncSavePreservesRecovery(t *testing.T) {
+	initial := makeLargeUTF8("c0\n")
+	h := newHarness(t, writeTree(t, map[string]string{"concurrent.txt": initial}))
+	d := h.open("concurrent.txt")
+
+	firstSave := makeLargeUTF8("c1\n")
+	laterEdit := makeLargeUTF8("c2-concurrent\n")
+	d.buf.Set(firstSave)
+	h.tt.Frame()
+
+	h.a.saveDocAsync(d, false, nil)
+	if !d.saving {
+		t.Fatal("saveDocAsync did not enter saving state")
+	}
+
+	edited := false
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for d.saving {
+		select {
+		case complete := <-h.q:
+			if !edited {
+				d.buf.Set(laterEdit)
+				edited = true
+			}
+			complete()
+		case <-timeout.C:
+			t.Fatal("async save did not complete")
+		}
+	}
+
+	if !edited || !d.buf.Modified() || d.buf.String() != laterEdit {
+		t.Fatalf("concurrent edit lost: edited=%v modified=%v", edited, d.buf.Modified())
+	}
+	h.settle(func() bool {
+		r := readRecovery(h.a.root, d.path)
+		return r != nil && r.Text == laterEdit
+	})
+
+	disk, err := os.ReadFile(d.path)
+	if err != nil || string(disk) != firstSave {
+		t.Fatalf("disk after first async save mismatch: len=%d err=%v", len(disk), err)
+	}
+
+	// A follow-up save persists the concurrent edit and cleans up recovery.
+	h.tt.Key(ui.Cmd, ui.KeyS)
+	h.settle(func() bool { return !d.saving && !d.buf.Modified() })
+	if d.conflict {
+		t.Fatal("follow-up save after concurrent edit falsely conflicted")
+	}
+	if r := readRecovery(h.a.root, d.path); r != nil {
+		t.Fatalf("recovery file survived clean save: %+v", r.Path)
+	}
+	disk, err = os.ReadFile(d.path)
+	if err != nil || string(disk) != laterEdit {
+		t.Fatalf("disk after follow-up save mismatch: len=%d err=%v", len(disk), err)
 	}
 }
