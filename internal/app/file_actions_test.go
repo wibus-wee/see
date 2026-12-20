@@ -534,7 +534,9 @@ func TestCopyEntry(t *testing.T) {
 				t.Fatalf("expected symlink at %s, mode=%v err=%v", dstLink, fi, err)
 			}
 			target, err := os.Readlink(dstLink)
-			if err != nil || target != "nested/hello.txt" {
+			// Windows recreates symlinks with backslash separators, so compare
+			// the link target in slash form.
+			if err != nil || filepath.ToSlash(target) != "nested/hello.txt" {
 				t.Fatalf("readlink = (%q, %v), want %q", target, err, "nested/hello.txt")
 			}
 		}
