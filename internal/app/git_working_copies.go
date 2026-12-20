@@ -389,7 +389,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 	}
 	workingCopy.loading = true
 	workingCopy.refreshSeq++
-	seq, gen, ctx := workingCopy.refreshSeq, a.gen, a.wsCtx
+	seq, gen, ctx := workingCopy.refreshSeq, a.gen, a.gitCtx()
 	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
 	go func() {
 		state, err := git.Sync(ctx, root, counting)
@@ -445,7 +445,7 @@ func (a *App) runGitWorkingCopyActions(root string, steps [][]string) {
 	if active {
 		a.setGitBusy(true)
 	}
-	ctx, gen := a.wsCtx, a.gen
+	ctx, gen := a.gitCtx(), a.gen
 	go func() {
 		var err error
 		for _, args := range steps {
@@ -558,7 +558,7 @@ func (a *App) discardGitWorkingCopyChanges(root string, changes []git.Change) {
 			if active {
 				a.setGitBusy(true)
 			}
-			ctx, gen, trash := a.wsCtx, a.gen, a.host.TrashItem
+			ctx, gen, trash := a.gitCtx(), a.gen, a.host.TrashItem
 			go func() {
 				var firstErr error
 				for i, change := range changes {

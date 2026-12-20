@@ -58,7 +58,20 @@ for rel, p in all_files:
     if p.name in seen_names:
         print(f"duplicate release asset name {p.name}: {seen_names[p.name]} and {rel}", file=sys.stderr)
         sys.exit(1)
+    if p.name.endswith(".deb") and "~" in p.name:
+        print(f"Linux .deb filename must not contain Debian tilde (~): {rel}", file=sys.stderr)
+        sys.exit(1)
     seen_names[p.name] = rel
+
+def normalized_deb_version(ver: str) -> str:
+    v = ver[1:] if ver.startswith("v") else ver
+    if "-" in v:
+        head, tail = v.split("-", 1)
+        v = f"{head}~{tail.replace('-', '.')}"
+    v = v.replace("+", "~")
+    return v.replace("~", ".")
+
+deb_versions = {version, normalized_deb_version(version)}
 
 consumed = set()
 
@@ -79,8 +92,8 @@ targets = [
     ("darwin", "arm64", lambda rel, name: name.endswith(".dmg") and "-arm64" in name and version in name),
     ("windows", "amd64", lambda rel, name: "-setup-" in name and name.endswith(".exe") and "-amd64" in name and version in name),
     ("windows", "arm64", lambda rel, name: "-setup-" in name and name.endswith(".exe") and "-arm64" in name and version in name),
-    ("linux", "amd64", lambda rel, name: name.endswith("_amd64.deb") and version in name),
-    ("linux", "arm64", lambda rel, name: name.endswith("_arm64.deb") and version in name),
+    ("linux", "amd64", lambda rel, name: name.endswith("_amd64.deb") and "~" not in name and any(f"_{v}_amd64.deb" in name for v in deb_versions)),
+    ("linux", "arm64", lambda rel, name: name.endswith("_arm64.deb") and "~" not in name and any(f"_{v}_arm64.deb" in name for v in deb_versions)),
 ]
 
 for os_name, arch, inst_pred in targets:

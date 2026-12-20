@@ -71,3 +71,20 @@ func TestCheckResults(t *testing.T) {
 		})
 	}
 }
+
+func TestRaceCommandArgs(t *testing.T) {
+	pkgs := []string{"see/internal/ipc", "see/internal/avatar"}
+
+	if got, want := nonAppTestArgs(pkgs, false), []string{"test", "-count=1", "-timeout=5m", "see/internal/ipc", "see/internal/avatar"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("nonAppTestArgs(false) = %v, want %v", got, want)
+	}
+	if got, want := nonAppTestArgs(pkgs, true), []string{"test", "-race", "-count=1", "-timeout=5m", "see/internal/ipc", "see/internal/avatar"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("nonAppTestArgs(true) = %v, want %v", got, want)
+	}
+	if got, want := appBuildArgs("/tmp/app.test", false), []string{"test", "-c", "-o", "/tmp/app.test", app}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("appBuildArgs(false) = %v, want %v", got, want)
+	}
+	if got, want := appBuildArgs("/tmp/app.test", true), []string{"test", "-race", "-c", "-o", "/tmp/app.test", app}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("appBuildArgs(true) = %v, want %v", got, want)
+	}
+}

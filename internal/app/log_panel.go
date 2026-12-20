@@ -1,12 +1,14 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
 	"reflect"
 	"see/locales"
 	"strings"
+	"sync/atomic"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,9 +16,19 @@ import (
 	"see/internal/datadir"
 	"see/internal/langserver"
 	"see/internal/logs"
+	"see/internal/operr"
 )
 
+type logState struct {
+	defaultLogfPC    uintptr
+	logRev           *ui.Signal[uint64]
+	logNotifyPending atomic.Bool
+}
+
 func (a *App) initLogs() {
+	if a.logRev == nil {
+		a.logRev = ui.NewSignal(uint64(0))
+	}
 	defaultLogf := func(format string, args ...any) {
 		message := fmt.Sprintf(format, args...)
 		a.logs.Add(slog.LevelInfo, "app", message)
@@ -26,6 +38,9 @@ func (a *App) initLogs() {
 	a.defaultLogfPC = reflect.ValueOf(defaultLogf).Pointer()
 	a.logs.SetOnChange(func(uint64) { a.notifyLogsChanged() })
 }
+
+func (a *App) logWarnf(format string, args ...any)  { a.logLevel(slog.LevelWarn, format, args...) }
+func (a *App) logErrorf(format string, args ...any) { a.logLevel(slog.LevelError, format, args...) }
 
 func (a *App) attachDefaultLogSink() {
 	if r, err := datadir.Resolve(); err == nil && r.LogsDir() != "" {
@@ -71,6 +86,14 @@ func (a *App) serverLog(source string) func(string, ...any) {
 	}
 }
 
+func formatLogError(err error) string {
+	var oe *operr.Error
+	if errors.As(err, &oe) {
+		return oe.DiagnosticString()
+	}
+	return err.Error()
+}
+
 // serverStateLog notes a language server's state in the output log.
 func (a *App) serverStateLog(source string, state langserver.State, err error) {
 	msg := ""
@@ -80,9 +103,20 @@ func (a *App) serverStateLog(source string, state langserver.State, err error) {
 		msg = "Starting"
 	case langserver.Ready:
 		msg = "Ready"
+	case langserver.Degraded:
+		level = slog.LevelWarn
+		if err != nil {
+			msg = "Degraded: " + formatLogError(err)
+		} else {
+			msg = "Degraded"
+		}
 	case langserver.Failed:
 		level = slog.LevelError
-		msg = fmt.Sprintf("Failed: %v", err)
+		if err != nil {
+			msg = "Failed: " + formatLogError(err)
+		} else {
+			msg = "Failed"
+		}
 	}
 	if msg != "" {
 		a.logs.Add(level, source, msg)

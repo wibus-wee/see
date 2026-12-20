@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"see/internal/languages"
@@ -15,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -57,11 +54,13 @@ import (
 
 // poster routes work to the UI thread through a Scheduler that may be
 // swapped after the app starts: main binds it to a window once the window
-// exists, and tests redirect it to watch posts. The atomic load keeps
-// Post safe when a swap races a background goroutine's read; a goroutine
-// may still post once through the scheduler it already loaded.
+// exists, and tests redirect it to watch posts. Callbacks posted before a
+// scheduler is bound are buffered and flushed onto the scheduler once set,
+// so UI callbacks never execute directly on background goroutines.
 type poster struct {
-	s atomic.Pointer[platform.Scheduler]
+	mu      sync.Mutex
+	s       platform.Scheduler
+	pending []func()
 }
 
 func newPoster(s platform.Scheduler) *poster {
@@ -70,26 +69,48 @@ func newPoster(s platform.Scheduler) *poster {
 	return p
 }
 
-// Post hands fn to the current scheduler.
+// Post hands fn to the current scheduler, or buffers it until one is bound.
 func (p *poster) Post(fn func()) {
-	if s := p.load(); s != nil {
-		s.Post(fn)
+	if p == nil || fn == nil {
 		return
 	}
-	fn()
+	p.mu.Lock()
+	s := p.s
+	if s == nil {
+		p.pending = append(p.pending, fn)
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
+	s.Post(fn)
 }
 
-func (p *poster) set(s platform.Scheduler) { p.s.Store(&s) }
+func (p *poster) set(s platform.Scheduler) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.s = s
+	var pending []func()
+	if s != nil && len(p.pending) > 0 {
+		pending = p.pending
+		p.pending = nil
+	}
+	p.mu.Unlock()
+	for _, fn := range pending {
+		s.Post(fn)
+	}
+}
 
 // load returns the current scheduler, or nil when none was ever set.
 func (p *poster) load() platform.Scheduler {
 	if p == nil {
 		return nil
 	}
-	if s := p.s.Load(); s != nil {
-		return *s
-	}
-	return nil
+	p.mu.Lock()
+	s := p.s
+	p.mu.Unlock()
+	return s
 }
 
 // App is the reader's state. It lives on the UI thread: background work
@@ -117,8 +138,7 @@ type App struct {
 
 	diffWhitespaceHidden bool
 
-	logf          func(string, ...any)
-	defaultLogfPC uintptr
+	logf func(string, ...any)
 
 	// The workspace.
 	root                string // the first folder root
@@ -265,21 +285,21 @@ type App struct {
 	repoSettingDiagnostics []string
 	term                   termPanel
 	logs                   logs.Store
-	logRev                 *ui.Signal[uint64]
-	logNotifyPending       atomic.Bool
-	settings               settingsState
-	find                   findState
-	problems               problemsState
-	problemGroups          problemGroups // the Problems navigator's rows of the frame being built
-	bookmarksUI            bookmarksState
-	quick                  quickOpen
-	jumpDate               jumpToDate
-	confirm                *ui.Signal[*confirmation]
-	deleteConfirm          *ui.Signal[*confirmation]
-	createEntry            *entryPrompt
-	renameEntry            *renamePrompt
-	allowDirty             bool
-	quitApproved           bool
+	logState
+	lspWorkerLog  lspWorkerLogger
+	settings      settingsState
+	find          findState
+	problems      problemsState
+	problemGroups problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI   bookmarksState
+	quick         quickOpen
+	jumpDate      jumpToDate
+	confirm       *ui.Signal[*confirmation]
+	deleteConfirm *ui.Signal[*confirmation]
+	createEntry   *entryPrompt
+	renameEntry   *renamePrompt
+	allowDirty    bool
+	quitApproved  bool
 
 	navigator               *ui.Signal[int]    // the primary sidebar's navigator
 	workspace               *ui.Signal[string] // root, for the views that follow it
@@ -496,13 +516,11 @@ func newApp(cfg *config.Config) *App {
 		localHistoryErr:        localHistoryErr,
 		dirs:                   map[string]*dirState{},
 		dirsRevision:           ui.NewSignal(uint64(0)),
-		logRev:                 ui.NewSignal(uint64(0)),
 		scopeRevision:          ui.NewSignal(uint64(0)),
 		editorSettingsRevision: ui.NewSignal(uint64(0)),
-		post:                   newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
+		post:                   newPoster(nil),
 		host:                   platform.NoDesktop{},
 		startLSP:               languages.StartGopls,
-		logf:                   log.Printf,
 		treeRow:                -1,
 		sidebarW:               ui.NewSignal[float32](260),
 		navigator:              ui.NewSignal(navFiles),
@@ -541,9 +559,6 @@ func newApp(cfg *config.Config) *App {
 	}
 	return a
 }
-
-func (a *App) logWarnf(format string, args ...any)  { a.logLevel(slog.LevelWarn, format, args...) }
-func (a *App) logErrorf(format string, args ...any) { a.logLevel(slog.LevelError, format, args...) }
 
 func uriOf(path string) string { return uri.FromPath(path) }
 
@@ -2610,6 +2625,10 @@ func (a *App) trust() {
 	a.openServerDocuments(nil)
 	if a.navigator.Get() == navProblems {
 		a.startProjectDiagnostics()
+	}
+	if !mobileUI && watchFiles != nil && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
+		a.startGitAutoFetch()
+		a.refreshGit()
 	}
 	if fn := a.afterTrust; fn != nil {
 		a.afterTrust = nil

@@ -113,7 +113,7 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 	*m = gitConflictView{loading: true, viewRevision: m.viewRevision}
 	bumpGitView(m.viewRevision)
 	workingCopy := a.workingCopyAt(root)
-	ctx, gen, scopeSeq, name := a.wsCtx, a.gen, a.git.scopeSeq, v.name
+	ctx, gen, scopeSeq, name := a.gitCtx(), a.gen, a.git.scopeSeq, v.name
 	go func() {
 		file, err := git.LoadConflict(ctx, root, name)
 		a.post.Post(func() {
@@ -190,7 +190,7 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 	if busy || m.file == nil || m.err != nil || len(m.choices) == 0 || m.resolved != len(m.choices) || root == "" {
 		return
 	}
-	ctx, gen, scopeSeq := a.wsCtx, a.gen, a.git.scopeSeq
+	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
 	path := workspace.DocPath(a.root, a.realRoot, filepath.Join(root, filepath.FromSlash(v.name)))
 	if d := a.docs[path]; d != nil && (d.saving || d.buf != nil && d.buf.Modified()) {
 		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())

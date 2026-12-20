@@ -7,20 +7,21 @@ from pathlib import Path
 RELEASE_DIR = Path(__file__).resolve().parent
 
 
-def make_full_matrix(root: Path, version: str = "0.4.3") -> None:
+def make_full_matrix(root: Path, version: str = "0.4.3", *, prefix: str = "See", deb_prefix: str = "see", deb_version: str | None = None) -> None:
+    deb_ver = deb_version if deb_version is not None else version
     targets = [
-        ("darwin", "amd64", f"See-{version}-darwin-amd64.dmg"),
-        ("darwin", "arm64", f"See-{version}-darwin-arm64.dmg"),
-        ("windows", "amd64", f"See-{version}-setup-amd64.exe"),
-        ("windows", "arm64", f"See-{version}-setup-arm64.exe"),
-        ("linux", "amd64", f"see_{version}_amd64.deb"),
-        ("linux", "arm64", f"see_{version}_arm64.deb"),
+        ("darwin", "amd64", f"{prefix}-{version}-darwin-amd64.dmg"),
+        ("darwin", "arm64", f"{prefix}-{version}-darwin-arm64.dmg"),
+        ("windows", "amd64", f"{prefix}-{version}-setup-amd64.exe"),
+        ("windows", "arm64", f"{prefix}-{version}-setup-arm64.exe"),
+        ("linux", "amd64", f"{deb_prefix}_{deb_ver}_amd64.deb"),
+        ("linux", "arm64", f"{deb_prefix}_{deb_ver}_arm64.deb"),
     ]
     for os_name, arch, installer in targets:
         d = root / f"{os_name}-{arch}"
         d.mkdir(parents=True, exist_ok=True)
         (d / installer).write_bytes(f"inst-{os_name}-{arch}".encode())
-        (d / f"See-{version}-{os_name}-{arch}.tar.gz").write_bytes(f"tgz-{os_name}-{arch}".encode())
+        (d / f"{prefix}-{version}-{os_name}-{arch}.tar.gz").write_bytes(f"tgz-{os_name}-{arch}".encode())
         (d / f"update-{os_name}-{arch}.json").write_text(f'{{"version":"{version}"}}\n', encoding="utf-8")
 
 
@@ -104,6 +105,72 @@ class VerifyAssetsTest(unittest.TestCase):
             )
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("unexpected unknown release artifact", res.stderr)
+
+    def test_valid_canary_matrix_with_normalized_deb_filenames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "artifacts"
+            version = "0.4.5-canary.123"
+            make_full_matrix(
+                root,
+                version,
+                prefix="see-canary",
+                deb_prefix="see-canary",
+                deb_version="0.4.5.canary.123",
+            )
+            (root / "linux-amd64" / f"see-canary-{version}-linux-amd64.delta").write_bytes(b"delta")
+            sums = Path(tmp) / "SHA256SUMS"
+            res = subprocess.run(
+                [str(RELEASE_DIR / "verify-assets.sh"), str(root), version, "--out-sums", str(sums)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            lines = sums.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 19)
+            names = [line.split("  ", 1)[1] for line in lines]
+            for name in names:
+                self.assertFalse(name.startswith("./"), name)
+                self.assertNotIn("/", name)
+            self.assertIn("see-canary_0.4.5.canary.123_amd64.deb", names)
+            self.assertIn("see-canary_0.4.5.canary.123_arm64.deb", names)
+
+    def test_rejects_canary_deb_with_debian_tilde(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "artifacts"
+            version = "0.4.5-canary.123"
+            make_full_matrix(
+                root,
+                version,
+                prefix="see-canary",
+                deb_prefix="see-canary",
+                deb_version="0.4.5~canary.123",
+            )
+            res = subprocess.run(
+                [str(RELEASE_DIR / "verify-assets.sh"), str(root), version],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("tilde", res.stderr)
+
+    def test_rejects_canary_deb_with_mismatched_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "artifacts"
+            version = "0.4.5-canary.123"
+            make_full_matrix(
+                root,
+                version,
+                prefix="see-canary",
+                deb_prefix="see-canary",
+                deb_version="0.4.5.canary.999",
+            )
+            res = subprocess.run(
+                [str(RELEASE_DIR / "verify-assets.sh"), str(root), version],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("linux/amd64 installer", res.stderr)
 
 
 class CheckABITest(unittest.TestCase):
@@ -266,6 +333,43 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertLess(publish_guard_pos, publish_pos)
         self.assertGreaterEqual(workflow.count("--json isDraft"), 2)
         self.assertIn('gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${files[@]}" --clobber', workflow)
+
+
+class CanaryWorkflowTest(unittest.TestCase):
+    @staticmethod
+    def workflow() -> str:
+        return (RELEASE_DIR.parents[1] / ".github" / "workflows" / "canary.yml").read_text(encoding="utf-8")
+
+    def test_canary_workflow_pins_ubuntu_22_04_and_runs_abi_checks(self):
+        workflow = self.workflow()
+        self.assertIn("os: ubuntu-22.04", workflow)
+        self.assertNotIn("os: ubuntu-24.04", workflow)
+        self.assertIn('./scripts/release/check-abi.sh --linux "$f" --max-glibc 2.35', workflow)
+        self.assertIn('./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0', workflow)
+
+    def test_canary_workflow_isolates_signing_key_and_permissions(self):
+        workflow = self.workflow()
+        self.assertIn("environment: canary", workflow)
+        self.assertIn("secrets.MYGO_CANARY_UPDATER_PRIVATE_KEY", workflow)
+        self.assertNotIn("MYGO_UPDATER_PRIVATE_KEY", workflow)
+        self.assertNotIn("environment: release", workflow)
+        top_permissions = workflow.split("jobs:", 1)[0]
+        self.assertIn("permissions:\n  contents: read", top_permissions)
+        self.assertNotIn("write", top_permissions)
+
+    def test_canary_workflow_verifies_assets_and_attests_provenance(self):
+        workflow = self.workflow()
+        self.assertNotIn("-execdir shasum", workflow)
+        self.assertIn("id-token: write", workflow)
+        self.assertIn("attestations: write", workflow)
+        self.assertIn('./scripts/release/verify-assets.sh artifacts "$canary_version" --out-sums artifacts/SHA256SUMS', workflow)
+        self.assertIn("actions/attest-build-provenance@v2", workflow)
+        self.assertIn("subject-path: 'artifacts/**/*'", workflow)
+        verify_pos = workflow.index("./scripts/release/verify-assets.sh artifacts")
+        attest_pos = workflow.index("actions/attest-build-provenance@v2")
+        upload_pos = workflow.index("gh release upload canary")
+        self.assertLess(verify_pos, attest_pos)
+        self.assertLess(attest_pos, upload_pos)
 
 
 class RemoteTagShaTest(unittest.TestCase):

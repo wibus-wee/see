@@ -54,7 +54,7 @@ func VerifyIndexPreimage(ctx context.Context, root, rel, expectedOID string) err
 func HeadOID(ctx context.Context, root string) (string, error) {
 	out, stderr, err := commandSeparateOutput(ctx, root, "rev-parse", "--verify", "HEAD")
 	if err != nil {
-		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(stderr)))
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(stderr)))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -67,7 +67,7 @@ func UndoLastCommit(ctx context.Context, root, expectedHeadOID string) error {
 	}
 	parentOut, stderr, err := commandSeparateOutput(ctx, root, "rev-parse", "--verify", expectedHeadOID+"^")
 	if err != nil {
-		return fmt.Errorf("cannot resolve parent commit: %v: %s", err, strings.TrimSpace(string(stderr)))
+		return fmt.Errorf("cannot resolve parent commit: %w: %s", err, strings.TrimSpace(string(stderr)))
 	}
 	parentOID := strings.TrimSpace(string(parentOut))
 	_, uStderr, uErr := commandSeparateOutput(ctx, root, "update-ref", "-m", "see: undo commit", "HEAD", parentOID, expectedHeadOID)
@@ -76,7 +76,7 @@ func UndoLastCommit(ctx context.Context, root, expectedHeadOID string) error {
 		if strings.Contains(strings.ToLower(msg), "but expected") || strings.Contains(strings.ToLower(msg), "is at") {
 			return fmt.Errorf("%w: %s", ErrHeadMoved, msg)
 		}
-		return fmt.Errorf("undo last commit failed: %v: %s", uErr, msg)
+		return fmt.Errorf("undo last commit failed: %w: %s", uErr, msg)
 	}
 	return nil
 }
@@ -89,9 +89,14 @@ func CommitPatchSummary(ctx context.Context, root, hash string, maxLines int) (s
 	if maxLines <= 0 {
 		maxLines = 40
 	}
-	out, stderr, err := commandSeparateOutput(ctx, root, "show", "--stat", "--patch", "--no-color", "--format=medium", hash)
+	args := []string{"show", "--stat", "--patch", "--no-color", "--format=medium"}
+	if IsUntrusted(ctx) {
+		args = append(args, "--no-ext-diff", "--no-textconv")
+	}
+	args = append(args, hash)
+	out, stderr, err := commandSeparateOutput(ctx, root, args...)
 	if err != nil {
-		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(stderr)))
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(stderr)))
 	}
 	lines := strings.Split(string(out), "\n")
 	if len(lines) > maxLines {

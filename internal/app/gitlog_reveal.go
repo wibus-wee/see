@@ -45,7 +45,7 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 		return
 	}
 	v.reading = true
-	hash, gen, scopeSeq, root, ctx := v.pending, a.gen, a.git.scopeSeq, a.git.root, a.wsCtx
+	hash, gen, scopeSeq, root, ctx := v.pending, a.gen, a.git.scopeSeq, a.git.root, a.gitCtx()
 	go func() {
 		cm, err := git.ReadCommit(ctx, root, hash)
 		a.post.Post(func() {

@@ -5,13 +5,193 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"see/internal/proc"
 )
+
+// ErrUntrustedWorkspace is returned when a git operation that requires
+// workspace trust (such as network access) is invoked with an untrusted
+// context.
+var ErrUntrustedWorkspace = errors.New("git operation disabled in untrusted workspace")
+
+type untrustedContextKey struct{}
+
+// WithUntrusted returns a copy of ctx marked as coming from an untrusted
+// workspace. Commands executed with an untrusted context isolate or disable
+// repository-controlled executable configuration (hooks, filters, external
+// diff/textconv drivers, ssh/credential helpers, gpg programs, and ext
+// transport).
+func WithUntrusted(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, untrustedContextKey{}, true)
+}
+
+// IsUntrusted reports whether ctx is marked as coming from an untrusted
+// workspace.
+func IsUntrusted(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(untrustedContextKey{}).(bool)
+	return v
+}
+
+// noTextconvInUntrusted disables configured textconv drivers only for an
+// untrusted workspace, preserving textconv output for a trusted repository.
+func noTextconvInUntrusted(ctx context.Context, flags ...string) []string {
+	if IsUntrusted(ctx) {
+		return append(flags, "--no-textconv")
+	}
+	return flags
+}
+
+func baseGitArgs() []string {
+	return []string{
+		"-c", "core.fsmonitor=false",
+		"-c", "protocol.ext.allow=never",
+	}
+}
+
+func untrustedStaticConfigArgs() []string {
+	return []string{
+		"-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.sshCommand=false",
+		"-c", "core.askPass=",
+		"-c", "credential.helper=",
+		"-c", "diff.external=",
+		"-c", "core.pager=cat",
+		"-c", "core.editor=false",
+		"-c", "gpg.program=false",
+		"-c", "gpg.openpgp.program=false",
+		"-c", "gpg.x509.program=false",
+		"-c", "gpg.ssh.program=false",
+	}
+}
+
+type configOverride struct {
+	key, value string
+}
+
+// untrustedDynamicConfigEnv queries git config for repository- or user-defined
+// executable drivers (filter.<driver>.*, diff.<driver>.textconv/command,
+// credential.<url>.helper, remote.<name>.uploadpack/receivepack) and returns
+// GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<i> / GIT_CONFIG_VALUE_<i> environment
+// entries that neutralize them without executing any repository commands.
+func untrustedDynamicConfigEnv(ctx context.Context, dir string) ([]string, error) {
+	args := append(baseGitArgs(), untrustedStaticConfigArgs()...)
+	args = append(args, "-C", dir, "config", "--name-only", "-z", "--get-regexp", `^(filter|diff|credential|remote)\.`)
+	cmd := proc.CommandContext(ctx, "git", args...)
+	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
+		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
+			return nil, err
+		}
+	}
+	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read git config: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	overrides := untrustedOverridesForConfigKeys(stdout.Bytes())
+	if len(overrides) == 0 {
+		return nil, nil
+	}
+	env := make([]string, 0, 1+2*len(overrides))
+	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(overrides)))
+	for i, ov := range overrides {
+		idx := strconv.Itoa(i)
+		env = append(env, "GIT_CONFIG_KEY_"+idx+"="+ov.key)
+		env = append(env, "GIT_CONFIG_VALUE_"+idx+"="+ov.value)
+	}
+	return env, nil
+}
+
+func untrustedOverridesForConfigKeys(raw []byte) []configOverride {
+	seenFilter := map[string]bool{}
+	seenDiff := map[string]bool{}
+	seenCredential := map[string]bool{}
+	seenRemote := map[string]bool{}
+	var overrides []configOverride
+	for _, entry := range bytes.Split(raw, []byte{0}) {
+		if len(entry) == 0 {
+			continue
+		}
+		key := string(entry)
+		firstDot := strings.IndexByte(key, '.')
+		lastDot := strings.LastIndexByte(key, '.')
+		if firstDot <= 0 || lastDot <= firstDot+1 || lastDot >= len(key)-1 {
+			continue
+		}
+		section := strings.ToLower(key[:firstDot])
+		subsection := key[firstDot+1 : lastDot]
+		variable := strings.ToLower(key[lastDot+1:])
+		switch section {
+		case "filter":
+			if !seenFilter[subsection] {
+				seenFilter[subsection] = true
+				overrides = append(overrides,
+					configOverride{"filter." + subsection + ".clean", ""},
+					configOverride{"filter." + subsection + ".smudge", ""},
+					configOverride{"filter." + subsection + ".process", ""},
+					configOverride{"filter." + subsection + ".required", "false"},
+				)
+			}
+		case "diff":
+			if (variable == "textconv" || variable == "command" || variable == "cachetextconv") && !seenDiff[subsection] {
+				seenDiff[subsection] = true
+				overrides = append(overrides,
+					configOverride{"diff." + subsection + ".textconv", ""},
+					configOverride{"diff." + subsection + ".command", ""},
+					configOverride{"diff." + subsection + ".cachetextconv", "false"},
+				)
+			}
+		case "credential":
+			if variable == "helper" && !seenCredential[subsection] {
+				seenCredential[subsection] = true
+				overrides = append(overrides,
+					configOverride{"credential." + subsection + ".helper", ""},
+				)
+			}
+		case "remote":
+			if (variable == "uploadpack" || variable == "receivepack") && !seenRemote[subsection] {
+				seenRemote[subsection] = true
+				overrides = append(overrides,
+					configOverride{"remote." + subsection + ".uploadpack", "false"},
+					configOverride{"remote." + subsection + ".receivepack", "false"},
+				)
+			}
+		}
+	}
+	return overrides
+}
+
+func stripGitConfigEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GIT_CONFIG_COUNT=") ||
+			strings.HasPrefix(kv, "GIT_CONFIG_KEY_") ||
+			strings.HasPrefix(kv, "GIT_CONFIG_VALUE_") ||
+			strings.HasPrefix(kv, "GIT_CONFIG_PARAMETERS=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
 
 // Change is a path git status reports, with its status in the index and
 // in the working tree as porcelain's two letters ('?' both for untracked).
@@ -36,8 +216,19 @@ func commandInput(ctx context.Context, dir string, input []byte, args ...string)
 func commandEnv(ctx context.Context, dir string, input []byte, env []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
-	cmd := proc.CommandContext(ctx, "git", args...)
+	gitArgs := baseGitArgs()
+	var untrustedEnv []string
+	if IsUntrusted(ctx) {
+		gitArgs = append(gitArgs, untrustedStaticConfigArgs()...)
+		var err error
+		untrustedEnv, err = untrustedDynamicConfigEnv(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	gitArgs = append(gitArgs, "-C", dir)
+	gitArgs = append(gitArgs, args...)
+	cmd := proc.CommandContext(ctx, "git", gitArgs...)
 	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
 		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
 			return nil, err
@@ -46,11 +237,16 @@ func commandEnv(ctx context.Context, dir string, input []byte, env []string, arg
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
+	baseEnv := cmd.Environ()
+	if IsUntrusted(ctx) {
+		baseEnv = stripGitConfigEnv(baseEnv)
+	}
+	cmd.Env = append(baseEnv, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
+	cmd.Env = append(cmd.Env, untrustedEnv...)
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return out, nil
 }
@@ -62,14 +258,30 @@ func commandSeparateOutput(ctx context.Context, dir string, args ...string) ([]b
 func commandOutputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
-	cmd := proc.CommandContext(ctx, "git", args...)
+	gitArgs := baseGitArgs()
+	var untrustedEnv []string
+	if IsUntrusted(ctx) {
+		gitArgs = append(gitArgs, untrustedStaticConfigArgs()...)
+		var err error
+		untrustedEnv, err = untrustedDynamicConfigEnv(ctx, dir)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	gitArgs = append(gitArgs, "-C", dir)
+	gitArgs = append(gitArgs, args...)
+	cmd := proc.CommandContext(ctx, "git", gitArgs...)
 	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
 		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
 			return nil, nil, err
 		}
 	}
-	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
+	baseEnv := cmd.Environ()
+	if IsUntrusted(ctx) {
+		baseEnv = stripGitConfigEnv(baseEnv)
+	}
+	cmd.Env = append(baseEnv, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
+	cmd.Env = append(cmd.Env, untrustedEnv...)
 	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

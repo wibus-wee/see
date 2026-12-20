@@ -81,9 +81,12 @@ func (a *App) pumpCombinedDiffQueue(cv *combinedDiffView) {
 	if cv == nil || cv.queue == nil {
 		return
 	}
-	ctx := a.wsCtx
+	ctx := a.gitCtx()
 	if ctx == nil {
 		ctx = context.Background()
+		if !a.workspaceTrusted() {
+			ctx = git.WithUntrusted(ctx)
+		}
 	}
 	root := cv.root
 	gen := a.gen
@@ -210,9 +213,12 @@ func (a *App) undoLastGitCommit(root, expectedHeadOID string) error {
 	if root == "" {
 		root = a.git.root
 	}
-	ctx := a.wsCtx
+	ctx := a.gitCtx()
 	if ctx == nil {
 		ctx = context.Background()
+		if !a.workspaceTrusted() {
+			ctx = git.WithUntrusted(ctx)
+		}
 	}
 	if err := git.UndoLastCommit(ctx, root, expectedHeadOID); err != nil {
 		a.fail(locales.MsgGit() + err.Error())
