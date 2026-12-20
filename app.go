@@ -6,8 +6,16 @@
 // to the app package, which wires the modules together.
 package main
 
-import "see/internal/app"
+import (
+	_ "embed"
+
+	"see/internal/app"
+)
+
+//go:embed CHANGELOG.md
+var changelogMD string
 
 func main() {
+	app.SetBundledChangelog(changelogMD)
 	app.Main()
 }

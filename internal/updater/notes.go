@@ -70,7 +70,9 @@ func cmpInt(a, b int) int {
 
 // SliceChangelog extracts changelog sections in (prevVersion..currVersion] in changelog order
 // (typically newest-first), allowing multi-version upgrades (e.g. 0.3.10 -> 0.4.3) to surface
-// every intermediate release section (`REQ-REL-080`).
+// every intermediate release section (`REQ-REL-080`). A prerelease build such as
+// 0.4.5-canary.84 matches the section of its base release (0.4.5) when the changelog has no
+// section for that exact prerelease.
 func SliceChangelog(changelogMD, prevVersion, currVersion string) string {
 	prevV := parseSemver(prevVersion)
 	currV := parseSemver(currVersion)
@@ -101,16 +103,30 @@ func SliceChangelog(changelogMD, prevVersion, currVersion string) string {
 		}
 	}
 
+	cutoff := currV
+	if currV.pre != "" {
+		exact := false
+		for _, s := range sections {
+			if compareSemver(s.ver, currV) == 0 {
+				exact = true
+				break
+			}
+		}
+		if !exact {
+			cutoff.pre = ""
+		}
+	}
+
 	var kept []string
 	for _, s := range sections {
-		if compareSemver(s.ver, currV) > 0 {
+		if compareSemver(s.ver, cutoff) > 0 {
 			continue
 		}
 		if prevV.valid {
 			if compareSemver(s.ver, prevV) <= 0 {
 				continue
 			}
-		} else if compareSemver(s.ver, currV) != 0 {
+		} else if compareSemver(s.ver, cutoff) != 0 {
 			continue
 		}
 		block := strings.TrimSpace(strings.Join(s.lines, "\n"))
