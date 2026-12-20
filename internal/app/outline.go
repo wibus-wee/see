@@ -162,14 +162,9 @@ func (a *App) refreshOutline() {
 		o.loading = false
 		return
 	}
-	if key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
+	useLSP := key.server != nil && a.wsCtx != nil && a.workspaceTrusted()
+	if !useLSP && !key.static {
 		o.loading = false
-		if key.static {
-			o.symbols = staticnav.ExtractSymbols(key.path, snapshotLines(buf.Snapshot()))
-			o.enc = "utf-8"
-			o.err = nil
-			o.shown = key
-		}
 		return
 	}
 	delay := time.Duration(0)
@@ -180,7 +175,11 @@ func (a *App) refreshOutline() {
 	if d != nil {
 		docURI = d.uri
 	}
-	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
+	parentCtx := a.wsCtx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
 	o.cancel, o.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
 	a.safeGo("app/outline/refreshOutline", func() {
@@ -189,38 +188,52 @@ func (a *App) refreshOutline() {
 		var enc string
 		err := ctx.Err()
 		if delay > 0 {
+			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				err = ctx.Err()
-			case <-time.After(delay):
+			case <-timer.C:
 			}
 		}
-		var client langserver.Client
-		if err == nil && docURI != "" {
-			client, err = m.Get(ctx)
-		}
-		if err == nil && docURI != "" {
-			err = m.Sync(ctx, client, docURI, snap)
-		}
-		if err == nil && docURI != "" {
-			enc = client.Encoding()
-			if provider, ok := client.(interface {
-				DocumentSymbols(context.Context, string) ([]lsp.DocumentSymbol, error)
-			}); ok {
-				symbols, err = provider.DocumentSymbols(ctx, docURI)
-			} else {
-				err = errors.New(unsupported)
+		if !useLSP {
+			if err == nil {
+				err = ctx.Err()
 			}
-		}
-		if (err != nil || len(symbols) == 0) && !errors.Is(err, context.Canceled) && key.static {
-			if staticSyms := staticnav.ExtractSymbols(key.path, snapshotLines(snap)); len(staticSyms) > 0 || err != nil {
-				symbols = staticSyms
+			if err == nil {
+				symbols = staticnav.ExtractSymbols(key.path, snapshotLines(snap))
 				enc = "utf-8"
-				err = nil
+				err = ctx.Err()
+			}
+		} else {
+			var client langserver.Client
+			if err == nil && docURI != "" {
+				client, err = m.Get(ctx)
+			}
+			if err == nil && docURI != "" {
+				err = m.Sync(ctx, client, docURI, snap)
+			}
+			if err == nil && docURI != "" {
+				enc = client.Encoding()
+				if provider, ok := client.(interface {
+					DocumentSymbols(context.Context, string) ([]lsp.DocumentSymbol, error)
+				}); ok {
+					symbols, err = provider.DocumentSymbols(ctx, docURI)
+				} else {
+					err = errors.New(unsupported)
+				}
+			}
+			if (err != nil || len(symbols) == 0) && !errors.Is(err, context.Canceled) && key.static {
+				if staticSyms := staticnav.ExtractSymbols(key.path, snapshotLines(snap)); len(staticSyms) > 0 || err != nil {
+					symbols = staticSyms
+					enc = "utf-8"
+					err = nil
+				}
 			}
 		}
+		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if a.gen != gen || o.seq != seq || o.requested != key || errors.Is(err, context.Canceled) {
+			if a.gen != gen || o.seq != seq || o.requested != key || errors.Is(err, context.Canceled) || (!useLSP && ctxErr != nil) {
 				return
 			}
 			defer o.refreshView()
