@@ -193,9 +193,11 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
+			a.logLSPWorkerError(m, "hover", err)
 			return
 		}
-		if m.Sync(ctx, c, d.uri, snap) != nil {
+		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
+			a.logLSPWorkerError(m, "hover", err)
 			return
 		}
 		enc := c.Encoding()
@@ -203,7 +205,9 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		start, end := lineStart+ws, lineStart+we
 		text, rng, err := c.Hover(ctx, d.uri, at)
 		md := ""
-		if err == nil {
+		if err != nil {
+			a.logLSPWorkerError(m, "hover", err)
+		} else {
 			md = strings.TrimSpace(text)
 			if rng != nil && rng.Start.Line == pos.Line && rng.End.Line == pos.Line {
 				start = lineStart + lsp.ColumnFromLSP(line, rng.Start.Character, enc)
@@ -459,13 +463,22 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 			}
 		}()
 		client, err := m.Get(ctx)
-		if err != nil || m.Sync(ctx, client, d.uri, snap) != nil {
+		if err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
+			return
+		}
+		if err := m.Sync(ctx, client, d.uri, snap); err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
 			return
 		}
 		enc := client.Encoding()
 		at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
 		md, rng, err := client.Hover(ctx, d.uri, at)
-		if err != nil || strings.TrimSpace(md) == "" {
+		if err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
+			return
+		}
+		if strings.TrimSpace(md) == "" {
 			return
 		}
 		if rng != nil && rng.Start.Line == pos.Line && rng.End.Line == pos.Line {

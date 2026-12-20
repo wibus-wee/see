@@ -344,6 +344,21 @@ func regularFile(path string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+type downloadError struct {
+	msg   string
+	cause error
+}
+
+func (e *downloadError) Error() string { return e.msg }
+func (e *downloadError) Unwrap() error { return e.cause }
+
+func wrapDownloadError(err error) error {
+	return &downloadError{
+		msg:   fmt.Sprintf("download failed: %s", shortErr(err)),
+		cause: err,
+	}
+}
+
 // fetch reads url, which may be a release or its checksum.
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -352,7 +367,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("download failed: %s", shortErr(err))
+		return nil, wrapDownloadError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -360,7 +375,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	}
 	b, err := readLimited(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("download failed: %s", shortErr(err))
+		return nil, wrapDownloadError(err)
 	}
 	if int64(len(b)) > limit {
 		return nil, errors.New("the download is larger than expected")

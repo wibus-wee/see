@@ -87,6 +87,7 @@ func (a *App) fetchInlayHints(ctx context.Context, d *doc, m *langserver.Server,
 	}()
 	c, err := m.Get(ctx)
 	if err != nil {
+		a.logLSPWorkerError(m, "inlay-hints", err)
 		return
 	}
 	hintsClient, ok := c.(inlayHintClient)
@@ -94,6 +95,7 @@ func (a *App) fetchInlayHints(ctx context.Context, d *doc, m *langserver.Server,
 		return
 	}
 	if err := m.Sync(ctx, c, docURI, snap); err != nil {
+		a.logLSPWorkerError(m, "inlay-hints", err)
 		return
 	}
 	enc := c.Encoding()
@@ -103,6 +105,7 @@ func (a *App) fetchInlayHints(ctx context.Context, d *doc, m *langserver.Server,
 	}
 	hints, err := hintsClient.InlayHints(ctx, docURI, r)
 	if err != nil {
+		a.logLSPWorkerError(m, "inlay-hints", err)
 		return // a failed hint is invisible, not an error the reader asked for
 	}
 	a.post.Post(func() {

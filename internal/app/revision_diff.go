@@ -132,18 +132,12 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 		if err == nil {
 			old, err = git.FileAtCommit(ctx, root, rel, hash)
 		}
-		var d *editor.DiffState
+		var before, after *editor.Buffer
 		if err == nil {
-			before, after := editor.NewBuffer(string(old)), editor.NewBuffer(current)
+			before, after = editor.NewBuffer(string(old)), editor.NewBuffer(current)
 			lang := languageFor(filepath.Base(path), string(old))
 			before.SetLanguage(lang)
 			after.SetLanguage(lang)
-			d = &editor.DiffState{Old: before, New: after, Theme: a.edTheme, LineSelection: true}
-			d.OnLineSelection = func(r editor.DiffLineRange) {
-				v.lineSel, v.lineSelOn = r, true
-			}
-			a.applyDiffPrefs(d)
-			disableInlineForLargeDiff(d)
 		}
 		post(func() {
 			if r.seq != seq || !a.hasRevision(v) {
@@ -155,6 +149,12 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 				v.state = nil
 				return
 			}
+			d := &editor.DiffState{Old: before, New: after, Theme: a.edTheme, LineSelection: true}
+			d.OnLineSelection = func(r editor.DiffLineRange) {
+				v.lineSel, v.lineSelOn = r, true
+			}
+			a.applyDiffPrefs(d)
+			disableInlineForLargeDiff(d)
 			v.lineSelOn = false
 			v.state = d
 		})

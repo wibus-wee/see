@@ -176,21 +176,24 @@ func readGitChangeView(ctx context.Context, root string, ch git.Change, staged b
 	return v, err
 }
 
-// newGitChangeState prepares a working-copy diff away from the UI
+// prepareGitChangeState prepares a working-copy diff away from the UI
 // thread. Full-context patches rebuild both sides of the file, which is
-// too much work for the post that only installs the result.
-func (a *App) newGitChangeState(view gitChangeView, hunk int) *editor.DiffState {
-	d := &editor.DiffState{Theme: a.edTheme}
+// too much work for the post that only installs the result. Reactive
+// DiffState operations (Hunks, GoToHunk) stay on the UI thread in
+// setGitChangeViewState.
+func prepareGitChangeState(view gitChangeView) *editor.DiffState {
+	d := &editor.DiffState{}
 	setPatch(d, view.file)
+	return d
+}
+
+func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor.DiffState, hunk int) {
+	d.Theme = a.edTheme
 	a.applyDiffPrefs(d)
 	if patchHunkLarge(view.file) {
 		d.Inline = editor.DiffInlineNone
 	}
 	d.GoToHunk(max(0, min(hunk, len(d.Hunks())-1)))
-	return d
-}
-
-func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor.DiffState) {
 	v.patch, v.partial, v.untracked = view.file, view.partial, view.untracked
 	v.state = d
 	v.state.LineSelection = v.partial != nil
@@ -200,7 +203,7 @@ func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor
 }
 
 func (a *App) setGitChangeView(v *gitDiffTab, view gitChangeView, hunk int) {
-	a.setGitChangeViewState(v, view, a.newGitChangeState(view, hunk))
+	a.setGitChangeViewState(v, view, prepareGitChangeState(view), hunk)
 }
 
 func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
@@ -336,7 +339,7 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 		}
 		states := make([]prepared, 0, len(targets))
 		for _, target := range targets {
-			states = append(states, prepared{target, a.newGitChangeState(target.view, target.hunk)})
+			states = append(states, prepared{target, prepareGitChangeState(target.view)})
 		}
 		a.post.Post(func() {
 			for _, item := range states {
@@ -344,7 +347,7 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 				if target.g.diffs[target.key] != target.v || target.v.changeRefreshSeq != target.seq {
 					continue
 				}
-				a.setGitChangeViewState(target.v, target.view, item.state)
+				a.setGitChangeViewState(target.v, target.view, item.state, target.hunk)
 			}
 		})
 	})
@@ -378,7 +381,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 				updated, err := readGitChangeView(ctx, root, change, staged)
 				var state *editor.DiffState
 				if err == nil {
-					state = a.newGitChangeState(updated, hunk)
+					state = prepareGitChangeState(updated)
 				}
 				a.post.Post(func() {
 					if a.gen != gen || g.diffs[key] != view || view.changeRefreshSeq != seq ||
@@ -389,10 +392,12 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 						a.fail(locales.MsgGitDiff() + err.Error())
 						updated = gitChangeView{}
 					}
+					targetHunk := hunk
 					if state == nil {
-						state = a.newGitChangeState(updated, 0)
+						state = prepareGitChangeState(updated)
+						targetHunk = 0
 					}
-					a.setGitChangeViewState(view, updated, state)
+					a.setGitChangeViewState(view, updated, state, targetHunk)
 				})
 			})
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/avatar"
+	"see/internal/config"
+	"see/internal/platform"
 )
 
 func TestAvatarInitialsFitTheirCircles(t *testing.T) {
@@ -53,81 +57,83 @@ func TestAvatarInitialsFitTheirCircles(t *testing.T) {
 }
 
 // avatarHarness swaps the network for a fetch the test drives, and
-// answers the app with it and the fetch count.
-func avatarHarness(t *testing.T, fetch func(context.Context, *http.Client, string, []string) ([]byte, error)) (*App, *int) {
+// answers the app with a queued UI scheduler and an atomic fetch count.
+func avatarHarness(t *testing.T, fetch func(context.Context, *http.Client, string, []string) ([]byte, error)) (*App, *atomic.Int32, chan func()) {
 	t.Helper()
 	orig := avatarFetch
-	calls := new(int)
+	calls := &atomic.Int32{}
 	avatarFetch = func(ctx context.Context, client *http.Client, dir string, urls []string) ([]byte, error) {
-		*calls++
+		calls.Add(1)
 		return fetch(ctx, client, dir, urls)
 	}
 	t.Cleanup(func() { avatarFetch = orig })
-	return &App{post: newPoster(nil)}, calls
+	q := make(chan func(), 16)
+	a := &App{post: newPoster(platform.SchedulerFunc(func(fn func()) { q <- fn }))}
+	return a, calls, q
 }
 
-// settleAvatar waits for the fetch of key to finish.
-func settleAvatar(t *testing.T, a *App, key string) {
+// settleAvatar drains posted UI callbacks until the fetch of key finishes.
+func settleAvatar(t *testing.T, a *App, q <-chan func(), key string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		done := make(chan struct{})
-		go func() {
-			a.post.Post(func() { close(done) })
-		}()
-		<-done
+	deadline := time.After(2 * time.Second)
+	for {
 		if e := a.avatars[key]; e != nil && !e.loading {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case fn := <-q:
+			fn()
+		case <-deadline:
+			t.Fatalf("the fetch of %s never settled", key)
+		}
 	}
-	t.Fatalf("the fetch of %s never settled", key)
 }
 
 func TestAvatarRetriesAfterATransientFailure(t *testing.T) {
 	key := "62133302+wibus-wee@users.noreply.github.com"
-	fails := true
-	a, calls := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
-		if fails {
+	var fails atomic.Bool
+	fails.Store(true)
+	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+		if fails.Load() {
 			return nil, errors.New("dial tcp: network is unreachable")
 		}
 		return nil, avatar.ErrNone
 	})
 
 	a.avatarOf(key)
-	settleAvatar(t, a, key)
-	if *calls != 1 {
-		t.Fatalf("%d fetches, want 1", *calls)
+	settleAvatar(t, a, q, key)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("%d fetches, want 1", got)
 	}
 	// The minute after a failure has not passed: no retry yet.
 	for i := 0; i < 3; i++ {
 		a.avatarOf(key)
 		time.Sleep(10 * time.Millisecond)
 	}
-	if *calls != 1 {
-		t.Fatalf("retried inside the backoff: %d fetches", *calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("retried inside the backoff: %d fetches", got)
 	}
 	// Once the backoff passes, the next pass reads again.
 	a.avatars[key].retry = time.Now().Add(-time.Second)
-	fails = false
+	fails.Store(false)
 	a.avatarOf(key)
-	settleAvatar(t, a, key)
-	if *calls != 2 {
-		t.Fatalf("no retry after the backoff: %d fetches", *calls)
+	settleAvatar(t, a, q, key)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("no retry after the backoff: %d fetches", got)
 	}
 }
 
 func TestAvatarKeepsANoneForADay(t *testing.T) {
 	key := "nobody@example.com"
-	a, calls := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
 		return nil, avatar.ErrNone
 	})
 	a.avatarOf(key)
-	settleAvatar(t, a, key)
+	settleAvatar(t, a, q, key)
 	a.avatarOf(key)
 	time.Sleep(20 * time.Millisecond)
-	if *calls != 1 {
-		t.Fatalf("a certain none was asked again at once: %d fetches", *calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("a certain none was asked again at once: %d fetches", got)
 	}
 	if a.avatars[key].bitmap.Peek() != nil {
 		t.Fatal("a bitmap for an address with none")
@@ -137,16 +143,16 @@ func TestAvatarKeepsANoneForADay(t *testing.T) {
 func TestAvatarDoesNotFetchTwiceAtOnce(t *testing.T) {
 	key := "62133302+wibus-wee@users.noreply.github.com"
 	release := make(chan struct{})
-	a, calls := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
 		<-release
 		return nil, avatar.ErrNone
 	})
 	a.avatarOf(key)
 	a.avatarOf(key)
 	close(release)
-	settleAvatar(t, a, key)
-	if *calls != 1 {
-		t.Fatalf("%d concurrent fetches of one address, want 1", *calls)
+	settleAvatar(t, a, q, key)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("%d concurrent fetches of one address, want 1", got)
 	}
 }
 
@@ -163,28 +169,67 @@ func TestBitmapOf(t *testing.T) {
 // clock injects proves it end to end.
 func TestAvatarAsksAgainAfterADay(t *testing.T) {
 	key := "nobody@example.com"
-	a, calls := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
 		return nil, avatar.ErrNone
 	})
+	var nowMu sync.Mutex
 	now := time.Now()
 	orig := avatarNow
-	avatarNow = func() time.Time { return now }
+	avatarNow = func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return now
+	}
 	t.Cleanup(func() { avatarNow = orig })
 
 	a.avatarOf(key)
-	settleAvatar(t, a, key)
-	if *calls != 1 {
-		t.Fatalf("%d fetches, want 1", *calls)
+	settleAvatar(t, a, q, key)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("%d fetches, want 1", got)
 	}
 	a.avatarOf(key)
 	time.Sleep(10 * time.Millisecond)
-	if *calls != 1 {
-		t.Fatalf("the none was asked again inside its day: %d fetches", *calls)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("the none was asked again inside its day: %d fetches", got)
 	}
+	nowMu.Lock()
 	now = now.Add(avatarRetryAfter + time.Minute)
+	nowMu.Unlock()
 	a.avatarOf(key)
-	settleAvatar(t, a, key)
-	if *calls != 2 {
-		t.Fatalf("the none was not asked again after its day: %d fetches", *calls)
+	settleAvatar(t, a, q, key)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("the none was not asked again after its day: %d fetches", got)
+	}
+}
+
+func TestPosterBuffersUntilSchedulerIsBound(t *testing.T) {
+	a := newApp(&config.Config{})
+	if a.post.load() != nil {
+		t.Fatal("newApp bound a scheduler before a window existed")
+	}
+
+	var ran atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		a.post.Post(func() { ran.Add(1) })
+		a.post.Post(func() { ran.Add(2) })
+		close(done)
+	}()
+	<-done
+	if got := ran.Load(); got != 0 {
+		t.Fatalf("callbacks executed before scheduler was bound: ran=%d", got)
+	}
+
+	var order []int
+	q := make(chan func(), 4)
+	a.post.set(platform.SchedulerFunc(func(fn func()) { q <- fn }))
+	for len(q) > 0 {
+		fn := <-q
+		before := ran.Load()
+		fn()
+		order = append(order, int(ran.Load()-before))
+	}
+	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
+		t.Fatalf("buffered callbacks flushed in order %v, want [1 2]", order)
 	}
 }
