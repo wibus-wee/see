@@ -324,6 +324,9 @@ type fakeClient struct {
 	noCalls           bool
 	codeActions       []lsp.CodeAction
 	codeActionsErr    error
+	codeActionsFn     func(context.Context, string, lsp.Range, []lsp.Diagnostic) ([]lsp.CodeAction, error)
+	resolveCodeAction func(context.Context, lsp.CodeAction) (*lsp.CodeAction, error)
+	applyEditHandler  func(*lsp.WorkspaceEdit) error
 	noCommands        bool
 	lastCommand       lsp.Command
 	rename            func(ctx context.Context, uri string, pos lsp.Position, newName string) (*lsp.WorkspaceEdit, error)
@@ -514,18 +517,31 @@ func (f *fakeClient) Shutdown(time.Duration) {
 	f.mu.Unlock()
 }
 
-func (f *fakeClient) HasCodeActions() bool { return f.codeActions != nil || f.codeActionsErr != nil }
+func (f *fakeClient) HasCodeActions() bool {
+	return f.codeActions != nil || f.codeActionsErr != nil || f.codeActionsFn != nil
+}
 func (f *fakeClient) CodeActionKinds() []string {
 	return []string{"quickfix"}
 }
 func (f *fakeClient) SupportsCommand(string) bool { return !f.noCommands }
 func (f *fakeClient) CodeActions(ctx context.Context, uri string, r lsp.Range, ds []lsp.Diagnostic) ([]lsp.CodeAction, error) {
 	f.record("codeActions")
+	if f.codeActionsFn != nil {
+		return f.codeActionsFn(ctx, uri, r, ds)
+	}
 	return f.codeActions, f.codeActionsErr
 }
 func (f *fakeClient) ResolveCodeAction(ctx context.Context, action lsp.CodeAction) (*lsp.CodeAction, error) {
 	f.record("resolveCodeAction " + action.Title)
+	if f.resolveCodeAction != nil {
+		return f.resolveCodeAction(ctx, action)
+	}
 	return &action, nil
+}
+func (f *fakeClient) SetApplyEditHandler(fn func(*lsp.WorkspaceEdit) error) {
+	f.mu.Lock()
+	f.applyEditHandler = fn
+	f.mu.Unlock()
 }
 func (f *fakeClient) ExecuteCommand(ctx context.Context, command lsp.Command) error {
 	f.record("executeCommand " + command.Command)

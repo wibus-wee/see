@@ -2,11 +2,16 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"see/internal/config"
+	"see/internal/langserver"
+	"see/internal/languages"
 	"see/internal/lsp"
 	"see/internal/theme"
 	"see/internal/uri"
@@ -251,5 +256,282 @@ func TestReferencesPeekAppearsOverTheEditorAndCloses(t *testing.T) {
 	h.tt.Frame()
 	if h.a.choices != nil || h.tt.HasText(title) {
 		t.Fatalf("Escape left the references peek: choices=%v texts=%q", h.a.choices, h.tt.Texts())
+	}
+}
+
+func attachCustomServer(t *testing.T, h *harness, ext string, fc *fakeClient) *langserver.Server {
+	t.Helper()
+	spec := config.LSPConfig{
+		Name:       "fake-custom",
+		Command:    []string{"fake-custom"},
+		Extensions: []string{ext},
+		Languages:  []string{"custom"},
+	}
+	srv := serverOf(h.a.root, fc)
+	t.Cleanup(func() { srv.StopWait(5 * time.Second) })
+	idx := len(h.a.customLSPSpecs)
+	h.a.customLSPSpecs = append(h.a.customLSPSpecs, spec)
+	if h.a.customLSPs == nil {
+		h.a.customLSPs = map[int]*langserver.Server{}
+	}
+	if h.a.customCovers == nil {
+		h.a.customCovers = map[int]func(string) bool{}
+	}
+	h.a.customLSPs[idx] = srv
+	h.a.customCovers[idx] = languages.ConfiguredCovers(spec)
+	return srv
+}
+
+func TestPinReferencesCommand(t *testing.T) {
+	t.Run("pins existing peek choices", func(t *testing.T) {
+		root := writeTree(t, referencesFixture())
+		h := newHarness(t, root)
+		defer h.a.lsp.StopWait(5e9)
+		d := h.open("a.go")
+		findReferencesOf(t, h, d)
+
+		h.a.pinReferencesCommand()
+		h.tt.Frame()
+		if h.a.choices != nil {
+			t.Fatal("peek choices not cleared by pinReferencesCommand")
+		}
+		if !h.a.term.open || h.a.term.view != panelReferences || h.a.references.activeRun() == nil {
+			t.Fatalf("panel not populated: open=%v view=%v run=%v", h.a.term.open, h.a.term.view, h.a.references.activeRun())
+		}
+	})
+
+	t.Run("requests pinned references when no peek is open", func(t *testing.T) {
+		root := writeTree(t, referencesFixture())
+		h := newHarness(t, root)
+		defer h.a.lsp.StopWait(5e9)
+		h.fc.references = func(ctx context.Context, docURI string, pos lsp.Position) ([]lsp.Location, error) {
+			return []lsp.Location{
+				{URI: uri.FromPath(filepath.Join(h.a.root, "b.go")), Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 10}}},
+			}, nil
+		}
+		h.a.cfg.Trust(root)
+		h.open("a.go")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 2, Col: strings.Index("var _ = source", "source") + 2})
+		h.tt.Frame()
+
+		h.a.pinReferencesCommand()
+		h.settle(func() bool { return h.a.references.activeRun() != nil && !h.a.references.loading })
+		run := h.a.references.activeRun()
+		if run == nil || len(run.choices.locs) != 1 || run.symbol != "source" {
+			t.Fatalf("pinned run = %+v", run)
+		}
+	})
+}
+
+func TestFindUsagesPinnedStates(t *testing.T) {
+	t.Run("no server and no staticnav sets noServer", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"notes.txt": "hello world\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		h.open("notes.txt")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 0, Col: 1})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.tt.Frame()
+		if !h.a.references.noServer || !h.a.term.open || h.a.term.view != panelReferences {
+			t.Fatalf("noServer=%v open=%v view=%v", h.a.references.noServer, h.a.term.open, h.a.term.view)
+		}
+	})
+
+	t.Run("untrusted workspace without staticnav sets pending and requests trust", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"a.foo": "alpha beta\n",
+		})
+		h := newHarness(t, root)
+		attachCustomServer(t, h, ".foo", &fakeClient{enc: lsp.UTF16})
+		h.open("a.foo")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 0, Col: 2})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.tt.Frame()
+		if !h.a.references.pending || !h.a.trustAsk || !h.a.term.open || h.a.term.view != panelReferences {
+			t.Fatalf("untrusted non-staticnav: pending=%v trustAsk=%v open=%v view=%v",
+				h.a.references.pending, h.a.trustAsk, h.a.term.open, h.a.term.view)
+		}
+	})
+
+	t.Run("untrusted workspace with staticnav requests trust and runs static fallback", func(t *testing.T) {
+		root := writeTree(t, referencesFixture())
+		h := newHarness(t, root)
+		h.open("a.go")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 2, Col: strings.Index("var _ = source", "source") + 2})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.settle(func() bool { return h.a.references.activeRun() != nil || h.a.referencesEmpty })
+		if !h.a.trustAsk {
+			t.Fatal("expected trust prompt for untrusted .go workspace")
+		}
+		if !h.a.term.open || h.a.term.view != panelReferences {
+			t.Fatalf("panel state: open=%v view=%v", h.a.term.open, h.a.term.view)
+		}
+	})
+
+	t.Run("static fallback when no server supports language", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"a.py": "def helper():\n    return 1\n\nx = helper()\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		h.open("a.py")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 3, Col: 6})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.settle(func() bool { return h.a.references.activeRun() != nil || h.a.referencesEmpty })
+		if h.a.references.noServer {
+			t.Fatal("python should use static fallback, not noServer")
+		}
+		if h.a.references.activeRun() == nil {
+			t.Fatal("expected static fallback pinned references for python")
+		}
+	})
+
+	t.Run("trusted server error sets rl.err when staticnav unsupported", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"a.foo": "alpha beta\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		fc := &fakeClient{
+			enc: lsp.UTF16,
+			references: func(ctx context.Context, u string, pos lsp.Position) ([]lsp.Location, error) {
+				return nil, errors.New("server exploded")
+			},
+		}
+		attachCustomServer(t, h, ".foo", fc)
+		h.open("a.foo")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 0, Col: 2})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.settle(func() bool { return !h.a.references.loading && h.a.references.err != nil })
+		if h.a.references.err == nil || !strings.Contains(h.a.references.err.Error(), "server exploded") {
+			t.Fatalf("rl.err = %v", h.a.references.err)
+		}
+	})
+
+	t.Run("trusted server empty result sets referencesEmpty when staticnav unsupported", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"a.foo": "alpha beta\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		fc := &fakeClient{
+			enc: lsp.UTF16,
+			references: func(ctx context.Context, u string, pos lsp.Position) ([]lsp.Location, error) {
+				return nil, nil
+			},
+		}
+		attachCustomServer(t, h, ".foo", fc)
+		h.open("a.foo")
+		h.a.focus = h.a.groups()[0]
+		h.a.activeEditor().GoTo(editor.Pos{Line: 0, Col: 2})
+		h.tt.Frame()
+
+		h.a.findUsagesPinned()
+		h.settle(func() bool { return !h.a.references.loading && h.a.referencesEmpty })
+		if !h.a.referencesEmpty {
+			t.Fatal("expected referencesEmpty to be true")
+		}
+	})
+}
+
+func TestReferenceMove(t *testing.T) {
+	root := writeTree(t, referencesFixture())
+	h := newHarness(t, root)
+	defer h.a.lsp.StopWait(5e9)
+
+	// No-op when no run is active.
+	h.a.referenceMove(1)
+
+	d := h.open("a.go")
+	findReferencesOf(t, h, d)
+	h.a.pinReferences(h.a.choices)
+	rl := &h.a.references
+	rl.cursor = 0
+
+	// Forward movement does not mark rows read.
+	h.a.referenceMove(1)
+	if rl.cursor != 1 || len(rl.read) != 0 {
+		t.Fatalf("move(+1): cursor=%d read=%v", rl.cursor, rl.read)
+	}
+	// Backward movement wraps cleanly.
+	h.a.referenceMove(-1)
+	if rl.cursor != 0 {
+		t.Fatalf("move(-1): cursor=%d, want 0", rl.cursor)
+	}
+	h.a.referenceMove(-1)
+	if rl.cursor != 2 {
+		t.Fatalf("wrap move(-1): cursor=%d, want 2", rl.cursor)
+	}
+
+	// Filter-aware stepping skips non-matching rows.
+	rl.filter = "b.go"
+	rl.cursor = 0
+	h.a.referenceMove(1)
+	if rl.cursor != 1 {
+		t.Fatalf("filtered move(+1): cursor=%d, want 1 (b.go)", rl.cursor)
+	}
+}
+
+func TestReferenceShowRun(t *testing.T) {
+	root := writeTree(t, referencesFixture())
+	h := newHarness(t, root)
+	defer h.a.lsp.StopWait(5e9)
+	d := h.open("a.go")
+
+	findReferencesOf(t, h, d)
+	h.a.pinReferences(h.a.choices)
+	first := h.a.references.activeRun()
+
+	findReferencesOf(t, h, d)
+	h.a.pinReferences(h.a.choices)
+	second := h.a.references.activeRun()
+
+	rl := &h.a.references
+	rl.filter = "b.go"
+	rl.cursor = 1
+	rl.read[0] = true
+	rl.err = errors.New("old error")
+	rl.noServer = true
+	h.a.referencesEmpty = true
+
+	// Nil run is a no-op.
+	h.a.referenceShowRun(nil)
+	if rl.activeRun() != second {
+		t.Fatal("referenceShowRun(nil) changed active run")
+	}
+
+	// Restoring the older run moves it to runs[0] and clears transient state.
+	h.a.referenceShowRun(first)
+	if rl.activeRun() != first || len(rl.runs) != 2 || rl.runs[1] != second {
+		t.Fatalf("runs after restore: active=%v len=%d", rl.activeRun() == first, len(rl.runs))
+	}
+	if rl.filter != "" || rl.cursor != -1 || len(rl.read) != 0 || rl.err != nil || rl.noServer || h.a.referencesEmpty {
+		t.Fatalf("transient state not reset: filter=%q cursor=%d read=%v err=%v noServer=%v empty=%v",
+			rl.filter, rl.cursor, rl.read, rl.err, rl.noServer, h.a.referencesEmpty)
+	}
+
+	// Stale run is ignored.
+	h.a.activeEditor().Insert("x")
+	h.a.referenceShowRun(second)
+	if rl.activeRun() != first {
+		t.Fatal("stale run should not be restored")
 	}
 }

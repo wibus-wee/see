@@ -165,6 +165,7 @@ type fakeServer struct {
 	documentLinkResolve   func(params json.RawMessage) string
 	selectionRanges       func(params json.RawMessage) string
 	navigation            func(method string, params json.RawMessage) string
+	watchedFiles          func(params json.RawMessage)
 	initializeParams      json.RawMessage
 	caps                  string
 	configWant            string               // what the test expects for workspace/configuration; "" is [null,null]
@@ -302,8 +303,20 @@ func (f *fakeServer) serve() {
 			"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls",
 			"textDocument/formatting", "textDocument/rangeFormatting",
 			"textDocument/codeAction", "codeAction/resolve", "workspace/executeCommand",
-			"textDocument/prepareRename", "textDocument/rename":
-			reply(f.navigation(m.Method, m.Params))
+			"textDocument/prepareRename", "textDocument/rename",
+			"textDocument/foldingRange", "workspace/symbol",
+			"textDocument/diagnostic", "textDocument/references":
+			if f.navigation == nil {
+				reply("null")
+			} else if r := f.navigation(m.Method, m.Params); r == "ERROR" {
+				f.send(`{"jsonrpc":"2.0","id":` + string(m.ID) + `,"error":{"code":-32603,"message":"fake error"}}`)
+			} else if r != "" {
+				reply(r)
+			}
+		case "workspace/didChangeWatchedFiles":
+			if f.watchedFiles != nil {
+				f.watchedFiles(m.Params)
+			}
 		case "shutdown":
 			reply("null")
 		case "exit":
