@@ -750,7 +750,9 @@ func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes 
 			if !filepath.IsAbs(indexPath) {
 				indexPath = filepath.Join(root, indexPath)
 			}
-			appendStat(indexPath)
+			// git prints forward slashes on Windows; clean both paths so the
+			// fingerprint matches the IndexPath fast path.
+			appendStat(filepath.Clean(indexPath))
 		}
 	}
 	for _, ch := range changes {

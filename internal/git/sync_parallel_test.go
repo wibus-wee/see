@@ -127,6 +127,10 @@ func TestSyncParallelParity(t *testing.T) {
 
 	t.Run("dirty_with_stash", func(t *testing.T) {
 		root, run := newRepo(t)
+		// Pin line-ending conversion so the numstat counts below are the same
+		// on Windows runners, where core.autocrlf defaults to true.
+		run("config", "core.autocrlf", "false")
+		run("config", "core.eol", "lf")
 		write(t, root, "a.txt", "one\n")
 		write(t, root, "b.txt", "two\n")
 		run("add", "a.txt", "b.txt")
