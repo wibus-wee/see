@@ -292,6 +292,28 @@ func (a *App) pinInspector() {
 	}
 }
 
+// resetInspectorForTrustChange clears cached subject state and bumps contentRev
+// when workspace trust is granted or revoked so Quick Help re-evaluates
+// immediately without waiting for the caret to move to a different word.
+func (a *App) resetInspectorForTrustChange() {
+	in := &a.rightSidebar
+	in.hasPending = false
+	if in.timer != nil {
+		in.timer.Stop()
+		in.timer = nil
+	}
+	if in.cancel != nil {
+		in.cancel()
+		in.cancel = nil
+	}
+	in.seq++
+	in.hasSubject = false
+	in.hasResult = false
+	in.loading = false
+	in.err = nil
+	bumpGitView(in.contentRev)
+}
+
 // refreshInspector re-asks about the pinned or current symbol.
 func (a *App) refreshInspector() {
 	in := &a.rightSidebar
@@ -453,7 +475,7 @@ func (a *App) inspectorBody() {
 			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-				ui.Button(locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
+				ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
 			})
 		})
 	case !in.hasSubject:

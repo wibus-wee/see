@@ -588,8 +588,8 @@ func (a *App) referencesView() {
 					ui.Row().Style(s.Gap(8)).Children(func() {
 						ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
 						ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
-							a.trustAsk, a.afterTrust, rl.pending = false, nil, false
-							a.trustDismissed = true
+							rl.pending = false
+							a.dismissTrust()
 						})
 					})
 				})

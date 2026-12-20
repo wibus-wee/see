@@ -195,11 +195,6 @@ func (a *App) groupView(g *group) {
 					})
 				}
 			}
-			if g == a.focus {
-				if a.trustAsk && g.eds[g.active] != nil {
-					a.trustBanner()
-				}
-			}
 			a.dropArea(g, func() { a.groupContent(g) })
 			if v := g.diffs[g.active]; v != nil && v.branch != nil {
 				a.branchDiffStatusBar(g, v.branch)
@@ -1214,6 +1209,6 @@ func (a *App) trustBanner() {
 			ui.Text(locales.TrustBannerDetail()).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Width(style.Fill))
 		})
 		ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-		ui.Button(locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
+		ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
 	})
 }

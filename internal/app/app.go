@@ -58,6 +58,7 @@ type App struct {
 	wakaTime             *wakaTimeIntegration
 	mobile               mobileState
 	post                 *poster // runs fn on the UI thread, then redraws
+	trustHub             *trustHub
 	trustChanged         func()
 	editorPrefsChanged   func()
 	gitDiscoveryChanged  func()
@@ -204,6 +205,7 @@ type App struct {
 	serverJobErr   string
 	lspState       langserver.State
 	lspErr         error
+	trustState     trustLifecycle
 	trustDismissed bool
 	trustAsk       bool   // asking whether to trust the workspace
 	afterTrust     func() // what to do once trusted
@@ -745,6 +747,8 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 	if !a.workspaceTrusted() {
 		a.enforceTrust()
 	} else {
+		a.trustState.knownTrusted = true
+		a.syncTrustBanner()
 		a.stopLanguageServers()
 		a.initLanguageServers()
 		a.openServerDocuments(nil)
@@ -826,6 +830,8 @@ func (a *App) openWorkspace(dir string) {
 	a.welcomeNote.Set("")
 	a.showWelcome.Set(false)
 	a.wsCtx, a.wsCancel = context.WithCancel(context.Background())
+	a.trustState.knownTrusted = a.workspaceTrusted()
+	a.syncTrustBanner()
 	a.initLanguageServers()
 	for _, folder := range folders {
 		a.loadDir(folder.Path)
@@ -990,8 +996,7 @@ func (a *App) closeWorkspace() {
 	a.hist.Clear()
 	a.setChoices(nil)
 	a.setPeek(nil)
-	a.trustAsk, a.afterTrust = false, nil
-	a.trustDismissed = false
+	a.resetTrustStateForWorkspace()
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.watchErr, a.watching = nil, false
 	a.closeBranchPicker()
@@ -2549,34 +2554,6 @@ func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
 	a.hist.Push(from)
 	pos := t.pos
 	a.recordSourceOpen(a.openIn(g, t.path, goTo{lsp: &pos, enc: enc}))
-}
-
-// trust records that the user trusts the workspace to run language servers in.
-func (a *App) trust() {
-	if len(a.workspaceFolders) == 0 {
-		a.cfg.Trust(a.root)
-	} else {
-		for _, folder := range a.workspaceFolders {
-			a.cfg.Trust(folder.Path)
-		}
-	}
-	a.saveConfig()
-	a.trustAsk = false
-	if a.lsp == nil {
-		a.initLanguageServers()
-	}
-	a.openServerDocuments(nil)
-	if a.navigator.Get() == navProblems {
-		a.startProjectDiagnostics()
-	}
-	if !mobileUI && watchFiles != nil && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
-		a.startGitAutoFetch()
-		a.refreshGit()
-	}
-	if fn := a.afterTrust; fn != nil {
-		a.afterTrust = nil
-		fn()
-	}
 }
 
 func (a *App) retryLSP() {

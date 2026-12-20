@@ -267,7 +267,7 @@ func (a *App) startProjectDiagnostics() {
 	a.problems.started = true
 	a.problems.starting++
 	a.problems.refreshView()
-	gen, ctx := a.gen, a.wsCtx
+	gen, trustGen, ctx := a.gen, a.trustGeneration(), a.wsCtx
 	folders := slices.Clone(a.workspaceFolders)
 	type scanRoot struct {
 		root, realRoot string
@@ -337,7 +337,7 @@ func (a *App) startProjectDiagnostics() {
 			}
 		}
 		a.post.Post(func() {
-			if gen != a.gen {
+			if gen != a.gen || trustGen != a.trustGeneration() {
 				return
 			}
 			a.problems.starting--
@@ -363,13 +363,13 @@ func (a *App) startProblemServer(path string) {
 	if state, _ := m.Status(); state != langserver.Off {
 		return
 	}
-	ctx, gen := a.wsCtx, a.gen
+	ctx, gen, trustGen := a.wsCtx, a.gen, a.trustGeneration()
 	a.problems.starting++
 	a.problems.refreshView()
 	a.safeGo("app/problems/startProblemServer", func() {
 		_, _ = m.Get(ctx)
 		a.post.Post(func() {
-			if gen == a.gen {
+			if gen == a.gen && trustGen == a.trustGeneration() {
 				a.problems.starting--
 				a.problems.refreshView()
 			}
@@ -475,7 +475,7 @@ func (a *App) problemResults() {
 		if a.root != "" && !a.workspaceTrusted() {
 			ui.Column().Style(s.Padding(6, 10), s.Gap(6)).Children(func() {
 				ui.Text(a.trustProblemDetail()).Style(s.TextColor(mutedColor), s.Width(s.Fill))
-				ui.Button(a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
+				ui.Button(a.trustButtonLabel()).OnClick(func() { a.requestTrust(nil) })
 			})
 			return
 		}
