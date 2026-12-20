@@ -108,7 +108,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.requestTrust(func() { a.renameSymbolAt(g, d, st) })
+		a.requestTrustForLSP(g, d, st, func() { a.renameSymbolAt(g, d, st) })
 		return
 	}
 	c := m.Current()

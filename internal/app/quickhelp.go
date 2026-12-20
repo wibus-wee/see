@@ -292,6 +292,28 @@ func (a *App) pinInspector() {
 	}
 }
 
+// resetInspectorForTrustChange clears cached subject state and bumps contentRev
+// when workspace trust is granted or revoked so Quick Help re-evaluates
+// immediately without waiting for the caret to move to a different word.
+func (a *App) resetInspectorForTrustChange() {
+	in := &a.rightSidebar
+	in.hasPending = false
+	if in.timer != nil {
+		in.timer.Stop()
+		in.timer = nil
+	}
+	if in.cancel != nil {
+		in.cancel()
+		in.cancel = nil
+	}
+	in.seq++
+	in.hasSubject = false
+	in.hasResult = false
+	in.loading = false
+	in.err = nil
+	bumpGitView(in.contentRev)
+}
+
 // refreshInspector re-asks about the pinned or current symbol.
 func (a *App) refreshInspector() {
 	in := &a.rightSidebar

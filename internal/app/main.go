@@ -224,13 +224,11 @@ func Main() {
 		primary := &projectWindow{app: a, win: win}
 		projects = append(projects, primary)
 		active = primary
+		hub := newTrustHub()
+		hub.register(a, func(fn func()) { win.Update(fn) }, func() bool { return !win.IsDestroyed() })
+		a.trustHub = hub
 		a.trustChanged = func() {
-			for _, p := range projects {
-				if !p.win.IsDestroyed() {
-					p.app.enforceTrust()
-					p.win.Update(func() {})
-				}
-			}
+			hub.broadcast(nil)
 		}
 		activate := func(p *projectWindow) {
 			active = p
@@ -292,6 +290,7 @@ func Main() {
 			child := newApp(cfg)
 			child.attachDefaultLogSink()
 			child.wakaTime = a.wakaTime
+			child.trustHub = hub
 			child.trustChanged = a.trustChanged
 			child.editorPrefsChanged = refreshEditorPrefs
 			child.gitDiscoveryChanged = refreshGitDiscovery
@@ -316,6 +315,7 @@ func Main() {
 			configureProjectWindowTabs(childWin)
 			p := &projectWindow{app: child, win: childWin}
 			projects = append(projects, p)
+			hub.register(child, func(fn func()) { childWin.Update(fn) }, func() bool { return !childWin.IsDestroyed() })
 			child.post.set(platform.SchedulerFunc(func(fn func()) { childWin.Update(fn) }))
 			host := newWindowHost(child, childWin)
 			host.own, host.welcomeSized = true, path == ""
@@ -355,6 +355,7 @@ func Main() {
 						}
 						child.closeWorkspace()
 						child.closeLogs()
+						hub.unregister(child)
 						projects = slices.DeleteFunc(projects, func(item *projectWindow) bool { return item == p })
 						child.host.CloseSettings()
 						childWin.Destroy()

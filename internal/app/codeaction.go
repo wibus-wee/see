@@ -112,7 +112,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.requestTrust(func() { a.codeActionAt(g, d, st) })
+		a.requestTrustForLSP(g, d, st, func() { a.codeActionAtPoint(g, d, st, caret) })
 		return
 	}
 	c := m.Current()

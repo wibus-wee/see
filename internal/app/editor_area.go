@@ -195,10 +195,6 @@ func (a *App) groupView(g *group) {
 					})
 				}
 			}
-			ui.Show(func() bool {
-				a.trustSignal().Get()
-				return g == a.focus && a.trustAsk && g.eds[g.active] != nil
-			}, a.trustBanner)
 			a.dropArea(g, func() { a.groupContent(g) })
 			if v := g.diffs[g.active]; v != nil && v.branch != nil {
 				a.branchDiffStatusBar(g, v.branch)

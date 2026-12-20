@@ -29,6 +29,8 @@ type outlineKey struct {
 	server   *langserver.Server
 	editable bool
 	static   bool
+	trusted  bool
+	trustGen uint64
 }
 
 type outlineState struct {
@@ -127,7 +129,15 @@ func (a *App) refreshOutline() {
 		buf = navBuf
 		editable = true
 	}
-	key := outlineKey{path: path, doc: d, buf: buf, editable: editable, static: staticnav.SupportsLanguage(path)}
+	key := outlineKey{
+		path:     path,
+		doc:      d,
+		buf:      buf,
+		editable: editable,
+		static:   staticnav.SupportsLanguage(path),
+		trusted:  a.workspaceTrusted(),
+		trustGen: a.trustGeneration(),
+	}
 	if buf != nil {
 		key.version = buf.Version()
 	}
@@ -143,7 +153,7 @@ func (a *App) refreshOutline() {
 		o.cancel = nil
 	}
 	o.requested, o.seq = key, o.seq+1
-	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server || o.shown.buf != key.buf {
+	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server || o.shown.buf != key.buf || o.shown.trusted != key.trusted {
 		o.shown, o.symbols, o.err, o.followed = outlineKey{}, nil, nil, -1
 	}
 	// Static fallback runs in-process without starting any language server

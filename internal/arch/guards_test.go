@@ -711,9 +711,7 @@ func checkReactiveMountsInFiles(fset *token.FileSet, files map[string]*ast.File)
 	}
 
 	checkCallInsideReactive("document", "", "codeActionLightbulb", 1)
-	// groupView itself has an outer ui.DynamicOn(g.revisionSignal().Get, ...);
-	// trustBanner must be inside its own reactive boundary (depth >= 2).
-	checkCallInsideReactive("groupView", "", "trustBanner", 2)
+	checkCallInsideReactive("workspaceView", "", "trustBanner", 1)
 	checkCallInsideReactive("markdownView", "markdown", "View", 1)
 	checkCallInsideReactive("imagePreview", "ui", "Image", 1)
 	checkCallInsideReactive("logView", "", "Snapshot", 1)
