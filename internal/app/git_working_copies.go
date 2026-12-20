@@ -135,28 +135,40 @@ func (a *App) gitRootIdentity() gitDirIdentity {
 	return a.gitDirIdentityFor(a.git.root)
 }
 
-func (a *App) gitDirIdentityFor(path string) gitDirIdentity {
+func (a *App) lookupGitDirIdentity(path string) (gitDirIdentity, bool) {
 	if path == "" {
-		return gitDirIdentity{}
+		return gitDirIdentity{}, false
 	}
 	if id, ok := a.git.dirIndex.identities[path]; ok && id.key != "" {
-		return id
+		return id, true
 	}
 	clean := filepath.Clean(path)
 	if clean != path {
 		if id, ok := a.git.dirIndex.identities[clean]; ok && id.key != "" {
-			return id
+			return id, true
 		}
 	}
-	if len(a.git.dirIndex.identities) > 0 {
-		// Unseen external alias (e.g. macOS /var/folders/... when git
-		// reported /private/var/folders/...): resolve once and cache so
-		// subsequent lookups and UI rebuilds stay O(1) with zero stat calls.
-		id := resolveGitDirIdentity(clean)
-		a.noteGitDirIdentity(path, id)
+	return gitDirIdentity{key: clean}, false
+}
+
+func (a *App) gitDirIdentityFor(path string) gitDirIdentity {
+	id, _ := a.lookupGitDirIdentity(path)
+	return id
+}
+
+// resolveAndNoteGitDirIdentity resolves an unseen directory alias (e.g. macOS
+// /var/folders/... when git reported /private/var/folders/...) once and caches
+// it so subsequent lookups and UI rebuilds stay O(1) with zero stat calls.
+// When the identity index is empty (e.g. direct state mutation in tests), it
+// falls back to filepath.Clean with zero syscalls.
+func (a *App) resolveAndNoteGitDirIdentity(path string) gitDirIdentity {
+	id, ok := a.lookupGitDirIdentity(path)
+	if ok || path == "" || len(a.git.dirIndex.identities) == 0 {
 		return id
 	}
-	return gitDirIdentity{key: clean}
+	id = resolveGitDirIdentity(path)
+	a.noteGitDirIdentity(path, id)
+	return id
 }
 
 func (a *App) clearGitWorkingCopies() {
@@ -192,7 +204,7 @@ func (a *App) isSelectedGitRoot(root string) bool {
 	if root == a.git.root {
 		return true
 	}
-	return sameGitDirIdentity(a.gitDirIdentityFor(root), a.gitRootIdentity())
+	return sameGitDirIdentity(a.resolveAndNoteGitDirIdentity(root), a.gitRootIdentity())
 }
 
 func (a *App) invalidateWorkingCopyRoots() {
@@ -359,7 +371,7 @@ func (a *App) workingCopyAt(root string) *gitWorkingCopy {
 	if workingCopy, ok := a.git.workingCopies[root]; ok {
 		return workingCopy
 	}
-	id := a.gitDirIdentityFor(root)
+	id := a.resolveAndNoteGitDirIdentity(root)
 	if id.key != "" {
 		if workingCopy, ok := a.git.dirIndex.workingCopiesByKey[id.key]; ok {
 			return workingCopy
@@ -554,7 +566,7 @@ func (a *App) gitCheckoutAt(root string) (git.Worktree, bool) {
 	if root == "" || len(a.git.worktrees.list) == 0 {
 		return git.Worktree{}, false
 	}
-	id := a.gitDirIdentityFor(root)
+	id := a.resolveAndNoteGitDirIdentity(root)
 	if len(a.git.worktrees.activeByKey) > 0 {
 		if worktree, ok := a.git.worktrees.activeByKey[id.key]; ok {
 			return worktree, true

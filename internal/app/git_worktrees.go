@@ -332,6 +332,11 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 // stay unread until their rows are chosen too.
 func (a *App) revealGitWorktreeChanges(root string) {
 	defer bumpGitView(a.git.viewRevision)
+	if root != "" {
+		if _, ok := a.lookupGitDirIdentity(root); !ok {
+			a.noteGitDirIdentity(root, resolveGitDirIdentity(root))
+		}
+	}
 	worktree, listed := a.gitCheckoutAt(root)
 	if listed {
 		id := a.gitDirIdentityFor(root)

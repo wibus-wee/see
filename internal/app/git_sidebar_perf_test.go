@@ -167,6 +167,14 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 	if err := os.Symlink(linked, symlinkLinked); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
+	unseenSymlinkRoot := filepath.Join(linkDir, "repo-link-unseen")
+	if err := os.Symlink(realRoot, unseenSymlinkRoot); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	unseenSymlinkLinked := filepath.Join(linkDir, "linked-link-unseen")
+	if err := os.Symlink(linked, unseenSymlinkLinked); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
 
 	writeFile(t, realRoot, "a.txt", "main edit\n")
 	writeFile(t, linked, "a.txt", "worktree edit\n")
@@ -174,9 +182,16 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 	h := newHarness(t, symlinkRoot)
 	h.readGit()
 	h.showRepositories()
+
+	// refreshSelectedGit should have pre-indexed symlinkRoot off the UI thread,
+	// so checking symlinkRoot right away issues zero os.Stat calls.
+	if _, ok := h.a.lookupGitDirIdentity(symlinkRoot); !ok {
+		t.Fatalf("expected symlinkRoot %q to be pre-indexed by refreshSelectedGit", symlinkRoot)
+	}
+
 	// Pass an unseen symlink alias (simulating macOS /var -> /private/var
 	// where git worktree list returns the resolved path while callers pass
-	// the symlinked path); gitDirIdentityFor should resolve it once and cache.
+	// the symlinked path) without manually pre-calling noteGitDirIdentity.
 	h.a.revealGitWorktreeChanges(symlinkLinked)
 	h.settle(func() bool {
 		wc := h.a.workingCopyAt(symlinkLinked)
@@ -190,21 +205,38 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated working copy roots (main + linked), got %d: %v", len(roots), roots)
 	}
 
-	// Register the remaining aliases as if resolved off-UI (realRoot and linked
-	// may themselves live under a symlinked temp dir such as macOS /var -> /private/var).
-	h.a.noteGitDirIdentity(realRoot, resolveGitDirIdentity(realRoot))
-	h.a.noteGitDirIdentity(linked, resolveGitDirIdentity(linked))
-	h.a.noteGitDirIdentity(symlinkRoot, resolveGitDirIdentity(symlinkRoot))
+	// Verify unseen symlink aliases resolve lazily on first lookup without
+	// any manual noteGitDirIdentity calls.
+	if !h.a.isSelectedGitRoot(unseenSymlinkRoot) {
+		t.Fatalf("isSelectedGitRoot failed for unseen symlink root %q (git.root=%q)", unseenSymlinkRoot, h.a.git.root)
+	}
+	if h.a.workingCopyAt(unseenSymlinkLinked) == nil {
+		t.Fatalf("workingCopyAt failed for unseen symlink linked worktree %q", unseenSymlinkLinked)
+	}
+	if _, ok := h.a.gitCheckoutAt(unseenSymlinkLinked); !ok {
+		t.Fatalf("gitCheckoutAt failed for unseen symlink linked worktree %q", unseenSymlinkLinked)
+	}
+	ch := git.Change{Path: "a.txt", Index: ' ', Work: 'M'}
+	if key := h.a.gitChangeTabKey(symlinkLinked, ch, false); key != diffTab(symlinkLinked+"\x00a.txt", false) {
+		t.Fatalf("symlink linked worktree tab key = %q, want %q", key, diffTab(symlinkLinked+"\x00a.txt", false))
+	}
+	if key := h.a.gitChangeTabKey(unseenSymlinkLinked, ch, false); key != diffTab(unseenSymlinkLinked+"\x00a.txt", false) {
+		t.Fatalf("unseen symlink linked worktree tab key = %q, want %q", key, diffTab(unseenSymlinkLinked+"\x00a.txt", false))
+	}
+	// Warm realRoot and linked as well (on macOS t.TempDir() itself is under /var -> /private/var).
+	if !h.a.isSelectedGitRoot(realRoot) || h.a.workingCopyAt(linked) == nil {
+		t.Fatalf("realRoot/linked lookup failed")
+	}
 
 	statCalls := installGitStatCounter(t)
 
-	if !h.a.isSelectedGitRoot(symlinkRoot) || !h.a.isSelectedGitRoot(realRoot) {
+	if !h.a.isSelectedGitRoot(symlinkRoot) || !h.a.isSelectedGitRoot(unseenSymlinkRoot) || !h.a.isSelectedGitRoot(realRoot) {
 		t.Fatalf("selected root check failed for symlink=%q real=%q (git.root=%q)", symlinkRoot, realRoot, h.a.git.root)
 	}
 	if h.a.workingCopyAt(symlinkRoot) == nil || h.a.workingCopyAt(realRoot) == nil {
 		t.Fatalf("workingCopyAt failed for symlinked/real root")
 	}
-	if h.a.workingCopyAt(symlinkLinked) == nil || h.a.workingCopyAt(linked) == nil {
+	if h.a.workingCopyAt(symlinkLinked) == nil || h.a.workingCopyAt(unseenSymlinkLinked) == nil || h.a.workingCopyAt(linked) == nil {
 		t.Fatalf("workingCopyAt failed for symlinked/real linked worktree")
 	}
 	if _, ok := h.a.gitCheckoutAt(symlinkLinked); !ok {
@@ -212,22 +244,29 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 	}
 
 	// Identical relative paths across checkouts keep distinct tab keys.
-	ch := git.Change{Path: "a.txt", Index: ' ', Work: 'M'}
 	mainKey := h.a.gitChangeTabKey(symlinkRoot, ch, false)
 	linkedKey := h.a.gitChangeTabKey(linked, ch, false)
+	symlinkLinkedKey := h.a.gitChangeTabKey(symlinkLinked, ch, false)
 	if mainKey != diffTab("a.txt", false) {
 		t.Fatalf("selected checkout tab key = %q, want %q", mainKey, diffTab("a.txt", false))
 	}
 	if linkedKey != diffTab(linked+"\x00a.txt", false) {
 		t.Fatalf("linked worktree tab key = %q, want %q", linkedKey, diffTab(linked+"\x00a.txt", false))
 	}
+	if symlinkLinkedKey != diffTab(symlinkLinked+"\x00a.txt", false) {
+		t.Fatalf("symlink linked worktree tab key = %q, want %q", symlinkLinkedKey, diffTab(symlinkLinked+"\x00a.txt", false))
+	}
 	mainConflict := h.a.gitConflictTabKey(symlinkRoot, "a.txt")
 	linkedConflict := h.a.gitConflictTabKey(linked, "a.txt")
+	symlinkLinkedConflict := h.a.gitConflictTabKey(symlinkLinked, "a.txt")
 	if mainConflict != conflictTab("a.txt") {
 		t.Fatalf("selected checkout conflict tab key = %q, want %q", mainConflict, conflictTab("a.txt"))
 	}
 	if linkedConflict != conflictTab(linked+"\x00a.txt") {
 		t.Fatalf("linked worktree conflict tab key = %q, want %q", linkedConflict, conflictTab(linked+"\x00a.txt"))
+	}
+	if symlinkLinkedConflict != conflictTab(symlinkLinked+"\x00a.txt") {
+		t.Fatalf("symlink linked worktree conflict tab key = %q, want %q", symlinkLinkedConflict, conflictTab(symlinkLinked+"\x00a.txt"))
 	}
 
 	// Rebuild both navigators and verify zero stat calls.

@@ -491,6 +491,10 @@ func (a *App) refreshSelectedGit() {
 		// -v are the only other calls, plus the diffs the counts ask for.
 		s, err := git.Sync(ctx, root, counting)
 		rootID := resolveGitDirIdentity(s.Root)
+		var inputRootID gitDirIdentity
+		if root != "" && root != s.Root {
+			inputRootID = resolveGitDirIdentity(root)
+		}
 		branchFingerprint := gitBranchFingerprint(ctx, s.Root, s.Head, s.Refs, s.Changes)
 		var stashes []git.Stash
 		if s.Root != "" {
@@ -515,6 +519,9 @@ func (a *App) refreshSelectedGit() {
 				a.resetGitWorktrees()
 			}
 			a.setGitRoot(s.Root, rootID)
+			if inputRootID.key != "" {
+				a.noteGitDirIdentity(root, inputRootID)
+			}
 			a.git.branch, a.git.changes, a.git.head = s.Branch, s.Changes, s.Head
 			a.git.merging = s.Merging
 			a.noteGitDirs(s.Root, s)
