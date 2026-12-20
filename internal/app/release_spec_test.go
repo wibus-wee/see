@@ -62,6 +62,16 @@ func TestReleaseLifecyclePostUpdateSlicingAndPersistence(t *testing.T) {
 	}
 }
 
+func TestLoadLocalChangelogUsesBundledCopy(t *testing.T) {
+	prev := bundledChangelog
+	t.Cleanup(func() { bundledChangelog = prev })
+	SetBundledChangelog("# Changelog\n## 0.4.5\n- Embedded note\n")
+	got := loadLocalChangelog()
+	if !strings.Contains(got, "Embedded note") {
+		t.Fatalf("loadLocalChangelog did not fall back to bundled changelog: %q", got)
+	}
+}
+
 func TestReleaseLifecycleChannelGuidanceDiagnosticsAndRelocation(t *testing.T) {
 	a := newApp(config.Load(""))
 	a.version = "0.4.3"

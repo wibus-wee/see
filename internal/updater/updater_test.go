@@ -203,6 +203,38 @@ func TestDeltaFallbackAndVerifyExecutableReplaced(t *testing.T) {
 	}
 }
 
+func TestSliceChangelogPrereleaseMatchesBaseOrExactSection(t *testing.T) {
+	md := `# Changelog
+## 0.4.5
+- Current release
+## 0.4.4
+- Earlier release
+`
+	got := SliceChangelog(md, "", "0.4.5-canary.84")
+	if !strings.Contains(got, "## 0.4.5") || strings.Contains(got, "## 0.4.4") {
+		t.Fatalf("open-ended prerelease should select base release 0.4.5, got %q", got)
+	}
+	got = SliceChangelog(md, "0.4.4", "0.4.5-canary.84")
+	if !strings.Contains(got, "## 0.4.5") || strings.Contains(got, "## 0.4.4") {
+		t.Fatalf("upgrade to prerelease should include 0.4.5, got %q", got)
+	}
+	got = SliceChangelog(md, "0.4.3", "0.4.5-canary.84")
+	if !strings.Contains(got, "## 0.4.5") || !strings.Contains(got, "## 0.4.4") {
+		t.Fatalf("multi-version upgrade to prerelease should include 0.4.5 and 0.4.4, got %q", got)
+	}
+
+	exact := `# Changelog
+## 0.5.0-rc.1
+- Release candidate fix
+## 0.4.5
+- Stable release
+`
+	got = SliceChangelog(exact, "", "0.5.0-rc.1")
+	if !strings.Contains(got, "## 0.5.0-rc.1") || strings.Contains(got, "Stable release") {
+		t.Fatalf("exact prerelease section should win over base release, got %q", got)
+	}
+}
+
 func TestSliceChangelogSanitizationCrashLogsAndDiagnostics(t *testing.T) {
 	md := `# Changelog
 ## Unreleased

@@ -26,6 +26,15 @@ func (a *App) runStartupReleaseLifecycle() {
 	a.checkPostUpdateLifecycle(loadLocalChangelog())
 }
 
+// bundledChangelog is the CHANGELOG.md embedded by the main package, so
+// packaged apps can show What's New without shipping a separate resource file.
+var bundledChangelog string
+
+// SetBundledChangelog supplies the changelog embedded in the executable.
+func SetBundledChangelog(md string) {
+	bundledChangelog = md
+}
+
 func loadLocalChangelog() string {
 	candidates := []string{"CHANGELOG.md"}
 	if exe, err := os.Executable(); err == nil && exe != "" {
@@ -40,7 +49,7 @@ func loadLocalChangelog() string {
 			return string(raw)
 		}
 	}
-	return ""
+	return bundledChangelog
 }
 
 // checkPostUpdateLifecycle compares current app version against persisted LastVersion,
