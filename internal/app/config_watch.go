@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"see/internal/datadir"
 	"see/locales"
 )
+
+const configWatchStoppedNotice = "Settings live reload stopped until restart."
 
 func configDiagnosticsNote(cfg *config.Config) string {
 	diags := cfg.Diagnostics()
@@ -42,12 +45,30 @@ func (a *App) startConfigWatch() {
 	a.safeGo("app/config_watch/startConfigWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				a.post.Post(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					a.logf("config watch: %v", err)
+					a.note(configWatchStoppedNotice)
+				})
+			}
 			return
 		}
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					a.post.Post(func() {
+						if ctx.Err() != nil {
+							return
+						}
+						a.logf("config watch: %v", err)
+						a.note(configWatchStoppedNotice)
+					})
+				}
 				return
 			}
 			touched := false
@@ -73,7 +94,7 @@ func (a *App) reloadConfigLive(path string) {
 	next := config.Load(path)
 	if diags := next.Diagnostics(); len(diags) > 0 {
 		for _, d := range diags {
-			a.logf("see: settings: %s", d.Error())
+			a.logWarnf("see: settings: %s", d.Error())
 		}
 		a.fail(configDiagnosticsNote(next))
 	}

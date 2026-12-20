@@ -136,7 +136,10 @@ func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, heigh
 	h := &harness{t: t, q: make(chan func(), 1024), fc: &fakeClient{enc: lsp.UTF16}, host: &fakeHost{}}
 	h.a = newApp(cfg)
 	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
-	t.Cleanup(func() { releaseStandalonePaths(h.a) })
+	t.Cleanup(func() {
+		releaseStandalonePaths(h.a)
+		h.a.closeLogs()
+	})
 	h.a.hasWelcome = true
 	h.a.host = h.host
 	h.a.post.set(platform.SchedulerFunc(func(fn func()) { h.q <- fn }))

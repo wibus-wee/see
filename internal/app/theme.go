@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
@@ -13,6 +14,8 @@ import (
 	"see/internal/datadir"
 	"see/internal/theme"
 )
+
+const themeWatchStoppedNotice = "Theme live reload stopped until restart."
 
 func colors() *theme.Palette { return &theme.Adaptive }
 
@@ -78,7 +81,7 @@ func (a *App) reloadActiveTheme() {
 	p := filepath.Join(dir, a.cfg.ColorTheme+".json")
 	ct, err := theme.LoadThemeFile(p)
 	if err != nil {
-		a.logf("theme reload: %v", err)
+		a.logErrorf("theme reload: %v", err)
 		a.fail(err.Error())
 		return
 	}
@@ -100,12 +103,30 @@ func (a *App) startThemeWatch() {
 	a.safeGo("app/theme/startThemeWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				a.post.Post(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					a.logf("theme watch: %v", err)
+					a.note(themeWatchStoppedNotice)
+				})
+			}
 			return
 		}
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					a.post.Post(func() {
+						if ctx.Err() != nil {
+							return
+						}
+						a.logf("theme watch: %v", err)
+						a.note(themeWatchStoppedNotice)
+					})
+				}
 				return
 			}
 			for _, ev := range evs {

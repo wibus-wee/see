@@ -82,6 +82,7 @@ func Main() {
 	mygo.App.SetLocale(cfg.Language)
 	applyIconThemes(cfg)
 	a := newApp(cfg)
+	a.attachDefaultLogSink()
 	crashRT.setUINotifier(a.notifyWorkerPanic)
 	if r, err := datadir.Resolve(); err == nil && r.Portable {
 		if hostDir, err := datadir.HostUserConfigDir(); err == nil && datadir.HasHostConfigToImport(r, hostDir) {
@@ -289,6 +290,7 @@ func Main() {
 				}
 			}
 			child := newApp(cfg)
+			child.attachDefaultLogSink()
 			child.wakaTime = a.wakaTime
 			child.trustChanged = a.trustChanged
 			child.editorPrefsChanged = refreshEditorPrefs
@@ -352,6 +354,7 @@ func Main() {
 							return
 						}
 						child.closeWorkspace()
+						child.closeLogs()
 						projects = slices.DeleteFunc(projects, func(item *projectWindow) bool { return item == p })
 						child.host.CloseSettings()
 						childWin.Destroy()
@@ -621,70 +624,63 @@ func Main() {
 		a.startConfigWatch()
 		a.startThemeWatch()
 		if !newInstance {
-			ep, _ := ipc.EffectiveEndpoint()
-			if ep != "" {
-				srv, ipcErr := ipc.Listen(ep, func(sessionID string, payload ipc.OpenPayload) error {
-					ipcReq := cli.FromIPCPayload(payload, "")
-					win.Update(func() {
-						target := primary
-						switch {
-						case ipcReq.Diff[0] != "", ipcReq.Stdin, ipcReq.Merge[0] != "":
-							if ipcReq.NewWindow {
-								target = openProject("")
-							}
-							keys := target.app.revealRequest(ipcReq)
-							target.app.ipcServer = a.ipcServer
-							target.app.registerWaitTabs(sessionID, keys)
-						case ipcReq.AddFolder:
-							keys := primary.app.revealRequest(ipcReq)
-							primary.app.registerWaitTabs(sessionID, keys)
-						case len(ipcReq.Targets) > 1:
-							if ipcReq.NewWindow {
-								target = openProject("")
-							}
-							keys := target.app.openRequest(ipcReq)
-							target.app.ipcServer = a.ipcServer
-							target.app.registerWaitTabs(sessionID, keys)
-						default:
-							path := ipcReq.Path
-							if !ipcReq.NewWindow {
-								if existing := projectHolding(projects, path); existing != nil {
-									keys := existing.app.revealRequest(ipcReq)
-									existing.app.ipcServer = a.ipcServer
-									existing.app.registerWaitTabs(sessionID, keys)
-									wins.sync()
-									existing.win.Show()
-									existing.win.Focus()
-									existing.win.Update(func() {})
-									return
-								}
-							}
-							if a.root == "" && !ipcReq.NewWindow {
-								keys := a.openRequest(ipcReq)
-								a.registerWaitTabs(sessionID, keys)
-							} else {
-								dir, _ := cli.Split(path)
-								forceNewWindow = ipcReq.NewWindow
-								p := openProject(dir)
-								forceNewWindow = false
-								keys := p.app.revealRequest(ipcReq)
-								p.app.ipcServer = a.ipcServer
-								p.app.registerWaitTabs(sessionID, keys)
-								target = p
+			a.startIPCServer(func(sessionID string, payload ipc.OpenPayload) error {
+				ipcReq := cli.FromIPCPayload(payload, "")
+				win.Update(func() {
+					target := primary
+					switch {
+					case ipcReq.Diff[0] != "", ipcReq.Stdin, ipcReq.Merge[0] != "":
+						if ipcReq.NewWindow {
+							target = openProject("")
+						}
+						keys := target.app.revealRequest(ipcReq)
+						target.app.ipcServer = a.ipcServer
+						target.app.registerWaitTabs(sessionID, keys)
+					case ipcReq.AddFolder:
+						keys := primary.app.revealRequest(ipcReq)
+						primary.app.registerWaitTabs(sessionID, keys)
+					case len(ipcReq.Targets) > 1:
+						if ipcReq.NewWindow {
+							target = openProject("")
+						}
+						keys := target.app.openRequest(ipcReq)
+						target.app.ipcServer = a.ipcServer
+						target.app.registerWaitTabs(sessionID, keys)
+					default:
+						path := ipcReq.Path
+						if !ipcReq.NewWindow {
+							if existing := projectHolding(projects, path); existing != nil {
+								keys := existing.app.revealRequest(ipcReq)
+								existing.app.ipcServer = a.ipcServer
+								existing.app.registerWaitTabs(sessionID, keys)
+								wins.sync()
+								existing.win.Show()
+								existing.win.Focus()
+								existing.win.Update(func() {})
+								return
 							}
 						}
-						wins.sync()
-						target.win.Show()
-						target.win.Focus()
-						target.win.Update(func() {})
-					})
-					return nil
+						if a.root == "" && !ipcReq.NewWindow {
+							keys := a.openRequest(ipcReq)
+							a.registerWaitTabs(sessionID, keys)
+						} else {
+							dir, _ := cli.Split(path)
+							forceNewWindow = ipcReq.NewWindow
+							p := openProject(dir)
+							forceNewWindow = false
+							keys := p.app.revealRequest(ipcReq)
+							p.app.ipcServer = a.ipcServer
+							p.app.registerWaitTabs(sessionID, keys)
+							target = p
+						}
+					}
+					wins.sync()
+					target.win.Show()
+					target.win.Focus()
+					target.win.Update(func() {})
 				})
-				if ipcErr == nil {
-					a.ipcServer = srv
-					a.ipcEndpoint = srv.Endpoint()
-				}
-			}
+				return nil
+			})
 		}
 		// A folder on the command line, else the welcome window, or the
 		// last folder when the user asked for it at launch.
@@ -754,6 +750,7 @@ func Main() {
 					m.StopWait(2 * time.Second)
 				}
 			}
+			p.app.closeLogs()
 		}
 	})
 	if uiguard.EnabledFromEnv() {
@@ -844,3 +841,37 @@ const trafficLightSize = 14
 // settingsBarHeight is the settings window's title bar, as tall as
 // System Settings'.
 const settingsBarHeight = 52
+
+const ipcUnavailableNotice = "Single-instance CLI handoff is unavailable."
+
+var (
+	ipcEffectiveEndpoint = ipc.EffectiveEndpoint
+	ipcListen            = ipc.Listen
+)
+
+func (a *App) startIPCServer(handler ipc.Handler) {
+	ep, err := ipcEffectiveEndpoint()
+	if err != nil {
+		a.reportIPCError("endpoint", err)
+		return
+	}
+	if ep == "" {
+		return
+	}
+	srv, err := ipcListen(ep, handler, ipc.WithErrorHandler(func(err error) {
+		a.post.Post(func() {
+			a.reportIPCError("accept", err)
+		})
+	}))
+	if err != nil {
+		a.reportIPCError("listen", err)
+		return
+	}
+	a.ipcServer = srv
+	a.ipcEndpoint = srv.Endpoint()
+}
+
+func (a *App) reportIPCError(stage string, err error) {
+	a.logf("ipc %s: %v", stage, err)
+	a.note(ipcUnavailableNotice)
+}

@@ -64,7 +64,7 @@ func (a *App) startWorkspaceFileWatch() {
 			if err != nil {
 				a.post.Post(func() {
 					if a.gen == gen {
-						a.logf("workspace watch: %v", err)
+						a.logWarnf("workspace watch: %v", err)
 					}
 				})
 				return
@@ -128,7 +128,7 @@ func (a *App) reloadCodeWorkspace(workspaceFile string) {
 		// Editors replace workspace files through a temporary name; a remove
 		// or half-written rename is followed by the complete file. Keeping the
 		// last valid membership is safer than dropping the workspace under the user.
-		a.logf("workspace reload: %v", err)
+		a.logWarnf("workspace reload: %v", err)
 		return
 	}
 	a.applyWorkspaceSettings(parsed.Settings)

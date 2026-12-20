@@ -769,7 +769,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 				tp.nextID++
 				p := &termPane{id: tp.nextID, title: sp.Title}
 				if err := a.newTerm(p, sp.Dir); err != nil {
-					a.logf("session: restoring terminal: %v", err)
+					a.logErrorf("session: restoring terminal: %v", err)
 					failed = true
 					break
 				}

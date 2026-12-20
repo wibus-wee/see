@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"see/internal/languages"
@@ -226,20 +224,21 @@ type App struct {
 	repoSettingDiagnostics []string
 	term                   termPanel
 	logs                   logs.Store
-	lspWorkerLog           lspWorkerLogger
-	settings               settingsState
-	find                   findState
-	problems               problemsState
-	problemGroups          problemGroups // the Problems navigator's rows of the frame being built
-	bookmarksUI            bookmarksState
-	quick                  quickOpen
-	jumpDate               jumpToDate
-	confirm                *ui.Signal[*confirmation]
-	deleteConfirm          *ui.Signal[*confirmation]
-	createEntry            *entryPrompt
-	renameEntry            *renamePrompt
-	allowDirty             bool
-	quitApproved           bool
+	logState
+	lspWorkerLog  lspWorkerLogger
+	settings      settingsState
+	find          findState
+	problems      problemsState
+	problemGroups problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI   bookmarksState
+	quick         quickOpen
+	jumpDate      jumpToDate
+	confirm       *ui.Signal[*confirmation]
+	deleteConfirm *ui.Signal[*confirmation]
+	createEntry   *entryPrompt
+	renameEntry   *renamePrompt
+	allowDirty    bool
+	quitApproved  bool
 
 	navigator               *ui.Signal[int]    // the primary sidebar's navigator
 	workspace               *ui.Signal[string] // root, for the views that follow it
@@ -461,7 +460,6 @@ func newApp(cfg *config.Config) *App {
 		post:                   newPoster(nil),
 		host:                   platform.NoDesktop{},
 		startLSP:               languages.StartGopls,
-		logf:                   log.Printf,
 		treeRow:                -1,
 		sidebarW:               ui.NewSignal[float32](260),
 		navigator:              ui.NewSignal(navFiles),
@@ -489,11 +487,7 @@ func newApp(cfg *config.Config) *App {
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
 	}
-	a.logf = func(format string, args ...any) {
-		message := fmt.Sprintf(format, args...)
-		a.logs.Add(slog.LevelInfo, "app", message)
-		log.Print(message)
-	}
+	a.initLogs()
 	a.resetLayout()
 	a.mobile.appearance.Set(cfg.Appearance)
 	a.mobile.wrap.Set(cfg.SoftWrap)
@@ -1048,7 +1042,7 @@ func (a *App) saveConfig() {
 		a.captureSession()
 	}
 	if err := a.cfg.Save(); err != nil {
-		a.logf("saving settings: %v", err)
+		a.logErrorf("saving settings: %v", err)
 		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}
 }

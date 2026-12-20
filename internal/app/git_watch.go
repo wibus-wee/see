@@ -119,20 +119,32 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 			MaxDelay:  500 * time.Millisecond,
 		})
 		if err != nil {
-			a.post.Post(func() {
-				if a.gen == gen {
-					if a.git.metadataWatches[dir] == watch {
-						delete(a.git.metadataWatches, dir)
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				a.post.Post(func() {
+					if a.gen == gen && ctx.Err() == nil {
+						if a.git.metadataWatches[dir] == watch {
+							delete(a.git.metadataWatches, dir)
+						}
+						a.logWarnf("git metadata watch: %v", err)
 					}
-					a.logf("git metadata watch: %v", err)
-				}
-			})
+				})
+			}
 			return
 		}
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					a.post.Post(func() {
+						if a.gen == gen && ctx.Err() == nil {
+							if a.git.metadataWatches[dir] == watch {
+								delete(a.git.metadataWatches, dir)
+							}
+							a.logWarnf("git metadata watch: %v", err)
+						}
+					})
+				}
 				return
 			}
 			a.post.Post(func() {
@@ -352,20 +364,32 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 			})
 		}
 		if err != nil {
-			a.post.Post(func() {
-				if a.gen == gen {
-					if a.git.workingTreeWatches[root] == watch {
-						delete(a.git.workingTreeWatches, root)
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				a.post.Post(func() {
+					if a.gen == gen && ctx.Err() == nil {
+						if a.git.workingTreeWatches[root] == watch {
+							delete(a.git.workingTreeWatches, root)
+						}
+						a.logWarnf("git working tree watch: %v", err)
 					}
-					a.logf("git working tree watch: %v", err)
-				}
-			})
+				})
+			}
 			return
 		}
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					a.post.Post(func() {
+						if a.gen == gen && ctx.Err() == nil {
+							if a.git.workingTreeWatches[root] == watch {
+								delete(a.git.workingTreeWatches, root)
+							}
+							a.logWarnf("git working tree watch: %v", err)
+						}
+					})
+				}
 				return
 			}
 			a.post.Post(func() {
