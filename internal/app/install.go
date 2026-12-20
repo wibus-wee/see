@@ -13,8 +13,12 @@ import (
 // installManagedTypeScript installs tsrs into See's own data folder, as
 // any other tool: one job at a time, its error on the row that asked.
 func (a *App) installManagedTypeScript() {
+	roots := a.workspaceFolderPaths()
+	if len(roots) == 0 && a.root != "" {
+		roots = []string{a.root}
+	}
 	a.runInstallJob("typescript", func(ctx context.Context) error {
-		return languages.InstallTypeScript(ctx, languages.ManagedTypeScriptDir())
+		return languages.InstallTypeScript(ctx, languages.ManagedTypeScriptDir(), roots)
 	}, func() {
 		if a.serverJobErr == "" {
 			a.retryTypeScriptLSP()

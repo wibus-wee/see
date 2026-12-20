@@ -393,14 +393,6 @@ var readIgnored = func(ctx context.Context, root string) *git.Ignored {
 	return ig
 }
 
-// rereadIgnored reads what git ignores again after a .gitignore changed,
-// for the tree; the watch keeps what it was started with until the
-// workspace opens again.
-func (a *App) rereadIgnored() {
-	root, ctx, gen := a.root, a.gitCtx(), a.gen
-	a.rereadIgnoredAt(root, ctx, gen)
-}
-
 func (a *App) rereadIgnoredAt(root string, ctx context.Context, gen int) {
 	rootsEpoch := a.workspaceRootsEpoch
 	a.safeGo("app/watch/rereadIgnoredAt", func() {

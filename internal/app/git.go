@@ -144,11 +144,9 @@ type gitDiffTab struct {
 	pending   bool // restored, and waiting to be read
 	change    bool // compares a repository's working tree or index
 	// lineSel is the last line range selected on the diff, in the
-	// diff's own line numbers; lineFile is the file it is of when the
-	// tab shows more than one, as a branch comparison's, "" otherwise.
+	// diff's own line numbers.
 	lineSel   editor.DiffLineRange
 	lineSelOn bool
-	lineFile  string
 }
 
 // label tells what a diff compares: the commit, the index or the
@@ -1010,10 +1008,6 @@ func gitFilePath(root, rel string) (string, bool) {
 	}
 	p, err := workspace.JoinRel(root, rel)
 	return p, err == nil
-}
-
-func (a *App) openGitFile(ch git.Change) {
-	a.openGitFileIn(a.git.root, ch)
 }
 
 func (a *App) openGitFileIn(root string, ch git.Change) {

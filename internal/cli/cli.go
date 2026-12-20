@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"see/internal/datadir"
 	"see/internal/ipc"
 	"see/internal/proc"
 	"see/internal/safego"
@@ -44,19 +43,6 @@ const OpenPayloadArg = "--see-cli-payload"
 
 // RunArg selects CLI mode when a shell launcher starts the executable.
 const RunArg = "--see-cli"
-
-// StdinPath is where `see -` used to store stdin; kept for compatibility,
-// while active CLI invocations use unique isolated files under datadir StdinDir.
-func StdinPath() (string, error) {
-	r, err := datadir.Resolve()
-	if err != nil {
-		return "", err
-	}
-	if r.Cache == "" {
-		return "", fmt.Errorf("cannot locate cache directory")
-	}
-	return filepath.Join(r.Cache, "stdin"), nil
-}
 
 const usage = `Usage: see [options] [target...]
        see file[:line[:col]]       open file at 1-based line and column

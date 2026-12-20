@@ -614,11 +614,6 @@ func (a *App) findFile(path string) *search.File {
 	return &a.find.results[i]
 }
 
-// toggleFile folds a file's matches, or shows them again.
-func (f *findState) toggleFile(path string) {
-	f.toggleFindKey(findKey{path: path, match: -1})
-}
-
 func (f *findState) toggleFindKey(key findKey) {
 	if f.manualFolded == nil {
 		f.manualFolded = make(map[findKey]bool)
