@@ -134,3 +134,102 @@ func FuzzReplaceMatches(f *testing.F) {
 		}
 	})
 }
+
+// FuzzExpandReplacement drives ExpandReplacement and ExpandReplacementWithGroups
+// with bounded templates, source strings, and structured submatch slices.
+// Behavioral oracles: no panics on any template/offset combination, literal mode
+// returns template verbatim, and expanded output length stays bounded.
+func FuzzExpandReplacement(f *testing.F) {
+	f.Add(`$1-${2}-\1\n\t\\$$$&`, "foo(alpha, beta)", []byte{0, 16, 4, 9, 11, 15}, true)
+	f.Add(`${0}${99}${abc}${-1}$`, "hello", []byte{0, 5}, true)
+	f.Add(`$1 \n $$`, "hello", []byte{0, 5}, false)
+	f.Add(`\9\r\n\t\\`, "", []byte{255, 0, 10, 2}, true)
+	f.Fuzz(func(t *testing.T, tmpl, source string, rawOffsets []byte, regexpMode bool) {
+		if len(tmpl) > 1024 {
+			tmpl = tmpl[:1024]
+		}
+		if len(source) > 2048 {
+			source = source[:2048]
+		}
+		if len(rawOffsets) > 32 {
+			rawOffsets = rawOffsets[:32] // up to 16 capture groups
+		}
+		sub := make([]int, 0, len(rawOffsets))
+		for i := 0; i+1 < len(rawOffsets); i += 2 {
+			if rawOffsets[i] == 255 {
+				sub = append(sub, -1, -1)
+				continue
+			}
+			s := int(rawOffsets[i]) % (len(source) + 1)
+			e := int(rawOffsets[i+1]) % (len(source) + 1)
+			if e < s {
+				s, e = e, s
+			}
+			sub = append(sub, s, e)
+		}
+
+		out := ExpandReplacement(tmpl, source, sub, regexpMode)
+		if !regexpMode && out != tmpl {
+			t.Fatalf("literal mode altered template: %q -> %q", tmpl, out)
+		}
+		maxOut := len(tmpl) * max(1, len(source))
+		if len(out) > maxOut {
+			t.Fatalf("expanded output length %d exceeds bound %d", len(out), maxOut)
+		}
+
+		groups := extractGroupTexts(source, sub)
+		outGroups := ExpandReplacementWithGroups(tmpl, groups, regexpMode)
+		if outGroups != out {
+			t.Fatalf("ExpandReplacementWithGroups diverged from ExpandReplacement: %q vs %q", outGroups, out)
+		}
+	})
+}
+
+// FuzzAdvMatcher exercises the backtracking regex compiler, prefilter relaxer,
+// and step-bounded matcher on arbitrary patterns and inputs. Budgets cap pattern
+// length, input length, and step count so adversarial inputs terminate quickly.
+// Oracles: never panics; all returned match/capture coordinates stay inside
+// input in non-overlapping ascending order.
+func FuzzAdvMatcher(f *testing.F) {
+	f.Add(`(\w+)=\1`, "foo=bar key=key a=a", true, false)
+	f.Add(`val(?=ue)`, "valid value", true, false)
+	f.Add(`(?<=@)\w+`, "@alice @bob", false, true)
+	f.Add(`(?>a+)b{1,3}?`, "aaabb ab", true, false)
+	f.Add(`(?:cat|dog)(?!s)`, "cats dog cat", false, false)
+	f.Add(`[a-z\d_]+(?<!x)`, "abc123 x", true, false)
+	f.Fuzz(func(t *testing.T, pattern, input string, caseSensitive, wholeWord bool) {
+		if len(pattern) > 256 {
+			pattern = pattern[:256]
+		}
+		if len(input) > 1024 {
+			input = input[:1024]
+		}
+		_ = NeedsBacktrackingEngine(pattern)
+		_ = RelaxPatternForPrefilter(pattern)
+
+		adv, err := compileAdvPattern(pattern, caseSensitive, wholeWord)
+		if err != nil {
+			return
+		}
+		matches, _ := adv.findAll(input, 64, 2000)
+		prevEnd := 0
+		for _, sm := range matches {
+			if len(sm) < 2 {
+				t.Fatalf("submatch too short: %v", sm)
+			}
+			if sm[0] < prevEnd || sm[0] >= sm[1] || sm[1] > len(input) {
+				t.Fatalf("match [%d,%d) out of order or bounds for input len %d (prevEnd=%d)", sm[0], sm[1], len(input), prevEnd)
+			}
+			prevEnd = sm[1]
+			for i := 2; i+1 < len(sm); i += 2 {
+				gs, ge := sm[i], sm[i+1]
+				if gs == -1 && ge == -1 {
+					continue
+				}
+				if gs < 0 || ge < gs || ge > len(input) {
+					t.Fatalf("capture group [%d,%d) out of bounds for input len %d", gs, ge, len(input))
+				}
+			}
+		}
+	})
+}

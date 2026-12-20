@@ -4,7 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
 func walkFilesAt(t *testing.T, files map[string]string) string {
@@ -64,5 +68,118 @@ func TestRunWalkStopsAtTheMatchLimit(t *testing.T) {
 	}
 	if st.Matches != 2 || !st.Truncated {
 		t.Fatalf("stats %+v", st)
+	}
+}
+
+func TestMatchFilterSplitCSVGlobsMatchAnyGlobAndWalkExcludes(t *testing.T) {
+	// splitCSVGlobs
+	gotGlobs := splitCSVGlobs(" *.go , docs/ , , internal/** ")
+	wantGlobs := []string{"*.go", "docs", "internal/**"}
+	if !reflect.DeepEqual(gotGlobs, wantGlobs) {
+		t.Fatalf("splitCSVGlobs = %v, want %v", gotGlobs, wantGlobs)
+	}
+	if got := splitCSVGlobs(" , , "); len(got) != 0 {
+		t.Fatalf("splitCSVGlobs(empty) = %v, want empty", got)
+	}
+
+	// matchAnyGlob
+	if matchAnyGlob(nil, "a.go") {
+		t.Error("matchAnyGlob(nil) = true, want false")
+	}
+	globCases := []struct {
+		globs []string
+		rel   string
+		want  bool
+	}{
+		{[]string{"a/b.go"}, "a/b.go", true},
+		{[]string{"b.go"}, "a/b.go", true},
+		{[]string{"*.go"}, "a/b.go", true},
+		{[]string{"a/*.go"}, "a/b.go", true},
+		{[]string{"vendor/**"}, "vendor/pkg/x.go", true},
+		{[]string{"vendor/**"}, "src/vendor/x.go", false},
+		{[]string{"*.rs"}, "a/b.go", false},
+	}
+	for _, tc := range globCases {
+		if got := matchAnyGlob(tc.globs, tc.rel); got != tc.want {
+			t.Errorf("matchAnyGlob(%v, %q) = %v, want %v", tc.globs, tc.rel, got, tc.want)
+		}
+	}
+
+	// MatchFilter (returns true when path should be SKIPPED)
+	filterCases := []struct {
+		rel     string
+		include string
+		exclude string
+		want    bool
+	}{
+		{"./src/app.go", "", "", false},
+		{"./src/app.go", "*.go", "", false},
+		{"./src/app.ts", "*.go", "", true},
+		{"src/app.go", "*.go", "src/**", true},
+		{"pkg/app.go", "*.go", "src/**", false},
+		{"docs/readme.md", "", "docs/**", true},
+	}
+	for _, tc := range filterCases {
+		if got := MatchFilter(tc.rel, tc.include, tc.exclude); got != tc.want {
+			t.Errorf("MatchFilter(%q, %q, %q) = %v, want %v", tc.rel, tc.include, tc.exclude, got, tc.want)
+		}
+	}
+
+	// walkExcludes
+	emptySkip := walkExcludes(nil)
+	if emptySkip("anything.go") {
+		t.Error("walkExcludes(nil) skipped a file")
+	}
+	skip := walkExcludes([]string{"--hidden", "-g", "*.go", "-g", "!dist/", "-g", "!*.min.js"})
+	if !skip("dist") || !skip("web/app.min.js") || skip("src/app.go") {
+		t.Error("walkExcludes did not match expected negated globs")
+	}
+}
+
+func TestRunWalkFiltersBinaryNonUTF8AndErrors(t *testing.T) {
+	root := walkFilesAt(t, map[string]string{
+		"keep.go":     "target\n",
+		"skip.txt":    "target\n",
+		"ign/skip.go": "target\n",
+		"bin.dat":     "target\x00binary",
+	})
+	// Add a non-UTF-8 GB18030 file containing Chinese text.
+	gbBytes, _, err := transform.Bytes(simplifiedchinese.GB18030.NewEncoder(), []byte("你好 target 世界\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "legacy.go"), gbBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Empty query returns empty stats cleanly.
+	if st, err := RunWalk(context.Background(), root, Options{Query: ""}, nil, func(File) {}); err != nil || st.Matches != 0 {
+		t.Fatalf("RunWalk(empty query) = (%+v, %v)", st, err)
+	}
+	// Invalid regex returns error.
+	if _, err := RunWalk(context.Background(), root, Options{Query: "[invalid", Regexp: true}, nil, func(File) {}); err == nil {
+		t.Fatal("RunWalk(invalid regex) expected error")
+	}
+
+	// Include *.go, exclude ign/** via extraExcludes, skip binary, decode GB18030.
+	var files []File
+	st, err := RunWalk(context.Background(), root, Options{
+		Query:   "target",
+		Include: "*.go",
+	}, []string{"-g", "!ign/"}, func(f File) {
+		files = append(files, f)
+	})
+	if err != nil {
+		t.Fatalf("RunWalk filtered error: %v", err)
+	}
+	if st.Files != 2 || st.Matches != 2 || len(files) != 2 {
+		t.Fatalf("RunWalk filtered = (st=%+v, files=%+v), want 2 files / 2 matches", st, files)
+	}
+
+	// Cancelled context returns context.Canceled.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := RunWalk(ctx, root, Options{Query: "target"}, nil, func(File) {}); err != context.Canceled {
+		t.Fatalf("RunWalk(canceled) err = %v, want context.Canceled", err)
 	}
 }
