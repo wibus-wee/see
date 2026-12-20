@@ -710,7 +710,7 @@ func checkReactiveMountsInFiles(fset *token.FileSet, files map[string]*ast.File)
 		})
 	}
 
-	checkCallInsideReactive("groupContent", "", "codeActionLightbulb", 1)
+	checkCallInsideReactive("document", "", "codeActionLightbulb", 1)
 	// groupView itself has an outer ui.DynamicOn(g.revisionSignal().Get, ...);
 	// trustBanner must be inside its own reactive boundary (depth >= 2).
 	checkCallInsideReactive("groupView", "", "trustBanner", 2)
@@ -790,7 +790,7 @@ func (a *App) brokenOverlayPanel() {
 	ui.Row()
 }
 
-func (a *App) groupContent() {
+func (a *App) document() {
 	a.codeActionLightbulb()
 }
 
@@ -821,7 +821,7 @@ func (a *App) staticTrustBanner() {
 	violations := checkReactiveMountsInFiles(fset, map[string]*ast.File{"synthetic.go": file})
 	for _, want := range []string{
 		"brokenOverlayPanel",
-		"codeActionLightbulb",
+		"codeActionLightbulb in document",
 		"View in markdownView",
 		"Image in imagePreview",
 		"static read of a.trustAsk",
