@@ -78,8 +78,7 @@ func (a *App) runGoTask(kind tasks.Kind) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.runGoTask(kind) }
+		a.requestTrust(func() { a.runGoTask(kind) })
 		return
 	}
 	a.showTasks()
@@ -145,8 +144,7 @@ func (a *App) runDiscoveredTask(t tasks.DiscoveredTask) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.runDiscoveredTask(t) }
+		a.requestTrust(func() { a.runDiscoveredTask(t) })
 		return
 	}
 	digest, err := approval.ComputeDigest(approval.EntrySpec{

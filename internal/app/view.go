@@ -145,6 +145,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		a.settleTabCycles()
 	})
 	ui.OnFrame(func(ui.Frame) bool {
+		a.syncTrustBanner()
 		a.syncSymbolHighlights()
 		a.showCounterpartFeedback()
 		a.refreshOutline()
@@ -172,6 +173,11 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).ObserveInput(a.observeQuickHelp).Children(func() {
 		a.toolbar(shown, vibrant)
+		ui.DynamicOn(a.trustBannerSignal().Get, func(show bool) {
+			if show && a.trustBannerShown() {
+				a.trustBanner()
+			}
+		})
 		ui.DynamicOn(a.confirm.Get, func(q *confirmation) {
 			if q != nil && q.inWindow {
 				a.banner(colors().WarnBg, q.message, q.actions)

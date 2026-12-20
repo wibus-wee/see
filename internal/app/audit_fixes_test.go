@@ -123,17 +123,21 @@ func TestRevokingTrustStopsServers(t *testing.T) {
 	h.a.lsp.Stop()
 }
 
-func TestTrustBannerOnlyOnEditor(t *testing.T) {
+func TestTrustBannerWindowLevel(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
-	h.open("a.go")
 	h.a.trustAsk = true
+	h.tt.Frame()
+	if !h.tt.HasText("Trust Folder") {
+		t.Fatal("empty workspace lacks window-level trust banner")
+	}
+	h.open("a.go")
 	h.tt.Frame()
 	if !h.tt.HasText("Trust Folder") {
 		t.Fatal("source editor lacks trust banner")
 	}
 	h.a.openGitLog()
 	h.tt.Frame()
-	if h.tt.HasText("Trust Folder") {
-		t.Fatal("Git Log inherited source editor trust banner")
+	if !h.tt.HasText("Trust Folder") {
+		t.Fatal("Git Log lost window-level trust banner")
 	}
 }

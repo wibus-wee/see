@@ -71,8 +71,7 @@ func (a *App) openPullRequestReview() {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = a.openPullRequestReview
+		a.requestTrust(a.openPullRequestReview)
 		return
 	}
 	root := a.git.root
@@ -101,8 +100,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.loadPullRequestReview(v) }
+		a.requestTrust(func() { a.loadPullRequestReview(v) })
 		return
 	}
 	number := 0
