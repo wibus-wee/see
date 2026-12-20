@@ -34,7 +34,10 @@ func waitForCrashLog(t *testing.T, cacheDir string, wantCount int) []string {
 			var files []string
 			for _, e := range entries {
 				if !e.IsDir() && strings.HasPrefix(e.Name(), "crash-") && strings.HasSuffix(e.Name(), ".log") {
-					files = append(files, filepath.Join(crashDir, e.Name()))
+					path := filepath.Join(crashDir, e.Name())
+					if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 && bytes.Contains(raw, []byte("Stack Trace:")) {
+						files = append(files, path)
+					}
 				}
 			}
 			if len(files) >= wantCount {
@@ -92,6 +95,19 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 	})
 	<-done
 
+	// Wait for the posted UI notice before reading the crash log: defer close(done)
+	// runs inside the panicking fn before safego's deferred recovery finishes
+	// CrashLogWriter.Write, whereas notifyWorkerPanic posts the UI notice only
+	// after the crash log write completes. Execute the posted UI callback on the
+	// test goroutine (mirroring the main UI thread in production) so
+	// feedbackLog/recorded are never accessed concurrently.
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for posted UI notice")
+	}
+
 	files := waitForCrashLog(t, cacheDir, 1)
 	raw, err := os.ReadFile(files[0])
 	if err != nil {
@@ -121,17 +137,6 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 		if strings.Contains(content, leaked) {
 			t.Fatalf("crash log leaked secret %q:\n%s", leaked, content)
 		}
-	}
-
-	// Verify non-blocking UI notice via a.note and a.logf.
-	// Execute the posted UI callback on the test goroutine (mirroring the main
-	// UI thread in production) so feedbackLog/recorded are never accessed
-	// concurrently.
-	select {
-	case fn := <-posted:
-		fn()
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for posted UI notice")
 	}
 
 	logMu.Lock()

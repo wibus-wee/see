@@ -320,6 +320,9 @@ func TestCISyncGuards(t *testing.T) {
 		"gofmt",
 		"-race",
 		"verifyapp",
+		"go build -tags dev ./...",
+		"go build -tags e2e ./...",
+		"go test -tags dev -count=1 ./internal/app -run '^TestDev'",
 	} {
 		if !strings.Contains(verify, needle) {
 			t.Errorf("scripts/verify.sh missing required CI/local guard %q", needle)
@@ -337,9 +340,22 @@ func TestCISyncGuards(t *testing.T) {
 			t.Errorf(".github/workflows/test.yml missing required guard/aggregator %q", needle)
 		}
 	}
-	for _, forbidden := range []string{"vet . || true", "verifyapp || true", "-race || true"} {
+	for _, forbidden := range []string{
+		"vet . || true",
+		"verifyapp || true",
+		"-race || true",
+		"-tags dev ./... || true",
+		"-tags e2e ./... || true",
+		"TestDev' || true",
+		"TestDev || true",
+	} {
 		if strings.Contains(verify, forbidden) || strings.Contains(workflow, forbidden) {
 			t.Errorf("found fail-open pattern %q in CI/verify scripts", forbidden)
+		}
+	}
+	for _, line := range strings.Split(verify, "\n") {
+		if (strings.Contains(line, "-tags dev") || strings.Contains(line, "-tags e2e")) && strings.Contains(line, "|| true") {
+			t.Errorf("found fail-open build-tag check in scripts/verify.sh: %q", strings.TrimSpace(line))
 		}
 	}
 }

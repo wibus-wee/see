@@ -25,6 +25,9 @@ fi
 
 go tool mygo vet .
 CGO_ENABLED=0 go build ./...
+CGO_ENABLED=0 go build -tags dev ./...
+CGO_ENABLED=0 go build -tags e2e ./...
+CGO_ENABLED=0 go test -tags dev -count=1 ./internal/app -run '^TestDev'
 CGO_ENABLED=0 go test -count=1 ./internal/arch ./locales ./scripts/perfbench
 CGO_ENABLED=0 go run ./scripts/perfbench -suite quick -json >/dev/null
 
