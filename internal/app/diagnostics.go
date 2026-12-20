@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/langserver"
@@ -10,6 +11,21 @@ import (
 	"see/internal/uri"
 	"see/internal/workspace"
 )
+
+func (d *doc) diagnosticsRevision() *ui.Signal[uint64] {
+	if d.diagnosticsRev == nil {
+		d.diagnosticsRev = ui.NewSignal(uint64(0))
+	}
+	return d.diagnosticsRev
+}
+
+func (d *doc) notifyDiagnostics() {
+	if d == nil {
+		return
+	}
+	sig := d.diagnosticsRevision()
+	sig.Set(sig.Peek() + 1)
+}
 
 func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 	return func(m *langserver.Server, report langserver.DiagnosticReport) {
@@ -52,6 +68,7 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 				return
 			}
 			d.diagnostics, d.diagnosticVersion = out, report.Buffer.Version()
+			d.notifyDiagnostics()
 			bumpGitView(d.blameRevision)
 			a.problems.refreshView()
 			for _, g := range a.groups() {

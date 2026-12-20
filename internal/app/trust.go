@@ -13,6 +13,24 @@ import (
 	"see/internal/langserver"
 )
 
+func (a *App) trustSignal() *ui.Signal[uint64] {
+	if a.trustRev == nil {
+		a.trustRev = ui.NewSignal(uint64(0))
+	}
+	return a.trustRev
+}
+
+func (a *App) bumpTrustUI() {
+	sig := a.trustSignal()
+	sig.Set(sig.Peek() + 1)
+}
+
+func (a *App) setTrustAsk(ask bool) {
+	a.trustAsk = ask
+	a.syncTrustBanner()
+	a.bumpTrustUI()
+}
+
 // trustLifecycle owns a window's workspace trust transitions, reactive trust
 // generation and banner signals, and readiness-gated deferred LSP waits.
 type trustLifecycle struct {
@@ -126,6 +144,7 @@ func (a *App) syncTrustBanner() {
 	want := a.trustBannerShown()
 	if sig.Peek() != want {
 		sig.Set(want)
+		a.bumpTrustUI()
 	}
 }
 
@@ -143,6 +162,7 @@ func (a *App) resetTrustStateForWorkspace() {
 	a.trustDismissed = false
 	a.trustState.knownTrusted = a.workspaceTrusted()
 	a.syncTrustBanner()
+	a.bumpTrustUI()
 }
 
 // requestTrust opens the window-level trust banner and queues an optional
@@ -151,6 +171,7 @@ func (a *App) requestTrust(after func()) {
 	a.trustAsk = true
 	a.afterTrust = after
 	a.syncTrustBanner()
+	a.bumpTrustUI()
 }
 
 // requestTrustForLSP opens the window-level trust banner and queues a
@@ -176,6 +197,7 @@ func (a *App) dismissTrust() {
 	a.trustAsk, a.afterTrust = false, nil
 	a.trustDismissed = true
 	a.syncTrustBanner()
+	a.bumpTrustUI()
 }
 
 func (a *App) deferredLSPValid(g *group, d *doc, st *editor.State, path string, version uint64, gen int) bool {
@@ -266,6 +288,7 @@ func (a *App) applyTrustGranted(runContinuation bool) {
 	a.trustDismissed = false
 	a.bumpTrustGeneration()
 	a.syncTrustBanner()
+	a.bumpTrustUI()
 	if a.lsp == nil {
 		a.initLanguageServers()
 	}
@@ -356,6 +379,7 @@ func (a *App) enforceTrust() {
 	a.problems.refreshView()
 	for _, d := range a.docs {
 		d.diagnostics = nil
+		d.notifyDiagnostics()
 		a.clearFoldingRanges(d)
 		if d.linkSeq > 0 {
 			a.clearDocumentLinks(d)
@@ -370,6 +394,7 @@ func (a *App) enforceTrust() {
 	a.resetInspectorForTrustChange()
 	a.refreshOutline()
 	a.syncTrustBanner()
+	a.bumpTrustUI()
 }
 
 func (a *App) stopLanguageServers() {

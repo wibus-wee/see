@@ -489,7 +489,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 									a.openLanguageDocument(m, wsCtx, d, docURI)
 								})
 							} else if !a.trustDismissed {
-								a.trustAsk = true
+								a.setTrustAsk(true)
 							}
 						}
 						a.refreshDir(filepath.Dir(path))

@@ -533,6 +533,7 @@ func (a *App) document(g *group, d *doc) {
 			st.Theme = a.edTheme
 		}
 		ui.Watch(st.Version, func(v, _ uint64) {
+			d.notifyBufVersion(v)
 			a.syncBlame(d)
 			if v == d.lspVersion {
 				return
@@ -590,7 +591,7 @@ func (a *App) document(g *group, d *doc) {
 		}
 		previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
 		if previewing && isMarkdown(d.path) {
-			a.markdownView(g, d)
+			a.markdownView(g, d, st)
 			return
 		}
 		if p := g.colorPreview; p != nil && (g != a.focus || g.active != d.path || p.path != d.path || d.buf == nil || p.version != d.buf.Version()) {
@@ -877,7 +878,10 @@ func (a *App) document(g *group, d *doc) {
 			a.editorGitChangeBars(g, d, st, l.bounds, l.scroll, charWidth, fontSize*lineHeight)
 		})
 		a.renameStrip(bounds, st, d, gutter)
-		a.codeActionLightbulb(g, d, st, bounds, gutter, fontSize, lineHeight)
+		ui.Dynamic(func() {
+			l := layout.Get()
+			a.codeActionLightbulb(g, d, st, l.bounds, gutter, fontSize, lineHeight)
+		})
 		switch {
 		case a.focusEditor == st || a.focusGroupTarget == g:
 			// A navigation went here: the keys read on from it.

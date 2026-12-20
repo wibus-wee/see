@@ -24,7 +24,7 @@ import (
 // The review stays in g with its scroll state; switching tabs returns to it.
 func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line int) {
 	if v.review == nil || !a.workspaceTrusted() {
-		v.msg = locales.PrSourceUnavailable()
+		v.setMessage(locales.PrSourceUnavailable())
 		return
 	}
 	ctx := a.wsCtx
@@ -36,19 +36,19 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 				return
 			}
 			if !ok || !a.workspaceTrusted() {
-				v.msg = locales.PrSourceUnavailable()
+				v.setMessage(locales.PrSourceUnavailable())
 				return
 			}
 			p = workspace.DiskSpelling(a.docPath(p))
 			if d := a.docs[p]; d != nil && (d.buf == nil || d.buf.Modified() || d.loading || d.bom != file.BOM || !snapEquals(d.buf.Snapshot(), file.Text)) {
-				v.msg = locales.PrSourceUnavailable()
+				v.setMessage(locales.PrSourceUnavailable())
 				return
 			}
 			// Use the verified bytes. Opening by pathname alone would start a second,
 			// asynchronous read that might land on a different file or recover an edit.
 			if a.docs[p] == nil {
 				if readRecovery(a.root, p) != nil {
-					v.msg = locales.PrSourceUnavailable()
+					v.setMessage(locales.PrSourceUnavailable())
 					return
 				}
 				d := &doc{path: p, uri: uriOf(p), name: filepath.Base(p)}
@@ -59,7 +59,7 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 				}
 				a.loaded(d, file, buf, false, nil)
 			}
-			v.msg = ""
+			v.setMessage("")
 			a.recordSourceOpen(a.openIn(g, p, goTo{pos: &editor.Pos{Line: line - 1}}))
 		})
 	})

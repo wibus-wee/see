@@ -32,7 +32,6 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 		}
 	}
 	files := v.scopes[v.scope]
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(files) == 0 {
 		ui.Text(prText("prDiffEmpty"))
 	}
@@ -52,12 +51,15 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 		}
 	}
 	end := min(start+filePage, len(files))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(files) > filePage {
 		ui.Row().Style(style.Gap(6)).Children(func() {
-			ui.Button(prText("prDiffPrevious")).Disabled(start == 0).OnClick(func() { v.limits[pageKey] = max(0, start-filePage) })
+			ui.Button(prText("prDiffPrevious")).Disabled(start == 0).OnClick(func() {
+				v.mutate(func() { v.limits[pageKey] = max(0, start-filePage) })
+			})
 			ui.Textf("%d–%d / %d", start+1, end, len(files))
-			ui.Button(prText("prDiffNext")).Disabled(end == len(files)).OnClick(func() { v.limits[pageKey] = end })
+			ui.Button(prText("prDiffNext")).Disabled(end == len(files)).OnClick(func() {
+				v.mutate(func() { v.limits[pageKey] = end })
+			})
 		})
 	}
 	edTheme := a.edTheme
@@ -72,7 +74,6 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	if font == "" {
 		font = "monospace"
 	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, f := range files[start:end] {
 		lang := editor.LanguageFor(f.path)
 		folded := "\x00fold:" + f.path
@@ -85,10 +86,12 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 				ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					symbolIcon(icons.Chevron, 10, colors().Muted).Style(style.Rotate(turn))
 				}).Label(prText("prDiffFold")).OnClick(func() {
-					if v.expanded == nil {
-						v.expanded = map[string]bool{}
-					}
-					v.expanded[folded] = !v.expanded[folded]
+					v.mutate(func() {
+						if v.expanded == nil {
+							v.expanded = map[string]bool{}
+						}
+						v.expanded[folded] = !v.expanded[folded]
+					})
 				})
 				name := f.path
 				if f.OldName != "" && f.NewName != "" && f.OldName != f.NewName {
@@ -103,15 +106,18 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 				key := v.viewKey(f.path)
 				viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
 				ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
-					if viewed.Get() {
-						if v.state.Viewed == nil {
-							v.state.Viewed = map[string]string{}
+					v.mutate(func() {
+						if viewed.Get() {
+							if v.state.Viewed == nil {
+								v.state.Viewed = map[string]string{}
+							}
+							v.state.Viewed[key] = f.fingerprint
+						} else {
+							delete(v.state.Viewed, key)
 						}
-						v.state.Viewed[key] = f.fingerprint
-					} else {
-						delete(v.state.Viewed, key)
-					}
-					v.save()
+						v.save()
+					})
+					v.refreshNav()
 				})
 			})
 			if v.expanded[folded] {
@@ -195,15 +201,16 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 			}
 			if shown == limit && total > shown {
 				ui.Button(prText("prDiffMore")).OnClick(func() {
-					if v.limits == nil {
-						v.limits = map[string]int{}
-					}
-					v.limits[f.path] = limit + page
+					v.mutate(func() {
+						if v.limits == nil {
+							v.limits = map[string]int{}
+						}
+						v.limits[f.path] = limit + page
+					})
 				})
 			}
 		})
 	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, t := range v.review.Threads {
 		if !matched[t.ID] {
 			ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
@@ -235,7 +242,6 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 						m := t.Comments[0]
 						a.personAvatar(m.Author.Login, "", 16)
 						ui.Text(m.Author.Login).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if !open {
 							ui.Text(strings.Join(strings.Fields(m.Body), " ")).Style(style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 						}
@@ -248,7 +254,6 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 					if t.IsResolved {
 						prCaption(prText("prDiffResolved"))
 					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !open && len(t.Comments) > 1 {
 						ui.Box().Style(style.Grow(1))
 						ui.Textf("%s · %d", prText("prDiffReplies"), len(t.Comments)-1).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
@@ -258,7 +263,15 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 					h.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					v.jumpThread = ""
 				}
-				h.OnClick(func() { v.expanded[t.ID] = !open; v.confirmThread = "" })
+				h.OnClick(func() {
+					v.mutate(func() {
+						if v.expanded == nil {
+							v.expanded = map[string]bool{}
+						}
+						v.expanded[t.ID] = !open
+						v.confirmThread = ""
+					})
+				})
 				if open {
 					a.prThreadAction(v, t)
 				}
@@ -287,10 +300,14 @@ func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
 	if t.IsResolved {
 		act = prText("prDiffReopen")
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.confirmThread == t.ID {
-		ui.Button(prText("prDiffConfirm") + " · " + act).Style(style.FontSize(11)).OnClick(func() { v.confirmThread = ""; a.setPRResolved(v, t) })
-		ui.Button(prText("prDiffCancel")).Style(style.FontSize(11)).OnClick(func() { v.confirmThread = "" })
+		ui.Button(prText("prDiffConfirm") + " · " + act).Style(style.FontSize(11)).OnClick(func() {
+			v.mutate(func() { v.confirmThread = "" })
+			a.setPRResolved(v, t)
+		})
+		ui.Button(prText("prDiffCancel")).Style(style.FontSize(11)).OnClick(func() {
+			v.mutate(func() { v.confirmThread = "" })
+		})
 		return
 	}
 	btn := ui.ButtonBase().Style(style.Direction(style.Horizontal), style.Height(24), style.Gap(4), style.Align(style.Center), style.Padding(0, 6), style.Radius(4)).Label(act)
@@ -301,5 +318,5 @@ func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
 		}
 		ui.Text(act).Style(style.FontSize(11), style.TextColor(mutedColor))
 	})
-	btn.OnClick(func() { v.confirmThread = t.ID })
+	btn.OnClick(func() { v.mutate(func() { v.confirmThread = t.ID }) })
 }

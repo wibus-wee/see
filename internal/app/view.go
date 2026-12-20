@@ -195,7 +195,11 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	a.quickOpenPanel()
 	a.branchPickerPanel()
 	a.jumpToDatePanel()
-	a.codeActionMenu()
+	ui.DynamicOn(a.codeActionsSignal().Get, func(cs *codeActions) {
+		if cs != nil {
+			a.codeActionMenu(cs)
+		}
+	})
 	a.createTagDialog()
 	ui.DynamicOn(a.deleteConfirm.Get, func(q *confirmation) {
 		if q != nil && len(q.actions) > 0 {
@@ -421,7 +425,7 @@ func (a *App) escape() {
 	pendingScopeRequest := a.scopeCancel != nil
 	hasChoices := a.choices != nil
 	hasPeek := a.git.peek != nil
-	a.codeActions = nil
+	a.setCodeActions(nil)
 	a.dismissSignature()
 	if a.rename != nil {
 		a.cancelRename()

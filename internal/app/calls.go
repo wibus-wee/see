@@ -128,8 +128,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.showHierarchyAt(g, types) }
+		a.requestTrust(func() { a.showHierarchyAt(g, types) })
 		return
 	}
 	cs := &a.calls
