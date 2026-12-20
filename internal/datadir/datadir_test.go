@@ -2,6 +2,7 @@ package datadir
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -147,5 +148,164 @@ func TestResolveFromStripsWindowsExtendedPrefix(t *testing.T) {
 	}
 	if r.Cache != filepath.Join(`\\nas\share\cache`, "See") {
 		t.Fatalf("unexpected stripped UNC Cache path: %q", r.Cache)
+	}
+}
+
+func TestResolveFromBothErrorsReturnsConfigError(t *testing.T) {
+	cfgErr := errors.New("no config dir")
+	cacheErr := errors.New("no cache dir")
+	_, err := ResolveFrom(filepath.Join(t.TempDir(), "see"), "", cfgErr, "", cacheErr)
+	if !errors.Is(err, cfgErr) {
+		t.Fatalf("ResolveFrom err = %v, want %v", err, cfgErr)
+	}
+}
+
+func TestSetForTestAndResolve(t *testing.T) {
+	tmp := t.TempDir()
+	first := Root{
+		Portable: true,
+		Base:     filepath.Join(tmp, "first"),
+		Config:   filepath.Join(tmp, "first", "config"),
+		Cache:    filepath.Join(tmp, "first", "cache"),
+	}
+	restoreFirst := SetForTest(&first)
+	t.Cleanup(restoreFirst)
+
+	// Mutating caller's struct after SetForTest must not affect Resolve.
+	first.Config = filepath.Join(tmp, "mutated")
+	got, err := Resolve()
+	if err != nil {
+		t.Fatalf("Resolve() error: %v", err)
+	}
+	if got.Config != filepath.Join(tmp, "first", "config") || !got.Portable {
+		t.Fatalf("Resolve() = %+v, want isolated first override", got)
+	}
+
+	// Nested override replaces and restores cleanly.
+	second := Root{
+		Portable: false,
+		Config:   filepath.Join(tmp, "second", "config"),
+		Cache:    filepath.Join(tmp, "second", "cache"),
+	}
+	restoreSecond := SetForTest(&second)
+	got, err = Resolve()
+	if err != nil || got != second {
+		t.Fatalf("nested Resolve() = (%+v, %v), want %+v", got, err, second)
+	}
+	restoreSecond()
+
+	got, err = Resolve()
+	if err != nil || got.Config != filepath.Join(tmp, "first", "config") {
+		t.Fatalf("after restoreSecond Resolve() = (%+v, %v), want first override", got, err)
+	}
+
+	// SetForTest(nil) falls back to live OS resolution (isolated via t.Setenv).
+	fakeHome := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(key, fakeHome)
+	}
+	restoreNil := SetForTest(nil)
+	live, err := Resolve()
+	restoreNil()
+	if err != nil {
+		t.Fatalf("live Resolve() error: %v", err)
+	}
+	if live.Config == "" && live.Cache == "" {
+		t.Fatalf("expected live Resolve() to populate Config or Cache, got %+v", live)
+	}
+}
+
+func TestConfigDirCacheDirAndHostUserConfigDir(t *testing.T) {
+	tmp := t.TempDir()
+	populated := Root{
+		Portable: true,
+		Base:     tmp,
+		Config:   filepath.Join(tmp, "config"),
+		Cache:    filepath.Join(tmp, "cache"),
+	}
+	t.Cleanup(SetForTest(&populated))
+
+	if got := ConfigDir(); got != populated.Config {
+		t.Fatalf("ConfigDir() = %q, want %q", got, populated.Config)
+	}
+	gotCache, err := CacheDir()
+	if err != nil || gotCache != populated.Cache {
+		t.Fatalf("CacheDir() = (%q, %v), want (%q, nil)", gotCache, err, populated.Cache)
+	}
+
+	// Empty root returns "" for ConfigDir and error for CacheDir.
+	empty := Root{}
+	restoreEmpty := SetForTest(&empty)
+	if got := ConfigDir(); got != "" {
+		restoreEmpty()
+		t.Fatalf("ConfigDir(empty) = %q, want empty", got)
+	}
+	if got, err := CacheDir(); err == nil || got != "" {
+		restoreEmpty()
+		t.Fatalf("CacheDir(empty) = (%q, %v), want empty + error", got, err)
+	}
+	restoreEmpty()
+
+	// HostUserConfigDir delegates to os.UserConfigDir under isolated env.
+	fakeCfg := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, fakeCfg)
+	}
+	wantHost, wantErr := os.UserConfigDir()
+	gotHost, gotErr := HostUserConfigDir()
+	if (gotErr == nil) != (wantErr == nil) || gotHost != wantHost {
+		t.Fatalf("HostUserConfigDir() = (%q, %v), want (%q, %v)", gotHost, gotErr, wantHost, wantErr)
+	}
+}
+
+func TestRootPathAccessors(t *testing.T) {
+	tmp := t.TempDir()
+	portable := Root{
+		Portable: true,
+		Base:     filepath.Join(tmp, "data"),
+		Config:   filepath.Join(tmp, "data", "config"),
+		Cache:    filepath.Join(tmp, "data", "cache"),
+	}
+	host := Root{
+		Portable: false,
+		Config:   filepath.Join(tmp, "host-cfg", "See"),
+		Cache:    filepath.Join(tmp, "host-cache", "See"),
+	}
+	empty := Root{}
+
+	type accessor struct {
+		name         string
+		fn           func(Root) string
+		wantPortable string
+		wantHost     string
+	}
+	cases := []accessor{
+		{"ConfigFile", Root.ConfigFile, filepath.Join(portable.Config, "config.json"), filepath.Join(host.Config, "config.json")},
+		{"StateFile", Root.StateFile, filepath.Join(portable.Config, "state.json"), filepath.Join(host.Config, "state.json")},
+		{"ThemesDir", Root.ThemesDir, filepath.Join(portable.Config, "themes"), filepath.Join(host.Config, "themes")},
+		{"ExtensionsDir", Root.ExtensionsDir, filepath.Join(portable.Config, "extensions"), filepath.Join(host.Config, "extensions")},
+		{"SecretsDir", Root.SecretsDir, filepath.Join(portable.Config, "secrets"), filepath.Join(host.Config, "secrets")},
+		{"ToolsDir", Root.ToolsDir, filepath.Join(portable.Config, "tools"), filepath.Join(host.Config, "tools")},
+		{"LanguageServersDir", Root.LanguageServersDir, filepath.Join(portable.Config, "language-servers"), filepath.Join(host.Config, "language-servers")},
+		{"ReviewsDir", Root.ReviewsDir, filepath.Join(portable.Config, "reviews"), filepath.Join(host.Config, "reviews")},
+		{"DraftsDir", Root.DraftsDir, filepath.Join(portable.Cache, "drafts"), filepath.Join(host.Cache, "drafts")},
+		{"LocalHistoryDir", Root.LocalHistoryDir, filepath.Join(portable.Cache, "localhistory"), filepath.Join(host.Cache, "localhistory")},
+		{"StdinDir", Root.StdinDir, filepath.Join(portable.Cache, "stdin"), filepath.Join(host.Cache, "stdin")},
+		{"AvatarsDir", Root.AvatarsDir, filepath.Join(portable.Cache, "avatars"), filepath.Join(host.Cache, "avatars")},
+		{"LocksDir", Root.LocksDir, filepath.Join(portable.Cache, "locks"), filepath.Join(host.Cache, "locks")},
+		{"LogsDir", Root.LogsDir, filepath.Join(portable.Cache, "logs"), filepath.Join(host.Cache, "logs")},
+		{"WakaTimeDir", Root.WakaTimeDir, filepath.Join(portable.Cache, "wakatime"), filepath.Join(filepath.Dir(host.Cache), "see", "wakatime")},
+	}
+
+	for _, tc := range cases {
+		if got := tc.fn(portable); got != tc.wantPortable {
+			t.Errorf("%s(portable) = %q, want %q", tc.name, got, tc.wantPortable)
+		}
+		if got := tc.fn(host); got != tc.wantHost {
+			t.Errorf("%s(host) = %q, want %q", tc.name, got, tc.wantHost)
+		}
+		if got := tc.fn(empty); got != "" {
+			t.Errorf("%s(empty) = %q, want empty", tc.name, got)
+		}
 	}
 }
