@@ -22,126 +22,102 @@ import (
 
 // openRequest opens what a `see` invocation asked of the app: diff, 3-way merge,
 // streaming stdin, folder add, or multi-target files/coordinates.
-func (a *App) openRequest(req cli.Request) []string {
+func (a *App) openRequest(req cli.Request) []waitHandleID {
 	return a.dispatchCLIRequest(req, false)
 }
 
 // revealRequest brings forward what a `see` invocation asked while the
 // app runs, in the window it belongs to.
-func (a *App) revealRequest(req cli.Request) []string {
+func (a *App) revealRequest(req cli.Request) []waitHandleID {
 	return a.dispatchCLIRequest(req, true)
 }
 
-func (a *App) dispatchCLIRequest(req cli.Request, revealOnly bool) []string {
+func (a *App) dispatchCLIRequest(req cli.Request, revealOnly bool) []waitHandleID {
 	switch {
 	case req.Diff[0] != "":
-		if key := a.showCliDiff(req.Diff[0], req.Diff[1]); key != "" {
-			return []string{key}
+		if id := a.showCliDiff(req.Diff[0], req.Diff[1]); id != 0 {
+			return []waitHandleID{id}
 		}
 		return nil
 	case req.Merge[0] != "":
-		if key := a.showCliMerge(req.Merge[0], req.Merge[1], req.Merge[2], req.Merge[3]); key != "" {
-			return []string{key}
+		if id := a.showCliMerge(req.Merge[0], req.Merge[1], req.Merge[2], req.Merge[3]); id != 0 {
+			return []waitHandleID{id}
 		}
 		return nil
 	case req.Stdin:
 		if key := a.openStdin(req.Path); key != "" {
-			return []string{key}
+			if id := a.trackWaitDoc(a.docs[key]); id != 0 {
+				return []waitHandleID{id}
+			}
 		}
 		return nil
 	}
 
-	var opened []string
+	var opened []waitHandleID
 	targets := req.Targets
 	if len(targets) == 0 && req.Path != "" {
 		targets = []cli.TargetSpec{{Path: req.Path}}
 	}
-	for _, spec := range targets {
-		if req.AddFolder {
+
+	if req.AddFolder {
+		added := false
+		for _, spec := range targets {
 			a.addCLIWorkspaceFolder(spec.Path)
-			continue
+			added = true
 		}
-		if fi, err := os.Stat(spec.Path); err == nil && fi.IsDir() {
-			if a.root == "" || !revealOnly {
-				a.openWorkspace(spec.Path)
-			}
-			continue
+		if added && a.root != "" {
+			return []waitHandleID{a.trackWaitWorkspace()}
 		}
-		var key string
+		return nil
+	}
+
+	// Open directory and .code-workspace targets before file targets so opening a
+	// workspace does not wipe files opened earlier in the same multi-target request.
+	var workspaceTargets []cli.TargetSpec
+	var fileTargets []cli.TargetSpec
+	for _, spec := range targets {
+		if isCLIWorkspaceTarget(a, spec.Path) {
+			workspaceTargets = append(workspaceTargets, spec)
+		} else {
+			fileTargets = append(fileTargets, spec)
+		}
+	}
+
+	openedWorkspace := false
+	for _, spec := range workspaceTargets {
+		if a.root == "" || !revealOnly {
+			a.openWorkspace(spec.Path)
+		}
+		if a.root != "" {
+			openedWorkspace = true
+		}
+	}
+	for _, spec := range fileTargets {
+		var id waitHandleID
 		if revealOnly || a.root != "" {
 			if a.root == "" {
-				key = a.openCLITarget(spec)
+				id = a.openCLITarget(spec)
 			} else {
-				key = a.revealCLITarget(spec)
+				id = a.revealCLITarget(spec)
 			}
 		} else {
-			key = a.openCLITarget(spec)
+			id = a.openCLITarget(spec)
 		}
-		if key != "" {
-			opened = append(opened, key)
+		if id != 0 {
+			opened = append(opened, id)
 		}
+	}
+	if len(opened) == 0 && openedWorkspace {
+		opened = append(opened, a.trackWaitWorkspace())
 	}
 	return opened
 }
 
-// registerWaitTabs associates opened tab keys with an IPC --wait session so
-// closing all of them wakes the waiting CLI process.
-func (a *App) registerWaitTabs(sessionID string, tabKeys []string) {
-	if sessionID == "" {
-		return
+func isCLIWorkspaceTarget(a *App, path string) bool {
+	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+		return true
 	}
-	if len(tabKeys) == 0 {
-		if a.ipcServer != nil {
-			a.ipcServer.CompleteSession(sessionID, 0)
-		}
-		return
-	}
-	a.waitMu.Lock()
-	if a.waitSessions == nil {
-		a.waitSessions = make(map[string]map[string]struct{})
-	}
-	set := make(map[string]struct{}, len(tabKeys))
-	for _, k := range tabKeys {
-		set[k] = struct{}{}
-	}
-	a.waitSessions[sessionID] = set
-	a.waitMu.Unlock()
-}
-
-func (a *App) notifyWaitTabClosed(tabKey string) {
-	if tabKey == "" {
-		return
-	}
-	a.waitMu.Lock()
-	var completed []string
-	for id, set := range a.waitSessions {
-		delete(set, tabKey)
-		if len(set) == 0 {
-			completed = append(completed, id)
-			delete(a.waitSessions, id)
-		}
-	}
-	a.waitMu.Unlock()
-	if a.ipcServer != nil {
-		for _, id := range completed {
-			a.ipcServer.CompleteSession(id, 0)
-		}
-	}
-}
-
-func (a *App) completeAllWaitSessions(exitCode int) {
-	a.waitMu.Lock()
-	ids := make([]string, 0, len(a.waitSessions))
-	for id := range a.waitSessions {
-		ids = append(ids, id)
-	}
-	clear(a.waitSessions)
-	a.waitMu.Unlock()
-	if a.ipcServer != nil {
-		for _, id := range ids {
-			a.ipcServer.CompleteSession(id, exitCode)
-		}
-	}
+	return a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace")
 }
 
 // openStdin reads what the invocation piped into an untitled document,
@@ -268,21 +244,21 @@ func (a *App) tailStdinStream(ctx context.Context, d *doc, streamPath string, in
 
 // showCliMerge opens a 3-way merge view (`ours`, `theirs`, `base`) bound to
 // `result` so saving writes the resolved merge output cleanly (`REQ-CLI-020`).
-func (a *App) showCliMerge(ours, theirs, base, result string) string {
+func (a *App) showCliMerge(ours, theirs, base, result string) waitHandleID {
 	oursText, err := readDiffFile(ours)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + filepath.Base(ours) + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	theirsText, err := readDiffFile(theirs)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + filepath.Base(theirs) + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	baseText, err := readDiffFile(base)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + filepath.Base(base) + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 
 	merged := buildThreeWayMergeText(oursText, baseText, theirsText, filepath.Base(ours), filepath.Base(theirs))
@@ -321,7 +297,7 @@ func (a *App) showCliMerge(ours, theirs, base, result string) string {
 	a.showLoaded(g, d)
 	a.welcomeNote.Set("")
 	a.showWelcome.Set(false)
-	return norm
+	return a.trackWaitDoc(d)
 }
 
 func buildThreeWayMergeText(ours, base, theirs, oursLabel, theirsLabel string) string {
@@ -400,7 +376,7 @@ func cliDiffTab(old, new string) string {
 // showCliDiff shows what `see --diff` compares in a tab of its own:
 // directories are compared with git's --no-index diff, files with the
 // diff viewer's own comparison.
-func (a *App) showCliDiff(old, new string) string {
+func (a *App) showCliDiff(old, new string) waitHandleID {
 	a.showWelcome.Set(false)
 	if a.root == "" {
 		a.host.SetWorkspaceSize(config.DefaultWindowWidth, config.DefaultWindowHeight)
@@ -408,26 +384,27 @@ func (a *App) showCliDiff(old, new string) string {
 	oldAbs, err := canonicalDiffPath(old)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + old + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	newAbs, err := canonicalDiffPath(new)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + new + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	if isDir(oldAbs) && isDir(newAbs) {
-		a.showDirDiff(oldAbs, newAbs)
-		return cliDiffTab(oldAbs, newAbs)
+		pendingID := a.trackWaitPending()
+		a.showDirDiff(oldAbs, newAbs, pendingID)
+		return pendingID
 	}
 	oldText, err := readDiffFile(oldAbs)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + filepath.Base(oldAbs) + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	newText, err := readDiffFile(newAbs)
 	if err != nil {
 		a.fail(locales.MsgCouldNotOpen() + filepath.Base(newAbs) + ": " + describeErr(err))
-		return ""
+		return 0
 	}
 	g := a.focus
 	key := cliDiffTab(oldAbs, newAbs)
@@ -441,7 +418,7 @@ func (a *App) showCliDiff(old, new string) string {
 	g.diffs[key] = v
 	g.addTab(key, len(g.order))
 	a.activateIn(g, key)
-	return key
+	return a.trackWaitDiff(v)
 }
 
 func (a *App) newCLIBufferDiff(old, new *editor.Buffer, name string) *gitDiffTab {
@@ -454,7 +431,7 @@ func (a *App) newCLIBufferDiff(old, new *editor.Buffer, name string) *gitDiffTab
 	return &gitDiffTab{state: d, oldBuffer: old, newBuffer: new, name: name, cli: true}
 }
 
-func (a *App) showDirDiff(old, new string) {
+func (a *App) showDirDiff(old, new string, pendingID waitHandleID) {
 	gen, ctx := a.gen, a.gitCtx()
 	post := a.post.Post
 	if ctx == nil {
@@ -493,25 +470,33 @@ func (a *App) showDirDiff(old, new string) {
 		}
 		post(func() {
 			if a.gen != gen {
+				a.releaseWaitHandle(pendingID)
 				return
 			}
 			if err != nil {
 				a.fail(locales.MsgDiff() + gitErrLine(err))
+				a.releaseWaitHandle(pendingID)
 				return
 			}
 			if parseErr != nil || len(tabs) == 0 {
 				a.fail(locales.MsgNoTextDiffAvailableFor() + old)
+				a.releaseWaitHandle(pendingID)
 				return
 			}
 			g := a.focus
 			if g.diffs == nil {
 				g.diffs = map[string]*gitDiffTab{}
 			}
+			newHandles := make([]waitHandleID, 0, len(tabs))
 			for _, tab := range tabs {
 				g.diffs[tab.key] = tab.v
 				g.addTab(tab.key, len(g.order))
+				if id := a.trackWaitDiff(tab.v); id != 0 {
+					newHandles = append(newHandles, id)
+				}
 			}
 			a.activateIn(g, tabs[0].key)
+			a.replaceWaitHandle(pendingID, newHandles)
 		})
 	})
 }

@@ -64,6 +64,22 @@ func DefaultLockPath(endpoint string) string {
 	return endpoint + ".lock"
 }
 
+// IsolatedEndpoint returns a unique user-private endpoint path for an isolated
+// (-n / --new-instance) See process.
+func IsolatedEndpoint() (string, error) {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	suffix := hex.EncodeToString(raw[:])
+	if r, err := datadir.Resolve(); err == nil {
+		if locksDir := r.LocksDir(); locksDir != "" {
+			return filepath.Join(locksDir, fmt.Sprintf("see-ipc-v%d-inst-%s.endpoint", ProtocolVersion, suffix)), nil
+		}
+	}
+	return filepath.Join(os.TempDir(), fmt.Sprintf("see-ipc-v%d-inst-%s.endpoint", ProtocolVersion, suffix)), nil
+}
+
 // AcquireStartupLock acquires an exclusive Windows file lock serializing cold start.
 func AcquireStartupLock(ctx context.Context, lockPath string) (*Lock, error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {

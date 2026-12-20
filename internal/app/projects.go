@@ -68,7 +68,16 @@ func (a *App) closeFolder() {
 	if a.root == "" {
 		return
 	}
-	if a.guardDirty(a.dirtyDocs(), a.closeFolder) {
+	a.closeWindow(nil)
+}
+
+// closeWindow closes an open workspace or folderless standalone tabs and returns
+// to the welcome window, invoking afterClose once the close completes.
+func (a *App) closeWindow(afterClose func()) {
+	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
+		return
+	}
+	if a.guardDirty(a.dirtyDocs(), func() { a.closeWindow(afterClose) }) {
 		return
 	}
 	if mobileUI {
@@ -78,4 +87,7 @@ func (a *App) closeFolder() {
 	}
 	a.closeWorkspace()
 	a.showWelcome.Set(true)
+	if afterClose != nil {
+		afterClose()
+	}
 }

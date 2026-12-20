@@ -345,3 +345,269 @@ func TestRunForwardsViaIPCWithWaitAndStdinStream(t *testing.T) {
 		t.Fatalf("streamed stdin content = %q, err=%v", string(b), err)
 	}
 }
+
+func testCLIEndpoint(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return filepath.Join(t.TempDir(), "s.endpoint")
+	}
+	d, err := os.MkdirTemp("/tmp", "see-cli-t-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	return filepath.Join(d, "s.sock")
+}
+
+func TestNewInstancePropagatesThroughPayloadAndLaunchArgs(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "main.go")
+	req := Request{
+		NewInstance: true,
+		Wait:        true,
+		Targets:     []TargetSpec{{Path: f}},
+		Path:        f,
+	}
+	payload := req.toIPCPayload(dir)
+	if !payload.NewInstance || !payload.Wait {
+		t.Fatalf("toIPCPayload dropped NewInstance/Wait: %+v", payload)
+	}
+	argv := launchArgs(req, payload)
+	if len(argv) != 2 || argv[0] != OpenPayloadArg {
+		t.Fatalf("launchArgs = %q, want OpenPayloadArg", argv)
+	}
+	parsed, ok := OpenRequest(argv, dir)
+	if !ok || !parsed.NewInstance || !parsed.Wait || len(parsed.Targets) != 1 || parsed.Targets[0].Path != f {
+		t.Fatalf("OpenRequest(launchArgs) = %+v, ok=%v", parsed, ok)
+	}
+}
+
+func TestWarmWaitReleasesStartupLockImmediately(t *testing.T) {
+	ep := testCLIEndpoint(t)
+	t.Setenv(ipc.EnvEndpoint, ep)
+
+	waitSessCh := make(chan string, 1)
+	otherCh := make(chan ipc.OpenPayload, 1)
+	var srv *ipc.Server
+	var err error
+	srv, err = ipc.Listen(ep, func(sessionID string, p ipc.OpenPayload) error {
+		if p.Wait {
+			waitSessCh <- sessionID
+		} else {
+			otherCh <- p
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "first.go")
+	f2 := filepath.Join(dir, "second.go")
+	_ = os.WriteFile(f1, []byte("package a\n"), 0o644)
+	_ = os.WriteFile(f2, []byte("package b\n"), 0o644)
+
+	waitDone := make(chan error, 1)
+	go func() {
+		var stderr bytes.Buffer
+		waitDone <- runWithIO([]string{"--wait", f1}, strings.NewReader(""), &stderr)
+	}()
+
+	var sid string
+	select {
+	case sid = <-waitSessCh:
+	case err := <-waitDone:
+		t.Fatalf("wait exited before registering session: %v", err)
+	}
+
+	// While --wait is still active, a concurrent non-wait invocation must complete
+	// without stalling on the 3-second startup lock timeout.
+	lockCheckDone := make(chan error, 1)
+	go func() {
+		var stderr bytes.Buffer
+		lockCheckDone <- runWithIO([]string{f2}, strings.NewReader(""), &stderr)
+	}()
+
+	gotOther := <-otherCh
+	if len(gotOther.Targets) != 1 || gotOther.Targets[0].Path != f2 {
+		t.Fatalf("unexpected concurrent payload: %+v", gotOther)
+	}
+	if err := <-lockCheckDone; err != nil {
+		t.Fatalf("concurrent see invocation failed: %v", err)
+	}
+
+	// Verify the first --wait is still blocked, then complete it cleanly.
+	select {
+	case err := <-waitDone:
+		t.Fatalf("first --wait exited prematurely: %v", err)
+	default:
+	}
+	srv.CompleteSession(sid, 0)
+	if err := <-waitDone; err != nil {
+		t.Fatalf("first --wait failed: %v", err)
+	}
+}
+
+type fakeSpawnedProcess struct {
+	done chan error
+}
+
+func (p *fakeSpawnedProcess) Wait() error    { return <-p.done }
+func (p *fakeSpawnedProcess) Release() error { return nil }
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			return strings.TrimPrefix(entry, prefix)
+		}
+	}
+	return ""
+}
+
+func TestColdStartWaitUsesIPCAndExitsWithoutAppQuit(t *testing.T) {
+	ep := testCLIEndpoint(t)
+	t.Setenv(ipc.EnvEndpoint, ep)
+
+	oldSpawn := spawnProcess
+	t.Cleanup(func() { spawnProcess = oldSpawn })
+
+	dir := t.TempDir()
+	f := filepath.Join(dir, "commit.txt")
+	_ = os.WriteFile(f, []byte("msg\n"), 0o644)
+
+	var srv *ipc.Server
+	var bootArgv []string
+	sessCh := make(chan string, 1)
+	payloadCh := make(chan ipc.OpenPayload, 1)
+	procAlive := &fakeSpawnedProcess{done: make(chan error, 1)}
+	t.Cleanup(func() {
+		if srv != nil {
+			_ = srv.Close()
+		}
+		procAlive.done <- nil
+	})
+
+	spawnProcess = func(argv []string, env []string) (spawnedProcess, error) {
+		bootArgv = append([]string(nil), argv...)
+		childEP := envValue(env, ipc.EnvEndpoint)
+		var err error
+		srv, err = ipc.Listen(childEP, func(sessionID string, p ipc.OpenPayload) error {
+			payloadCh <- p
+			sessCh <- sessionID
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return procAlive, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		var stderr bytes.Buffer
+		done <- runWithIO([]string{"--wait", f}, strings.NewReader(""), &stderr)
+	}()
+
+	gotPayload := <-payloadCh
+	sid := <-sessCh
+	if !gotPayload.Wait || len(gotPayload.Targets) != 1 || gotPayload.Targets[0].Path != f {
+		t.Fatalf("cold-start IPC payload = %+v", gotPayload)
+	}
+	bootReq, ok := OpenRequest(bootArgv, dir)
+	if !ok || !bootReq.Wait || !bootReq.IsEmpty() {
+		t.Fatalf("expected empty wait-bootstrap argv, got %q -> %+v (ok=%v)", bootArgv, bootReq, ok)
+	}
+
+	// Startup lock must be released once IPC handshake completes.
+	lk, err := ipc.AcquireStartupLock(context.Background(), ipc.DefaultLockPath(ep))
+	if err != nil {
+		t.Fatalf("startup lock still held during cold-start wait: %v", err)
+	}
+	lk.Unlock()
+
+	// Complete the wait session while the GUI process remains alive (procAlive.done not sent).
+	srv.CompleteSession(sid, 0)
+	if err := <-done; err != nil {
+		t.Fatalf("cold-start --wait returned error: %v", err)
+	}
+}
+
+func TestIsolatedNewInstanceWaitDoesNotCollideWithPrimary(t *testing.T) {
+	primaryEP := testCLIEndpoint(t)
+	t.Setenv(ipc.EnvEndpoint, primaryEP)
+
+	primaryHits := 0
+	primarySrv, err := ipc.Listen(primaryEP, func(sessionID string, p ipc.OpenPayload) error {
+		primaryHits++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer primarySrv.Close()
+
+	oldSpawn := spawnProcess
+	t.Cleanup(func() { spawnProcess = oldSpawn })
+
+	dir := t.TempDir()
+	f := filepath.Join(dir, "isolated.go")
+	_ = os.WriteFile(f, []byte("package iso\n"), 0o644)
+
+	var isoSrv *ipc.Server
+	var childEP string
+	var bootArgv []string
+	sessCh := make(chan string, 1)
+	payloadCh := make(chan ipc.OpenPayload, 1)
+	procAlive := &fakeSpawnedProcess{done: make(chan error, 1)}
+	t.Cleanup(func() {
+		if isoSrv != nil {
+			_ = isoSrv.Close()
+		}
+		procAlive.done <- nil
+	})
+
+	spawnProcess = func(argv []string, env []string) (spawnedProcess, error) {
+		bootArgv = append([]string(nil), argv...)
+		childEP = envValue(env, ipc.EnvEndpoint)
+		var lerr error
+		isoSrv, lerr = ipc.Listen(childEP, func(sessionID string, p ipc.OpenPayload) error {
+			payloadCh <- p
+			sessCh <- sessionID
+			return nil
+		})
+		if lerr != nil {
+			return nil, lerr
+		}
+		return procAlive, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		var stderr bytes.Buffer
+		done <- runWithIO([]string{"-n", "--wait", f}, strings.NewReader(""), &stderr)
+	}()
+
+	gotPayload := <-payloadCh
+	sid := <-sessCh
+	if primaryHits != 0 {
+		t.Fatalf("primary IPC server received %d hits for -n launch, want 0", primaryHits)
+	}
+	if childEP == "" || childEP == primaryEP {
+		t.Fatalf("isolated child endpoint = %q, must differ from primary %q", childEP, primaryEP)
+	}
+	bootReq, ok := OpenRequest(bootArgv, dir)
+	if !ok || !bootReq.NewInstance || !bootReq.Wait || !bootReq.IsEmpty() {
+		t.Fatalf("unexpected -n bootstrap argv %q -> %+v (ok=%v)", bootArgv, bootReq, ok)
+	}
+	if !gotPayload.NewInstance || !gotPayload.Wait || len(gotPayload.Targets) != 1 || gotPayload.Targets[0].Path != f {
+		t.Fatalf("unexpected isolated IPC payload: %+v", gotPayload)
+	}
+
+	isoSrv.CompleteSession(sid, 0)
+	if err := <-done; err != nil {
+		t.Fatalf("-n --wait returned error: %v", err)
+	}
+}

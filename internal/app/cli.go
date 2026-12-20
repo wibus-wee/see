@@ -21,11 +21,11 @@ func (a *App) openCLIPath(path string) {
 	a.openCLITarget(cli.TargetSpec{Path: path})
 }
 
-func (a *App) openCLITarget(spec cli.TargetSpec) string {
+func (a *App) openCLITarget(spec cli.TargetSpec) waitHandleID {
 	path, err := filepath.Abs(spec.Path)
 	if err != nil {
 		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": spec.Path, "reason": describeErr(err)}))
-		return ""
+		return 0
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -35,27 +35,38 @@ func (a *App) openCLITarget(spec cli.TargetSpec) string {
 			}
 		}
 		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": path, "reason": describeErr(err)}))
-		return ""
+		return 0
 	}
 	if fi.IsDir() {
 		a.openWorkspace(path)
-		return ""
+		return 0
 	}
 	if a.multiRootWorkspacesEnabled() && strings.EqualFold(filepath.Ext(path), ".code-workspace") {
 		a.openWorkspace(path)
-		return ""
+		return 0
+	}
+	// If this folderless window already holds standalone documents, open the file
+	// directly as a standalone tab rather than switching workspaces (which would
+	// trigger dirty-close prompts or drop the target file).
+	if a.root == "" && len(a.docs) > 0 {
+		a.showWelcome.Set(false)
+		d := a.openFileAt(path, cliTargetGoTo(spec))
+		a.recordSourceOpen(d)
+		return a.trackWaitDoc(d)
 	}
 	root := filepath.Dir(path)
+	wantRoot, canonErr := workspace.CanonicalRoot(root)
+	if canonErr != nil {
+		wantRoot = filepath.Clean(root)
+	}
 	a.openWorkspace(root)
-	if a.root == root {
+	if a.root == wantRoot || (a.realRoot != "" && a.realRoot == wantRoot) {
 		to := cliTargetGoTo(spec)
 		d := a.openFileAt(path, to)
 		a.recordSourceOpen(d)
-		if d != nil {
-			return d.path
-		}
+		return a.trackWaitDoc(d)
 	}
-	return ""
+	return 0
 }
 
 // revealCLIPath brings what `see` named forward in a window that has its
@@ -64,24 +75,21 @@ func (a *App) revealCLIPath(path string) {
 	a.revealCLITarget(cli.TargetSpec{Path: path})
 }
 
-func (a *App) revealCLITarget(spec cli.TargetSpec) string {
+func (a *App) revealCLITarget(spec cli.TargetSpec) waitHandleID {
 	a.showWelcome.Set(false)
 	fi, err := os.Stat(spec.Path)
 	if err == nil && !fi.IsDir() {
 		d := a.openFileAt(spec.Path, cliTargetGoTo(spec))
 		a.recordSourceOpen(d)
-		if d != nil {
-			return d.path
-		}
-		return ""
+		return a.trackWaitDoc(d)
 	}
 	if errors.Is(err, os.ErrNotExist) && spec.Create {
 		return a.openCreatableFile(spec.Path, spec)
 	}
-	return ""
+	return 0
 }
 
-func (a *App) openCreatableFile(path string, spec cli.TargetSpec) string {
+func (a *App) openCreatableFile(path string, spec cli.TargetSpec) waitHandleID {
 	a.showWelcome.Set(false)
 	norm := workspace.DiskSpelling(a.docPath(path))
 	if a.root == "" {
@@ -121,7 +129,7 @@ func (a *App) openCreatableFile(path string, spec cli.TargetSpec) string {
 	a.activateIn(g, norm)
 	a.showLoaded(g, d)
 	a.recordSourceOpen(d)
-	return norm
+	return a.trackWaitDoc(d)
 }
 
 func (a *App) addCLIWorkspaceFolder(path string) {
