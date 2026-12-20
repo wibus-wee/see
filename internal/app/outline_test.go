@@ -491,3 +491,182 @@ func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {
 		t.Fatalf("stale outline: %+v %q", h.a.outline.symbols, h.tt.Texts())
 	}
 }
+
+func TestOutlineStaticRefreshIsAsync(t *testing.T) {
+	// Verify standalone refreshOutline with nil wsCtx does not panic and does
+	// not populate static symbols synchronously on the calling UI thread.
+	buf := editor.NewBuffer("package a\nfunc Standalone() {}\n")
+	d := &doc{path: "/standalone/a.go", buf: buf}
+	a := &App{
+		docs: map[string]*doc{d.path: d},
+		focus: &group{
+			active: d.path,
+			eds:    map[string]*editor.State{d.path: {Buffer: buf}},
+		},
+		post: newPoster(nil),
+	}
+	a.refreshOutline()
+	if !a.outline.loading {
+		t.Fatal("expected static refreshOutline to schedule asynchronous loading")
+	}
+	if len(a.outline.symbols) != 0 {
+		t.Fatalf("expected no synchronous static symbols during refreshOutline, got %+v", a.outline.symbols)
+	}
+	if a.outline.cancel != nil {
+		a.outline.cancel()
+	}
+
+	// Verify in the full app harness that the triggering frame schedules async
+	// static extraction without populating symbols synchronously or starting LSP.
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\nfunc First() {}\n"}))
+	if h.a.workspaceTrusted() {
+		t.Fatal("expected harness workspace to start untrusted")
+	}
+	h.open("a.go")
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	if !h.a.outline.loading || len(h.a.outline.symbols) != 0 {
+		t.Fatalf("expected triggering frame to schedule async static outline without synchronous symbols, loading=%v syms=%+v", h.a.outline.loading, h.a.outline.symbols)
+	}
+	if h.a.lsp.Current() != nil {
+		t.Fatal("LSP started in untrusted workspace")
+	}
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 1 })
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "First" || h.a.outline.enc != "utf-8" || h.a.outline.err != nil {
+		t.Fatalf("unexpected async static outline result: syms=%+v enc=%q err=%v", h.a.outline.symbols, h.a.outline.enc, h.a.outline.err)
+	}
+}
+
+func TestOutlineStaticRefreshDebouncesAndDropsStaleEdits(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\nfunc Initial() {}\n"}))
+	if h.a.workspaceTrusted() {
+		t.Fatal("expected harness workspace to start untrusted")
+	}
+	d := h.open("a.go")
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 1 })
+	if h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("initial static outline = %+v, want Initial", h.a.outline.symbols)
+	}
+
+	// Edit 1: should debounce and keep previous symbols intact without flickering.
+	d.buf.Set("package a\nfunc StaleOne() {}\n")
+	h.tt.Frame()
+	if !h.a.outline.loading {
+		t.Fatal("expected loading state during debounced static edit")
+	}
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" || h.a.outline.shown.doc != d {
+		t.Fatalf("expected existing symbols to stay intact while debouncing, syms=%+v shown=%+v", h.a.outline.symbols, h.a.outline.shown)
+	}
+
+	// Well before outlineDebounce (350ms), Edit 1 must not have committed yet.
+	time.Sleep(50 * time.Millisecond)
+	h.tt.Frame()
+	if !h.a.outline.loading || len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("debounced static refresh committed too early: loading=%v syms=%+v", h.a.outline.loading, h.a.outline.symbols)
+	}
+
+	// Consecutive edits cancel pending refreshes and only the final edit commits.
+	d.buf.Set("package a\nfunc StaleTwo() {}\n")
+	h.tt.Frame()
+	d.buf.Set("package a\nfunc FinalSymbol() {}\n")
+	h.tt.Frame()
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("expected previous symbols to remain intact until final debounce settles, syms=%+v", h.a.outline.symbols)
+	}
+
+	h.settle(func() bool { return !h.a.outline.loading && h.a.outline.shown.version == d.buf.Version() })
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "FinalSymbol" || h.a.outline.enc != "utf-8" || h.a.outline.err != nil {
+		t.Fatalf("unexpected final debounced static outline: syms=%+v enc=%q err=%v", h.a.outline.symbols, h.a.outline.enc, h.a.outline.err)
+	}
+	if h.a.lsp.Current() != nil {
+		t.Fatal("LSP started in untrusted workspace during static outline debounce")
+	}
+}
+
+func makeLargeOutlineSource(ext string, lines int) string {
+	var b strings.Builder
+	b.Grow(lines * 36)
+	switch ext {
+	case ".go":
+		b.WriteString("package bench\n\n")
+		for i := 0; i < lines-2; i++ {
+			if i%20 == 0 {
+				fmt.Fprintf(&b, "func Fn%05d(x int) int { return x + %d }\n", i, i)
+			} else {
+				fmt.Fprintf(&b, "// comment line %05d\n", i)
+			}
+		}
+	case ".ts":
+		for i := 0; i < lines; i++ {
+			if i%20 == 0 {
+				fmt.Fprintf(&b, "export function fn%05d(x: number): number { return x + %d; }\n", i, i)
+			} else {
+				fmt.Fprintf(&b, "const v%05d = %d;\n", i, i)
+			}
+		}
+	}
+	return b.String()
+}
+
+func BenchmarkRefreshOutlineStaticLargeFiles(b *testing.B) {
+	cases := []struct {
+		name  string
+		file  string
+		ext   string
+		lines int
+	}{
+		{name: "Go_5000", file: "/bench/large.go", ext: ".go", lines: 5000},
+		{name: "Go_20000", file: "/bench/large.go", ext: ".go", lines: 20000},
+		{name: "TS_5000", file: "/bench/large.ts", ext: ".ts", lines: 5000},
+		{name: "TS_20000", file: "/bench/large.ts", ext: ".ts", lines: 20000},
+	}
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			src := makeLargeOutlineSource(tc.ext, tc.lines)
+			buf := editor.NewBuffer(src)
+			st := &editor.State{Buffer: buf}
+			d := &doc{path: tc.file, buf: buf}
+			g := &group{
+				active: tc.file,
+				eds:    map[string]*editor.State{tc.file: st},
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a := &App{
+				wsCtx: ctx,
+				docs:  map[string]*doc{tc.file: d},
+				focus: g,
+				post:  newPoster(nil),
+			}
+			a.outline.shown = outlineKey{
+				path:     tc.file,
+				doc:      d,
+				buf:      buf,
+				editable: true,
+				static:   true,
+			}
+			b.Cleanup(func() {
+				if a.outline.cancel != nil {
+					a.outline.cancel()
+				}
+			})
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				if i%2 == 0 {
+					buf.Edit(editor.Edit{Start: 0, End: 0, Text: " "})
+				} else {
+					buf.Edit(editor.Edit{Start: 0, End: 1, Text: ""})
+				}
+				b.StartTimer()
+				a.refreshOutline()
+			}
+		})
+	}
+}

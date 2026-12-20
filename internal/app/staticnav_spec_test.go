@@ -35,6 +35,7 @@ func TestStaticNavSpecUntrustedWorkspaceZeroExecFullReading(t *testing.T) {
 	h.a.navigator.Set(navOutline)
 	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 2 })
 	if len(h.a.outline.symbols) != 2 || h.a.outline.symbols[0].Name != "Top Heading" || h.a.outline.symbols[1].Name != "Sub Heading" {
 		t.Fatalf("unexpected untrusted Markdown outline symbols: %+v", h.a.outline.symbols)
 	}
@@ -45,6 +46,7 @@ func TestStaticNavSpecUntrustedWorkspaceZeroExecFullReading(t *testing.T) {
 	// Switch to a.go -> Outline, @ file symbols, Next/Prev method, Go-to-Definition all work with zero LSP!
 	d := h.open("a.go")
 	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 2 })
 	if len(h.a.outline.symbols) != 2 {
 		t.Fatalf("expected 2 Go outline symbols in untrusted repo, got %+v", h.a.outline.symbols)
 	}

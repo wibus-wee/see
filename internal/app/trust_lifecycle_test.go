@@ -323,6 +323,7 @@ func TestFeatureCachesRefreshOnTrustGrant(t *testing.T) {
 		t.Fatal("expected untrusted Quick Help to cache hasSubject")
 	}
 	revBefore := h.a.rightSidebar.contentRev.Peek()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) > 0 })
 	if len(h.a.outline.symbols) == 0 || h.a.outline.symbols[0].Name == "LSPOnlySymbol" {
 		t.Fatalf("expected static fallback outline while untrusted, got %+v", h.a.outline.symbols)
 	}
