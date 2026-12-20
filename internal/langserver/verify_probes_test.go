@@ -18,6 +18,7 @@ import (
 
 	"see/internal/lsp"
 	"see/internal/operr"
+	"see/internal/testutil"
 )
 
 // A blocked writer, several large documents and concurrent editors: the
@@ -33,7 +34,17 @@ func TestVerifyQueuePressureNoDeadlock(t *testing.T) {
 	var releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(release) })
 	c := &fakeClient{changeStarted: blocked, releaseChange: release}
-	s := New(Options{Name: "fake", Start: serving(c, new(int))})
+	stateChanged := make(chan struct{}, 16)
+	s := New(Options{
+		Name:  "fake",
+		Start: serving(c, new(int)),
+		OnState: func(State, error) {
+			select {
+			case stateChanged <- struct{}{}:
+			default:
+			}
+		},
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client, err := s.Get(ctx)
@@ -86,18 +97,10 @@ func TestVerifyQueuePressureNoDeadlock(t *testing.T) {
 		syncDone <- s.Sync(ictx, client, "file:///probe.go", buf.Snapshot())
 	}()
 
-	deadline := time.After(10 * time.Second)
-	for {
+	testutil.Eventually(t, 10*time.Second, stateChanged, func() bool {
 		st, _ := s.Status()
-		if st == Failed {
-			break
-		}
-		select {
-		case <-deadline:
-			t.Fatal("queue overflow never failed the session under pressure")
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
+		return st == Failed
+	}, "queue overflow never failed the session under pressure")
 	close(stop)
 	select {
 	case err := <-syncDone:
@@ -130,9 +133,7 @@ func TestVerifyQueuePressureNoDeadlock(t *testing.T) {
 // silently hang or die: Get returns the persisted failure at once, and
 // it is the classified persistent terminal state, not a raw string.
 func TestVerifyBudgetExhaustionSurfacing(t *testing.T) {
-	old := restartDelays
-	defer func() { restartDelays = old }()
-	restartDelays = [maxRestarts]time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
+	clock := testutil.NewFakeClock(time.Time{})
 
 	var mu sync.Mutex
 	var exits []func(error)
@@ -144,6 +145,7 @@ func TestVerifyBudgetExhaustionSurfacing(t *testing.T) {
 		starts++
 		return &fakeClient{}, nil
 	}})
+	s.afterFunc = func(d time.Duration, fn func()) { clock.AfterFunc(d, fn) }
 	defer s.StopWait(time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -158,12 +160,16 @@ func TestVerifyBudgetExhaustionSurfacing(t *testing.T) {
 	}
 	// Three sessions, three crashes: budget is two restarts.
 	crash(0)
+	clock.Advance(restartDelays[0])
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return starts >= 2 })
 	crash(1)
+	clock.Advance(restartDelays[1])
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return starts >= 3 })
 	crash(2)
 	waitFor(t, func() bool { st, _ := s.Status(); return st == Failed })
-	time.Sleep(30 * time.Millisecond) // past both restart delays
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("budget exhaustion scheduled %d restart timer(s)", got)
+	}
 
 	// The user triggers an operation now: it must return immediately.
 	started := time.Now()

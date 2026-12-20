@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"see/internal/testutil"
 )
 
 func TestClassifyExit(t *testing.T) {
@@ -251,14 +252,11 @@ func TestTrackerEndToEnd(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", home)
 	t.Setenv("WAKATIME_HOME", home)
-	// The API is down for the first heartbeat: it must be reported and queued.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := strings.TrimPrefix(ln.Addr().String(), "127.0.0.1:")
-	ln.Close()
-	if err := os.WriteFile(filepath.Join(home, ".wakatime.cfg"), []byte("[settings]\napi_url = http://127.0.0.1:"+port+"/api\n"), 0600); err != nil {
+	// Keep a single httptest.Server bound throughout the test and toggle its
+	// availability atomically instead of closing and rebinding an ephemeral port.
+	srv := newFakeAPI()
+	defer srv.close()
+	if err := os.WriteFile(filepath.Join(home, ".wakatime.cfg"), []byte("[settings]\napi_url = "+srv.url()+"/api\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := install(t.Context()); err != nil {
@@ -275,42 +273,33 @@ func TestTrackerEndToEnd(t *testing.T) {
 	tr := New("12345678-1234-4234-9234-123456789012", "e2e")
 	defer tr.Close()
 	tr.Record(entity, false, true)
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if f := tr.Failure(); f != nil && (f.Kind == FailureNetwork || f.Kind == FailureServer || f.Kind == FailureAuth) {
-			goto down
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("no failure reported with the API down: %v", tr.Failure())
-down:
-	// The API comes up on the same port: without another event the periodic
+	testutil.Eventually(t, 30*time.Second, nil, func() bool {
+		f := tr.Failure()
+		return f != nil && (f.Kind == FailureNetwork || f.Kind == FailureServer)
+	}, "no FailureNetwork/FailureServer reported with the API down")
+
+	// The API comes up on the same listener: without another event the periodic
 	// sync flushes the queued heartbeat, and the failure clears.
-	srv := serveFakeAPI(t, port)
-	defer srv.close()
-	deadline = time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if srv.count() > 0 {
-			if tr.Failure() != nil {
-				t.Fatalf("failure not cleared after recovery: %+v", tr.Failure())
-			}
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("queued heartbeat never delivered: %v", tr.Failure())
+	srv.setUp(true)
+	testutil.Eventually(t, 30*time.Second, srv.delivered, func() bool {
+		return srv.count() > 0 && tr.Failure() == nil
+	}, "queued heartbeat never delivered or failure not cleared after recovery")
 }
 
 type fakeAPI struct {
-	srv *http.Server
-	ln  net.Listener
-	n   atomic.Int64
+	srv       *httptest.Server
+	up        atomic.Bool
+	n         atomic.Int64
+	delivered chan struct{}
 }
 
-func serveFakeAPI(t *testing.T, port string) *fakeAPI {
-	t.Helper()
-	f := new(fakeAPI)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newFakeAPI() *fakeAPI {
+	f := &fakeAPI{delivered: make(chan struct{}, 16)}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !f.up.Load() {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		var arr []json.RawMessage
 		if json.Unmarshal(body, &arr) == nil && len(arr) > 0 {
@@ -322,21 +311,20 @@ func serveFakeAPI(t *testing.T, port string) *fakeAPI {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(202)
 			json.NewEncoder(w).Encode(map[string]any{"responses": resp})
+			select {
+			case f.delivered <- struct{}{}:
+			default:
+			}
 			return
 		}
 		w.WriteHeader(202)
 		w.Write([]byte("{}"))
-	})
-	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.ln = ln
-	f.srv = &http.Server{Handler: handler}
-	go f.srv.Serve(ln)
+	}))
 	return f
 }
 
+func (f *fakeAPI) url() string  { return f.srv.URL }
+func (f *fakeAPI) setUp(v bool) { f.up.Store(v) }
 func (f *fakeAPI) close()       { f.srv.Close() }
 func (f *fakeAPI) count() int64 { return f.n.Load() }
 

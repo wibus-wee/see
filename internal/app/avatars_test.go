@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"see/internal/avatar"
 	"see/internal/config"
 	"see/internal/platform"
+	"see/internal/testutil"
 )
 
 func TestAvatarInitialsFitTheirCircles(t *testing.T) {
@@ -108,7 +108,9 @@ func TestAvatarRetriesAfterATransientFailure(t *testing.T) {
 	// The minute after a failure has not passed: no retry yet.
 	for i := 0; i < 3; i++ {
 		a.avatarOf(key)
-		time.Sleep(10 * time.Millisecond)
+		if a.avatars[key].loading {
+			t.Fatal("retried inside the backoff: avatar entry restarted loading")
+		}
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("retried inside the backoff: %d fetches", got)
@@ -131,9 +133,8 @@ func TestAvatarKeepsANoneForADay(t *testing.T) {
 	a.avatarOf(key)
 	settleAvatar(t, a, q, key)
 	a.avatarOf(key)
-	time.Sleep(20 * time.Millisecond)
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("a certain none was asked again at once: %d fetches", got)
+	if a.avatars[key].loading || calls.Load() != 1 {
+		t.Fatalf("a certain none was asked again at once: loading=%v fetches=%d", a.avatars[key].loading, calls.Load())
 	}
 	if a.avatars[key].bitmap.Peek() != nil {
 		t.Fatal("a bitmap for an address with none")
@@ -172,14 +173,9 @@ func TestAvatarAsksAgainAfterADay(t *testing.T) {
 	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
 		return nil, avatar.ErrNone
 	})
-	var nowMu sync.Mutex
-	now := time.Now()
+	clock := testutil.NewFakeClock(time.Time{})
 	orig := avatarNow
-	avatarNow = func() time.Time {
-		nowMu.Lock()
-		defer nowMu.Unlock()
-		return now
-	}
+	avatarNow = clock.Now
 	t.Cleanup(func() { avatarNow = orig })
 
 	a.avatarOf(key)
@@ -188,13 +184,10 @@ func TestAvatarAsksAgainAfterADay(t *testing.T) {
 		t.Fatalf("%d fetches, want 1", got)
 	}
 	a.avatarOf(key)
-	time.Sleep(10 * time.Millisecond)
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("the none was asked again inside its day: %d fetches", got)
+	if a.avatars[key].loading || calls.Load() != 1 {
+		t.Fatalf("the none was asked again inside its day: loading=%v fetches=%d", a.avatars[key].loading, calls.Load())
 	}
-	nowMu.Lock()
-	now = now.Add(avatarRetryAfter + time.Minute)
-	nowMu.Unlock()
+	clock.Advance(avatarRetryAfter + time.Minute)
 	a.avatarOf(key)
 	settleAvatar(t, a, q, key)
 	if got := calls.Load(); got != 2 {

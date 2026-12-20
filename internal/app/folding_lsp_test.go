@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 // foldSource is a file the indentation fallback folds at lines 7 and 11;
@@ -122,25 +123,29 @@ func TestFoldingRangesStaleReplyDropped(t *testing.T) {
 		}
 		return []lsp.FoldingRange{{StartLine: 7, EndLine: 12}}, nil
 	})
-	deadline := time.After(5 * time.Second)
+	h.tt.Frame()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
 	for {
 		select {
 		case <-started:
 			goto requested
 		case fn := <-h.q:
 			fn()
-		case <-deadline:
+		case <-deadline.C:
 			t.Fatal("folding range request never started")
-		case <-time.After(10 * time.Millisecond):
-			h.tt.Frame()
 		}
 	}
 requested:
 	// The buffer moves on before the reply lands: it must not apply.
 	d.buf.Edit(editor.Edit{Text: "\n"})
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	close(release)
-	time.Sleep(50 * time.Millisecond) // the fetch's posts land behind the reply
-	drainHarnessPosts(h)
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
+		drainHarnessPosts(h)
+		return d.foldCancel == nil
+	}, "stale folding range reply did not settle")
 	h.tt.Frame()
 	if len(d.foldRanges) != 0 || d.foldFolder != nil {
 		t.Fatalf("stale ranges applied: %+v", d.foldRanges)

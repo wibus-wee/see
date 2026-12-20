@@ -34,12 +34,14 @@ func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
 	var handled []OpenPayload
 	var sessions []string
 	var mu sync.Mutex
+	registered := make(chan string, 8)
 	var err error
 	srv, err = Listen(ep, func(sessionID string, req OpenPayload) error {
 		mu.Lock()
-		defer mu.Unlock()
 		handled = append(handled, req)
 		sessions = append(sessions, sessionID)
+		mu.Unlock()
+		registered <- sessionID
 		return nil
 	})
 	if err != nil {
@@ -53,6 +55,11 @@ func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
 	})
 	if err != nil || code != 0 {
 		t.Fatalf("fire-and-forget Send: code=%d err=%v", code, err)
+	}
+	select {
+	case <-registered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fire-and-forget request never reached handler")
 	}
 
 	// --wait blocks until CompleteSession wakes it.
@@ -71,31 +78,28 @@ func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
 		}{c, e}
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
 	var waitID string
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		if len(sessions) >= 2 && sessions[1] != "" {
-			waitID = sessions[1]
-		}
-		mu.Unlock()
-		if waitID != "" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case waitID = <-registered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server never registered wait session")
 	}
 	if waitID == "" {
-		t.Fatal("server never registered wait session")
+		t.Fatal("server registered empty wait session ID")
 	}
 	select {
 	case res := <-waitDone:
 		t.Fatalf("wait returned prematurely: %+v", res)
-	case <-time.After(40 * time.Millisecond):
+	default:
 	}
 	srv.CompleteSession(waitID, 0)
-	res := <-waitDone
-	if res.err != nil || res.code != 0 {
-		t.Fatalf("completed wait: code=%d err=%v", res.code, res.err)
+	select {
+	case res := <-waitDone:
+		if res.err != nil || res.code != 0 {
+			t.Fatalf("completed wait: code=%d err=%v", res.code, res.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for completed wait session")
 	}
 
 	// Host crash / unexpected disconnect MUST unblock --wait with non-zero status.
@@ -113,20 +117,22 @@ func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
 			err  error
 		}{c, e}
 	}()
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		n := len(sessions)
-		mu.Unlock()
-		if n >= 3 {
-			break
+	select {
+	case crashID := <-registered:
+		if crashID == "" {
+			t.Fatal("server registered empty crash-wait session ID")
 		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(5 * time.Second):
+		t.Fatal("server never registered crash-wait session")
 	}
 	_ = srv.Close()
-	crashRes := <-crashWait
-	if crashRes.code == 0 || !errors.Is(crashRes.err, ErrHostDisconnected) {
-		t.Fatalf("expected non-zero ErrHostDisconnected on host crash, got code=%d err=%v", crashRes.code, crashRes.err)
+	select {
+	case crashRes := <-crashWait:
+		if crashRes.code == 0 || !errors.Is(crashRes.err, ErrHostDisconnected) {
+			t.Fatalf("expected non-zero ErrHostDisconnected on host crash, got code=%d err=%v", crashRes.code, crashRes.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for crash-wait session to unblock")
 	}
 }
 

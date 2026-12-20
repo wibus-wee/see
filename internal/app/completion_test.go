@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 func TestCompletionItemsOnlyAcceptSafePrefixEdits(t *testing.T) {
@@ -85,16 +86,14 @@ func TestCompletionAutomaticCtrlSpaceAndAcceptPreservesSuffix(t *testing.T) {
 		t.Fatalf("accepting completion changed suffix: %q", d.buf.String())
 	}
 	before := countCalls(h.fc.calls(), "completion")
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	h.tt.Key(ui.Ctrl, ui.KeySpace)
-	deadline := time.Now().Add(5 * time.Second)
-	for countCalls(h.fc.calls(), "completion") <= before {
-		h.tt.Frame()
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
 		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatal("Ctrl+Space completion request did not arrive")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		h.tt.Frame()
+		return countCalls(h.fc.calls(), "completion") > before
+	}, "Ctrl+Space completion request did not arrive")
 	if !explicit.Load() || countCalls(h.fc.calls(), "completion") <= before {
 		t.Fatalf("Ctrl+Space did not request explicitly: explicit=%v calls=%v", explicit.Load(), h.fc.calls())
 	}
@@ -122,19 +121,17 @@ func TestCompletionTrustGateAndStaleCaret(t *testing.T) {
 		return &lsp.CompletionResult{Items: []lsp.CompletionItem{{Label: "abi"}}}, nil
 	}
 	st.OnCompletion(editor.CompletionRequest{Offset: at, Prefix: "ab", Version: d.buf.Version()})
-	select {
-	case <-called:
-	case <-time.After(5 * time.Second):
-		t.Fatal("trusted completion request did not reach the server")
-	}
+	waitForSignal(t, called, "trusted completion request")
 	st.GoTo(d.buf.Pos(0))
 	h.tt.Frame()
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	close(release)
-	for range 30 {
-		h.tt.Frame()
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
 		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
+		return h.a.completionFor(h.a.focus).cancel == nil
+	}, "stale caret completion response did not settle")
+	h.tt.Frame()
 	if h.tt.HasText("abi") || h.a.completionFor(h.a.focus).visible {
 		t.Fatalf("stale caret response reopened completion: %q", h.tt.Texts())
 	}
@@ -172,49 +169,46 @@ func TestCompletionEscapeAndDocumentSwitchInvalidateReplies(t *testing.T) {
 	}
 	st.GoTo(d.buf.Pos(at + 2))
 	st.OnCompletion(editor.CompletionRequest{Offset: at + 2, Prefix: "ab", Version: d.buf.Version()})
-	select {
-	case <-firstCalled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("completion request did not reach the server")
-	}
+	waitForSignal(t, firstCalled, "completion request")
 	seq := cs.seq
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if cs.cancel != nil || cs.seq == seq || cs.visible {
 		t.Fatal("Escape did not invalidate the pending completion request")
 	}
+	drainHarnessPosts(h)
+	firstPosted, stopFirstWatch := watchHarnessPosts(h)
 	close(firstRelease)
-	<-firstReturned
-	for range 30 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignal(t, firstReturned, "first completion handler return")
+	waitForSignal(t, firstPosted, "first late completion post")
+	stopFirstWatch()
+	drainHarnessPosts(h)
+	h.tt.Frame()
 	if h.tt.HasText("abi") {
 		t.Fatal("Escape allowed a late completion to reopen the menu")
 	}
 
 	secondRelease := make(chan struct{})
 	secondCalled := make(chan struct{}, 1)
+	secondReturned := make(chan struct{}, 1)
 	h.fc.completion = func(context.Context, string, lsp.Position) (*lsp.CompletionResult, error) {
 		secondCalled <- struct{}{}
+		defer func() { secondReturned <- struct{}{} }()
 		<-secondRelease
 		return &lsp.CompletionResult{Items: []lsp.CompletionItem{{Label: "abi"}}}, nil
 	}
 	st.GoTo(d.buf.Pos(at + 2))
 	st.OnCompletion(editor.CompletionRequest{Offset: at + 2, Prefix: "ab", Version: d.buf.Version()})
-	select {
-	case <-secondCalled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("second completion request did not reach the server")
-	}
+	waitForSignal(t, secondCalled, "second completion request")
 	h.open("other.ts")
+	drainHarnessPosts(h)
+	secondPosted, stopSecondWatch := watchHarnessPosts(h)
 	close(secondRelease)
-	for range 30 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignal(t, secondReturned, "second completion handler return")
+	waitForSignal(t, secondPosted, "second late completion post")
+	stopSecondWatch()
+	drainHarnessPosts(h)
+	h.tt.Frame()
 	if h.tt.HasText("abi") || h.a.completionFor(h.a.focus).visible {
 		t.Fatal("document switch allowed a late completion to reopen the menu")
 	}
@@ -228,16 +222,14 @@ func TestCompletionErrorClearsRequest(t *testing.T) {
 	st := h.a.activeEditor()
 	at := strings.Index(d.buf.String(), "ab") + 2
 	st.GoTo(d.buf.Pos(at))
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	st.OnCompletion(editor.CompletionRequest{Offset: at, Prefix: "ab", Version: d.buf.Version()})
-	deadline := time.Now().Add(5 * time.Second)
-	for h.a.completionFor(h.a.focus).cancel != nil {
-		h.tt.Frame()
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
 		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatal("completion error left the request active")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		h.tt.Frame()
+		return h.a.completionFor(h.a.focus).cancel == nil
+	}, "completion error left the request active")
 }
 
 func newTSCompletionHarness(t *testing.T, source string, trusted bool) (*harness, *doc) {
@@ -264,13 +256,11 @@ func newTSCompletionHarness(t *testing.T, source string, trusted bool) (*harness
 
 func waitForCompletion(t *testing.T, h *harness, text string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText(text) {
-		h.tt.Frame()
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
 		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("completion %q did not appear: calls=%v texts=%q", text, h.fc.calls(), h.tt.Texts())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		h.tt.Frame()
+		return h.tt.HasText(text)
+	}, "completion "+text+" did not appear")
 }

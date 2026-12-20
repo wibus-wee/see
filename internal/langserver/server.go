@@ -101,6 +101,9 @@ type Server struct {
 	// out sends the documents' notifications, in order, on a goroutine
 	// of its own: a write that blocks on a busy server never holds mu.
 	out *outbox
+
+	// afterFunc overrides time.AfterFunc for restart scheduling in tests.
+	afterFunc func(time.Duration, func())
 }
 
 type document struct {
@@ -357,7 +360,13 @@ func (s *Server) failSession(err error) {
 // again in the background; a Retry or a Stop in between wins.
 func (s *Server) afterRestart(delay time.Duration) {
 	attempt := s.attempt
-	time.AfterFunc(delay, func() {
+	afterFunc := s.afterFunc
+	if afterFunc == nil {
+		afterFunc = func(d time.Duration, fn func()) {
+			time.AfterFunc(d, fn)
+		}
+	}
+	afterFunc(delay, func() {
 		s.mu.Lock()
 		if s.closed || s.state != Failed || s.attempt != attempt {
 			s.mu.Unlock()

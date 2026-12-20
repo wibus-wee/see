@@ -67,6 +67,7 @@ type App struct {
 	windowWidth          int
 	windowHeight         int
 	startLSP             func(logf func(string, ...any)) langserver.Starter
+	loadingAfterFunc     func(time.Duration, func()) stoppableTimer
 	cfg                  *config.Config
 	ipcServer            *ipc.Server
 	ipcEndpoint          string
@@ -342,7 +343,7 @@ type doc struct {
 	loading           bool
 	loadingVisible    bool
 	loadingSeq        uint64
-	loadingTimer      *time.Timer
+	loadingTimer      stoppableTimer
 	err               error
 	kind              workspace.Kind
 	size              int64
@@ -1819,13 +1820,23 @@ func (a *App) loadDoc(d *doc) {
 	})
 }
 
+type stoppableTimer interface {
+	Stop() bool
+}
+
 const documentLoadingIndicatorDelay = 800 * time.Millisecond
 
 func (a *App) scheduleLoadingIndicator(d *doc, seq int, delay time.Duration) {
 	stopLoadingIndicator(d)
 	indicator := d.loadingSeq
 	gen := a.gen
-	d.loadingTimer = time.AfterFunc(delay, func() {
+	afterFunc := a.loadingAfterFunc
+	if afterFunc == nil {
+		afterFunc = func(wait time.Duration, fn func()) stoppableTimer {
+			return time.AfterFunc(wait, fn)
+		}
+	}
+	d.loadingTimer = afterFunc(delay, func() {
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d || d.seq != seq || d.loadingSeq != indicator || !d.loading {
 				return
