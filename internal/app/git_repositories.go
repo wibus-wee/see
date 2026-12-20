@@ -273,7 +273,7 @@ func (a *App) selectGitRepository(root string) {
 	}
 	a.git.resolvingPath = ""
 	a.jumpDate = jumpToDate{visible: a.jumpDate.visible}
-	a.git.root = root
+	a.setGitRoot(root, a.gitDirIdentityFor(root))
 	a.git.changesScroll = nil // the new repository's Changes list starts at its top
 	a.resetGitWorktrees()
 	for _, d := range a.docs {
@@ -559,4 +559,14 @@ func (a *App) cherryPick(cm git.Commit) {
 			}
 		})
 	})
+}
+
+func gitRepositoryContaining(path string, repositories []string) string {
+	for _, root := range repositories {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return root
+		}
+	}
+	return ""
 }
