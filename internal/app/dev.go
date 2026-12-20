@@ -60,18 +60,14 @@ func devSettingsSections(hidden bool) []settingsSection {
 func (a *App) devSettingRow() {
 	label := "Dev Mode"
 	labeled(label, "显示 Dev 面板，用来手动检查 UI 样式。改动会随设置保存。")
-	shown := !a.cfg.HideDevPane
-	// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep shown in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if ui.Switch(&shown).Label(label).Changed() {
-		a.cfg.HideDevPane = !shown
-		if !shown && a.settings.pane == "dev" {
+	shown := ui.NewSignal(!a.cfg.HideDevPane)
+	settingsSwitch(shown, label).OnChange(func() {
+		a.cfg.HideDevPane = !shown.Get()
+		if !shown.Get() && a.settings.pane == "dev" {
 			a.settings.pane = "advanced"
 		}
 		a.settingsChanged()
-	}
+	})
 }
 
 // devPane fires each kind of feedback the app reports, and switches the
@@ -166,8 +162,7 @@ func (a *App) devPane() {
 func (a *App) devToastPreviews() {
 	c := ui.Current()
 	pal := colors()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	width := min(toastMaxWidth, w-32)
 	previews := []struct {
 		name, title, description, action string
@@ -181,7 +176,6 @@ func (a *App) devToastPreviews() {
 		{name: "long", title: strings.Repeat("一条很长的提示，用来看着色与换行。", 4), badge: badgeSuccess},
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, pv := range previews {
 			preview := ui.Box().Style(s.Shrink(1))
 			preview.Children(func() {
