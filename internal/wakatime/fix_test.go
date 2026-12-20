@@ -282,8 +282,11 @@ func TestTrackerEndToEnd(t *testing.T) {
 	// sync flushes the queued heartbeat, and the failure clears.
 	srv.setUp(true)
 	testutil.Eventually(t, 30*time.Second, srv.delivered, func() bool {
-		return srv.count() > 0 && tr.Failure() == nil
-	}, "queued heartbeat never delivered or failure not cleared after recovery")
+		return srv.count() > 0
+	}, "queued heartbeat never delivered after recovery")
+	testutil.Eventually(t, 30*time.Second, nil, func() bool {
+		return tr.Failure() == nil
+	}, "failure not cleared after queued heartbeat delivered")
 }
 
 type fakeAPI struct {
