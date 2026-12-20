@@ -14,6 +14,7 @@ import (
 
 	"see/internal/encoding"
 	"see/internal/lsp"
+	"see/internal/safego"
 	"see/internal/workspace"
 )
 
@@ -203,7 +204,7 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 	)
 	for range workers {
 		wg.Add(1)
-		go func() {
+		safego.Go("staticnav/worker", func() {
 			defer wg.Done()
 			for cand := range jobs {
 				if ctx.Err() != nil {
@@ -234,7 +235,7 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 					mu.Unlock()
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if ctx.Err() != nil {

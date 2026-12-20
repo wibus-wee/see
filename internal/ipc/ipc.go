@@ -16,6 +16,8 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+
+	"see/internal/safego"
 )
 
 const (
@@ -154,7 +156,7 @@ func newServer(ln net.Listener, endpoint, token string, handler Handler, cleanup
 		}
 	}
 	s.wg.Add(1)
-	go s.acceptLoop()
+	safego.Go("ipc/accept", s.acceptLoop)
 	return s
 }
 
@@ -196,7 +198,9 @@ func (s *Server) acceptLoop() {
 		s.mu.Unlock()
 
 		s.wg.Add(1)
-		go s.serveConn(conn)
+		safego.Go("ipc/serve", func() {
+			s.serveConn(conn)
+		})
 	}
 }
 
@@ -299,11 +303,11 @@ func (s *Server) serveConn(conn net.Conn) {
 	// Keep the socket/pipe open until all awaited targets close, Server.Close runs,
 	// or the client hangs up early.
 	clientGone := make(chan struct{})
-	go func() {
+	safego.Go("ipc/wait-disconnect", func() {
 		defer close(clientGone)
 		var buf [1]byte
 		_, _ = reader.Read(buf[:])
-	}()
+	})
 
 	select {
 	case msg, ok := <-wc.ch:
@@ -386,13 +390,13 @@ func Send(ctx context.Context, endpoint string, req OpenPayload) (exitCode int, 
 	doneWatch := make(chan struct{})
 	defer close(doneWatch)
 	if ctx != nil {
-		go func() {
+		safego.Go("ipc/send-cancel", func() {
 			select {
 			case <-ctx.Done():
 				_ = conn.Close()
 			case <-doneWatch:
 			}
-		}()
+		})
 	}
 
 	if err := writeEnvelope(conn, Envelope{

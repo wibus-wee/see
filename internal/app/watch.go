@@ -58,7 +58,8 @@ func (a *App) startWorkspaceFileWatch() {
 	targets := workspaceFileWatchTargets(workspaceFile)
 	gen := a.gen
 	for dir, bases := range targets {
-		go func(dir string, bases map[string]bool) {
+		dir, bases := dir, bases
+		a.safeGo("app/workspace-file-watch", func() {
 			w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 			if err != nil {
 				a.post.Post(func() {
@@ -89,7 +90,7 @@ func (a *App) startWorkspaceFileWatch() {
 					})
 				}
 			}
-		}(dir, bases)
+		})
 	}
 }
 
@@ -153,7 +154,7 @@ func (a *App) startWatchFolder(root string) {
 	current := func() bool {
 		return a.gen == gen && ctx.Err() == nil && a.isWorkspaceFolder(root)
 	}
-	go func() {
+	a.safeGo("app/watch/startWatchFolder", func() {
 		// What git ignores is left out first, as build output, so that a
 		// large project stays within what a watch can follow file by file.
 		// Single files git ignores are still watched, as an .env open in
@@ -205,7 +206,7 @@ func (a *App) startWatchFolder(root string) {
 				}
 			})
 		}
-	}()
+	})
 }
 
 // applyEvents refreshes what changes on disk touch: the loaded
@@ -402,7 +403,7 @@ func (a *App) rereadIgnored() {
 
 func (a *App) rereadIgnoredAt(root string, ctx context.Context, gen int) {
 	rootsEpoch := a.workspaceRootsEpoch
-	go func() {
+	a.safeGo("app/watch/rereadIgnoredAt", func() {
 		ig := readIgnored(ctx, root)
 		a.post.Post(func() {
 			if a.gen == gen && a.workspaceRootsEpoch == rootsEpoch && a.isWorkspaceFolder(root) {
@@ -412,7 +413,7 @@ func (a *App) rereadIgnoredAt(root string, ctx context.Context, gen int) {
 				a.ignored[root] = ig
 			}
 		})
-	}()
+	})
 }
 
 // gitIgnores reports whether git ignores p, a path of the workspace,

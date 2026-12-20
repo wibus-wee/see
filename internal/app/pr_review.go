@@ -121,7 +121,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 	v.cancel = cancel
 	v.busy = true
 	v.msg = locales.PrLoading()
-	go func() {
+	a.safeGo("app/pr_review/loadPullRequestReview", func() {
 		r, e := prreview.Load(ctx, v.root, number)
 		var s reviewstate.State
 		var scopes [2][]reviewFile
@@ -156,7 +156,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.numberText = strconv.Itoa(r.Number)
 			v.review, v.state, v.scopes, v.msg = r, s, scopes, r.IntervalError
 		})
-	}()
+	})
 }
 func (v *pullRequestReview) save() {
 	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {
@@ -188,7 +188,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	v.event = ""
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	v.cancel = cancel
-	go func() {
+	a.safeGo("app/pr_review/submitPullRequestReview", func() {
 		e := r.Submit(ctx, event, body, drafts)
 		a.post.Post(func() {
 			v.busy, v.mutating = false, false
@@ -201,7 +201,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.save()
 			v.body = ""
 		})
-	}()
+	})
 }
 
 func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
@@ -212,7 +212,7 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	r := v.review
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	v.cancel = cancel
-	go func() {
+	a.safeGo("app/pr_review/setPRResolved", func() {
 		e := r.SetResolved(ctx, t.ID, !t.IsResolved)
 		a.post.Post(func() {
 			v.busy, v.mutating = false, false
@@ -227,7 +227,7 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // GitHub accepts coordinates from the full PR patch, not a previous review's left side.

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"see/internal/safego"
 )
 
 const (
@@ -97,7 +99,7 @@ func NewFileSink(opts FileSinkOptions) (*FileSink, error) {
 		file:       f,
 		size:       size,
 	}
-	go s.run()
+	safego.Go("logs/file-sink", s.run)
 	return s, nil
 }
 

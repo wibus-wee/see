@@ -68,7 +68,9 @@ func (a *App) syncInlayHints(d *doc, st *editor.State) {
 			if ctx.Err() != nil || a.gen != gen || a.docs[d.path] != d || d.inlaySeq != seq || d.buf.Version() != version {
 				return
 			}
-			go a.fetchInlayHints(ctx, d, m, snap, docURI, first, last, seq, gen)
+			a.safeGo("app/inlay-hints", func() {
+				a.fetchInlayHints(ctx, d, m, snap, docURI, first, last, seq, gen)
+			})
 		})
 	})
 }

@@ -150,7 +150,7 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 // whose first parent is the commit it was taken on.
 func (a *App) openStash(s git.Stash) {
 	gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
-	go func() {
+	a.safeGo("app/stash/openStash", func() {
 		cm, err := git.ReadCommit(ctx, root, s.Hash)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -163,7 +163,7 @@ func (a *App) openStash(s git.Stash) {
 			cm.Subject = s.Message
 			a.openCommit(cm)
 		})
-	}()
+	})
 }
 
 func (a *App) applyStash(s git.Stash, drop bool) {

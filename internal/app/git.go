@@ -423,7 +423,7 @@ func (a *App) startGitAutoFetch() {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	a.gitFetchCancel = cancel
 	gen := a.gen
-	go func() {
+	a.safeGo("app/git/startGitAutoFetch", func() {
 		t := time.NewTicker(gitFetchInterval)
 		defer t.Stop()
 		for {
@@ -438,7 +438,7 @@ func (a *App) startGitAutoFetch() {
 				})
 			}
 		}
-	}()
+	})
 }
 
 // refreshGitForUser is what opening the Git panel or asking for a full
@@ -484,7 +484,7 @@ func (a *App) refreshSelectedGit() {
 	a.git.refreshSeq++
 	ctx, gen, seq := a.gitCtx(), a.gen, a.git.refreshSeq
 	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
-	go func() {
+	a.safeGo("app/git/refreshSelectedGit", func() {
 		// One status --porcelain=v2 --branch names HEAD, the branch and
 		// what it tracks as well as the changes; for-each-ref and remote
 		// -v are the only other calls, plus the diffs the counts ask for.
@@ -558,7 +558,7 @@ func (a *App) refreshSelectedGit() {
 			a.maybeFetchGit(time.Now())
 			a.refreshBranchDiffs()
 		})
-	}()
+	})
 }
 
 func (a *App) refreshGitDiscovery() {
@@ -632,7 +632,7 @@ func (a *App) scanGitRepositories() {
 		workspaceRoots = append(workspaceRoots, repositoryWorkspaceRoot{path: folder.Path, label: a.workspaceFolderLabel(folder.Path)})
 	}
 	autoDiscover := a.cfg.GitAutoDiscover
-	go func() {
+	a.safeGo("app/git/scanGitRepositories", func() {
 		for i := range workspaceRoots {
 			workspaceRoots[i].realPath = workspaceRoots[i].path
 			if resolved, err := filepath.EvalSymlinks(workspaceRoots[i].path); err == nil {
@@ -708,7 +708,7 @@ func (a *App) scanGitRepositories() {
 				a.refreshGit()
 			}
 		})
-	}()
+	})
 }
 
 func gitRepositoryContaining(path string, repositories []string) string {
@@ -817,7 +817,7 @@ func (a *App) loadGitBase(d *doc) {
 		return
 	}
 	d.gitBaseKey = key
-	go func() {
+	a.safeGo("app/git/loadGitBase", func() {
 		_, trackedErr := git.Command(ctx, root, "ls-files", "--error-unmatch", "--", rel)
 		var base []byte
 		if trackedErr == nil {
@@ -862,7 +862,7 @@ func (a *App) loadGitBase(d *doc) {
 				a.setGitPeek(nil)
 			}
 		})
-	}()
+	})
 }
 
 // gitBaseKey names what d's committed version depends on, or "" when it
@@ -974,7 +974,7 @@ func (a *App) gitActions(steps [][]string) {
 	}
 	a.setGitBusy(true)
 	ctx, root, gen, scopeSeq := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq
-	go func() {
+	a.safeGo("app/git/gitActions", func() {
 		var err error
 		for _, args := range steps {
 			if _, err = git.Command(ctx, root, args...); err != nil {
@@ -997,7 +997,7 @@ func (a *App) gitActions(steps [][]string) {
 			}
 			a.refreshGit()
 		})
-	}()
+	})
 }
 
 // gitFilePath joins the path git reports of a change into its root,
@@ -1058,7 +1058,7 @@ func (a *App) discardGitChange(ch git.Change) {
 			}
 			a.setGitBusy(true)
 			ctx, root, gen, scopeSeq, trash := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
-			go func() {
+			a.safeGo("app/git/discardGitChange", func() {
 				var err error
 				if ch.Index == '?' {
 					err = trash(path)
@@ -1085,7 +1085,7 @@ func (a *App) discardGitChange(ch git.Change) {
 					}
 					a.refreshGit()
 				})
-			}()
+			})
 		}},
 		{locales.Cancel(), func() {
 			if a.deleteConfirm.Get() == q {
@@ -1121,7 +1121,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 			a.deleteConfirm.Set(nil)
 			a.setGitBusy(true)
 			ctx, root, gen, scopeSeq, trash := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
-			go func() {
+			a.safeGo("app/git/discardGitChanges", func() {
 				var firstErr error
 				for _, ch := range chs {
 					joined, ok := gitFilePath(root, ch.Path)
@@ -1165,7 +1165,7 @@ func (a *App) discardGitChanges(chs []git.Change) {
 					}
 					a.refreshGit()
 				})
-			}()
+			})
 		}},
 		{locales.Cancel(), func() {
 			if a.deleteConfirm.Get() == q {
@@ -1333,7 +1333,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 		seq = a.git.diffSeq
 	}
 	gen, ctx := a.gen, a.gitCtx()
-	go func() {
+	a.safeGo("app/git/showGitDiffInRepository", func() {
 		view, err := readGitChangeView(ctx, root, ch, staged)
 		var state *editor.DiffState
 		if err == nil {
@@ -1373,7 +1373,7 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 			a.activateIn(target, key)
 			a.recordWakaTime(a.tabFile(target, key), true, false)
 		})
-	}()
+	})
 }
 
 // gitChangesScroll is the Changes list's scroll state, made on first

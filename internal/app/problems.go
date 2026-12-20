@@ -298,7 +298,7 @@ func (a *App) startProjectDiagnostics() {
 		lanes = append(lanes, lane{a.customLSPs[i], a.customCovers[i]})
 	}
 	lanes = append(lanes, lane{a.swiftLSP, func(path string) bool { return languages.SwiftLanguage(path) != "" }})
-	go func() {
+	a.safeGo("app/problems/startProjectDiagnostics", func() {
 		found := map[*langserver.Server]string{}
 		var scanErr error
 		for _, scan := range roots {
@@ -349,7 +349,7 @@ func (a *App) startProjectDiagnostics() {
 				a.startProblemServer(path)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) startProblemServer(path string) {
@@ -366,7 +366,7 @@ func (a *App) startProblemServer(path string) {
 	ctx, gen := a.wsCtx, a.gen
 	a.problems.starting++
 	a.problems.refreshView()
-	go func() {
+	a.safeGo("app/problems/startProblemServer", func() {
 		_, _ = m.Get(ctx)
 		a.post.Post(func() {
 			if gen == a.gen {
@@ -374,7 +374,7 @@ func (a *App) startProblemServer(path string) {
 				a.problems.refreshView()
 			}
 		})
-	}()
+	})
 }
 
 // problemSeverityColor is a diagnostic's color: the editor theme's, so the

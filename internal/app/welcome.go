@@ -264,7 +264,7 @@ func (a *App) clonePanel() {
 // pickCloneDir asks for the folder to clone into, off the UI thread.
 func (a *App) pickCloneDir() {
 	pick := a.host.PickFolder
-	go func() {
+	a.safeGo("app/welcome/pickCloneDir", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -274,7 +274,7 @@ func (a *App) pickCloneDir() {
 				a.clone.dir.Set(p)
 			}
 		})
-	}()
+	})
 }
 
 // cloneDirSuggestion is where a clone of url would go: the repository's
@@ -321,7 +321,7 @@ func (a *App) cloneRepository() {
 	q.cloning.Set(true)
 	q.err.Set("")
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/welcome/cloneRepository", func() {
 		target := filepath.Join(dir, cloneRepoName(url))
 		err := gitClone(url, target)
 		post(func() {
@@ -333,7 +333,7 @@ func (a *App) cloneRepository() {
 			q.open.Set(false)
 			a.openProject(target)
 		})
-	}()
+	})
 }
 
 // gitClone clones url into target. Unlike git.Command a clone may run for

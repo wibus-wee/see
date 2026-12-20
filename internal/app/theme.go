@@ -100,7 +100,7 @@ func (a *App) startThemeWatch() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.themeWatchCancel = cancel
-	go func() {
+	a.safeGo("app/theme/startThemeWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
@@ -136,7 +136,7 @@ func (a *App) startThemeWatch() {
 				}
 			}
 		}
-	}()
+	})
 }
 
 // applyAppearance takes the window's appearance, light or dark, which

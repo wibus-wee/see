@@ -370,7 +370,7 @@ func (a *App) runFind() {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	f.cancel = cancel
 	f.running = true
-	go func() {
+	a.safeGo("app/find/runFind", func() {
 		defer cancel()
 		var mu sync.Mutex
 		var batch []search.File
@@ -493,7 +493,7 @@ func (a *App) runFind() {
 				a.find.err = searchErr
 			}
 		})
-	}()
+	})
 }
 
 func matchHiddenPart(slashRel, hiddenNames string) bool {
@@ -974,7 +974,7 @@ func (a *App) ensureFiles() {
 	for _, root := range roots {
 		nested[root] = nestedWorkspaceRootPrefixes(root, roots)
 	}
-	go func() {
+	a.safeGo("app/find/ensureFiles", func() {
 		var files []string
 		seenFiles := map[string]bool{}
 		var truncated bool
@@ -1023,7 +1023,7 @@ func (a *App) ensureFiles() {
 			}
 		}
 		a.post.Post(func() { a.finishQuickFileListing(gen, rootsEpoch, seq, scanGen, files, truncated, err, cancel) })
-	}()
+	})
 }
 
 func (a *App) finishQuickFileListing(gen int, rootsEpoch, seq uint64, scanGen int, files []string, truncated bool, err error, cancel context.CancelFunc) {
@@ -1317,7 +1317,7 @@ func (a *App) searchSymbols(query string) {
 			active = append(active, c)
 		}
 	}
-	go func() {
+	a.safeGo("app/find/searchSymbols", func() {
 		defer cancel()
 		select {
 		case <-time.After(200 * time.Millisecond):
@@ -1348,14 +1348,14 @@ func (a *App) searchSymbols(query string) {
 		}
 		count := len(active)
 		for _, c := range active {
-			go queryClient(c, nil)
+			a.safeGo("app/workspace-symbols", func() { queryClient(c, nil) })
 		}
 		for _, m := range servers {
 			if m == nil {
 				continue
 			}
 			count++
-			go func() { queryClient(m.Get(ctx)) }()
+			a.safeGo("app/workspace-symbols", func() { queryClient(m.Get(ctx)) })
 		}
 		var symbols []quickSymbol
 		var firstErr error
@@ -1397,7 +1397,7 @@ func (a *App) searchSymbols(query string) {
 			q.sel = 0
 			q.refreshView()
 		})
-	}()
+	})
 }
 
 func (a *App) chooseQuick(i int) {

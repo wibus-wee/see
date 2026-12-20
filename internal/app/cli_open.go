@@ -212,7 +212,7 @@ func (a *App) openStdin(path string) string {
 func (a *App) tailStdinStream(ctx context.Context, d *doc, streamPath string, initialOffset int) {
 	gen := a.gen
 	offset := initialOffset
-	go func() {
+	a.safeGo("app/cli_open/tailStdinStream", func() {
 		ticker := time.NewTicker(40 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -263,7 +263,7 @@ func (a *App) tailStdinStream(ctx context.Context, d *doc, streamPath string, in
 				return
 			}
 		}
-	}()
+	})
 }
 
 // showCliMerge opens a 3-way merge view (`ours`, `theirs`, `base`) bound to
@@ -463,7 +463,7 @@ func (a *App) showDirDiff(old, new string) {
 			ctx = git.WithUntrusted(ctx)
 		}
 	}
-	go func() {
+	a.safeGo("app/cli_open/showDirDiff", func() {
 		out, err := dirDiff(ctx, old, new)
 		var tabs []struct {
 			key string
@@ -513,7 +513,7 @@ func (a *App) showDirDiff(old, new string) {
 			}
 			a.activateIn(g, tabs[0].key)
 		})
-	}()
+	})
 }
 
 func dirDiff(ctx context.Context, old, new string) ([]byte, error) {

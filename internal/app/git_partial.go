@@ -235,7 +235,7 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 	}
 	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
 	name, staged, digest, preimageOID := v.name, v.staged, v.partial.digest, v.partial.preimageOID
-	go func() {
+	a.safeGo("app/git_partial/applyGitDiffPart", func() {
 		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, preimageOID, part)
 		var working, index gitChangeView
 		ch, refreshErr := git.PathChange(ctx, root, name)
@@ -274,7 +274,7 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 				a.refreshGitWorkingCopy(root)
 			}
 		})
-	}()
+	})
 }
 
 func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool, digest [sha256.Size]byte, preimageOID string, part gitDiffPart) error {
@@ -332,7 +332,7 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 	if len(targets) == 0 {
 		return
 	}
-	go func() {
+	a.safeGo("app/git_partial/updateGitChangeViews", func() {
 		type prepared struct {
 			target target
 			state  *editor.DiffState
@@ -350,7 +350,7 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 				a.setGitChangeViewState(target.v, target.view, item.state, target.hunk)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
@@ -376,7 +376,8 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 				continue
 			}
 			hunk, _ := view.state.CurrentHunk()
-			go func(g *group, key string, view *gitDiffTab, seq uint64, change git.Change, staged bool, hunk int) {
+			g, key, view, seq, change, staged, hunk := g, key, view, seq, change, view.staged, hunk
+			a.safeGo("app/git-change-refresh", func() {
 				updated, err := readGitChangeView(ctx, root, change, staged)
 				var state *editor.DiffState
 				if err == nil {
@@ -398,7 +399,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 					}
 					a.setGitChangeViewState(view, updated, state, targetHunk)
 				})
-			}(g, key, view, seq, change, view.staged, hunk)
+			})
 		}
 	}
 }

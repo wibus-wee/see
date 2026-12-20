@@ -20,6 +20,7 @@ import (
 	"see/internal/atomicfile"
 	"see/internal/encoding"
 	"see/internal/rangeio"
+	"see/internal/safego"
 )
 
 const (
@@ -375,7 +376,8 @@ func (d *Document) indexDiskParallel() error {
 	var wg sync.WaitGroup
 	for i, sp := range spans {
 		wg.Add(1)
-		go func(idx int, sp span) {
+		idx, sp := i, sp
+		safego.Go("largedoc/index-shard", func() {
 			defer wg.Done()
 			res := shardRes{intra: map[int64][]IntraLineMark{}}
 			const bufSize = 1 << 20
@@ -453,7 +455,7 @@ func (d *Document) indexDiskParallel() error {
 			}
 			res.chars = charOffset
 			results[idx] = res
-		}(i, sp)
+		})
 	}
 	wg.Wait()
 
@@ -1053,10 +1055,10 @@ func (d *Document) SaveTo(dst string, targetSpec *encoding.Spec, overwrite bool)
 	return atomicfile.WriteFilePerm(dst, 0o600, func(w io.Writer) error {
 		pr, pw := io.Pipe()
 		errCh := make(chan error, 1)
-		go func() {
+		safego.Go("largedoc/encode", func() {
 			errCh <- encoding.EncodeStream(pr, w, spec)
 			_ = pr.Close()
-		}()
+		})
 		writeErr := d.streamLogicalRange(context.Background(), 0, func(chunk []byte) (bool, error) {
 			if _, err := pw.Write(chunk); err != nil {
 				return false, err

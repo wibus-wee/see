@@ -228,7 +228,7 @@ func (a *App) requestCompletions(g *group, d *doc, st *editor.State, req editor.
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	cs.cancel = cancel
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/completion/requestCompletions", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
 		var result *lsp.CompletionResult
@@ -244,7 +244,7 @@ func (a *App) requestCompletions(g *group, d *doc, st *editor.State, req editor.
 		post(func() {
 			a.finishCompletions(groupID, path, d, req, start, version, generation, seq, clientEncoding(client), result, err)
 		})
-	}()
+	})
 }
 
 func clientEncoding(client langserver.Client) string {
@@ -543,7 +543,7 @@ func (a *App) startCompletionResolve(g *group, cs *completionState, selected edi
 	item.Raw = append(item.Raw[:0:0], item.Raw...)
 	cs.resolveCancel, cs.resolvePending = cancel, true
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/completion/startCompletionResolve", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
 		var resolved *lsp.CompletionItem
@@ -558,7 +558,7 @@ func (a *App) startCompletionResolve(g *group, cs *completionState, selected edi
 		post(func() {
 			a.finishCompletionResolve(groupID, path, generation, version, offset, resultSeq, resolveSeq, selected, resolved, err)
 		})
-	}()
+	})
 }
 
 func (a *App) finishCompletionResolve(groupID int, path string, generation int, version uint64, offset int, resultSeq, resolveSeq uint64, selected editor.Completion, resolved *lsp.CompletionItem, err error) {

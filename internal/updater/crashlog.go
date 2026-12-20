@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"see/internal/proc"
@@ -19,6 +20,7 @@ const (
 
 // CrashLogWriter persists rotated, secret-redacted, snippet-free panic/crash logs (`REQ-REL-090`).
 type CrashLogWriter struct {
+	mu       sync.Mutex
 	dir      string
 	maxFiles int
 	maxBytes int
@@ -78,15 +80,25 @@ func (w *CrashLogWriter) Write(now time.Time, report string) (string, error) {
 	if w == nil || w.dir == "" {
 		return "", fmt.Errorf("crashlog: missing cache dir")
 	}
-	if err := os.MkdirAll(w.dir, 0o700); err != nil {
-		return "", err
-	}
 	safe := ScrubCrashReport(report)
 	if len(safe) > w.maxBytes {
 		safe = safe[:w.maxBytes]
 	}
-	name := fmt.Sprintf("crash-%s-%09d.log", now.UTC().Format("20060102T150405"), now.Nanosecond())
-	full := filepath.Join(w.dir, name)
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if err := os.MkdirAll(w.dir, 0o700); err != nil {
+		return "", err
+	}
+	base := fmt.Sprintf("crash-%s-%09d", now.UTC().Format("20060102T150405"), now.Nanosecond())
+	full := filepath.Join(w.dir, base+".log")
+	for seq := 1; ; seq++ {
+		if _, err := os.Stat(full); os.IsNotExist(err) {
+			break
+		}
+		full = filepath.Join(w.dir, fmt.Sprintf("%s-%d.log", base, seq))
+	}
 	if err := os.WriteFile(full, []byte(safe), 0o600); err != nil {
 		return "", err
 	}

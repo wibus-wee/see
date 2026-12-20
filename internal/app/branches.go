@@ -95,7 +95,7 @@ func (a *App) showBranchPicker(at ui.Rect, compare bool, target *group) {
 	p.compare, p.target = compare, target
 	p.seq++
 	seq, gen, scopeSeq, ctx, root := p.seq, a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
-	go func() {
+	a.safeGo("app/branches/showBranchPicker", func() {
 		bs, err := git.Branches(ctx, root)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || p.seq != seq {
@@ -112,7 +112,7 @@ func (a *App) showBranchPicker(at ui.Rect, compare bool, target *group) {
 				a.previewBranchItem(items[p.sel])
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) closeBranchPicker() {
@@ -180,11 +180,11 @@ func (a *App) previewBranchItem(it branchItem) {
 			if !a.branchPreviewCurrent(key, gen, seq, ctx) {
 				return
 			}
-			go func() {
+			a.safeGo("app/branches/previewBranchItem", func() {
 				preview, err := git.PreviewBranch(ctx, root, b, branches)
 				files := affectedOpenBranchFiles(openFiles, preview.Changes)
 				a.post.Post(func() { a.finishBranchPreview(key, gen, seq, ctx, preview, files, err, cancel) })
-			}()
+			})
 		})
 	})
 }
@@ -388,7 +388,7 @@ func (a *App) runBranchJob(done string, job func() error) {
 	}
 	a.setGitBusy(true)
 	gen, scopeSeq := a.gen, a.git.scopeSeq
-	go func() {
+	a.safeGo("app/branches/runBranchJob", func() {
 		err := job()
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
@@ -405,7 +405,7 @@ func (a *App) runBranchJob(done string, job func() error) {
 			}
 			a.refreshGit()
 		})
-	}()
+	})
 }
 
 // gitErrLine is the part of a git error worth a line: its fatal or error

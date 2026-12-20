@@ -52,67 +52,6 @@ import (
 	"see/internal/platform"
 )
 
-// poster routes work to the UI thread through a Scheduler that may be
-// swapped after the app starts: main binds it to a window once the window
-// exists, and tests redirect it to watch posts. Callbacks posted before a
-// scheduler is bound are buffered and flushed onto the scheduler once set,
-// so UI callbacks never execute directly on background goroutines.
-type poster struct {
-	mu      sync.Mutex
-	s       platform.Scheduler
-	pending []func()
-}
-
-func newPoster(s platform.Scheduler) *poster {
-	p := &poster{}
-	p.set(s)
-	return p
-}
-
-// Post hands fn to the current scheduler, or buffers it until one is bound.
-func (p *poster) Post(fn func()) {
-	if p == nil || fn == nil {
-		return
-	}
-	p.mu.Lock()
-	s := p.s
-	if s == nil {
-		p.pending = append(p.pending, fn)
-		p.mu.Unlock()
-		return
-	}
-	p.mu.Unlock()
-	s.Post(fn)
-}
-
-func (p *poster) set(s platform.Scheduler) {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	p.s = s
-	var pending []func()
-	if s != nil && len(p.pending) > 0 {
-		pending = p.pending
-		p.pending = nil
-	}
-	p.mu.Unlock()
-	for _, fn := range pending {
-		s.Post(fn)
-	}
-}
-
-// load returns the current scheduler, or nil when none was ever set.
-func (p *poster) load() platform.Scheduler {
-	if p == nil {
-		return nil
-	}
-	p.mu.Lock()
-	s := p.s
-	p.mu.Unlock()
-	return s
-}
-
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
@@ -583,7 +522,7 @@ func (a *App) activeEditor() *editor.State {
 // openFolderDialog asks for a folder, off the UI thread, and opens it.
 func (a *App) openFolderDialog() {
 	pick := a.host.PickFolder
-	go func() {
+	a.safeGo("app/app/openFolderDialog", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -593,7 +532,7 @@ func (a *App) openFolderDialog() {
 				a.openProject(p)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) addWorkspaceFolderDialog() {
@@ -601,7 +540,7 @@ func (a *App) addWorkspaceFolderDialog() {
 		return
 	}
 	pick := a.host.PickFolder
-	go func() {
+	a.safeGo("app/app/addWorkspaceFolderDialog", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -611,7 +550,7 @@ func (a *App) addWorkspaceFolderDialog() {
 				a.addWorkspaceFolder(p)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) addWorkspaceFolder(path string) {
@@ -1124,7 +1063,7 @@ func (a *App) loadDir(dir string) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	go func() {
+	a.safeGo("app/app/loadDir", func() {
 		es, err := workspace.ReadDir(ctx, dir)
 		a.post.Post(func() {
 			if a.gen != gen || a.dirs[dir] != d || d.seq != seq {
@@ -1140,7 +1079,7 @@ func (a *App) loadDir(dir string) {
 			d.entries, d.err, d.loaded = es, nil, true
 			a.computeNested(d, dir)
 		})
-	}()
+	})
 }
 
 // children lists a tree item's children: nil for a file, an empty list
@@ -1708,7 +1647,10 @@ func (a *App) showLoaded(g *group, d *doc) {
 			a.trustAsk = true
 		}
 		if m := a.serverFor(d.path); m != nil && a.workspaceTrusted() {
-			go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+			wsCtx, docURI := a.wsCtx, d.uri
+			a.safeGo("app/lsp-open", func() {
+				a.openLanguageDocument(m, wsCtx, d, docURI)
+			})
 		}
 	}
 	to, ok := g.pending[d.path]
@@ -1764,7 +1706,7 @@ func (a *App) loadDoc(d *doc) {
 	if !needBuf {
 		snap = d.buf.Snapshot() // cheap: a version of the rope
 	}
-	go func() {
+	a.safeGo("app/app/loadDoc", func() {
 		if checkStamp {
 			// A reload: skip files whose size and time are as they were,
 			// without reading them.
@@ -1863,7 +1805,7 @@ func (a *App) loadDoc(d *doc) {
 				d.image = picture
 			}
 		})
-	}()
+	})
 }
 
 const documentLoadingIndicatorDelay = 800 * time.Millisecond
@@ -2424,7 +2366,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	if kind != "definition" && kind != "peek" {
 		a.findingLabel = navigationText(kind, "Finding")
 	}
-	go func() {
+	a.safeGo("app/app/goToLocation", func() {
 		defer cancel()
 		var locs []lsp.Location
 		var enc string
@@ -2478,7 +2420,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 			}
 			a.locationFound(g, from, targets, enc, skipped, err, kind)
 		})
-	}()
+	})
 }
 
 func targetsOf(locs []lsp.Location) (targets []target, skipped int) {
@@ -2873,7 +2815,10 @@ func (a *App) openServerDocuments(only *langserver.Server) {
 		if m == nil || (only != nil && only != m) {
 			continue
 		}
-		go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+		wsCtx, docURI := a.wsCtx, d.uri
+		a.safeGo("app/lsp-open", func() {
+			a.openLanguageDocument(m, wsCtx, d, docURI)
+		})
 	}
 }
 
@@ -2932,7 +2877,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 		a.findingLabel = "Finding callers…"
 	}
 	seq, gen := a.navSeq, a.gen
-	go func() {
+	a.safeGo("app/app/findUsagesAt", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		var locations []lsp.Location
@@ -2998,7 +2943,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 			a.setGitPeek(nil)
 			a.loadRelatedPreviews(ch)
 		})
-	}()
+	})
 }
 
 func (a *App) loadRelatedPreviews(ch *defChoices) {
@@ -3012,7 +2957,7 @@ func (a *App) loadRelatedPreviews(ch *defChoices) {
 	}
 	targets := slices.Clone(ch.locs)
 	ctx, gen := a.wsCtx, a.gen
-	go func() {
+	a.safeGo("app/app/loadRelatedPreviews", func() {
 		files := make(map[string][]string)
 		buffers := make(map[string]*editor.Buffer)
 		for i := range targets {
@@ -3065,7 +3010,7 @@ func (a *App) loadRelatedPreviews(ch *defChoices) {
 				a.touchOverlay()
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) selectRelated(ch *defChoices, index int) {

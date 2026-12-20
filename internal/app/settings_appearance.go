@@ -165,7 +165,7 @@ func (a *App) colorThemeSettings() {
 				})
 				ui.Button(locales.ColorThemeImport()).OnClick(func() {
 					pick := a.host.PickFile
-					go func() {
+					a.safeGo("app/settings_appearance/colorThemeSettings", func() {
 						p, err := pick()
 						a.post.Post(func() {
 							if err != nil || p == "" {
@@ -180,7 +180,7 @@ func (a *App) colorThemeSettings() {
 							bumpGitView(a.themeRev)
 							rev.Set(rev.Peek() + 1)
 						})
-					}()
+					})
 				})
 			})
 		},

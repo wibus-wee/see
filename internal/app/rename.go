@@ -78,7 +78,7 @@ func (a *App) submitRename(q *renamePrompt) {
 	}
 	gen := a.gen
 	a.endRename()
-	go func() {
+	a.safeGo("app/rename/submitRename", func() {
 		target, err := os.Lstat(dst)
 		if err == nil {
 			source, sourceErr := os.Lstat(q.path)
@@ -102,7 +102,7 @@ func (a *App) submitRename(q *renamePrompt) {
 			}
 			a.renamed(q.path, dst)
 		})
-	}()
+	})
 }
 
 func (a *App) renamed(old, dst string) {
@@ -217,7 +217,10 @@ func (a *App) renamed(old, dst string) {
 				a.cacheRecovery(d)
 			}
 			if m := a.serverFor(next); m != nil && a.workspaceTrusted() {
-				go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+				wsCtx, docURI := a.wsCtx, d.uri
+				a.safeGo("app/lsp-open", func() {
+					a.openLanguageDocument(m, wsCtx, d, docURI)
+				})
 			}
 		}
 	}

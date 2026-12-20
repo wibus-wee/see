@@ -116,7 +116,7 @@ func (a *App) refreshPin(g *group, d *doc) {
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	p.cancel, p.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
-	go func() {
+	a.safeGo("app/readingpin/refreshPin", func() {
 		defer cancel()
 		var symbols []lsp.DocumentSymbol
 		var enc string
@@ -154,7 +154,7 @@ func (a *App) refreshPin(g *group, d *doc) {
 			}
 			p.symbols, p.enc = symbols, enc
 		})
-	}()
+	})
 }
 
 // cancelRequest drops the pin's request on its way.

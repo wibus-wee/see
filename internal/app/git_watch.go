@@ -111,7 +111,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 		commonRoots: map[string]bool{},
 	}
 	gen := a.gen
-	go func() {
+	a.safeGo("app/git_watch/startGitMetadataWatch", func() {
 		w, err := watchFilesFn(ctx, dir, mygo.FileWatchOptions{
 			Recursive: true,
 			Ignore:    gitMetadataIgnore,
@@ -153,7 +153,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 				}
 			})
 		}
-	}()
+	})
 	return watch
 }
 
@@ -343,7 +343,7 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	watch := &gitWorkingTreeWatch{cancel: cancel}
 	gen := a.gen
-	go func() {
+	a.safeGo("app/git_watch/startGitWorkingTreeWatch", func() {
 		ignored := readIgnored(ctx, root)
 		ignore := func(rel string, isDir bool) bool {
 			return workspace.IgnoredRel(rel) || isDir && ignored.Dir(rel)
@@ -398,7 +398,7 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 				}
 			})
 		}
-	}()
+	})
 	return watch
 }
 

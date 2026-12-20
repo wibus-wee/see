@@ -481,7 +481,7 @@ func (a *App) syncInspectorHistory() {
 	}
 	h.loading = true
 	seq, gen, scopeSeq, ctx, path := h.seq, a.gen, a.git.scopeSeq, a.gitCtx(), rel
-	go func() {
+	a.safeGo("app/inspector/syncInspectorHistory", func() {
 		commits, err := git.LogFile(ctx, root, false, 0, inspectorHistoryPage, path)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || h.seq != seq {
@@ -495,7 +495,7 @@ func (a *App) syncInspectorHistory() {
 			}
 			bumpGitView(a.rightSidebar.fileRevision())
 		})
-	}()
+	})
 }
 
 // docURL is the first web address of a doc comment's markdown, the one

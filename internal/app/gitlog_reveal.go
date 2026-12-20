@@ -46,7 +46,7 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 	}
 	v.reading = true
 	hash, gen, scopeSeq, root, ctx := v.pending, a.gen, a.git.scopeSeq, a.git.root, a.gitCtx()
-	go func() {
+	a.safeGo("app/gitlog_reveal/resolveLogTarget", func() {
 		cm, err := git.ReadCommit(ctx, root, hash)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || v.pending != hash {
@@ -59,5 +59,5 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 			}
 			a.chooseLogCommit(v, cm)
 		})
-	}()
+	})
 }

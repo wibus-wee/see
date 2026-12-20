@@ -189,7 +189,7 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
-	go func() {
+	a.safeGo("app/hover/hoverAt", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
@@ -253,7 +253,7 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 			a.hover.cache[key] = result
 			a.showHover(d, st, cmd, result)
 		})
-	}()
+	})
 }
 
 // renderHover keeps the editor's selectable hover and gives it the app's
@@ -449,7 +449,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 	a.quickHelpRequest, a.quickHelpSeq = st, seq
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
-	go func() {
+	a.safeGo("app/hover/quickHelpAt", func() {
 		defer cancel()
 		posted := false
 		defer func() {
@@ -519,7 +519,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 				}, a.root, a.openDocLink)
 			})
 		})
-	}()
+	})
 }
 
 func quickHelpContent(md string, declared *target, open func(), root string, onLink func(string)) {

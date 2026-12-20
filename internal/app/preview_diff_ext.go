@@ -90,7 +90,7 @@ func (a *App) pumpCombinedDiffQueue(cv *combinedDiffView) {
 	}
 	root := cv.root
 	gen := a.gen
-	go func() {
+	a.safeGo("app/preview_diff_ext/pumpCombinedDiffQueue", func() {
 		for {
 			path, ok := cv.queue.Next()
 			if !ok || ctx.Err() != nil {
@@ -120,7 +120,7 @@ func (a *App) pumpCombinedDiffQueue(cv *combinedDiffView) {
 				bumpGitView(cv.rev)
 			})
 		}
-	}()
+	})
 }
 
 // toggleCombinedSection collapses or expands section idx while keeping the visible

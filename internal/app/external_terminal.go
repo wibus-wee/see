@@ -86,7 +86,7 @@ func (a *App) openExternalTerminalAt(dir string) {
 		a.fail(err.Error())
 		return
 	}
-	go func() {
+	a.safeGo("app/external_terminal/openExternalTerminalAt", func() {
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			detail := strings.TrimSpace(string(out))
@@ -99,5 +99,5 @@ func (a *App) openExternalTerminalAt(dir string) {
 				}
 			})
 		}
-	}()
+	})
 }

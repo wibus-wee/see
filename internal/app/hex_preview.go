@@ -288,7 +288,7 @@ func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
 	}
 	h.pending[offset] = true
 	path, sess, gen, seq, ctx := d.path, h.sess, a.gen, d.seq, a.wsCtx
-	go func() {
+	a.safeGo("app/hex_preview/requestHexPage", func() {
 		data, _, err := sess.ReadAt(ctx, offset, hexview.PageLen(offset, sess.Size()))
 		a.post.Post(func() {
 			// The read is over whatever the completion finds: pending
@@ -326,7 +326,7 @@ func (a *App) requestHexPage(d *doc, h *hexState, offset int64) {
 			h.clock++
 			h.pages[offset] = &hexPage{data: data, used: h.clock}
 		})
-	}()
+	})
 }
 
 func (a *App) hexRow(s *hexControl, offset int64, data []byte, digits int, charWidth, offsetWidth float32) {

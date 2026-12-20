@@ -166,7 +166,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	a.navCancel = cancel
 	a.finding = true
 	a.findingLabel = locales.FormattingFinding()
-	go func() {
+	a.safeGo("app/formatting/formatAt", func() {
 		defer cancel()
 		if err := m.Sync(ctx, m.Current(), d.uri, snap); err != nil {
 			a.post.Post(func() {
@@ -207,7 +207,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 			}
 			a.flash(locales.FormattingApplied())
 		})
-	}()
+	})
 }
 
 func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool formatter.ResolvedTool, roots []string) {
@@ -240,7 +240,7 @@ func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool 
 	a.navCancel = cancel
 	a.finding = true
 	a.findingLabel = locales.FormattingFinding()
-	go func() {
+	a.safeGo("app/formatting/formatWithExternal", func() {
 		defer cancel()
 		var edits []formatter.ByteEdit
 		var err error
@@ -283,7 +283,7 @@ func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool 
 				a.flash(locales.FormattingApplied())
 			}
 		})
-	}()
+	})
 }
 
 // formatOnSave runs external formatting synchronously within the short 3-second

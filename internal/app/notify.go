@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"see/internal/safego"
 	"see/locales"
 
 	"github.com/egoist/mygo"
@@ -25,9 +26,9 @@ var notifyFocused = func(a *App) bool { return a.host.Focused() }
 // UI thread: on macOS the first notification waits for the user's
 // authorization answer.
 var notifySend = func(title, body string, silent bool) {
-	go func() {
+	safego.Go("app/notify", func() {
 		_ = mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Silent: silent}).Show()
-	}()
+	})
 }
 
 // notifyBeep plays the system alert sound, mygo.Shell.Beep's in the app:

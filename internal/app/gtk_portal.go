@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"see/internal/safego"
 )
 
 const (
@@ -18,9 +19,9 @@ func gtkPortalFileChooserAvailable() bool {
 	defer cancel()
 
 	result := make(chan bool, 1)
-	go func() {
+	safego.Go("app/gtk_portal/gtkPortalFileChooserAvailable", func() {
 		result <- queryGTKPortalFileChooser(ctx)
-	}()
+	})
 
 	select {
 	case available := <-result:

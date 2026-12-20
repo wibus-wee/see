@@ -130,7 +130,7 @@ func (a *App) replaceFind(one *findKey) {
 	for i, file := range targets {
 		targetRoots[i] = a.workspaceRootForPath(file.Path)
 	}
-	go func() {
+	a.safeGo("app/find_replace/replaceFind", func() {
 		var updated []string
 		roots := make(map[string]*os.Root)
 		rootErrors := make(map[string]error)
@@ -203,7 +203,7 @@ func (a *App) replaceFind(one *findKey) {
 			}
 			a.runFind()
 		})
-	}()
+	})
 }
 
 func replaceIssue(path string, err error) string {

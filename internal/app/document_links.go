@@ -89,7 +89,9 @@ func (a *App) syncDocumentLinks(d *doc, st *editor.State) {
 			if ctx.Err() != nil || a.gen != gen || a.docs[d.path] != d || d.linkSeq != seq || d.buf.Version() != version {
 				return
 			}
-			go a.fetchDocumentLinks(ctx, d, m, snap, docURI, seq, gen)
+			a.safeGo("app/document-links", func() {
+				a.fetchDocumentLinks(ctx, d, m, snap, docURI, seq, gen)
+			})
 		})
 	})
 }
@@ -231,7 +233,7 @@ func (a *App) resolveAndOpenDocLink(d *doc, l *docLink) {
 	}
 	gen, seq := a.gen, d.linkSeq
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
-	go func() {
+	a.safeGo("app/document_links/resolveAndOpenDocLink", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
@@ -262,7 +264,7 @@ func (a *App) resolveAndOpenDocLink(d *doc, l *docLink) {
 			l.target = target
 			a.followDocLink(d, target)
 		})
-	}()
+	})
 }
 
 // markdownDocLinks returns the links of a Markdown source as doc links:

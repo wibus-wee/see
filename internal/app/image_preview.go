@@ -100,7 +100,7 @@ func (a *App) copyFile(path string) {
 }
 
 func (a *App) copyPreviewImage(path string) {
-	go func() {
+	a.safeGo("app/image_preview/copyPreviewImage", func() {
 		bitmap, err := imagePNG(path)
 		a.post.Post(func() {
 			if err == nil {
@@ -110,7 +110,7 @@ func (a *App) copyPreviewImage(path string) {
 				a.fail(locales.MsgCouldNotCopyImage() + describeErr(err))
 			}
 		})
-	}()
+	})
 }
 
 func imagePNG(path string) ([]byte, error) {

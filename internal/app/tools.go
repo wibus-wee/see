@@ -446,7 +446,7 @@ func (a *App) runInstallJob(id string, fn func(context.Context) error, done func
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
 	a.serverJobs.Set(a.serverJobs.Peek() + 1)
-	go func() {
+	a.safeGo("app/tools/runInstallJob", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
 		defer cancel()
 		err := fn(ctx)
@@ -461,7 +461,7 @@ func (a *App) runInstallJob(id string, fn func(context.Context) error, done func
 			}
 			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
-	}()
+	})
 }
 
 // removeManagedTool deletes one of See's installations, keeping the folder
@@ -472,7 +472,7 @@ func (a *App) removeManagedTool(id string, dir string, done func()) {
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
 	a.serverJobs.Set(a.serverJobs.Peek() + 1)
-	go func() {
+	a.safeGo("app/tools/removeManagedTool", func() {
 		var err error
 		if dir == "" {
 			err = errors.New("cannot locate the application data folder")
@@ -489,7 +489,7 @@ func (a *App) removeManagedTool(id string, dir string, done func()) {
 			}
 			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
-	}()
+	})
 }
 
 // ----- The tools in the app -----

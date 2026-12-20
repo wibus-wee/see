@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"see/internal/safego"
 )
 
 // windowHost is the desktop around a project window: the window, its
@@ -107,7 +108,10 @@ func setWorkspaceWindowSize(w workspaceWindow, width, height int) {
 // popupMenu opens a native menu: PopupAt waits for the menu to close, so
 // it runs off the UI thread, and its choices come back through post.
 func (h *windowHost) PopupMenu(x, y int, items []*mygo.MenuItem) {
-	go mygo.NewMenu(items).PopupAt(h.win, x, y)
+	menu := mygo.NewMenu(items)
+	h.app.safeGo("app/popup-menu", func() {
+		menu.PopupAt(h.win, x, y)
+	})
 }
 
 // dialogParent is the window in front, which dialogs go over.
@@ -220,7 +224,7 @@ func (s *settingsWindow) OpenSettings() {
 		Content:              ui.View(a.settingsView),
 	})
 	current := s.w
-	go func() {
+	safego.Go("app/window_host/OpenSettings", func() {
 		apps, err := mygo.Shell.InstalledApps()
 		if err != nil {
 			return
@@ -247,7 +251,7 @@ func (s *settingsWindow) OpenSettings() {
 				})
 			}
 		}
-	}()
+	})
 	if p := a.cfg.ExternalTerminalPath; p != "" {
 		s.LoadTerminalIcon(p)
 	}
@@ -264,7 +268,7 @@ func (s *settingsWindow) LoadTerminalIcon(path string) {
 		return
 	}
 	a, current := s.a, s.w
-	go func() {
+	safego.Go("app/window_host/LoadTerminalIcon", func() {
 		data, err := mygo.Shell.FileIcon(path, 36)
 		current.Update(func() {
 			if s.w != current || current.IsDestroyed() || a.cfg.ExternalTerminalPath != path {
@@ -280,7 +284,7 @@ func (s *settingsWindow) LoadTerminalIcon(path string) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (s *settingsWindow) PickTerminalApp() {
@@ -288,7 +292,7 @@ func (s *settingsWindow) PickTerminalApp() {
 		return
 	}
 	a, current := s.a, s.w
-	go func() {
+	safego.Go("app/window_host/PickTerminalApp", func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: current, Title: locales.MsgChooseTerminalApp(), DefaultPath: "/Applications", Filters: []mygo.FileFilter{{Name: "Applications", Extensions: []string{"app"}}}})
 		current.Update(func() {
 			if s.w != current || current.IsDestroyed() {
@@ -306,7 +310,7 @@ func (s *settingsWindow) PickTerminalApp() {
 			a.settingsChanged()
 			s.LoadTerminalIcon(paths[0])
 		})
-	}()
+	})
 }
 
 func (s *settingsWindow) OpenFontPopover(anchor ui.Rect, terminal bool) {

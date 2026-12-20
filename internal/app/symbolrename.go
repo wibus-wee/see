@@ -135,7 +135,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 	a.renameCancel = cancel
 	a.finding = true
 	a.findingLabel = locales.RenamePreparing()
-	go func() {
+	a.safeGo("app/symbolrename/renameSymbolAt", func() {
 		defer cancel()
 		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
 			a.post.Post(func() {
@@ -200,7 +200,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 				pos: at, line: pos.Line, enc: c.Encoding(), rng: rng, name: name, nameSig: ui.NewSignal(name), seq: seq,
 			}
 		})
-	}()
+	})
 }
 
 // cancelRename drops an in-flight or open rename: its request is stale.
@@ -292,7 +292,7 @@ func (a *App) submitSymbolRename(r *renameState) {
 	d, m, client, pos, seq := r.doc, r.server, r.client, r.pos, r.seq
 	gen := a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
-	go func() {
+	a.safeGo("app/symbolrename/submitSymbolRename", func() {
 		defer cancel()
 		edit, err := client.Rename(ctx, d.uri, pos, name)
 		a.post.Post(func() {
@@ -316,5 +316,5 @@ func (a *App) submitSymbolRename(r *renameState) {
 			}
 			a.cancelRename()
 		})
-	}()
+	})
 }

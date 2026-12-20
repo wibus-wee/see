@@ -354,7 +354,7 @@ func (a *App) withTerminal(fn func()) {
 	tp.loading = true
 	tp.refreshContent()
 	gen := a.gen
-	go func() {
+	a.safeGo("app/terminal/withTerminal", func() {
 		err := terminal.Load()
 		a.post.Post(func() {
 			tp.loading = false
@@ -368,7 +368,7 @@ func (a *App) withTerminal(fn func()) {
 				fn()
 			}
 		})
-	}()
+	})
 }
 
 var termLoaded bool

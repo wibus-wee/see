@@ -86,7 +86,7 @@ func (a *App) switchCounterpart(step int) {
 	path := g.active
 	a.cancelNav()
 	seq := a.navSeq
-	go func() {
+	a.safeGo("app/counterparts/switchCounterpart", func() {
 		paths := counterpartPaths(path, names)
 		a.post.Post(func() {
 			if a.navSeq != seq || a.focus != g || g.active != path {
@@ -98,7 +98,7 @@ func (a *App) switchCounterpart(step int) {
 				a.counterpartMiss = counterpartFeedback{path: path, pending: true}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) jumpToCounterpart(g *group, path string) {
@@ -142,7 +142,7 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 		result := &counterpartMenu{source: path, ready: ui.NewSignal(false)}
 		g.counterpartMenu = result
 		if names := a.counterpartNames(g); len(names) != 0 {
-			go func() {
+			a.safeGo("app/counterparts/addCounterpartsMenu", func() {
 				paths := counterpartPaths(path, names)
 				a.post.Post(func() {
 					if g.counterpartMenu == result {
@@ -150,7 +150,7 @@ func (a *App) addCounterpartsMenu(m *ui.Menu, g *group) {
 						result.ready.Set(true)
 					}
 				})
-			}()
+			})
 		}
 	}
 	g.counterpartMenu.ready.Get()

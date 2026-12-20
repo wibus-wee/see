@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"see/internal/operr"
+	"see/internal/safego"
 )
 
 // maxMessage bounds the body of one message, so that a broken server
@@ -174,7 +175,7 @@ func NewConn(w io.Writer, h Handler, logf func(string, ...any)) *Conn {
 		writes: make(chan outgoing, maxPending), serving: make(chan struct{}, maxServing),
 		pending: make(map[int64]chan response), done: make(chan struct{}),
 	}
-	go c.writeLoop()
+	safego.Go("lsp/write", c.writeLoop)
 	return c
 }
 
@@ -237,11 +238,12 @@ func (c *Conn) dispatch(body []byte) error {
 			return ErrBusy
 		}
 		c.serveWG.Add(1)
-		go func() {
+		id, method, params := *m.ID, m.Method, m.Params
+		safego.Go("lsp/serve", func() {
 			defer c.serveWG.Done()
 			defer func() { <-c.serving }()
-			c.serve(*m.ID, m.Method, m.Params)
-		}()
+			c.serve(id, method, params)
+		})
 	case m.ID != nil:
 		id, err := strconv.ParseInt(strings.Trim(string(*m.ID), `"`), 10, 64)
 		if err != nil {

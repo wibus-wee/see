@@ -471,7 +471,7 @@ func (a *App) loadPendingTabs(repo bool) {
 				break
 			}
 		}
-		go func() {
+		a.safeGo("app/session/loadPendingTabs", func() {
 			var (
 				cm      git.Commit
 				details git.CommitDetails
@@ -538,7 +538,7 @@ func (a *App) loadPendingTabs(repo bool) {
 					}
 				}
 			})
-		}()
+		})
 	}
 }
 

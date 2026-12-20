@@ -16,6 +16,7 @@ import (
 
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/internal/safego"
 	"see/internal/uri"
 )
 
@@ -171,13 +172,13 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	c := newClient(stdin, stdout, opts)
 	c.cmd, c.stdin, c.stdout, c.abort = cmd, stdin, stdout, make(chan struct{})
 	waited := make(chan error, 1)
-	go func() {
+	safego.Go("lsp/wait", func() {
 		werr := cmd.Wait()
 		c.reapMu.Lock()
 		c.reaped.Store(true)
 		c.reapMu.Unlock()
 		waited <- werr
-	}()
+	})
 	killSafe := func() {
 		c.killOnce.Do(func() {
 			c.reapMu.Lock()
@@ -187,7 +188,7 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 			c.reapMu.Unlock()
 		})
 	}
-	go func() {
+	safego.Go("lsp/monitor", func() {
 		var err error
 		select {
 		case err = <-waited:
@@ -212,7 +213,7 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 			err = c.conn.Err()
 		}
 		c.finish(withStderr(err, stderr))
-	}()
+	})
 	if err := c.initialize(ctx); err != nil {
 		c.Kill()
 		<-c.exited
@@ -278,10 +279,10 @@ func Connect(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) (
 	c := newClient(w, r, opts)
 	c.stdin = w
 	c.stdout, _ = r.(io.Closer)
-	go func() {
+	safego.Go("lsp/connect-done", func() {
 		<-c.conn.Done()
 		c.finish(c.conn.Err())
-	}()
+	})
 	if err := c.initialize(ctx); err != nil {
 		c.Kill()
 		return nil, err
@@ -292,7 +293,9 @@ func Connect(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) (
 func newClient(w io.Writer, r io.Reader, opts Options) *Client {
 	c := &Client{opts: opts, exited: make(chan struct{})}
 	c.conn = NewConn(w, (*handler)(c), opts.Logf)
-	go c.conn.Run(r)
+	safego.Go("lsp/read", func() {
+		_ = c.conn.Run(r)
+	})
 	return c
 }
 
@@ -1069,14 +1072,14 @@ func (c *Client) Shutdown(timeout time.Duration) {
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	go func() {
+	safego.Go("lsp/shutdown", func() {
 		if err := c.conn.Call(ctx, "shutdown", nil, nil); err == nil {
 			_ = c.conn.Notify("exit", nil)
 		}
 		if c.stdin != nil {
 			c.stdin.Close()
 		}
-	}()
+	})
 	select {
 	case <-c.exited:
 	case <-ctx.Done():
