@@ -14,6 +14,18 @@ import (
 	"see/locales"
 )
 
+// prReviewLoad, prReviewSubmit, and prReviewSetResolved call the real prreview
+// methods in production; tests swap them to avoid spawning gh.
+var (
+	prReviewLoad   = prreview.Load
+	prReviewSubmit = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
+		return r.Submit(ctx, event, body, comments)
+	}
+	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
+		return r.SetResolved(ctx, id, resolved)
+	}
+)
+
 type reviewFile struct {
 	editor.FilePatch
 	path, fingerprint string
@@ -155,8 +167,9 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 	v.cancel = cancel
 	v.busy = true
 	v.msg = locales.PrLoading()
+	load := prReviewLoad
 	a.safeGo("app/pr_review/loadPullRequestReview", func() {
-		r, e := prreview.Load(ctx, v.root, number)
+		r, e := load(ctx, v.root, number)
 		var s reviewstate.State
 		var scopes [2][]reviewFile
 		if e == nil {
@@ -224,8 +237,9 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	v.event = ""
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	v.cancel = cancel
+	submit := prReviewSubmit
 	a.safeGo("app/pr_review/submitPullRequestReview", func() {
-		e := r.Submit(ctx, event, body, drafts)
+		e := submit(ctx, r, event, body, drafts)
 		a.post.Post(func() {
 			defer v.refreshView()
 			v.busy, v.mutating = false, false
@@ -250,8 +264,9 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	r := v.review
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	v.cancel = cancel
+	setResolved := prReviewSetResolved
 	a.safeGo("app/pr_review/setPRResolved", func() {
-		e := r.SetResolved(ctx, t.ID, !t.IsResolved)
+		e := setResolved(ctx, r, t.ID, !t.IsResolved)
 		a.post.Post(func() {
 			defer v.refreshView()
 			v.busy, v.mutating = false, false

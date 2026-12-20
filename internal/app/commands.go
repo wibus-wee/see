@@ -315,12 +315,6 @@ func editAllScopeShortcut(goos string) (string, string, ui.Modifiers, ui.Key) {
 	return "Ctrl+Shift+", "E", ui.Ctrl | ui.Shift, ui.KeyE
 }
 
-// jumpBarShortcuts are Xcode's Show Document Items (Control-6) and Show
-// Group Files (Control-5).
-func jumpBarShortcuts() (string, string, ui.Modifiers, ui.Key, string, string, ui.Modifiers, ui.Key) {
-	return jumpBarShortcutsFor(runtime.GOOS)
-}
-
 func jumpBarShortcutsFor(goos string) (string, string, ui.Modifiers, ui.Key, string, string, ui.Modifiers, ui.Key) {
 	if goos == "darwin" {
 		return "Ctrl+", "6", ui.Ctrl, ui.Key6, "Ctrl+", "5", ui.Ctrl, ui.Key5

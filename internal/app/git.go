@@ -145,11 +145,9 @@ type gitDiffTab struct {
 	pending   bool // restored, and waiting to be read
 	change    bool // compares a repository's working tree or index
 	// lineSel is the last line range selected on the diff, in the
-	// diff's own line numbers; lineFile is the file it is of when the
-	// tab shows more than one, as a branch comparison's, "" otherwise.
+	// diff's own line numbers.
 	lineSel   editor.DiffLineRange
 	lineSelOn bool
-	lineFile  string
 }
 
 // label tells what a diff compares: the commit, the index or the
@@ -486,19 +484,11 @@ func (a *App) refreshSelectedGit() {
 	ctx, gen, seq := a.gitCtx(), a.gen, a.git.refreshSeq
 	counting := a.navigator.Get() == navGit && !a.sidebarOff.Get()
 	a.safeGo("app/git/refreshSelectedGit", func() {
-		// One status --porcelain=v2 --branch names HEAD, the branch and
-		// what it tracks as well as the changes; for-each-ref and remote
-		// -v are the only other calls, plus the diffs the counts ask for.
-		s, err := git.Sync(ctx, root, counting)
+		s, branchFingerprint, stashes, err := readSelectedGitState(ctx, root, counting)
 		rootID := resolveGitDirIdentity(s.Root)
 		var inputRootID gitDirIdentity
 		if root != "" && root != s.Root {
 			inputRootID = resolveGitDirIdentity(root)
-		}
-		branchFingerprint := gitBranchFingerprint(ctx, s.Root, s.Head, s.Refs, s.Changes)
-		var stashes []git.Stash
-		if s.Root != "" {
-			stashes, _ = git.Stashes(ctx, s.Root)
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.refreshSeq != seq {
@@ -723,17 +713,13 @@ func (a *App) scanGitRepositories() {
 	})
 }
 
-func gitRepositoryContaining(path string, repositories []string) string {
-	for _, root := range repositories {
-		rel, err := filepath.Rel(root, path)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return root
-		}
-	}
-	return ""
+func readSelectedGitState(ctx context.Context, root string, counting bool) (git.State, string, []git.Stash, error) {
+	s, err := git.SyncWithOptions(ctx, root, git.SyncOptions{Counts: counting, Stashes: true})
+	branchFingerprint := gitBranchFingerprint(ctx, s.Root, s.Head, s.Refs, s.Changes, s.IndexPath)
+	return s, branchFingerprint, s.Stashes, err
 }
 
-func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes []git.Change) string {
+func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes []git.Change, indexPaths ...string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\x00%s\x00%s", root, head, refs)
 	if root == "" {
@@ -746,15 +732,28 @@ func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes 
 			fmt.Fprintf(&b, "\x00%s:missing", path)
 		}
 	}
-	index, err := git.Command(ctx, root, "rev-parse", "--git-path", "index")
-	if err != nil {
-		b.WriteString("\x00index:error")
-	} else {
-		indexPath := strings.TrimSpace(string(index))
+	var indexPath string
+	if len(indexPaths) > 0 {
+		indexPath = strings.TrimSpace(indexPaths[0])
+	}
+	if indexPath != "" {
 		if !filepath.IsAbs(indexPath) {
 			indexPath = filepath.Join(root, indexPath)
 		}
-		appendStat(indexPath)
+		appendStat(filepath.Clean(indexPath))
+	} else {
+		index, err := git.Command(ctx, root, "rev-parse", "--git-path", "index")
+		if err != nil {
+			b.WriteString("\x00index:error")
+		} else {
+			indexPath = strings.TrimSpace(string(index))
+			if !filepath.IsAbs(indexPath) {
+				indexPath = filepath.Join(root, indexPath)
+			}
+			// git prints forward slashes on Windows; clean both paths so the
+			// fingerprint matches the IndexPath fast path.
+			appendStat(filepath.Clean(indexPath))
+		}
 	}
 	for _, ch := range changes {
 		fmt.Fprintf(&b, "\x00%c%c:%s:%s", ch.Index, ch.Work, ch.Path, ch.OldPath)
@@ -1022,10 +1021,6 @@ func gitFilePath(root, rel string) (string, bool) {
 	}
 	p, err := workspace.JoinRel(root, rel)
 	return p, err == nil
-}
-
-func (a *App) openGitFile(ch git.Change) {
-	a.openGitFileIn(a.git.root, ch)
 }
 
 func (a *App) openGitFileIn(root string, ch git.Change) {

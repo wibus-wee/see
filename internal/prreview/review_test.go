@@ -273,3 +273,81 @@ func TestLoadRejectsUntrustedExecutable(t *testing.T) {
 		t.Fatalf("expected ErrUntrustedExecutable, got %v", err)
 	}
 }
+
+func TestSetResolved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+
+	bin := t.TempDir()
+	dir := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "gh.log")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> "$GH_LOG"
+if [ "$FAIL" = yes ]; then
+	echo 'mutation denied' >&2
+	exit 1
+fi
+echo '{"data":{}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("GH_LOG", logPath)
+
+	r := Review{
+		dir:     dir,
+		repo:    "owner/repo",
+		host:    "github.com",
+		Number:  12,
+		Threads: []Thread{{ID: "PRRT_1", Path: "a.go", Line: 4}},
+	}
+
+	// Unknown thread ID fails before invoking gh.
+	if err := r.SetResolved(context.Background(), "PRRT_missing", true); err == nil || !strings.Contains(err.Error(), "thread not found") {
+		t.Fatalf("SetResolved(unknown) = %v, want thread not found", err)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("unknown thread ID should not invoke gh, log stat err = %v", err)
+	}
+
+	// Resolve mutation.
+	if err := r.SetResolved(context.Background(), "PRRT_1", true); err != nil {
+		t.Fatalf("SetResolved(true) failed: %v", err)
+	}
+	// Reopen (unresolve) mutation.
+	if err := r.SetResolved(context.Background(), "PRRT_1", false); err != nil {
+		t.Fatalf("SetResolved(false) failed: %v", err)
+	}
+
+	logBytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(logBytes)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 gh invocations, got %d:\n%s", len(lines), string(logBytes))
+	}
+	if !strings.Contains(lines[0], "resolveReviewThread") || !strings.Contains(lines[0], "id=PRRT_1") {
+		t.Fatalf("resolve call args = %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "unresolveReviewThread") || !strings.Contains(lines[1], "id=PRRT_1") {
+		t.Fatalf("unresolve call args = %q", lines[1])
+	}
+
+	// gh command failure propagates stderr.
+	t.Setenv("FAIL", "yes")
+	if err := r.SetResolved(context.Background(), "PRRT_1", true); err == nil || !strings.Contains(err.Error(), "mutation denied") {
+		t.Fatalf("SetResolved(fail) = %v, want mutation denied", err)
+	}
+
+	// Untrusted executable inside repo dir is rejected.
+	r.dir = bin
+	if err := r.SetResolved(context.Background(), "PRRT_1", true); !errors.Is(err, proc.ErrUntrustedExecutable) {
+		t.Fatalf("SetResolved(untrusted) = %v, want ErrUntrustedExecutable", err)
+	}
+}

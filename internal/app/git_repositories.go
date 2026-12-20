@@ -560,3 +560,13 @@ func (a *App) cherryPick(cm git.Commit) {
 		})
 	})
 }
+
+func gitRepositoryContaining(path string, repositories []string) string {
+	for _, root := range repositories {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return root
+		}
+	}
+	return ""
+}

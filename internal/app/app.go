@@ -38,7 +38,6 @@ import (
 	"see/internal/operr"
 	"see/internal/preview"
 	"see/internal/proc"
-	"see/internal/secrets"
 	"see/internal/staticnav"
 	"see/internal/syntaxhl"
 	"see/internal/tasks"
@@ -140,40 +139,39 @@ type App struct {
 	editorSettingsRevision *ui.Signal[uint64]
 
 	// Navigation.
-	hist                nav.History
-	bookmarks           nav.Bookmarks // the workspace's waypoints, by path and line
-	navSeq              uint64        // bumped by every navigation the user asks for
-	navCancel           context.CancelFunc
-	navTimer            *time.Timer
-	grammarReg          *grammar.Registry
-	finding             bool // a navigation request is on its way
-	findingLabel        string
-	navigationMenuState [8]bool
-	scopeSeq            uint64
-	scopeRevision       *ui.Signal[uint64]
-	scopeCancel         context.CancelFunc
-	scopePendingState   *editor.State
-	scopePendingGroup   *group
-	scopePendingPath    string
-	scopeModeState      *editor.State
-	scopeModeGroup      *group
-	scopeModePath       string
-	selCancel           context.CancelFunc // a selection range request on its way
-	selStack            []editor.Selection // the selections Expand Selection grew, for Shrink Selection
-	choices             *defChoices        // several definitions to choose from
-	counterpartMiss     counterpartFeedback
-	peek                *peekState         // a definition peeked at from an editor
-	overlayRev          *ui.Signal[uint64] // remakes the editor's peeks as choices or peek change
-	regexPlayground     *regexPlayground
-	regexToolRevision   *ui.Signal[uint64]
-	regexToolWindow     regexToolWindowState
-	references          referenceList
-	referencesEmpty     bool                     // the last pin found no references
-	codeActions         *codeActions             // the code actions a request found, for its menu
-	codeActionsSig      *ui.Signal[*codeActions] // reactive mirror of codeActions for menu and lightbulb
-	rename              *renameState             // the symbol rename prompt, if open
-	renameSeq           uint64
-	renameCancel        context.CancelFunc
+	hist              nav.History
+	bookmarks         nav.Bookmarks // the workspace's waypoints, by path and line
+	navSeq            uint64        // bumped by every navigation the user asks for
+	navCancel         context.CancelFunc
+	navTimer          *time.Timer
+	grammarReg        *grammar.Registry
+	finding           bool // a navigation request is on its way
+	findingLabel      string
+	scopeSeq          uint64
+	scopeRevision     *ui.Signal[uint64]
+	scopeCancel       context.CancelFunc
+	scopePendingState *editor.State
+	scopePendingGroup *group
+	scopePendingPath  string
+	scopeModeState    *editor.State
+	scopeModeGroup    *group
+	scopeModePath     string
+	selCancel         context.CancelFunc // a selection range request on its way
+	selStack          []editor.Selection // the selections Expand Selection grew, for Shrink Selection
+	choices           *defChoices        // several definitions to choose from
+	counterpartMiss   counterpartFeedback
+	peek              *peekState         // a definition peeked at from an editor
+	overlayRev        *ui.Signal[uint64] // remakes the editor's peeks as choices or peek change
+	regexPlayground   *regexPlayground
+	regexToolRevision *ui.Signal[uint64]
+	regexToolWindow   regexToolWindowState
+	references        referenceList
+	referencesEmpty   bool                     // the last pin found no references
+	codeActions       *codeActions             // the code actions a request found, for its menu
+	codeActionsSig    *ui.Signal[*codeActions] // reactive mirror of codeActions for menu and lightbulb
+	rename            *renameState             // the symbol rename prompt, if open
+	renameSeq         uint64
+	renameCancel      context.CancelFunc
 
 	lsp         *langserver.Server
 	serverEpoch uint64
@@ -282,7 +280,6 @@ type App struct {
 	extensionsLoaded        []*extensions.Extension
 	extensionsErrs          []error
 	extensionsDirOverride   string
-	secretsStore            *secrets.Store
 	portableImportAvailable bool
 	portableHostConfigDir   string
 	frameDiag               *uiguard.FrameDiag
@@ -2478,10 +2475,6 @@ func locationRequest(ctx context.Context, m *langserver.Server, docURI string, s
 		locs, err = c.Definition(ctx, docURI, position)
 	}
 	return locs, enc, err
-}
-
-func (a *App) definitionFound(g *group, from nav.Entry, targets []target, enc string, skipped int, err error) {
-	a.locationFound(g, from, targets, enc, skipped, err, "definition")
 }
 
 func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc string, skipped int, err error, kind string) {
