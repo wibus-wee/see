@@ -20,7 +20,3 @@ func (a *App) beginFrameDiag() time.Time {
 func (a *App) endFrameDiag(start time.Time) {
 	a.ensureFrameDiag().EndFrame(start)
 }
-
-func (a *App) frameDiagStats() uiguard.FrameStats {
-	return a.ensureFrameDiag().Snapshot()
-}

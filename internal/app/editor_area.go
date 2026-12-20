@@ -1068,16 +1068,6 @@ type peekAction struct {
 	do          func()
 }
 
-// editorPeek shows content in a popover at a line of the editor, as
-// Xcode's change and reference previews: rounded, lifted off the code by a
-// soft shadow, below the line, or above it where there is no room below.
-// A title "name — detail" shows the detail muted. It is as tall as
-// contentHeight, the height content would take, up to a third of a
-// screenful; content scrolls past that.
-func (a *App) editorPeek(bounds ui.Rect, st *editor.State, line int, title, closeLabel string, contentHeight float32, close, content func()) {
-	a.editorPeekAction(bounds, st, line, title, closeLabel, contentHeight, false, nil, close, content)
-}
-
 // editorPeekAction is editorPeek with a second header action before the
 // close button, or none for a nil action.
 func (a *App) gitPeekView(g *group, d *doc, st *editor.State, bounds ui.Rect) {
@@ -1102,10 +1092,6 @@ func (a *App) gitPeekView(g *group, d *doc, st *editor.State, bounds ui.Rect) {
 
 func (a *App) editorPeekAction(bounds ui.Rect, st *editor.State, line int, title, closeLabel string, contentHeight float32, fitContent bool, act *peekAction, close, content func()) {
 	a.editorPeekSizedContent(bounds, st, line, title, closeLabel, contentHeight, 300, fitContent, act, close, content)
-}
-
-func (a *App) editorPeekSized(bounds ui.Rect, st *editor.State, line int, title, closeLabel string, contentHeight, maxHeight float32, act *peekAction, close, content func()) {
-	a.editorPeekSizedContent(bounds, st, line, title, closeLabel, contentHeight, maxHeight, false, act, close, content)
 }
 
 func (a *App) editorPeekSizedContent(bounds ui.Rect, st *editor.State, line int, title, closeLabel string, contentHeight, maxHeight float32, fitContent bool, act *peekAction, close, content func()) {
