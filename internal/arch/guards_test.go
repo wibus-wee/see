@@ -439,3 +439,402 @@ func hasDirectRecoverDefer(call *ast.CallExpr) bool {
 	}
 	return false
 }
+
+// legacyMyGoReactivityTODOCaps records the post-fix baseline of remaining
+// TODO(mygo 1.0) markers per file under internal/. Counts may only decrease;
+// introducing new markers or adding markers to unlisted files fails CI.
+var legacyMyGoReactivityTODOCaps = map[string]int{
+	"internal/app/branch_diff.go":              3,
+	"internal/app/branches.go":                 4,
+	"internal/app/commit_files.go":             2,
+	"internal/app/commit_message.go":           3,
+	"internal/app/completion.go":               2,
+	"internal/app/git.go":                      4,
+	"internal/app/git_conflict.go":             5,
+	"internal/app/git_repositories.go":         14,
+	"internal/app/git_working_copies.go":       4,
+	"internal/app/git_worktrees.go":            3,
+	"internal/app/gitlog.go":                   9,
+	"internal/app/gitlog_actions.go":           2,
+	"internal/app/hex_preview.go":              4,
+	"internal/app/history.go":                  10,
+	"internal/app/hover.go":                    6,
+	"internal/app/local_history_diff.go":       3,
+	"internal/app/quickhelp.go":                19,
+	"internal/app/regex_playground.go":         28,
+	"internal/app/regex_playground_diagram.go": 6,
+	"internal/app/revision_diff.go":            4,
+	"internal/app/signature.go":                8,
+	"internal/app/stash.go":                    1,
+	"internal/app/tasks.go":                    8,
+	"internal/app/terminal_panel_beta.go":      2,
+	"internal/app/terminal_panel_legacy.go":    4,
+	"internal/app/terminal_tabs.go":            3,
+	"internal/app/terminal_view.go":            3,
+}
+
+func countMyGoReactivityTODOs(file *ast.File) int {
+	count := 0
+	for _, cg := range file.Comments {
+		for _, c := range cg.List {
+			if strings.Contains(c.Text, "TODO(mygo 1.0)") {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// TestMyGoReactivityTODOBudget tracks and caps TODO(mygo 1.0) markers across
+// internal/ via AST comment inspection so new static-mount TODOs fail CI.
+func TestMyGoReactivityTODOBudget(t *testing.T) {
+	fset := token.NewFileSet()
+	seen := make(map[string]int)
+	total := 0
+	maxTotal := 0
+	for _, capCount := range legacyMyGoReactivityTODOCaps {
+		maxTotal += capCount
+	}
+
+	for _, pkg := range internalPackages(t) {
+		dir := filepath.FromSlash(strings.TrimPrefix(pkg, "see/"))
+		for _, name := range goFiles(t, dir) {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			full := filepath.Join(root, dir, name)
+			raw, err := os.ReadFile(full)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.HasPrefix(raw, []byte("// Code generated")) {
+				continue
+			}
+			file, err := parser.ParseFile(fset, full, raw, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			count := countMyGoReactivityTODOs(file)
+			if count == 0 {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join(dir, name))
+			seen[rel] = count
+			total += count
+			capCount, ok := legacyMyGoReactivityTODOCaps[rel]
+			if !ok {
+				t.Errorf("%s introduces %d TODO(mygo 1.0) marker(s); wrap reactive state in ui.Dynamic/ui.DynamicOn/ui.Show/ui.For instead", rel, count)
+			} else if count > capCount {
+				t.Errorf("%s has %d TODO(mygo 1.0) markers, exceeding baseline cap %d", rel, count, capCount)
+			}
+		}
+	}
+	if total > maxTotal {
+		t.Errorf("total TODO(mygo 1.0) markers across internal/ is %d, exceeding baseline cap %d", total, maxTotal)
+	}
+}
+
+func isReactiveBoundaryCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || id.Name != "ui" {
+		return false
+	}
+	switch sel.Sel.Name {
+	case "Dynamic", "DynamicOn", "Show", "For":
+		return true
+	}
+	return false
+}
+
+func isCallbackBoundaryCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	switch sel.Sel.Name {
+	case "OnClick", "OnChange", "OnShortcut", "OverlayShortcut", "OnPinch", "OnKey", "OnPointer",
+		"OnFocus", "OnFrame", "OnDragOver", "OnDragMove", "OnDrop", "OnFileDragOver", "OnFileDragMove", "OnFileDrop",
+		"Watch", "Effect", "Menu", "PopoverMenuButton", "DrawOver", "ObserveInput":
+		return true
+	}
+	return false
+}
+
+func funcContainsReactiveBoundary(fn *ast.FuncDecl) bool {
+	if fn == nil || fn.Body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok && isReactiveBoundaryCall(call) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func funcBuildsUI(fn *ast.FuncDecl) bool {
+	if fn == nil || fn.Body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || id.Name != "ui" {
+			return true
+		}
+		switch sel.Sel.Name {
+		case "Row", "Column", "Box", "Text", "Textf", "Button", "ButtonBase", "PrimaryButton",
+			"ScrollView", "Overlay", "MenuBase", "Image", "Show", "Dynamic", "DynamicOn", "For":
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func isOverlayOrPanelMethodName(name string) bool {
+	for _, suffix := range []string{"Panel", "Dialog", "Menu", "Banner", "Overlay", "Lightbulb", "StatusBar"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkReactiveMountsInFiles(fset *token.FileSet, files map[string]*ast.File) []string {
+	methods := make(map[string]*ast.FuncDecl)
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || fn.Body == nil {
+				continue
+			}
+			methods[fn.Name.Name] = fn
+		}
+	}
+
+	var violations []string
+	walkWithDepth := func(body *ast.BlockStmt, visit func(n ast.Node, reactiveDepth, callbackDepth int)) {
+		var walk func(n ast.Node, reactiveDepth, callbackDepth int)
+		walk = func(n ast.Node, reactiveDepth, callbackDepth int) {
+			if n == nil {
+				return
+			}
+			visit(n, reactiveDepth, callbackDepth)
+			nextReactive := reactiveDepth
+			nextCallback := callbackDepth
+			if call, ok := n.(*ast.CallExpr); ok {
+				if isReactiveBoundaryCall(call) {
+					nextReactive++
+				}
+				if isCallbackBoundaryCall(call) {
+					nextCallback++
+				}
+			}
+			ast.Inspect(n, func(child ast.Node) bool {
+				if child == nil || child == n {
+					return true
+				}
+				walk(child, nextReactive, nextCallback)
+				return false
+			})
+		}
+		walk(body, 0, 0)
+	}
+
+	// 1. Every overlay/panel/dialog/menu/banner mounted in workspaceView must be
+	// inside a reactive boundary or wrap its own body in one.
+	if ws := methods["workspaceView"]; ws != nil {
+		walkWithDepth(ws.Body, func(n ast.Node, reactiveDepth, callbackDepth int) {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || reactiveDepth > 0 || callbackDepth > 0 {
+				return
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || !isOverlayOrPanelMethodName(sel.Sel.Name) {
+				return
+			}
+			target := methods[sel.Sel.Name]
+			if target == nil || !funcContainsReactiveBoundary(target) {
+				violations = append(violations, fset.Position(call.Pos()).String()+": static mount of "+sel.Sel.Name+" in workspaceView bypasses ui.Dynamic/ui.DynamicOn/ui.Show/ui.For")
+			}
+		})
+	}
+
+	// 2. Fixed reactive surfaces must keep their reactive boundaries intact.
+	checkCallInsideReactive := func(fnName, pkgOrRecv, targetName string, minDepth int) {
+		fn := methods[fnName]
+		if fn == nil {
+			return
+		}
+		walkWithDepth(fn.Body, func(n ast.Node, reactiveDepth, _ int) {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != targetName {
+				return
+			}
+			if pkgOrRecv != "" {
+				id, ok := sel.X.(*ast.Ident)
+				if !ok || id.Name != pkgOrRecv {
+					return
+				}
+			}
+			if reactiveDepth < minDepth {
+				violations = append(violations, fset.Position(call.Pos()).String()+": "+targetName+" in "+fnName+" must be enclosed in ui.Dynamic/ui.DynamicOn/ui.Show/ui.For")
+			}
+		})
+	}
+
+	checkCallInsideReactive("groupContent", "", "codeActionLightbulb", 1)
+	// groupView itself has an outer ui.DynamicOn(g.revisionSignal().Get, ...);
+	// trustBanner must be inside its own reactive boundary (depth >= 2).
+	checkCallInsideReactive("groupView", "", "trustBanner", 2)
+	checkCallInsideReactive("markdownView", "markdown", "View", 1)
+	checkCallInsideReactive("imagePreview", "ui", "Image", 1)
+	checkCallInsideReactive("logView", "", "Snapshot", 1)
+
+	if bdsb := methods["branchDiffStatusBar"]; bdsb != nil && !funcContainsReactiveBoundary(bdsb) {
+		violations = append(violations, fset.Position(bdsb.Pos()).String()+": branchDiffStatusBar must wrap reactive diff status in ui.Dynamic/ui.DynamicOn/ui.Show/ui.For")
+	}
+
+	// 3. View-building methods must not read a.trustAsk or a.codeActions directly
+	// outside a reactive boundary or event callback.
+	for name, fn := range methods {
+		if !funcBuildsUI(fn) {
+			continue
+		}
+		walkWithDepth(fn.Body, func(n ast.Node, reactiveDepth, callbackDepth int) {
+			if reactiveDepth > 0 || callbackDepth > 0 {
+				return
+			}
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return
+			}
+			if sel.Sel.Name != "trustAsk" && sel.Sel.Name != "codeActions" {
+				return
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok || id.Name != "a" {
+				return
+			}
+			violations = append(violations, fset.Position(sel.Pos()).String()+": static read of a."+sel.Sel.Name+" in "+name+" bypasses ui.Dynamic/ui.DynamicOn/ui.Show/ui.For")
+		})
+	}
+
+	return violations
+}
+
+// TestReactiveViewMounts ensures interactive overlays, panels, and preview
+// surfaces stay mounted inside ui.Dynamic, ui.DynamicOn, ui.Show, or ui.For.
+func TestReactiveViewMounts(t *testing.T) {
+	fset := token.NewFileSet()
+	appDir := "internal/app"
+	files := make(map[string]*ast.File)
+	for _, name := range goFiles(t, appDir) {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		full := filepath.Join(root, appDir, name)
+		raw, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.HasPrefix(raw, []byte("// Code generated")) {
+			continue
+		}
+		file, err := parser.ParseFile(fset, full, raw, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = file
+	}
+	for _, v := range checkReactiveMountsInFiles(fset, files) {
+		t.Error(v)
+	}
+}
+
+func TestReactivityGuardsRejectViolations(t *testing.T) {
+	src := `package app
+
+func (a *App) workspaceView() {
+	a.brokenOverlayPanel()
+}
+
+func (a *App) brokenOverlayPanel() {
+	ui.Row()
+}
+
+func (a *App) groupContent() {
+	a.codeActionLightbulb()
+}
+
+func (a *App) markdownView() {
+	markdown.View("hello", nil)
+}
+
+func (a *App) imagePreview() {
+	ui.Image(nil)
+}
+
+func (a *App) staticTrustBanner() {
+	if a.trustAsk {
+		ui.Text("trust")
+	}
+}
+
+// TODO(mygo 1.0): synthetic marker
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "synthetic.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countMyGoReactivityTODOs(file); got != 1 {
+		t.Fatalf("countMyGoReactivityTODOs = %d, want 1", got)
+	}
+	violations := checkReactiveMountsInFiles(fset, map[string]*ast.File{"synthetic.go": file})
+	for _, want := range []string{
+		"brokenOverlayPanel",
+		"codeActionLightbulb",
+		"View in markdownView",
+		"Image in imagePreview",
+		"static read of a.trustAsk",
+	} {
+		found := false
+		for _, v := range violations {
+			if strings.Contains(v, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected violation containing %q, got %v", want, violations)
+		}
+	}
+}

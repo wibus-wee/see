@@ -83,8 +83,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.editAllInScopeFor(g, d, st) }
+		a.requestTrust(func() { a.editAllInScopeFor(g, d, st) })
 		return
 	}
 	snap := d.buf.Snapshot()

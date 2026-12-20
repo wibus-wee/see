@@ -35,8 +35,44 @@ type pullRequestReview struct {
 	viewRevision                 *ui.Signal[uint64]
 }
 
+func (v *pullRequestReview) revisionSignal() *ui.Signal[uint64] {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	return v.viewRevision
+}
+
+func (v *pullRequestReview) navRevisionSignal() *ui.Signal[uint64] {
+	if v.navRevision == nil {
+		v.navRevision = ui.NewSignal(uint64(0))
+	}
+	return v.navRevision
+}
+
 func (v *pullRequestReview) refreshView() {
-	bumpGitView(v.viewRevision)
+	bumpGitView(v.revisionSignal())
+}
+
+func (v *pullRequestReview) refreshNav() {
+	bumpGitView(v.navRevisionSignal())
+}
+
+// mutate applies a UI or domain state change to the PR review container and
+// notifies subscribed views automatically.
+func (v *pullRequestReview) mutate(fn func()) {
+	fn()
+	v.refreshView()
+}
+
+// mutateNav applies a navigation-only change (filter or folder fold) without
+// rebuilding the full PR review document.
+func (v *pullRequestReview) mutateNav(fn func()) {
+	fn()
+	v.refreshNav()
+}
+
+func (v *pullRequestReview) setMessage(msg string) {
+	v.mutate(func() { v.msg = msg })
 }
 
 func reviewFiles(scope, raw string) ([]reviewFile, error) {
@@ -71,8 +107,7 @@ func (a *App) openPullRequestReview() {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = a.openPullRequestReview
+		a.requestTrust(a.openPullRequestReview)
 		return
 	}
 	root := a.git.root
@@ -101,8 +136,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.loadPullRequestReview(v) }
+		a.requestTrust(func() { a.loadPullRequestReview(v) })
 		return
 	}
 	number := 0
@@ -162,11 +196,13 @@ func (v *pullRequestReview) save() {
 	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {
 		v.msg = e.Error()
 	}
+	v.refreshView()
 }
 func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	if !a.workspaceTrusted() || v.busy || v.review == nil {
 		return
 	}
+	defer v.refreshView()
 	if v.event == "REQUEST_CHANGES" && strings.TrimSpace(v.body) == "" {
 		v.msg = locales.PrDescribeChanges()
 		return
@@ -191,6 +227,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	a.safeGo("app/pr_review/submitPullRequestReview", func() {
 		e := r.Submit(ctx, event, body, drafts)
 		a.post.Post(func() {
+			defer v.refreshView()
 			v.busy, v.mutating = false, false
 			if e != nil {
 				v.msg = e.Error()
@@ -208,6 +245,7 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	if !a.workspaceTrusted() || v.busy || v.review == nil {
 		return
 	}
+	defer v.refreshView()
 	v.busy, v.mutating = true, true
 	r := v.review
 	ctx, cancel := context.WithCancel(a.wsCtx)
@@ -215,6 +253,7 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	a.safeGo("app/pr_review/setPRResolved", func() {
 		e := r.SetResolved(ctx, t.ID, !t.IsResolved)
 		a.post.Post(func() {
+			defer v.refreshView()
 			v.busy, v.mutating = false, false
 			if e != nil {
 				v.msg = e.Error()

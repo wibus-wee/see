@@ -50,6 +50,18 @@ type codeActions struct {
 	open    *ui.Signal[bool] // the menu of these is open
 }
 
+func (a *App) codeActionsSignal() *ui.Signal[*codeActions] {
+	if a.codeActionsSig == nil {
+		a.codeActionsSig = ui.NewSignal(a.codeActions)
+	}
+	return a.codeActionsSig
+}
+
+func (a *App) setCodeActions(cs *codeActions) {
+	a.codeActions = cs
+	a.codeActionsSignal().Set(cs)
+}
+
 // codeActionsEnabled reports whether the file's server answers code
 // actions, for the menu item and the command's shortcut.
 func (a *App) codeActionsEnabled(path string) bool {
@@ -100,8 +112,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.codeActionAt(g, d, st) }
+		a.requestTrust(func() { a.codeActionAt(g, d, st) })
 		return
 	}
 	c := m.Current()
@@ -160,7 +171,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 				a.note(locales.CodeActionEmpty())
 				return
 			}
-			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: ui.NewSignal(true)}
+			a.setCodeActions(&codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: ui.NewSignal(true)})
 		})
 	})
 }
@@ -236,10 +247,15 @@ func (a *App) wireApplyEdit(m *langserver.Server) {
 // diagnostic, the file's server must answer code actions, and the menu
 // the click opens is the one a.codeActions built.
 func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.Rect, gutter, fontSize, lineHeight float32) {
-	if a.codeActions != nil || !a.codeActionsEnabled(d.path) {
+	if a.codeActionsSignal().Get() != nil || !a.codeActionsEnabled(d.path) {
 		return
 	}
+	d.diagnosticsRevision().Get()
+	st.Version()
 	pos := st.CursorPos()
+	if bounds.W <= 0 || bounds.H <= 0 {
+		bounds = g.textFocusHandle.Bounds()
+	}
 	lineHasDiag := false
 	for _, e := range d.diagnostics {
 		if d.diagnosticVersion != d.buf.Version() {
@@ -259,7 +275,8 @@ func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.
 	width := ui.ShapeText(strings.ReplaceAll(line, "\t", "    "), style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 	x := min(bounds.X+bounds.W-size-4, bounds.X+gutter+width+8)
 	y := bounds.Y + float32(st.LineTop(pos.Line)-st.ScrollY()) + (size-size*0.8)/2
-	if y < bounds.Y || y+size > bounds.Y+bounds.H {
+	g.caretAnchor = ui.Point{X: min(bounds.X+bounds.W-4, max(bounds.X+gutter, x)), Y: min(bounds.Y+bounds.H-4, max(bounds.Y, y+size))}
+	if bounds.H > 0 && (y < bounds.Y || y+size > bounds.Y+bounds.H) {
 		return
 	}
 	ui.Overlay(func() {
@@ -281,14 +298,18 @@ func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.
 // kind: quick fixes first, then refactorings, then source actions, in
 // that order inside the groups the server gave. Choosing one applies
 // its workspace edit or runs its command.
-func (a *App) codeActionMenu() {
-	cs := a.codeActions
+func (a *App) codeActionMenu(cs *codeActions) {
 	if cs == nil {
 		return
 	}
 	if cs.open == nil {
 		cs.open = ui.NewSignal(true)
 	}
+	ui.Watch(cs.open.Get, func(open, prev bool) {
+		if !open && prev && a.codeActions == cs {
+			a.setCodeActions(nil)
+		}
+	})
 	m := ui.MenuBase(cs.open)
 	m.Trigger.Style(style.Position(style.Absolute), style.Left(cs.anchor.X), style.Top(cs.anchor.Y), style.Width(0), style.Height(0))
 	m.Popup(func(panel ui.Element) {
@@ -357,7 +378,7 @@ func filterKind(actions []lsp.CodeAction, prefix string) []lsp.CodeAction {
 // command goes to the server, and an action with neither is resolved
 // first, the resolve running what it filled in.
 func (a *App) runCodeAction(cs *codeActions, action lsp.CodeAction) {
-	a.codeActions = nil
+	a.setCodeActions(nil)
 	if action.NeedsResolve() && cs.client != nil {
 		a.resolveCodeAction(cs, action)
 		return

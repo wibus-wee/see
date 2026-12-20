@@ -11,6 +11,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"golang.org/x/net/html"
@@ -142,31 +143,39 @@ func (a *App) openMarkdownTab(g *group) {
 
 const maxMarkdownPreviewBytes = 8 << 20
 
-func (a *App) markdownView(g *group, d *doc) {
+func (d *doc) bufVersionSignal() *ui.Signal[uint64] {
+	if d.bufVersion == nil {
+		var initial uint64
+		if d.buf != nil {
+			initial = d.buf.Version()
+		}
+		d.bufVersion = ui.NewSignal(initial)
+	}
+	return d.bufVersion
+}
+
+func (d *doc) notifyBufVersion(v uint64) {
+	if d == nil {
+		return
+	}
+	sig := d.bufVersionSignal()
+	if sig.Peek() != v {
+		sig.Set(v)
+	}
+}
+
+func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 	options := markdownOptions(filepath.Dir(d.path))
 	var mdView *markdown.ViewElement
 	options.OnLink = func(dest string) {
-		a.openMarkdownLink(d, mdView.ScrollToAnchor, dest)
+		if mdView != nil {
+			a.openMarkdownLink(d, mdView.ScrollToAnchor, dest)
+		} else {
+			a.followDocLink(d, dest)
+		}
 	}
 	if d.livePreview == nil {
 		d.livePreview = &preview.LivePreviewState{}
-	}
-	if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
-		raw := d.buf.String()
-		d.markdownVersion, d.markdownCached = v, true
-		d.livePreview.Update(v, func() (any, error) {
-			if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
-				return nil, err
-			}
-			return raw, nil
-		})
-		if valid, ok := d.livePreview.LastValidFrame.(string); ok {
-			d.markdownText = valid
-		}
-	}
-	if d.livePreview.ErrorBanner != "" && d.livePreview.LastValidFrame == nil {
-		a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
-		return
 	}
 	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()
 	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
@@ -179,9 +188,34 @@ func (a *App) markdownView(g *group, d *doc) {
 		}
 	})
 	a.activityRegion(scroll, d.path, false).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
-			mdView = markdown.View(d.markdownText, options)
-			mdView.Style(s.Width(s.Fill), s.MaxWidth(850))
+		ui.Dynamic(func() {
+			if st != nil {
+				st.Version()
+			}
+			d.bufVersionSignal().Get()
+			if d.buf != nil {
+				if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
+					raw := d.buf.String()
+					d.markdownVersion, d.markdownCached = v, true
+					d.livePreview.Update(v, func() (any, error) {
+						if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
+							return nil, err
+						}
+						return raw, nil
+					})
+					if valid, ok := d.livePreview.LastValidFrame.(string); ok {
+						d.markdownText = valid
+					}
+				}
+			}
+			if d.livePreview.ErrorBanner != "" && d.livePreview.LastValidFrame == nil {
+				a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
+				return
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
+				mdView = markdown.View(d.markdownText, options)
+				mdView.Style(s.Width(s.Fill), s.MaxWidth(850))
+			})
 		})
 	})
 }

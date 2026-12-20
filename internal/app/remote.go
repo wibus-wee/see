@@ -55,9 +55,8 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 	}
 	if !a.workspaceTrusted() {
 		if !background {
-			a.trustAsk = true
 			argsCopy := append([]string(nil), args...)
-			a.afterTrust = func() { a.runSyncGit(doing, done, false, refresh, argsCopy...) }
+			a.requestTrust(func() { a.runSyncGit(doing, done, false, refresh, argsCopy...) })
 		}
 		return
 	}

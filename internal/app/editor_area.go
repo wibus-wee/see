@@ -195,11 +195,10 @@ func (a *App) groupView(g *group) {
 					})
 				}
 			}
-			if g == a.focus {
-				if a.trustAsk && g.eds[g.active] != nil {
-					a.trustBanner()
-				}
-			}
+			ui.Show(func() bool {
+				a.trustSignal().Get()
+				return g == a.focus && a.trustAsk && g.eds[g.active] != nil
+			}, a.trustBanner)
 			a.dropArea(g, func() { a.groupContent(g) })
 			if v := g.diffs[g.active]; v != nil && v.branch != nil {
 				a.branchDiffStatusBar(g, v.branch)
@@ -538,6 +537,7 @@ func (a *App) document(g *group, d *doc) {
 			st.Theme = a.edTheme
 		}
 		ui.Watch(st.Version, func(v, _ uint64) {
+			d.notifyBufVersion(v)
 			a.syncBlame(d)
 			if v == d.lspVersion {
 				return
@@ -595,7 +595,7 @@ func (a *App) document(g *group, d *doc) {
 		}
 		previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
 		if previewing && isMarkdown(d.path) {
-			a.markdownView(g, d)
+			a.markdownView(g, d, st)
 			return
 		}
 		if p := g.colorPreview; p != nil && (g != a.focus || g.active != d.path || p.path != d.path || d.buf == nil || p.version != d.buf.Version()) {
@@ -882,7 +882,10 @@ func (a *App) document(g *group, d *doc) {
 			a.editorGitChangeBars(g, d, st, l.bounds, l.scroll, charWidth, fontSize*lineHeight)
 		})
 		a.renameStrip(bounds, st, d, gutter)
-		a.codeActionLightbulb(g, d, st, bounds, gutter, fontSize, lineHeight)
+		ui.Dynamic(func() {
+			l := layout.Get()
+			a.codeActionLightbulb(g, d, st, l.bounds, gutter, fontSize, lineHeight)
+		})
 		switch {
 		case a.focusEditor == st || a.focusGroupTarget == g:
 			// A navigation went here: the keys read on from it.
@@ -1214,6 +1217,6 @@ func (a *App) trustBanner() {
 			ui.Text(locales.TrustBannerDetail()).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Width(style.Fill))
 		})
 		ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-		ui.Button(locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
+		ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
 	})
 }

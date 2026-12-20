@@ -168,9 +168,10 @@ type App struct {
 	regexToolRevision   *ui.Signal[uint64]
 	regexToolWindow     regexToolWindowState
 	references          referenceList
-	referencesEmpty     bool         // the last pin found no references
-	codeActions         *codeActions // the code actions a request found, for its menu
-	rename              *renameState // the symbol rename prompt, if open
+	referencesEmpty     bool                     // the last pin found no references
+	codeActions         *codeActions             // the code actions a request found, for its menu
+	codeActionsSig      *ui.Signal[*codeActions] // reactive mirror of codeActions for menu and lightbulb
+	rename              *renameState             // the symbol rename prompt, if open
 	renameSeq           uint64
 	renameCancel        context.CancelFunc
 
@@ -205,8 +206,9 @@ type App struct {
 	lspState       langserver.State
 	lspErr         error
 	trustDismissed bool
-	trustAsk       bool   // asking whether to trust the workspace
-	afterTrust     func() // what to do once trusted
+	trustAsk       bool               // asking whether to trust the workspace
+	trustRev       *ui.Signal[uint64] // reactive revision bumped on trust state transitions
+	afterTrust     func()             // what to do once trusted
 	feedback       feedbackState
 
 	symbolHighlights symbolHighlightState
@@ -359,6 +361,8 @@ type doc struct {
 	lspVersion        uint64
 	diagnostics       []editor.Diagnostic
 	diagnosticVersion uint64
+	diagnosticsRev    *ui.Signal[uint64]
+	bufVersion        *ui.Signal[uint64]
 	gitBase           *editor.Buffer
 	gitChanges        *editor.DiffState
 	gitBaseSeq        uint64
@@ -990,8 +994,8 @@ func (a *App) closeWorkspace() {
 	a.hist.Clear()
 	a.setChoices(nil)
 	a.setPeek(nil)
-	a.trustAsk, a.afterTrust = false, nil
-	a.trustDismissed = false
+	a.setCodeActions(nil)
+	a.resetTrust()
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.watchErr, a.watching = nil, false
 	a.closeBranchPicker()
@@ -1645,7 +1649,7 @@ func (a *App) showLoaded(g *group, d *doc) {
 			st.FoldImports()
 		}
 		if m := a.serverFor(d.path); m != nil && !a.workspaceTrusted() && !a.trustDismissed {
-			a.trustAsk = true
+			a.setTrustAsk(true)
 		}
 		if m := a.serverFor(d.path); m != nil && a.workspaceTrusted() {
 			wsCtx, docURI := a.wsCtx, d.uri
@@ -2349,8 +2353,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.goToLocation(g, d, offset, kind) }
+		a.requestTrust(func() { a.goToLocation(g, d, offset, kind) })
 		if staticnav.SupportsLanguage(d.path) {
 			a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, 0, a.gen, nil)
 		}
@@ -2561,7 +2564,7 @@ func (a *App) trust() {
 		}
 	}
 	a.saveConfig()
-	a.trustAsk = false
+	a.setTrustAsk(false)
 	if a.lsp == nil {
 		a.initLanguageServers()
 	}
@@ -2860,8 +2863,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.findUsagesAt(callers, anchor, validAnchor) }
+		a.requestTrust(func() { a.findUsagesAt(callers, anchor, validAnchor) })
 		if !callers && staticnav.SupportsLanguage(d.path) {
 			a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
 		}

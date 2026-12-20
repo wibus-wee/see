@@ -50,6 +50,13 @@ type branchDiffView struct {
 	scroll            ui.ScrollState
 }
 
+func (v *branchDiffView) revisionSignal() *ui.Signal[uint64] {
+	if v.viewRevision == nil {
+		v.viewRevision = ui.NewSignal(uint64(0))
+	}
+	return v.viewRevision
+}
+
 func branchDiffTab(baseRef string) string { return diffTabPrefix + "branch:" + baseRef }
 
 func branchDiffText(key string) string {
@@ -316,7 +323,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	}
 	v.seq++
 	v.loading, v.err = true, ""
-	bumpGitView(v.viewRevision)
+	bumpGitView(v.revisionSignal())
 	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.gitCtx()
 	hadResult := v.result != nil
 	previousPatch := v.patch
@@ -365,7 +372,7 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 		return
 	}
 	v.loading = false
-	defer bumpGitView(v.viewRevision)
+	defer bumpGitView(v.revisionSignal())
 	defer bumpGitView(a.git.viewRevision)
 	if err != nil {
 		v.err = gitErrLine(err)
@@ -389,14 +396,10 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 }
 
 func (a *App) branchDiffContent(g *group, v *branchDiffView) {
-	if v.viewRevision == nil {
-		v.viewRevision = ui.NewSignal(uint64(0))
-	}
-	ui.DynamicOn(v.viewRevision.Get, func(uint64) { a.branchDiffDocument(g, v) })
+	ui.DynamicOn(v.revisionSignal().Get, func(uint64) { a.branchDiffDocument(g, v) })
 }
 
 func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading && v.result == nil:
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
@@ -417,10 +420,9 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 				for i, f := range v.files {
 					if i >= v.shown {
 						rest := len(v.files) - v.shown
-						// TODO(mygo 1.0): this handler changes v.shown, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(branchDiffMoreFiles(rest)).Style(s.FontSize(12)).OnClick(func() {
 							v.shown += branchDiffFilesAtOnce
-							bumpGitView(v.viewRevision)
+							bumpGitView(v.revisionSignal())
 						})
 						return
 					}
@@ -489,39 +491,40 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 }
 
 func (a *App) branchDiffStatusBar(g *group, v *branchDiffView) {
-	palette := colors()
-	baseTint, treeTint := laneColor(1), laneColor(3)
-	baseBackground := palette.WarnBg
-	treeBackground := palette.Editor.Mix(treeTint, 0.14)
-	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		base := ui.ButtonBase().Label(branchDiffText("gitChangeBase")).Tooltip(branchDiffText("gitChangeBase")).
-			Style(s.Height(20), s.Padding(0, 7), s.Radius(10)).KeepFocus()
-		base.Style(s.Background(baseBackground))
-		base.Style(s.Hover(s.Background(baseBackground.Mix(palette.Text, 0.06))))
-		base.Children(func() {
-			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-				ui.Text(branchDiffText("gitBase")+" "+v.baseName).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(baseTint, 0.22)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-				symbolIcon(icons.Chevron, 9, palette.Muted)
+	ui.DynamicOn(v.revisionSignal().Get, func(uint64) {
+		palette := colors()
+		baseTint, treeTint := laneColor(1), laneColor(3)
+		baseBackground := palette.WarnBg
+		treeBackground := palette.Editor.Mix(treeTint, 0.14)
+		ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 8), s.Gap(7), s.Align(s.Center), s.BorderColor(palette.Separator), s.Background(palette.Editor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			base := ui.ButtonBase().Label(branchDiffText("gitChangeBase")).Tooltip(branchDiffText("gitChangeBase")).
+				Style(s.Height(20), s.Padding(0, 7), s.Radius(10)).KeepFocus()
+			base.Style(s.Background(baseBackground))
+			base.Style(s.Hover(s.Background(baseBackground.Mix(palette.Text, 0.06))))
+			base.Children(func() {
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Text(branchDiffText("gitBase")+" "+v.baseName).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(baseTint, 0.22)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+					symbolIcon(icons.Chevron, 9, palette.Muted)
+				})
 			})
-		})
-		base.OnClick(func() {
-			a.openBaseBranchPicker(base.Bounds(), g)
-		})
-		ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
-		ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(10), s.Align(s.Center), s.Background(treeBackground)).Children(func() {
-			ui.Text(branchDiffText("gitWorkingTree")).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(treeTint, 0.22)), s.SingleLine(true))
-		})
-		ui.Box().Style(s.Grow(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if v.result != nil {
-			added, deleted := a.branchDiffTotals(v.files)
-			ui.Textf("%d", len(v.files)).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
-			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
-			ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
-		}
-		refresh := glyphButton(icons.Refresh, branchDiffText("gitRefreshComparison"), branchDiffText("gitRefreshComparison"), false, v.loading)
-		refresh.OnClick(func() {
-			a.loadBranchDiff(v, true)
+			base.OnClick(func() {
+				a.openBaseBranchPicker(base.Bounds(), g)
+			})
+			ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
+			ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(10), s.Align(s.Center), s.Background(treeBackground)).Children(func() {
+				ui.Text(branchDiffText("gitWorkingTree")).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(treeTint, 0.22)), s.SingleLine(true))
+			})
+			ui.Box().Style(s.Grow(1))
+			if v.result != nil {
+				added, deleted := a.branchDiffTotals(v.files)
+				ui.Textf("%d", len(v.files)).Style(s.FontSize(11), s.TextColor(palette.Muted), s.SingleLine(true))
+				ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
+				ui.Textf("−%d", deleted).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
+			}
+			refresh := glyphButton(icons.Refresh, branchDiffText("gitRefreshComparison"), branchDiffText("gitRefreshComparison"), false, v.loading)
+			refresh.OnClick(func() {
+				a.loadBranchDiff(v, true)
+			})
 		})
 	})
 }

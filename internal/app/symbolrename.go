@@ -108,8 +108,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.renameSymbolAt(g, d, st) }
+		a.requestTrust(func() { a.renameSymbolAt(g, d, st) })
 		return
 	}
 	c := m.Current()

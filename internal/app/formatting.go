@@ -128,8 +128,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	useExternal := extErr == nil && (!lspSupports || tool.MarkerPath != "") && (!selection || tool.Preset.SupportsRange)
 	if useExternal {
 		if !a.workspaceTrusted() {
-			a.trustAsk = true
-			a.afterTrust = func() { a.formatAt(g, d, st, selection) }
+			a.requestTrust(func() { a.formatAt(g, d, st, selection) })
 			return
 		}
 		a.formatWithExternal(d, st, selection, tool, roots)
@@ -140,8 +139,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.formatAt(g, d, st, selection) }
+		a.requestTrust(func() { a.formatAt(g, d, st, selection) })
 		return
 	}
 	if c == nil {

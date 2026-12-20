@@ -261,15 +261,15 @@ func (a *App) findUsagesPinned() {
 	}
 	rl.noServer = false
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.findUsagesPinned() }
 		a.term.focus = nil
 		a.term.setLayout(true, a.term.maximized, panelReferences)
 		if staticnav.SupportsLanguage(d.path) {
+			a.requestTrust(func() { a.findUsagesPinned() })
 			a.staticFallbackPinnedReferences(g, from, d.path, snap, pos, version)
 			return
 		}
 		rl.pending = true
+		a.requestTrust(func() { a.findUsagesPinned() })
 		return
 	}
 	a.term.setLayout(a.term.open, false, a.term.view)
@@ -569,6 +569,7 @@ func (a *App) referencesView() {
 		})
 		ui.Dynamic(func() {
 			rl.revision.Get()
+			a.trustSignal().Get()
 			run := rl.activeRun()
 			switch {
 			case rl.err != nil:
@@ -588,8 +589,8 @@ func (a *App) referencesView() {
 					ui.Row().Style(s.Gap(8)).Children(func() {
 						ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
 						ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
-							a.trustAsk, a.afterTrust, rl.pending = false, nil, false
-							a.trustDismissed = true
+							rl.pending = false
+							a.dismissTrust()
 						})
 					})
 				})

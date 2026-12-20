@@ -475,7 +475,7 @@ func (a *App) problemResults() {
 		if a.root != "" && !a.workspaceTrusted() {
 			ui.Column().Style(s.Padding(6, 10), s.Gap(6)).Children(func() {
 				ui.Text(a.trustProblemDetail()).Style(s.TextColor(mutedColor), s.Width(s.Fill))
-				ui.Button(a.trustButtonLabel()).OnClick(func() { a.trustAsk = true })
+				ui.Button(a.trustButtonLabel()).OnClick(func() { a.setTrustAsk(true) })
 			})
 			return
 		}

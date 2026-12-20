@@ -123,8 +123,7 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 						ui.Button(a.trustSearchButton()).OnClick(func() {
 							query := q.query
 							close()
-							a.trustAsk = true
-							a.afterTrust = func() { a.openQuickPanel(query) }
+							a.requestTrust(func() { a.openQuickPanel(query) })
 						})
 					case symbolMode && !fileSymbolMode && strings.TrimSpace(q.query[1:]) == "":
 						ui.Text(locales.MsgTypeASymbolNameToSearchTheWorkspace()).Style(style.TextColor(colors().Muted), style.Padding(8))

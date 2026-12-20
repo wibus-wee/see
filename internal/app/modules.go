@@ -50,6 +50,7 @@ func (a *App) applyModuleToggles() {
 		a.invalidateHover()
 		for _, d := range a.docs {
 			d.diagnostics = nil
+			d.notifyDiagnostics()
 			for _, g := range a.groups() {
 				if st := g.eds[d.path]; st != nil && d.buf != nil {
 					st.SetDiagnostics(d.buf.Version(), nil)

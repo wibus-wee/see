@@ -453,7 +453,7 @@ func (a *App) inspectorBody() {
 			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
 			ui.Row().Style(style.Gap(8)).Children(func() {
 				ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-				ui.Button(locales.NotNow()).OnClick(func() { a.trustAsk, a.afterTrust = false, nil; a.trustDismissed = true })
+				ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
 			})
 		})
 	case !in.hasSubject:
