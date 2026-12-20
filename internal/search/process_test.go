@@ -21,13 +21,10 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		if mode == "slow" {
-			// A scanner that takes much longer than a test is willing
-			// to wait: cancellation, not patience, ends the scan.
-			for i := range 100000 {
-				fmt.Printf("file%05d.go\n", i)
-				time.Sleep(10 * time.Millisecond)
-			}
-			os.Exit(0)
+			// Emit one line to signal startup, then block until canceled:
+			// cancellation, not patience, ends the scan.
+			fmt.Println("file00000.go")
+			select {}
 		}
 		fmt.Println("partial.go")
 		if mode == "fail" {
@@ -77,12 +74,12 @@ func TestFileListingCancellationStopsTheScanner(t *testing.T) {
 	}
 	t.Setenv("SEE_SEARCH_HELPER", "slow")
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(150 * time.Millisecond)
-		cancel()
-	}()
+	defer cancel()
 	start := time.Now()
-	files, truncated, err := ListFiles(ctx, executable, t.TempDir(), 200000, nil, nil, IgnoreFileOptions{})
+	files, truncated, err := ListFiles(ctx, executable, t.TempDir(), 200000, nil, func(rel string) bool {
+		cancel() // cancel as soon as the helper process signals startup
+		return false
+	}, IgnoreFileOptions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

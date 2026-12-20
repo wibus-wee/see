@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 func TestCallStartAt(t *testing.T) {
@@ -79,22 +80,23 @@ func signatureHelpResult() *lsp.SignatureHelp {
 
 func ptr[T any](v T) *T { return &v }
 
+func waitForSignatureText(t *testing.T, h *harness, text string) {
+	t.Helper()
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
+	h.tt.Frame()
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
+		drainHarnessPosts(h)
+		h.tt.Frame()
+		return h.tt.HasText(text)
+	}, "signature strip did not appear")
+}
+
 func TestSignatureHelpShowsAtCaret(t *testing.T) {
 	h, d := signatureHarness(t, signatureHelpResult())
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if h.tt.HasText("greet(n int, s string) int") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("signature strip did not appear: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignatureText(t, h, "greet(n int, s string) int")
 	if countCalls(h.fc.calls(), "signatureHelp") != 1 {
 		t.Fatalf("signature help requests = %d", countCalls(h.fc.calls(), "signatureHelp"))
 	}
@@ -105,24 +107,13 @@ func TestSignatureHelpManualTrigger(t *testing.T) {
 	h.a.cfg.ParameterHelp = "trigger"
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	for range 30 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
-	if countCalls(h.fc.calls(), "signatureHelp") != 0 {
-		t.Fatalf("On Trigger requested help without the shortcut: %v", h.fc.calls())
+	h.tt.Frame()
+	drainHarnessPosts(h)
+	if h.a.signature.timer != nil || h.a.signature.cancel != nil || countCalls(h.fc.calls(), "signatureHelp") != 0 {
+		t.Fatalf("On Trigger requested help without the shortcut: timer=%v cancel=%v calls=%v", h.a.signature.timer != nil, h.a.signature.cancel != nil, h.fc.calls())
 	}
 	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeySpace)
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText("greet(n int, s string) int") {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("manual trigger did not show help: calls=%v", h.fc.calls())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignatureText(t, h, "greet(n int, s string) int")
 }
 
 func TestSignatureHelpOffDoesNothing(t *testing.T) {
@@ -130,13 +121,10 @@ func TestSignatureHelpOffDoesNothing(t *testing.T) {
 	h.a.cfg.ParameterHelp = "off"
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	for range 30 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
-	if countCalls(h.fc.calls(), "signatureHelp") != 0 {
-		t.Fatalf("Off requested signature help: %v", h.fc.calls())
+	h.tt.Frame()
+	drainHarnessPosts(h)
+	if h.a.signature.timer != nil || h.a.signature.cancel != nil || countCalls(h.fc.calls(), "signatureHelp") != 0 {
+		t.Fatalf("Off requested signature help: timer=%v cancel=%v calls=%v", h.a.signature.timer != nil, h.a.signature.cancel != nil, h.fc.calls())
 	}
 }
 
@@ -144,33 +132,27 @@ func TestSignatureHelpEscapeDismisses(t *testing.T) {
 	h, d := signatureHarness(t, signatureHelpResult())
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText("greet(n int, s string) int") {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatal("signature strip did not appear")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignatureText(t, h, "greet(n int, s string) int")
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if h.tt.HasText("greet(n int, s string) int") {
 		t.Fatal("Escape did not dismiss the signature strip")
 	}
 	// Inside the same call it stays down; the next call shows again.
-	for range 30 {
+	for range 3 {
 		h.tt.Frame()
 		drainHarnessPosts(h)
-		if countCalls(h.fc.calls(), "signatureHelp") > 1 {
-			t.Fatal("dismissed signature help re-asked in the same call")
-		}
-		time.Sleep(20 * time.Millisecond)
+	}
+	if !h.a.signature.dismissed || h.a.signature.timer != nil || h.a.signature.cancel != nil || countCalls(h.fc.calls(), "signatureHelp") > 1 {
+		t.Fatalf("dismissed signature help re-asked in the same call: dismissed=%v timer=%v cancel=%v calls=%v",
+			h.a.signature.dismissed, h.a.signature.timer != nil, h.a.signature.cancel != nil, h.fc.calls())
 	}
 }
 
 func TestSignatureHelpStaleReplyIsDropped(t *testing.T) {
+	started := make(chan struct{}, 1)
 	release := make(chan struct{})
+	returned := make(chan struct{}, 1)
 	root := writeTree(t, map[string]string{
 		"a.go": "package a\nfunc main() { greet(1, 2) }\n",
 	})
@@ -178,6 +160,8 @@ func TestSignatureHelpStaleReplyIsDropped(t *testing.T) {
 	h.a.cfg.Trust(root)
 	h.a.cfg.ParameterHelp = "always"
 	h.fc.signature = func(context.Context, string, lsp.Position) (*lsp.SignatureHelp, error) {
+		started <- struct{}{}
+		defer func() { returned <- struct{}{} }()
 		<-release
 		return signatureHelpResult(), nil
 	}
@@ -185,23 +169,31 @@ func TestSignatureHelpStaleReplyIsDropped(t *testing.T) {
 	t.Cleanup(func() { h.a.lsp.StopWait(5 * time.Second) })
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	deadline := time.Now().Add(5 * time.Second)
-	for countCalls(h.fc.calls(), "signatureHelp") == 0 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
+	h.tt.Frame()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-started:
+			goto requested
+		case fn := <-h.q:
+			fn()
+		case <-deadline.C:
 			t.Fatal("request never sent")
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
+requested:
 	// The caret leaves the call before the reply lands.
 	st.GoTo(d.buf.Pos(0))
+	h.tt.Frame()
+	drainHarnessPosts(h)
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	close(release)
-	for range 50 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignal(t, returned, "signature help handler return")
+	waitForSignal(t, posted, "stale signature help reply post")
+	drainHarnessPosts(h)
+	h.tt.Frame()
 	if h.a.signature.help != nil || h.tt.HasText("greet(n int, s string) int") {
 		t.Fatalf("stale reply showed the strip: %q", h.tt.Texts())
 	}
@@ -211,15 +203,7 @@ func TestSignatureHelpOverloadSwitch(t *testing.T) {
 	h, d := signatureHarness(t, signatureHelpResult())
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText("1/2") {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("overload counter did not appear: %q", h.tt.Texts())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForSignatureText(t, h, "1/2")
 	h.tt.Key(0, ui.KeyDown)
 	h.tt.Frame()
 	if !h.tt.HasText("2/2") || !h.tt.HasText("greet(n int)") {

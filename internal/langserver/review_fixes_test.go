@@ -11,6 +11,7 @@ import (
 
 	"see/internal/lsp"
 	"see/internal/operr"
+	"see/internal/testutil"
 )
 
 // Retry is the user's deliberate restart — typically after reinstalling
@@ -18,9 +19,7 @@ import (
 // A session that crashes after a manual Retry must earn automatic
 // restarts again rather than fail durably on its first crash.
 func TestRetryResetsTheRestartBudget(t *testing.T) {
-	old := restartDelays
-	defer func() { restartDelays = old }()
-	restartDelays = [maxRestarts]time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
+	clock := testutil.NewFakeClock(time.Time{})
 
 	var mu sync.Mutex
 	var exits []func(error)
@@ -30,6 +29,7 @@ func TestRetryResetsTheRestartBudget(t *testing.T) {
 		exits = append(exits, onExit)
 		return &fakeClient{}, nil
 	}})
+	s.afterFunc = func(d time.Duration, fn func()) { clock.AfterFunc(d, fn) }
 	defer s.StopWait(time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -46,12 +46,16 @@ func TestRetryResetsTheRestartBudget(t *testing.T) {
 	// Spend the whole budget: two crashes, two automatic restarts, a
 	// third crash, durable failure.
 	crash(0)
+	clock.Advance(restartDelays[0])
 	waitFor(t, func() bool { return starts() >= 2 })
 	crash(1)
+	clock.Advance(restartDelays[1])
 	waitFor(t, func() bool { return starts() >= 3 })
 	crash(2)
 	waitFor(t, func() bool { st, _ := s.Status(); return st == Failed })
-	time.Sleep(4 * restartDelays[0])
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("control failed: %d restart timer(s) scheduled past the budget", got)
+	}
 	if got := starts(); got != 3 {
 		t.Fatalf("control failed: restarts continued past the budget: %d starts", got)
 	}
@@ -66,6 +70,7 @@ func TestRetryResetsTheRestartBudget(t *testing.T) {
 	}
 	waitFor(t, func() bool { return starts() >= 4 })
 	crash(3)
+	clock.Advance(restartDelays[0])
 	waitFor(t, func() bool { return starts() >= 5 })
 	// Whatever the state machine shows mid-restart, the failure must not
 	// be the persistent terminal kind: that is what an unreset budget
@@ -79,9 +84,12 @@ func TestRetryResetsTheRestartBudget(t *testing.T) {
 	// A second crash within the new budget still restarts rather than
 	// terminating durably.
 	crash(4)
+	clock.Advance(restartDelays[1])
 	waitFor(t, func() bool { return starts() >= 6 })
 	crash(5)
-	time.Sleep(4 * restartDelays[0])
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("the new budget scheduled %d extra restart timer(s)", got)
+	}
 	if got := starts(); got != 6 {
 		t.Fatalf("the new budget was not spent exactly once: %d starts", got)
 	}

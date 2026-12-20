@@ -841,7 +841,10 @@ func watchHarnessPosts(h *harness) (<-chan struct{}, func()) {
 	posted := make(chan struct{}, 16)
 	h.a.post.set(platform.SchedulerFunc(func(fn func()) {
 		previous.Post(fn)
-		posted <- struct{}{}
+		select {
+		case posted <- struct{}{}:
+		default:
+		}
 	}))
 	return posted, func() { h.a.post.set(previous) }
 }

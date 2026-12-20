@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 // inlayHarness opens a Go file whose fake server answers hints.
@@ -231,17 +232,16 @@ func TestParameterHintsRemainUntilChangedBufferReplyArrives(t *testing.T) {
 	if len(d.parameterInlays) != 2 || len(h.a.editorInlays(d, st)) != 2 {
 		t.Fatalf("parameter hints disappeared after buffer change: %+v", d.parameterInlays)
 	}
-	deadline := time.After(5 * time.Second)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
 	for {
 		select {
 		case <-started:
 			goto requested
 		case fn := <-h.q:
 			fn()
-		case <-deadline:
+		case <-deadline.C:
 			t.Fatal("updated hint request never started")
-		case <-time.After(10 * time.Millisecond):
-			h.tt.Frame()
 		}
 	}
 requested:
@@ -269,25 +269,28 @@ func TestInlayHintsStaleReplyDropped(t *testing.T) {
 	})
 	h.tt.HoldModifiers(parameterHintModifier(runtime.GOOS))
 	h.tt.Frame()
-	deadline := time.After(5 * time.Second)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
 	for {
 		select {
 		case <-started:
 			goto requested
 		case fn := <-h.q:
 			fn()
-		case <-deadline:
+		case <-deadline.C:
 			t.Fatal("hint request never started")
-		case <-time.After(10 * time.Millisecond):
-			h.tt.Frame()
 		}
 	}
 requested:
 	// The buffer moves on before the reply lands: it must not apply.
 	d.buf.Set(strings.Replace(d.buf.String(), "compute()", "compute2()", 1))
+	posted, stopWatch := watchHarnessPosts(h)
+	defer stopWatch()
 	close(release)
-	time.Sleep(50 * time.Millisecond) // the fetch's posts land behind the reply
-	drainHarnessPosts(h)
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
+		drainHarnessPosts(h)
+		return d.inlayCancel == nil
+	}, "stale inlay hint reply did not settle")
 	h.tt.Frame()
 	if len(d.parameterInlays) != 0 {
 		t.Fatalf("stale parameter hints applied: %+v", d.parameterInlays)

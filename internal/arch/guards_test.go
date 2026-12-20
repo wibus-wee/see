@@ -36,6 +36,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/regexplayground":   nil,
 	"see/internal/safego":            nil,
 	"see/internal/syntaxhl":          nil,
+	"see/internal/testutil":          nil,
 	"see/internal/testutil/randhist": nil,
 	"see/internal/uiguard":           nil,
 	"see/internal/uri":               nil,

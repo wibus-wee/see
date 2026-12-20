@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 type fakeClient struct {
@@ -260,9 +261,7 @@ func TestStoppedServerRefuses(t *testing.T) {
 }
 
 func TestExitedServerRestartsOnBackoff(t *testing.T) {
-	old := restartDelays
-	defer func() { restartDelays = old }()
-	restartDelays = [maxRestarts]time.Duration{10 * time.Millisecond, 10 * time.Millisecond}
+	clock := testutil.NewFakeClock(time.Time{})
 
 	var mu sync.Mutex
 	var exits []func(error)
@@ -274,6 +273,7 @@ func TestExitedServerRestartsOnBackoff(t *testing.T) {
 		starts.Add(1)
 		return &fakeClient{}, nil
 	}})
+	s.afterFunc = func(d time.Duration, fn func()) { clock.AfterFunc(d, fn) }
 	defer s.StopWait(time.Second)
 	s.Get(context.Background())
 
@@ -287,23 +287,25 @@ func TestExitedServerRestartsOnBackoff(t *testing.T) {
 	if st, _ := s.Status(); st != Failed {
 		t.Fatalf("state %v after the exit", st)
 	}
+	clock.Advance(restartDelays[0])
 	waitFor(t, func() bool { return starts.Load() == 2 && serverState(s) == Ready })
 
 	// A crash before Ready is not restarted again: exits[1] belongs to
 	// a live server, so it reports again, and the retries run out.
 	exitAt(1)(errors.New("crashed"))
+	clock.Advance(restartDelays[1])
 	waitFor(t, func() bool { return starts.Load() == 3 && serverState(s) == Ready })
 	exitAt(2)(errors.New("crashed"))
-	time.Sleep(50 * time.Millisecond)
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("scheduled %d restart timer(s) after retries ran out", got)
+	}
 	if st, _ := s.Status(); st != Failed || starts.Load() != 3 {
 		t.Fatalf("state %v, starts %d after the retries ran out", st, starts.Load())
 	}
 }
 
 func TestNeverReadyExitIsNotRestarted(t *testing.T) {
-	old := restartDelays
-	defer func() { restartDelays = old }()
-	restartDelays = [maxRestarts]time.Duration{10 * time.Millisecond, 10 * time.Millisecond}
+	clock := testutil.NewFakeClock(time.Time{})
 
 	var mu sync.Mutex
 	var exits []func(error)
@@ -317,14 +319,18 @@ func TestNeverReadyExitIsNotRestarted(t *testing.T) {
 		}
 		return nil, errors.New("won't start")
 	}})
+	s.afterFunc = func(d time.Duration, fn func()) { clock.AfterFunc(d, fn) }
 	defer s.StopWait(time.Second)
 	s.Get(context.Background())
 	mu.Lock()
 	exit := exits[0]
 	mu.Unlock()
 	exit(errors.New("crashed"))
+	clock.Advance(restartDelays[0])
 	waitFor(t, func() bool { return starts.Load() == 2 && serverState(s) == Failed })
-	time.Sleep(50 * time.Millisecond)
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("failed restart scheduled %d extra restart timer(s)", got)
+	}
 	if st, _ := s.Status(); st != Failed || starts.Load() != 2 {
 		t.Fatalf("state %v, starts %d; the failed restart must not loop", st, starts.Load())
 	}
@@ -337,13 +343,7 @@ func serverState(s *Server) State {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 500; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out waiting")
+	testutil.Eventually(t, 5*time.Second, nil, ok, "timed out waiting")
 }
 
 func TestBlockedWriterFailsSessionOnQueueOverflow(t *testing.T) {
