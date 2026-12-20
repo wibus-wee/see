@@ -34,16 +34,20 @@ func gitConflictText(key string) string {
 
 func conflictTab(path string) string { return diffTabPrefix + "conflict:" + path }
 
-func (a *App) gitConflictTabKey(root, path string) string {
-	if a.workingCopyAt(root) != nil && !sameDirectory(root, a.git.root) {
+func gitConflictTabKeyFor(root, path string, scoped bool) string {
+	if scoped {
 		return conflictTab(root + "\x00" + path)
 	}
 	return conflictTab(path)
 }
 
-func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
+func (a *App) gitConflictTabKey(root, path string) string {
+	return gitConflictTabKeyFor(root, path, a.workingCopyAt(root) != nil && !a.isSelectedGitRoot(root))
+}
+
+func (a *App) gitConflictRowIn(root string, workingCopy *gitWorkingCopy, selectedCheckout bool, ch git.Change, rowInset float32, depth int, name string, showPath bool) {
 	label := fmt.Sprintf(gitConflictText("gitResolveFile"), ch.Path)
-	tabKey := a.gitConflictTabKey(root, ch.Path)
+	tabKey := gitConflictTabKeyFor(root, ch.Path, workingCopy != nil && !selectedCheckout)
 	gitInsetRow(treeInset(rowInset, depth), func() {
 		row := ui.ButtonBase().Key(tabKey).Label(label).
 			Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Radius(4))

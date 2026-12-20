@@ -17,23 +17,27 @@ import (
 // gitWorktrees are the checkouts of the selected repository, as git
 // worktree list names them: its own, then the ones added.
 type gitWorktrees struct {
-	list []git.Worktree
-	root string // the repository the list is of
-	read bool   // the list was read for root once
+	list        []git.Worktree
+	identities  []gitDirIdentity
+	activeByKey map[string]git.Worktree
+	root        string // the repository the list is of
+	read        bool   // the list was read for root once
 	// revealed names the checkouts the user chose to show in Changes,
 	// keyed by clean and canonical path. Worktrees are not scanned
 	// into Changes merely because git lists them.
-	revealed map[string]bool
-	seq      uint64
-	loading  bool
-	stale    bool
-	err      string
+	revealed           map[string]bool
+	revealedIdentities []gitDirIdentity
+	seq                uint64
+	loading            bool
+	stale              bool
+	err                string
 }
 
 // resetGitWorktrees forgets the list and the checkouts chosen for
 // Changes, for the next repository selected.
 func (a *App) resetGitWorktrees() {
 	a.git.worktrees = gitWorktrees{}
+	a.invalidateWorkingCopyRoots()
 }
 
 func (w *gitWorktrees) reveal(path string) {
@@ -45,27 +49,107 @@ func (w *gitWorktrees) reveal(path string) {
 	// lookups stay map lookups rather than repeated filesystem resolves.
 	clean := filepath.Clean(path)
 	w.revealed[clean] = true
-	w.revealed[canonicalDiskPath(path)] = true
+	id := resolveGitDirIdentity(path)
+	if id.key != "" {
+		w.revealed[id.key] = true
+	}
+	w.addRevealedIdentity(id)
+}
+
+func (w *gitWorktrees) revealIdentity(path string, id gitDirIdentity) {
+	if w.revealed == nil {
+		w.revealed = map[string]bool{}
+	}
+	clean := filepath.Clean(path)
+	w.revealed[clean] = true
+	if id.key != "" {
+		w.revealed[id.key] = true
+	}
+	w.addRevealedIdentity(id)
+}
+
+func (w *gitWorktrees) addRevealedIdentity(id gitDirIdentity) {
+	if id.info == nil {
+		return
+	}
+	for _, existing := range w.revealedIdentities {
+		if sameGitDirIdentity(existing, id) {
+			return
+		}
+	}
+	w.revealedIdentities = append(w.revealedIdentities, id)
 }
 
 func (w *gitWorktrees) reveals(path string) bool {
 	return w.revealed[filepath.Clean(path)]
 }
 
+func (w *gitWorktrees) revealsIdentity(path string, id gitDirIdentity) bool {
+	if len(w.revealed) == 0 {
+		return false
+	}
+	if w.revealed[path] || w.revealed[filepath.Clean(path)] {
+		return true
+	}
+	if id.key != "" && w.revealed[id.key] {
+		return true
+	}
+	if id.info != nil {
+		for _, revealed := range w.revealedIdentities {
+			if revealed.info != nil && os.SameFile(revealed.info, id.info) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w *gitWorktrees) rebuildActiveIndex(a *App) {
+	if len(w.list) == 0 {
+		w.activeByKey = nil
+		return
+	}
+	active := make(map[string]git.Worktree, len(w.list))
+	for i, worktree := range w.list {
+		if worktree.Bare || worktree.Prunable {
+			continue
+		}
+		if key := a.gitWorktreeIdentity(i, worktree.Path).key; key != "" {
+			active[key] = worktree
+		}
+	}
+	w.activeByKey = active
+}
+
 // pruneRevealed forgets checkouts whose row no longer can show changes,
 // so removing one and later creating another at the same path does not
 // scan the new checkout before it is chosen.
-func (w *gitWorktrees) pruneRevealed() {
+func (w *gitWorktrees) pruneRevealed(a *App) {
 	valid := map[string]bool{}
-	for _, worktree := range w.list {
+	var validIDs []gitDirIdentity
+	for i, worktree := range w.list {
 		if !worktree.Bare && !worktree.Prunable {
 			valid[filepath.Clean(worktree.Path)] = true
+			id := a.gitWorktreeIdentity(i, worktree.Path)
+			if id.key != "" {
+				valid[id.key] = true
+			}
+			validIDs = append(validIDs, id)
 		}
 	}
 	for path := range w.revealed {
 		if !valid[path] {
 			delete(w.revealed, path)
 		}
+	}
+	if len(w.revealedIdentities) > 0 {
+		kept := w.revealedIdentities[:0]
+		for _, id := range w.revealedIdentities {
+			if slices.ContainsFunc(validIDs, func(v gitDirIdentity) bool { return sameGitDirIdentity(v, id) }) {
+				kept = append(kept, id)
+			}
+		}
+		w.revealedIdentities = kept
 	}
 }
 
@@ -91,6 +175,13 @@ func (a *App) syncGitWorktrees() {
 	seq, gen, scopeSeq, ctx := w.seq, a.gen, a.git.scopeSeq, a.gitCtx()
 	a.safeGo("app/git_worktrees/syncGitWorktrees", func() {
 		list, err := git.Worktrees(ctx, root)
+		var identities []gitDirIdentity
+		if err == nil && len(list) > 0 {
+			identities = make([]gitDirIdentity, len(list))
+			for i, worktree := range list {
+				identities[i] = resolveGitDirIdentity(worktree.Path)
+			}
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || a.git.worktrees.seq != seq {
 				return
@@ -99,11 +190,16 @@ func (a *App) syncGitWorktrees() {
 			w.loading, w.read = false, true
 			defer bumpGitView(a.git.viewRevision)
 			if err != nil {
-				w.list, w.err = nil, err.Error()
+				w.list, w.identities, w.activeByKey, w.err = nil, nil, nil, err.Error()
 			} else {
-				w.list, w.err = list, ""
-				w.pruneRevealed()
+				for i, worktree := range list {
+					a.noteGitDirIdentity(worktree.Path, identities[i])
+				}
+				w.list, w.identities, w.err = list, identities, ""
+				w.rebuildActiveIndex(a)
+				w.pruneRevealed(a)
 			}
+			a.invalidateWorkingCopyRoots()
 			// The changes list groups each chosen checkout. Only a checkout
 			// whose membership changed needs reconciling here; a newly listed
 			// worktree alone is not scanned before the user chooses it.
@@ -111,7 +207,7 @@ func (a *App) syncGitWorktrees() {
 			if !slices.Equal(before, after) {
 				a.reconcileGitWorkingCopies()
 				for _, root := range after {
-					if sameDirectory(root, a.git.root) || slices.ContainsFunc(before, func(old string) bool { return sameDirectory(old, root) }) {
+					if a.isSelectedGitRoot(root) || slices.ContainsFunc(before, func(old string) bool { return a.sameGitDir(old, root) }) {
 						continue
 					}
 					a.refreshGitWorkingCopy(root)
@@ -158,7 +254,7 @@ func (a *App) gitWorktreesNavigator() {
 }
 
 func (a *App) gitWorktreeRow(worktree git.Worktree) {
-	current := sameDirectory(worktree.Path, a.git.root)
+	current := a.isSelectedGitRoot(worktree.Path)
 	name := filepath.Base(worktree.Path)
 	if worktree.Main {
 		name = a.gitRepositoryLabel(worktree.Path)
@@ -236,9 +332,17 @@ func (a *App) gitWorktreeRow(worktree git.Worktree) {
 // stay unread until their rows are chosen too.
 func (a *App) revealGitWorktreeChanges(root string) {
 	defer bumpGitView(a.git.viewRevision)
-	_, listed := a.gitCheckoutAt(root)
+	worktree, listed := a.gitCheckoutAt(root)
 	if listed {
-		a.git.worktrees.reveal(root)
+		id := a.gitDirIdentityFor(root)
+		if id.info == nil {
+			if wtID := a.gitDirIdentityFor(worktree.Path); wtID.key != "" {
+				id = wtID
+			}
+		}
+		a.git.worktrees.revealIdentity(root, id)
+		a.git.worktrees.revealIdentity(worktree.Path, id)
+		a.invalidateWorkingCopyRoots()
 		a.reconcileGitWorkingCopies()
 	}
 	a.git.repositoryView.open = false
@@ -246,7 +350,7 @@ func (a *App) revealGitWorktreeChanges(root string) {
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
 		workingCopy.closed = false
 	}
-	if listed && !sameDirectory(root, a.git.root) {
+	if listed && !a.isSelectedGitRoot(root) {
 		a.refreshGitWorkingCopy(root)
 	}
 }
@@ -395,13 +499,31 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 // git removed: its changes group, its diff and conflict tabs, and the
 // documents read from it.
 func (a *App) forgetGitWorktree(path string) {
+	id := a.gitDirIdentityFor(path)
 	delete(a.git.worktrees.revealed, filepath.Clean(path))
 	delete(a.git.worktrees.revealed, canonicalDiskPath(path))
+	if id.key != "" {
+		delete(a.git.worktrees.revealed, id.key)
+		delete(a.git.dirIndex.workingCopiesByKey, id.key)
+	}
+	if len(a.git.worktrees.revealedIdentities) > 0 {
+		kept := a.git.worktrees.revealedIdentities[:0]
+		for _, revealed := range a.git.worktrees.revealedIdentities {
+			if !sameGitDirIdentity(revealed, id) {
+				kept = append(kept, revealed)
+			}
+		}
+		a.git.worktrees.revealedIdentities = kept
+	}
 	for root := range a.git.workingCopies {
-		if sameDirectory(root, path) {
+		if a.sameGitDir(root, path) || sameDirectory(root, path) {
 			delete(a.git.workingCopies, root)
+			if key := a.gitDirIdentityFor(root).key; key != "" {
+				delete(a.git.dirIndex.workingCopiesByKey, key)
+			}
 		}
 	}
+	a.invalidateWorkingCopyRoots()
 	for _, g := range a.groups() {
 		var tabs []string
 		for key, view := range g.diffs {
@@ -434,6 +556,10 @@ func (a *App) openGitWorktree(path string) {
 	a.openProject(path)
 }
 
+// gitStat is os.Stat by default and may be wrapped in tests to verify
+// that UI-thread Git sidebar rebuilds issue zero stat syscalls.
+var gitStat = os.Stat
+
 // sameDirectory reports whether a and b name the same folder, through
 // the file system where both exist.
 func sameDirectory(a, b string) bool {
@@ -443,7 +569,7 @@ func sameDirectory(a, b string) bool {
 	if filepath.Clean(a) == filepath.Clean(b) {
 		return true
 	}
-	ai, aerr := os.Stat(a)
-	bi, berr := os.Stat(b)
+	ai, aerr := gitStat(a)
+	bi, berr := gitStat(b)
 	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }
