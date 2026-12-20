@@ -230,11 +230,3 @@ func (a *App) navigationMenuItems(run func(func())) []*mygo.MenuItem {
 	}
 	return items
 }
-
-func (a *App) refreshNavigationMenu() {
-	state := [8]bool{a.activeEditor() != nil, a.commandEnabled("implementation.goto"), a.commandEnabled("typeDefinition.goto"), a.commandEnabled("definition.peek"), a.commandEnabled("hierarchy.types"), a.canDiscardChange(), a.commandEnabled("selection.splitLines"), a.commandEnabled("transform.upperCase")}
-	if state != a.navigationMenuState {
-		a.navigationMenuState = state
-		a.host.RefreshMenu()
-	}
-}

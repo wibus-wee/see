@@ -358,11 +358,6 @@ func (c *Config) BetaInt(feature, key string) int {
 	return v
 }
 
-func betaBoolValue(settings map[string]any, key string) (bool, bool) {
-	v, ok := settings[key].(bool)
-	return v, ok
-}
-
 func betaNumberValue(settings map[string]any, key string) (float64, bool) {
 	return betaFloat(settings[key])
 }

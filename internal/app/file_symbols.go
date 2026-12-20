@@ -32,8 +32,6 @@ func (a *App) searchFileSymbols() {
 	q := &a.quick
 	d := a.docs[q.filePath]
 	var bufPath = q.filePath
-	var docBuf = interface{}(nil)
-	_ = docBuf
 	if (d == nil || d.buf == nil) && q.filePath == a.activePath() {
 		if _, navDoc, navPath, navBuf, _, ok := a.activeNavContext(); ok && navBuf != nil {
 			d = navDoc

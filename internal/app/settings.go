@@ -2170,13 +2170,6 @@ func (a *App) aboutPane() {
 	}
 }
 
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
-}
-
 func (a *App) terminalPane() {
 	s := &a.settings
 	a.initFontValues()

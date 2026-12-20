@@ -9,7 +9,6 @@ import (
 
 	"see/internal/datadir"
 	"see/internal/extensions"
-	"see/internal/secrets"
 	"see/locales"
 )
 
@@ -22,15 +21,6 @@ func (a *App) extensionsDir() string {
 		return ""
 	}
 	return r.ExtensionsDir()
-}
-
-func (a *App) secretStore() *secrets.Store {
-	if a.secretsStore == nil {
-		if st, err := secrets.NewDefaultStore(); err == nil {
-			a.secretsStore = st
-		}
-	}
-	return a.secretsStore
 }
 
 // applyModuleToggles enforces runtime subsystem switches immediately: disabling a
