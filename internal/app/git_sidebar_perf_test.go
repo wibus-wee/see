@@ -174,9 +174,12 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 	h := newHarness(t, symlinkRoot)
 	h.readGit()
 	h.showRepositories()
-	h.a.revealGitWorktreeChanges(linked)
+	// Pass an unseen symlink alias (simulating macOS /var -> /private/var
+	// where git worktree list returns the resolved path while callers pass
+	// the symlinked path); gitDirIdentityFor should resolve it once and cache.
+	h.a.revealGitWorktreeChanges(symlinkLinked)
 	h.settle(func() bool {
-		wc := h.a.workingCopyAt(linked)
+		wc := h.a.workingCopyAt(symlinkLinked)
 		return wc != nil && !wc.loading && wc.read
 	})
 
@@ -187,9 +190,11 @@ func TestGitSidebarSymlinkedRootAndWorktreesZeroStatCalls(t *testing.T) {
 		t.Fatalf("expected 2 deduplicated working copy roots (main + linked), got %d: %v", len(roots), roots)
 	}
 
-	// Register the symlink alias for the linked worktree as if resolved off-UI.
+	// Register the remaining aliases as if resolved off-UI (realRoot and linked
+	// may themselves live under a symlinked temp dir such as macOS /var -> /private/var).
+	h.a.noteGitDirIdentity(realRoot, resolveGitDirIdentity(realRoot))
+	h.a.noteGitDirIdentity(linked, resolveGitDirIdentity(linked))
 	h.a.noteGitDirIdentity(symlinkRoot, resolveGitDirIdentity(symlinkRoot))
-	h.a.noteGitDirIdentity(symlinkLinked, resolveGitDirIdentity(symlinkLinked))
 
 	statCalls := installGitStatCounter(t)
 

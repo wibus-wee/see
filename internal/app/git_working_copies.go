@@ -148,6 +148,14 @@ func (a *App) gitDirIdentityFor(path string) gitDirIdentity {
 			return id
 		}
 	}
+	if len(a.git.dirIndex.identities) > 0 {
+		// Unseen external alias (e.g. macOS /var/folders/... when git
+		// reported /private/var/folders/...): resolve once and cache so
+		// subsequent lookups and UI rebuilds stay O(1) with zero stat calls.
+		id := resolveGitDirIdentity(clean)
+		a.noteGitDirIdentity(path, id)
+		return id
+	}
 	return gitDirIdentity{key: clean}
 }
 
