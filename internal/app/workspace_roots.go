@@ -242,13 +242,20 @@ func savedWorkspaceFolders(folders []workspace.Folder) []config.WorkspaceFolder 
 	return out
 }
 
-func loadSavedWorkspaceFolders(folders []config.WorkspaceFolder) ([]workspace.Folder, error) {
+type skippedWorkspaceFolder struct {
+	path string
+	err  error
+}
+
+func loadSavedWorkspaceFolders(folders []config.WorkspaceFolder) ([]workspace.Folder, []skippedWorkspaceFolder) {
 	out := make([]workspace.Folder, 0, len(folders))
+	var skipped []skippedWorkspaceFolder
 	seen := map[string]bool{}
 	for _, folder := range folders {
 		root, err := workspace.CanonicalRoot(folder.Path)
 		if err != nil {
-			return nil, err
+			skipped = append(skipped, skippedWorkspaceFolder{path: folder.Path, err: err})
+			continue
 		}
 		if seen[root] {
 			continue
@@ -260,10 +267,28 @@ func loadSavedWorkspaceFolders(folders []config.WorkspaceFolder) ([]workspace.Fo
 		}
 		out = append(out, workspace.Folder{Path: root, Name: name})
 	}
-	if len(out) == 0 {
-		return nil, nil
+	return out, skipped
+}
+
+func ensurePrimaryWorkspaceFolder(folders []workspace.Folder, primaryRoot string) []workspace.Folder {
+	for _, f := range folders {
+		if f.Path == primaryRoot {
+			return folders
+		}
 	}
-	return out, nil
+	return append([]workspace.Folder{{Path: primaryRoot, Name: filepath.Base(primaryRoot)}}, folders...)
+}
+
+func (a *App) warnSkippedWorkspaceFolders(skipped []skippedWorkspaceFolder) {
+	if len(skipped) == 1 {
+		a.fail(locales.MsgCouldNotOpen() + skipped[0].path + ": " + describeErr(skipped[0].err))
+		return
+	}
+	parts := make([]string, len(skipped))
+	for i, s := range skipped {
+		parts[i] = s.path + " (" + describeErr(s.err) + ")"
+	}
+	a.fail(locales.MsgCouldNotOpen() + strings.Join(parts, ", "))
 }
 
 func normalizedWorkspaceSettings(settings workspace.Settings) workspace.Settings {
