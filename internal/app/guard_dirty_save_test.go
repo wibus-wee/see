@@ -328,9 +328,11 @@ func TestGuardDirtySaveUntitledWriteErrorRetryAndConcurrentEdit(t *testing.T) {
 
 		dest := filepath.Join(h.a.root, "concurrent-untitled.txt")
 		pickDone := make(chan struct{})
+		releasePick := make(chan struct{})
 		h.host.confirm = func(string) (int, error) { return 0, nil }
 		h.host.newFile = func(string, string) (string, error) {
 			close(pickDone)
+			<-releasePick
 			return dest, nil
 		}
 
@@ -339,7 +341,9 @@ func TestGuardDirtySaveUntitledWriteErrorRetryAndConcurrentEdit(t *testing.T) {
 			t.Fatal("guardDirty did not prompt")
 		}
 
-		// Wait until PickNewFile has returned (draining guardDirty's confirm post).
+		// Wait until PickNewFile is in flight (draining guardDirty's confirm post).
+		// PickNewFile blocks until released, so the saveUntitled completion post
+		// cannot queue yet and this loop only ever sees the confirm post.
 		timeout := time.NewTimer(10 * time.Second)
 		defer timeout.Stop()
 		for {
@@ -354,6 +358,7 @@ func TestGuardDirtySaveUntitledWriteErrorRetryAndConcurrentEdit(t *testing.T) {
 		}
 
 	afterPick:
+		close(releasePick)
 		// Run PickNewFile's completion post (which calls write() and snapshots d.buf),
 		// then edit d.buf before writeFileAtomically's completion post runs.
 		select {
