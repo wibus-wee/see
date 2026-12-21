@@ -267,21 +267,35 @@ func (a *App) guardDirty(docs []*doc, proceed func()) bool {
 		return true
 	}
 	a.showWelcome.Set(false)
-	a.confirm.Set(&confirmation{message: locales.UnsavedCount(len(docs))})
-	a.confirm.Get().actions = []action{
+	q := &confirmation{message: locales.UnsavedCount(len(docs))}
+	q.actions = []action{
 		{locales.MsgSave(), func() {
-			a.saveDocs(docs, func() { a.confirm.Set(nil); proceed() })
+			a.saveDocs(docs, func(ok bool) {
+				if a.confirm.Get() == q {
+					a.confirm.Set(nil)
+				}
+				if ok {
+					proceed()
+				}
+			})
 		}},
 		{locales.DiscardChanges(), func() {
-			a.confirm.Set(nil)
+			if a.confirm.Get() == q {
+				a.confirm.Set(nil)
+			}
 			a.discardDocs(docs)
 			a.allowDirty = true
 			defer func() { a.allowDirty = false }()
 			proceed()
 		}},
-		{locales.Cancel(), func() { a.confirm.Set(nil) }},
+		{locales.Cancel(), func() {
+			if a.confirm.Get() == q {
+				a.confirm.Set(nil)
+			}
+		}},
 	}
-	q, ask, post := a.confirm.Get(), a.host.ConfirmDirty, a.post.Post
+	a.confirm.Set(q)
+	ask, post := a.host.ConfirmDirty, a.post.Post
 	a.safeGo("app/editing/guardDirty", func() {
 		choice, err := ask(q.message)
 		post(func() {
@@ -334,33 +348,51 @@ func (a *App) saveAll() {
 	a.saveDocs(a.dirtyDocs(), nil)
 }
 
-func (a *App) saveDocs(docs []*doc, done func()) {
-	if len(docs) == 0 {
+func (a *App) saveDocs(docs []*doc, done func(bool)) {
+	finish := func(ok bool) {
 		if done != nil {
-			done()
+			done(ok)
 		}
+	}
+	if len(docs) == 0 {
+		finish(true)
 		return
 	}
 	d := docs[0]
 	if d.untitled {
 		a.saveUntitled(d, func(ok bool) {
-			if ok {
-				a.saveDocs(docs[1:], done)
+			if !ok {
+				finish(false)
+				return
 			}
+			a.saveDocs(docs[1:], done)
 		})
 	} else if d.buf != nil && d.buf.Len() > largeSaveThreshold {
 		a.saveDocAsync(d, false, func(ok bool) {
-			if ok {
-				a.saveDocs(docs[1:], done)
+			if !ok {
+				finish(false)
+				return
 			}
+			a.saveDocs(docs[1:], done)
 		})
 	} else if a.saveDoc(d, false) {
 		a.saveDocs(docs[1:], done)
+	} else {
+		finish(false)
 	}
 }
 
 func (a *App) saveUntitled(d *doc, done func(bool)) {
+	finish := func(ok bool) {
+		if done == nil {
+			return
+		}
+		fn := done
+		done = nil
+		fn(ok)
+	}
 	if d.saving {
+		finish(false)
 		return
 	}
 	d.saving = true
@@ -369,6 +401,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 		path, err := pick(root, name)
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d {
+				finish(false)
 				return
 			}
 			if err != nil || path == "" {
@@ -376,7 +409,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 				if err != nil {
 					a.fail(locales.MsgCouldNotShowTheSaveDialog() + err.Error())
 				}
-				done(false)
+				finish(false)
 				return
 			}
 			path = a.docPath(path)
@@ -387,7 +420,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 			if alreadyOpen != nil {
 				d.saving = false
 				a.fail(locales.MsgThatFileIsAlreadyOpen())
-				done(false)
+				finish(false)
 				return
 			}
 			claimed := a.root == ""
@@ -395,7 +428,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 				d.saving = false
 				a.host.RevealOpenFile(path)
 				a.fail(locales.MsgThatFileIsAlreadyOpen())
-				done(false)
+				finish(false)
 				return
 			}
 			// write is the save's write, its own step so the Retry of a
@@ -404,6 +437,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 			// refers to itself in the failure report.
 			var write func()
 			write = func() {
+				d.saving = true
 				snap := d.buf.Snapshot()
 				a.safeGo("app/editing/saveUntitled", func() {
 					err := writeFileAtomically(path, func(w io.Writer) error {
@@ -415,6 +449,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 							if claimed {
 								releaseStandalonePath(a, d, path)
 							}
+							finish(false)
 							return
 						}
 						d.saving = false
@@ -428,7 +463,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 							} else {
 								a.fail(msg)
 							}
-							done(false)
+							finish(false)
 							return
 						}
 						if claimed {
@@ -494,7 +529,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						}
 						a.refreshDir(filepath.Dir(path))
 						a.saveConfig()
-						done(!d.buf.Modified())
+						finish(!d.buf.Modified())
 					})
 				})
 			}
@@ -689,26 +724,29 @@ func (a *App) saveDoc(d *doc, overwrite bool) bool {
 // saveDocAsync performs snapshot streaming and conditional atomic publish off the
 // UI thread so large-document saves never block rendering.
 func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
+	finish := func(ok bool) {
+		if done == nil {
+			return
+		}
+		fn := done
+		done = nil
+		fn(ok)
+	}
 	if d.saving {
+		finish(false)
 		return
 	}
 	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
 		a.flash(gitConflictText("gitConflictSaving"))
-		if done != nil {
-			done(false)
-		}
+		finish(false)
 		return
 	}
 	if d.buf == nil || d.lossy {
-		if done != nil {
-			done(false)
-		}
+		finish(false)
 		return
 	}
 	if !d.buf.Modified() && !overwrite {
-		if done != nil {
-			done(true)
-		}
+		finish(true)
 		return
 	}
 	d.saving = true
@@ -734,6 +772,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[path] != d {
+				finish(false)
 				return
 			}
 			d.saving = false
@@ -741,28 +780,20 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 				if errors.Is(err, fileobs.ErrConditionMismatch) {
 					d.setDiskStatus(true, d.gone)
 					a.reportConflict(d)
-					if done != nil {
-						done(false)
-					}
+					finish(false)
 					return
 				}
 				if errors.Is(err, encoding.ErrUnrepresentable) {
 					a.fail(locales.MsgCouldNotSave() + d.name + ": " + err.Error())
-					if done != nil {
-						done(false)
-					}
+					finish(false)
 					return
 				}
-				a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDocAsync(d, overwrite, done) }})
-				if done != nil {
-					done(false)
-				}
+				a.failAction(locales.MsgCouldNotSave()+d.name+": "+err.Error(), action{locales.Retry(), func() { a.saveDocAsync(d, overwrite, nil) }})
+				finish(false)
 				return
 			}
 			a.finishSaveDoc(d, snap, writtenObs)
-			if done != nil {
-				done(true)
-			}
+			finish(!d.buf.Modified())
 		})
 	})
 }
