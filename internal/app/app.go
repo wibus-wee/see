@@ -315,25 +315,26 @@ type dirState struct {
 // doc is an open document, one per path, shared by the groups showing
 // it: its buffer and how loading it went.
 type doc struct {
-	activityOnLoad  bool
-	path, uri, name string
-	untitled        bool
-	pendingCreate   bool
-	stdinStreamPath string
-	stdinCancel     context.CancelFunc
-	cache           *draftCache
-	saving          bool
-	buf             *editor.Buffer
-	colorCache      colorLiteralCache
-	video           bool
-	image           *ui.Bitmap
-	imageZoom       preview.ZoomState
-	livePreview     *preview.LivePreviewState
-	markdownOptions *markdown.Options
-	markdownText    string
-	markdownVersion uint64
-	markdownCached  bool
-	hex             *hexState
+	activityOnLoad       bool
+	path, uri, name      string
+	recoveryFallbackPath string
+	untitled             bool
+	pendingCreate        bool
+	stdinStreamPath      string
+	stdinCancel          context.CancelFunc
+	cache                *draftCache
+	saving               bool
+	buf                  *editor.Buffer
+	colorCache           colorLiteralCache
+	video                bool
+	image                *ui.Bitmap
+	imageZoom            preview.ZoomState
+	livePreview          *preview.LivePreviewState
+	markdownOptions      *markdown.Options
+	markdownText         string
+	markdownVersion      uint64
+	markdownCached       bool
+	hex                  *hexState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
 	focusOnLoad       bool // the opener asked the keyboard once its editor exists
@@ -792,10 +793,13 @@ func (a *App) openWorkspace(dir string) {
 			folders = []workspace.Folder{{Path: root, Name: filepath.Base(root)}}
 		}
 	}
+	var skippedFolders []skippedWorkspaceFolder
 	if err == nil && !isCodeWorkspace {
 		if saved := a.cfg.Workspaces[workspaceID]; a.multiRootWorkspacesEnabled() && len(saved.Folders) > 0 {
-			if persisted, folderErr := loadSavedWorkspaceFolders(saved.Folders); folderErr == nil && len(persisted) > 0 {
-				folders = persisted
+			persisted, skipped := loadSavedWorkspaceFolders(saved.Folders)
+			skippedFolders = skipped
+			if len(persisted) > 0 {
+				folders = ensurePrimaryWorkspaceFolder(persisted, workspaceID)
 			}
 		}
 		if len(folders) == 0 {
@@ -818,7 +822,7 @@ func (a *App) openWorkspace(dir string) {
 	a.workspaceFolders = folders
 	a.reloadFolderSettings()
 	a.workspaceSettings = normalizedWorkspaceSettings(settings)
-	a.workspaceChanged = !isCodeWorkspace && a.multiRootWorkspacesEnabled() && len(a.cfg.Workspaces[workspaceID].Folders) > 0
+	a.workspaceChanged = !isCodeWorkspace && a.multiRootWorkspacesEnabled() && len(a.cfg.Workspaces[workspaceID].Folders) > 0 && len(skippedFolders) == 0
 	a.workspaceRootsEpoch++
 	a.invalidateQuickFiles()
 	a.root = folders[0].Path
@@ -853,6 +857,9 @@ func (a *App) openWorkspace(dir string) {
 	a.cfg.LastWorkspace = workspaceID
 	a.cfg.AddRecent(workspaceID)
 	a.saveConfig()
+	if len(skippedFolders) > 0 {
+		a.warnSkippedWorkspaceFolders(skippedFolders)
+	}
 	a.host.SetTitle(a.workspaceTitle())
 	if mobileUI {
 		a.mobile.reset(a.root)
@@ -1574,7 +1581,15 @@ func (a *App) openIn(g *group, path string, to goTo) *doc {
 	return a.openInMode(g, path, to, true)
 }
 
+func (a *App) openRestoredIn(g *group, path, priorPath string, to goTo) *doc {
+	return a.openInModeWithPrior(g, path, priorPath, to, true)
+}
+
 func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
+	return a.openInModeWithPrior(g, path, "", to, addTab)
+}
+
+func (a *App) openInModeWithPrior(g *group, path, priorPath string, to goTo, addTab bool) *doc {
 	if a.root == "" && len(a.docs) == 0 {
 		a.host.SetWorkspaceSize(config.DefaultWindowWidth, config.DefaultWindowHeight)
 	}
@@ -1596,6 +1611,9 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	}
 	if d == nil {
 		d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+		if priorPath != "" && priorPath != path {
+			d.recoveryFallbackPath = priorPath
+		}
 		if a.root == "" && !claimStandalonePath(a, d, path) {
 			a.host.RevealOpenFile(path)
 			a.fail(locales.MsgThatFileIsAlreadyOpen())
@@ -1707,6 +1725,7 @@ func (a *App) loadDoc(d *doc) {
 	lossy, needBuf, stamp, untitled := d.lossy, d.buf == nil, d.stamp, d.untitled
 	checkStamp := !needBuf || d.video
 	path, root, name := d.path, a.root, d.name
+	fallbackPath := d.recoveryFallbackPath
 	langHint := ""
 	if a.cfg != nil {
 		langHint = a.cfg.Language
@@ -1732,8 +1751,9 @@ func (a *App) loadDoc(d *doc) {
 		}
 		f, err := readDocumentFile(path)
 		var recovery *recoveryRecord
+		var recoveryFrom string
 		if needBuf && !untitled {
-			recovery = readRecovery(root, path)
+			recovery, recoveryFrom = readRecoveryWithFallback(root, path, fallbackPath)
 		}
 		var picture *ui.Bitmap
 		if err == nil && f.Kind != workspace.TooLarge && isImagePath(path) {
@@ -1769,6 +1789,7 @@ func (a *App) loadDoc(d *doc) {
 			if a.gen != gen || a.docs[d.path] != d || d.seq != seq {
 				return
 			}
+			d.recoveryFallbackPath = ""
 			if d.buf != nil && d.buf.Version() != snap.Version() {
 				a.finishDocLoading(d)
 				a.reloadDoc(d)
@@ -1782,24 +1803,13 @@ func (a *App) loadDoc(d *doc) {
 			}
 			if recovery != nil && err == nil && f.Kind == workspace.Text && recovery.Text == f.Text {
 				a.removeRecovery(d)
+				if recoveryFrom != "" && recoveryFrom != d.path {
+					removeRecoveryAt(root, recoveryFrom)
+				}
 				recovery = nil
 			}
-			if recovery != nil && (err == nil && f.Kind == workspace.Text || errors.Is(err, fs.ErrNotExist)) {
-				if err != nil {
-					f = workspace.File{Kind: workspace.Text, Text: recovery.Base, BOM: recovery.BOM}
-					buf = editor.NewBuffer(f.Text)
-				}
-				if recovery.Text != f.Text || err != nil {
-					buf.Set(recovery.Text)
-				}
-				if !f.Plain {
-					buf.SetLanguage(languageFor(name, recovery.Text))
-				}
-				d.charset = decodedCharset
-				a.loaded(d, f, buf, false, nil)
-				d.diskText, d.bom = recovery.Base, recovery.BOM
-				expectOnDisk(d)
-				d.setDiskStatus(err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM), errors.Is(err, fs.ErrNotExist))
+			if recovery != nil {
+				a.applyRecoveredDoc(d, name, f, buf, decodedCharset, err, recovery, recoveryFrom)
 			} else {
 				if d.buf == nil || !d.buf.Modified() {
 					d.charset = decodedCharset
