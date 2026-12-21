@@ -810,7 +810,7 @@ func (a *App) openWorkspace(dir string) {
 		}
 		return
 	}
-	if a.guardDirty(a.dirtyDocs(), func() { a.openWorkspace(workspaceID) }) {
+	if a.guardDirtyAll(func() { a.openWorkspace(workspaceID) }) {
 		return
 	}
 	a.closeWorkspace()

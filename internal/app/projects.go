@@ -77,7 +77,7 @@ func (a *App) closeWindow(afterClose func()) {
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
 		return
 	}
-	if a.guardDirty(a.dirtyDocs(), func() { a.closeWindow(afterClose) }) {
+	if a.guardDirtyAll(func() { a.closeWindow(afterClose) }) {
 		return
 	}
 	if mobileUI {

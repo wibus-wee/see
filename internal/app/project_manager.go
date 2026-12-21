@@ -48,6 +48,7 @@ func applyEditorPrefsToProjects(projects []*projectWindow) {
 // approveProjectQuit asks each window with unsaved files before quitting.
 func approveProjectQuit(projects []*projectWindow, done func()) {
 	approved := make(map[*doc]uint64)
+	approvedSearch := make(map[*searchEditView]uint64)
 	var next func()
 	next = func() {
 		for _, p := range projects {
@@ -60,7 +61,13 @@ func approveProjectQuit(projects []*projectWindow, done func()) {
 					pending = append(pending, d)
 				}
 			}
-			if len(pending) == 0 {
+			var pendingSearch []*searchEditView
+			for _, v := range p.app.dirtySearchEdits() {
+				if version, ok := approvedSearch[v]; !ok || version != v.dirtyVersion() {
+					pendingSearch = append(pendingSearch, v)
+				}
+			}
+			if len(pending) == 0 && len(pendingSearch) == 0 {
 				continue
 			}
 			p.win.Show()
@@ -73,9 +80,14 @@ func approveProjectQuit(projects []*projectWindow, done func()) {
 							approved[d] = d.buf.Version()
 						}
 					}
+					for _, v := range pendingSearch {
+						if v.dirty() {
+							approvedSearch[v] = v.dirtyVersion()
+						}
+					}
 					next()
 				}
-				if !p.app.guardDirty(pending, proceed) {
+				if !p.app.guardUnsaved(pending, pendingSearch, proceed) {
 					proceed()
 				}
 			})
