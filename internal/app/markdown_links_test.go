@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"see/internal/config"
 	"see/internal/lsp"
@@ -200,7 +201,7 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 		"README.md":     "[g](docs/guide.md) and [w](https://example.com).\n",
 		"docs/guide.md": "# Guide\n",
 	})
-	o := markdownOptions(filepath.Dir(d.path))
+	o := &markdown.Options{LoadImage: newMarkdownImageLoader(filepath.Dir(d.path)).Load}
 	var anchors []string
 	scroll := func(anchor string) bool {
 		anchors = append(anchors, anchor)
