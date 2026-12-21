@@ -149,7 +149,7 @@ func Main() {
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if !quitApproved {
 			for _, project := range projects {
-				if len(project.app.dirtyDocs()) > 0 {
+				if project.app.hasUnsaved() {
 					e.PreventDefault()
 					approveProjectQuit(append([]*projectWindow(nil), projects...), func() { quitApproved = true; mygo.App.Quit() })
 					return
@@ -354,7 +354,7 @@ func Main() {
 				childWin.Update(func() {
 					var closeProject func()
 					closeProject = func() {
-						if child.guardDirty(child.dirtyDocs(), closeProject) {
+						if child.guardDirtyAll(closeProject) {
 							return
 						}
 						child.closeWorkspace()
@@ -477,7 +477,7 @@ func Main() {
 					}
 					var closePrimary func()
 					closePrimary = func() {
-						if a.guardDirty(a.dirtyDocs(), closePrimary) {
+						if a.guardDirtyAll(closePrimary) {
 							return
 						}
 						a.closeWorkspace()

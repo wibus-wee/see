@@ -254,36 +254,81 @@ func (a *App) dirtyDocs() []*doc {
 	return docs
 }
 
+func (a *App) dirtySearchEdits() []*searchEditView {
+	var views []*searchEditView
+	for _, g := range a.groups() {
+		if g == nil || !g.has(searchEditTab) {
+			continue
+		}
+		if tab := g.diffs[searchEditTab]; tab != nil && tab.search != nil && tab.search.dirty() {
+			views = append(views, tab.search)
+		}
+	}
+	return views
+}
+
+func (a *App) hasUnsaved() bool {
+	return len(a.dirtyDocs()) > 0 || len(a.dirtySearchEdits()) > 0
+}
+
 // guardDirty holds a destructive action until the user saves or discards.
 func (a *App) guardDirty(docs []*doc, proceed func()) bool {
-	if a.allowDirty || len(docs) == 0 {
+	return a.guardUnsaved(docs, nil, proceed)
+}
+
+// guardDirtyAll holds a destructive action until all dirty documents and
+// Search Edit views are saved or discarded.
+func (a *App) guardDirtyAll(proceed func()) bool {
+	return a.guardUnsaved(a.dirtyDocs(), a.dirtySearchEdits(), proceed)
+}
+
+func (a *App) guardUnsaved(docs []*doc, searchEdits []*searchEditView, proceed func()) bool {
+	if a.allowDirty || (len(docs) == 0 && len(searchEdits) == 0) {
 		return false
 	}
 	if !a.cfg.ConfirmClose {
-		a.discardDocs(docs)
+		if len(docs) > 0 {
+			a.discardDocs(docs)
+		}
+		for _, v := range searchEdits {
+			v.revert()
+		}
 		return false
 	}
 	if a.confirm.Get() != nil {
 		return true
 	}
+	count := len(docs)
+	for _, v := range searchEdits {
+		count += v.dirtyCount()
+	}
 	a.showWelcome.Set(false)
-	q := &confirmation{message: locales.UnsavedCount(len(docs))}
+	q := &confirmation{message: locales.UnsavedCount(count)}
 	q.actions = []action{
 		{locales.MsgSave(), func() {
 			a.saveDocs(docs, func(ok bool) {
+				if !ok || !a.saveSearchEdits(searchEdits) {
+					if a.confirm.Get() == q {
+						a.confirm.Set(nil)
+					}
+					return
+				}
 				if a.confirm.Get() == q {
 					a.confirm.Set(nil)
 				}
-				if ok {
-					proceed()
-				}
+				proceed()
 			})
 		}},
 		{locales.DiscardChanges(), func() {
 			if a.confirm.Get() == q {
 				a.confirm.Set(nil)
 			}
-			a.discardDocs(docs)
+			if len(docs) > 0 {
+				a.discardDocs(docs)
+			}
+			for _, v := range searchEdits {
+				v.revert()
+			}
 			a.allowDirty = true
 			defer func() { a.allowDirty = false }()
 			proceed()

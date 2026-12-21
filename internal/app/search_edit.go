@@ -170,6 +170,59 @@ func (v *searchEditView) dirty() bool {
 	return false
 }
 
+func (v *searchEditView) dirtyCount() int {
+	n := 0
+	for _, f := range v.files {
+		if f.dirty() {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *searchEditView) dirtyVersion() uint64 {
+	var h uint64
+	for _, f := range v.files {
+		for _, x := range f.excerpts {
+			if x.st.Buffer.Modified() {
+				h = h*31 + x.st.Buffer.Version() + 1
+			}
+		}
+	}
+	return h
+}
+
+func (a *App) openDocForSearchPath(path string) *doc {
+	if d := a.docs[path]; d != nil && d.buf != nil {
+		return d
+	}
+	var fallback *doc
+	for _, d := range a.docsForDiskPath(path) {
+		if d == nil || d.buf == nil {
+			continue
+		}
+		if d.buf.Modified() {
+			return d
+		}
+		if fallback == nil {
+			fallback = d
+		}
+	}
+	return fallback
+}
+
+func (a *App) saveSearchEdits(views []*searchEditView) bool {
+	allOK := true
+	for _, v := range views {
+		if v != nil && v.dirty() {
+			if !a.saveSearchEdit(v) {
+				allOK = false
+			}
+		}
+	}
+	return allOK
+}
+
 func (f *searchEditFile) dirty() bool {
 	for _, x := range f.excerpts {
 		if x.st.Buffer.Modified() {
@@ -208,25 +261,40 @@ func (a *App) openSearchEdit() {
 }
 
 // loadSearchEdit reads the files of the displayed results for their
-// excerpts.
+// excerpts, snapshotting open documents on the UI thread and reading
+// closed files from disk off the UI thread.
 func (a *App) loadSearchEdit(v *searchEditView) {
+	if v == nil || v.saving {
+		return
+	}
 	defer v.refreshView()
 	results := slices.Clone(a.find.results)
 	v.opts, v.files, v.loading, v.err, v.note, v.noteErr = a.find.ran, nil, true, nil, "", false
 	v.matcher = searchMatcher(v.opts)
+	type read struct {
+		text string
+		snap editor.Snapshot
+		open bool
+		err  error
+	}
+	texts := make([]read, len(results))
+	for i, r := range results {
+		if d := a.openDocForSearchPath(r.Path); d != nil && d.buf != nil {
+			texts[i] = read{snap: d.buf.Snapshot(), open: true}
+		}
+	}
 	gen := a.gen
 	a.safeGo("app/search_edit/loadSearchEdit", func() {
-		type read struct {
-			text string
-			err  error
-		}
-		texts := make([]read, len(results))
 		for i, r := range results {
+			if texts[i].open {
+				texts[i].text = texts[i].snap.String()
+				continue
+			}
 			b, err := os.ReadFile(r.Path)
-			texts[i] = read{string(b), err}
+			texts[i] = read{text: string(b), err: err}
 		}
 		a.post.Post(func() {
-			if a.gen != gen {
+			if a.gen != gen || v.saving {
 				return
 			}
 			defer v.refreshView()
@@ -291,12 +359,20 @@ func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color style.Color)
 }
 
 // saveSearchEdit writes each edited file's excerpts back: into its
-// open document, saved, or into the file on disk.
-func (a *App) saveSearchEdit(v *searchEditView) {
-	if v.saving || !v.dirty() {
-		return
+// open document, saved, or into the file on disk. It returns true when
+// every dirty file was saved cleanly.
+func (a *App) saveSearchEdit(v *searchEditView) bool {
+	if v == nil || v.saving {
+		return false
 	}
-	defer v.refreshView()
+	if !v.dirty() {
+		return true
+	}
+	v.saving = true
+	defer func() {
+		v.saving = false
+		v.refreshView()
+	}()
 	saved, failed := 0, 0
 	var firstIssue string
 	issue := func(path string, err error) {
@@ -315,22 +391,37 @@ func (a *App) saveSearchEdit(v *searchEditView) {
 				edits = append(edits, lineEdit{first: x.first, old: x.orig, new: excerptLines(x.st.Buffer.String())})
 			}
 		}
-		if d := a.docs[f.path]; d != nil && d.buf != nil {
-			if a.replaceProtected(f.path) {
-				failed++
-				if firstIssue == "" {
-					firstIssue = locales.MsgReplaceProtected(filepath.Base(f.path))
-				}
-				continue
+		if a.replaceProtected(f.path) {
+			failed++
+			if firstIssue == "" {
+				firstIssue = locales.MsgReplaceProtected(filepath.Base(f.path))
 			}
+			continue
+		}
+		var d *doc
+		for _, cand := range a.docsForDiskPath(f.path) {
+			if cand != nil && cand.buf != nil {
+				d = cand
+				if cand.path == f.path {
+					break
+				}
+			}
+		}
+		if d != nil {
 			text, err := spliceLines(d.buf.String(), edits)
 			if err != nil {
 				issue(f.path, err)
 				continue
 			}
+			beforeVer := d.buf.Version()
 			d.buf.Set(text)
 			if !a.saveDoc(d, false) {
-				d.buf.Undo()
+				steps := d.buf.Version() - beforeVer
+				for range steps {
+					if !d.buf.Undo() {
+						break
+					}
+				}
 				issue(f.path, errors.New(searchEditText("searchEditSaveFailed")))
 				continue
 			}
@@ -355,6 +446,7 @@ func (a *App) saveSearchEdit(v *searchEditView) {
 			a.runFind()
 		}
 	}
+	return failed == 0 && !v.dirty()
 }
 
 // settle makes a file's excerpts, as saved, the lines they edit.
