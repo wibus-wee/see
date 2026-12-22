@@ -148,8 +148,8 @@ func (a *App) observeFocusedGroup(g *group) {
 			a.focus.focusSeq++
 		}
 		a.focus = g
-		if a.scopePendingState != nil || a.scopeModeState != nil {
-			bumpGitView(a.scopeRevision)
+		if a.scopeEdit.pendingState != nil || a.scopeEdit.modeState != nil {
+			bumpGitView(a.scopeEdit.revision)
 		}
 		a.syncFocusedModalVisualState()
 	}

@@ -36,6 +36,16 @@ type hoverState struct {
 	blame  map[*editor.State]*blameHover
 }
 
+// quickHelpState tracks the active Quick Help popover, its anchored byte span,
+// delayed dismissal timer, and any in-flight Quick Help request.
+type quickHelpState struct {
+	editor  *editor.State
+	span    [2]int
+	hide    func()
+	request *editor.State
+	seq     uint64
+}
+
 type blameHover struct {
 	end    int
 	cancel func()
@@ -94,12 +104,12 @@ func (a *App) invalidateHover() {
 		a.hover.cancel = nil
 	}
 	a.hover.cache = nil
-	if st := a.quickHelp; st != nil {
+	if st := a.quickHelp.editor; st != nil {
 		a.dismissQuickHelp(st)
 	}
-	a.quickHelp = nil
-	a.quickHelpRequest = nil
-	a.quickHelpSeq = 0
+	a.quickHelp.editor = nil
+	a.quickHelp.request = nil
+	a.quickHelp.seq = 0
 }
 
 func (a *App) groupShowingEditor(path string, st *editor.State) *group {
@@ -137,10 +147,10 @@ func (a *App) showHover(d *doc, st *editor.State, cmd bool, r hoverResult) {
 // declared elsewhere, it appends a compact link to that declaration.
 // It does not query servers in an untrusted workspace.
 func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
-	if a.quickHelp != nil || a.quickHelpRequest == st {
+	if a.quickHelp.editor != nil || a.quickHelp.request == st {
 		return
 	}
-	if a.quickHelpRequest != nil {
+	if a.quickHelp.request != nil {
 		a.cancelQuickHelpRequest()
 	}
 	if d.buf == nil {
@@ -265,7 +275,7 @@ func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCar
 	if c.Theme().Dark {
 		near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 	}
-	if a.quickHelp == st {
+	if a.quickHelp.editor == st {
 		panel.Label(quickHelpText("quickHelp")).Style(
 			style.Width(480),
 			style.MaxWidth(style.Percent(100)),
@@ -273,9 +283,9 @@ func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCar
 		panel.OverlayShortcut(0, ui.KeyEscape, func() { a.dismissQuickHelp(st) })
 		panel.OnPointerMove(func(_, _ float32) { a.cancelQuickHelpHide() })
 		ui.OnCleanup(func() {
-			if a.quickHelp == st {
+			if a.quickHelp.editor == st {
 				a.cancelQuickHelpHide()
-				a.quickHelp = nil
+				a.quickHelp.editor = nil
 			}
 		})
 	} else {
@@ -419,10 +429,10 @@ func (a *App) showQuickHelpAtCaret() {
 }
 
 func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
-	if a.quickHelp != nil {
-		a.dismissQuickHelp(a.quickHelp)
+	if a.quickHelp.editor != nil {
+		a.dismissQuickHelp(a.quickHelp.editor)
 	}
-	if a.quickHelpRequest != nil {
+	if a.quickHelp.request != nil {
 		a.cancelQuickHelpRequest()
 	}
 	m := a.serverFor(d.path)
@@ -446,7 +456,7 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 	}
 	a.hover.seq++
 	seq, gen, epoch := a.hover.seq, a.gen, a.hover.epoch
-	a.quickHelpRequest, a.quickHelpSeq = st, seq
+	a.quickHelp.request, a.quickHelp.seq = st, seq
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
 	a.safeGo("app/hover/quickHelpAt", func() {
@@ -455,9 +465,9 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 		defer func() {
 			if !posted {
 				a.post.Post(func() {
-					if a.quickHelpSeq == seq {
-						a.quickHelpRequest = nil
-						a.quickHelpSeq = 0
+					if a.quickHelp.seq == seq {
+						a.quickHelp.request = nil
+						a.quickHelp.seq = 0
 					}
 				})
 			}
@@ -498,9 +508,9 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 		from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 		posted = true
 		a.post.Post(func() {
-			if a.quickHelpSeq == seq {
-				a.quickHelpRequest = nil
-				a.quickHelpSeq = 0
+			if a.quickHelp.seq == seq {
+				a.quickHelp.request = nil
+				a.quickHelp.seq = 0
 			}
 			if a.gen != gen || a.hover.seq != seq || a.hover.epoch != epoch || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != snap.Version() {
 				return
@@ -508,8 +518,8 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 			if g.active != d.path || g.eds[d.path] != st {
 				return
 			}
-			a.quickHelp = st
-			a.quickHelpRange = [2]int{start, end}
+			a.quickHelp.editor = st
+			a.quickHelp.span = [2]int{start, end}
 			st.ShowHover(start, end, "", func() {
 				quickHelpContent(md, declared, func() {
 					if declared != nil {
@@ -630,7 +640,7 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 }
 
 func (a *App) observeQuickHelp(ev ui.InputEvent) {
-	st := a.quickHelp
+	st := a.quickHelp.editor
 	switch ev.Kind {
 	case ui.InputPointerDown, ui.InputKeyDown, ui.InputText, ui.InputCommand:
 	default:
@@ -644,9 +654,9 @@ func (a *App) observeQuickHelp(ev ui.InputEvent) {
 }
 
 func (a *App) quickHelpEditorInput(g *group, d *doc, st *editor.State, ev ui.InputEvent) bool {
-	if a.quickHelp == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
+	if a.quickHelp.editor == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
 		a.dismissQuickHelp(st)
-	} else if a.quickHelpRequest == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
+	} else if a.quickHelp.request == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
 		a.cancelQuickHelpRequest()
 	}
 	if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods == ui.Alt {
@@ -660,44 +670,44 @@ func (a *App) quickHelpEditorInput(g *group, d *doc, st *editor.State, ev ui.Inp
 }
 
 func (a *App) dismissQuickHelp(st *editor.State) {
-	if a.quickHelp == st {
+	if a.quickHelp.editor == st {
 		a.cancelQuickHelpHide()
-		a.quickHelp = nil
+		a.quickHelp.editor = nil
 		st.Run(editor.Cancel)
 	}
-	if a.quickHelpRequest == st {
+	if a.quickHelp.request == st {
 		a.cancelQuickHelpRequest()
 	}
 }
 
 func (a *App) moveQuickHelpPointer(c *ui.Context, st *editor.State, p ui.Point) {
-	if a.quickHelp != st {
+	if a.quickHelp.editor != st {
 		return
 	}
-	start, end := a.quickHelpRange[0], a.quickHelpRange[1]
+	start, end := a.quickHelp.span[0], a.quickHelp.span[1]
 	if off, ok := st.OffsetAt(p); ok && off >= start && off <= end {
 		a.cancelQuickHelpHide()
-	} else if a.quickHelpHide == nil {
-		a.quickHelpHide = c.After(200*time.Millisecond, func() {
-			a.quickHelpHide = nil
+	} else if a.quickHelp.hide == nil {
+		a.quickHelp.hide = c.After(200*time.Millisecond, func() {
+			a.quickHelp.hide = nil
 			a.dismissQuickHelp(st)
 		})
 	}
 }
 
 func (a *App) cancelQuickHelpHide() {
-	if a.quickHelpHide != nil {
-		a.quickHelpHide()
-		a.quickHelpHide = nil
+	if a.quickHelp.hide != nil {
+		a.quickHelp.hide()
+		a.quickHelp.hide = nil
 	}
 }
 
 func (a *App) cancelQuickHelpRequest() {
-	if a.quickHelpRequest == nil {
+	if a.quickHelp.request == nil {
 		return
 	}
-	a.quickHelpRequest = nil
-	a.quickHelpSeq = 0
+	a.quickHelp.request = nil
+	a.quickHelp.seq = 0
 	a.hover.seq++
 	if a.hover.cancel != nil {
 		a.hover.cancel()

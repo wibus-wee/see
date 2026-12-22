@@ -10,10 +10,19 @@ import (
 	"see/internal/modal"
 )
 
+// modalState holds the shared modal editing store and the last physical key
+// event metadata needed to correlate KeyDown and Text events; per-editor
+// engines live in group.modalSessions.
+type modalState struct {
+	store           *modal.Store
+	lastPhysicalHID uint16
+	lastShift       bool
+}
+
 // ensureModalStore initializes the app's shared modal state store on
 // first access and restores cross-session machine state from state.json.
 func (a *App) ensureModalStore() *modal.Store {
-	if a.modalStore == nil {
+	if a.modal.store == nil {
 		enabled := a.cfg != nil && a.cfg.ModalEnabled
 		var policy map[string]string
 		if a.cfg != nil {
@@ -23,9 +32,9 @@ func (a *App) ensureModalStore() *modal.Store {
 		if a.cfg != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
 			store.RestoreState(a.cfg.State().ModalState)
 		}
-		a.modalStore = store
+		a.modal.store = store
 	}
-	return a.modalStore
+	return a.modal.store
 }
 
 // modalSessionFor returns the per-editor modal session scoped to (g, path),
@@ -47,11 +56,11 @@ func (a *App) modalSessionFor(g *group, path string) *modal.Engine {
 }
 
 func (a *App) syncModalConfig() {
-	if a.modalStore == nil || a.cfg == nil {
+	if a.modal.store == nil || a.cfg == nil {
 		return
 	}
-	a.modalStore.SetEnabled(a.cfg.ModalEnabled)
-	a.modalStore.SetPolicy(runtime.GOOS, a.cfg.ModalCtrlPolicy)
+	a.modal.store.SetEnabled(a.cfg.ModalEnabled)
+	a.modal.store.SetPolicy(runtime.GOOS, a.cfg.ModalCtrlPolicy)
 	if !a.cfg.ModalEnabled {
 		for _, g := range a.groups() {
 			for _, sess := range g.modalSessions {
@@ -62,10 +71,10 @@ func (a *App) syncModalConfig() {
 }
 
 func (a *App) persistModalState() {
-	if a.modalStore == nil || a.cfg == nil || a.cfg.State() == nil {
+	if a.modal.store == nil || a.cfg == nil || a.cfg.State() == nil {
 		return
 	}
-	snap := a.modalStore.SnapshotState()
+	snap := a.modal.store.SnapshotState()
 	a.cfg.State().ModalState = &snap
 	a.saveConfigSoon()
 }
@@ -202,7 +211,7 @@ func (a *App) attachModalToEditor(g *group, d *doc, st *editor.State) {
 		return
 	}
 	sess := a.modalSessionFor(g, d.path)
-	a.modalStore.SetEnabled(true)
+	a.modal.store.SetEnabled(true)
 	a.syncModalVisualState(sess, st)
 }
 
@@ -216,8 +225,8 @@ func (a *App) modalEditorInput(g *group, d *doc, st *editor.State, ev editor.Inp
 	}
 	switch ev.Kind {
 	case editor.InputKeyDown:
-		a.modalLastPhysicalHID = uint16(ev.Code)
-		a.modalLastShift = ev.Mods&ui.Shift != 0
+		a.modal.lastPhysicalHID = uint16(ev.Code)
+		a.modal.lastShift = ev.Mods&ui.Shift != 0
 		if ev.Mods&ui.Cmd != 0 {
 			return false
 		}
@@ -238,8 +247,8 @@ func (a *App) modalEditorInput(g *group, d *doc, st *editor.State, ev editor.Inp
 		r, _ := utf8.DecodeRuneInString(ev.Text)
 		in := modal.KeyInput{
 			Rune:        r,
-			PhysicalHID: a.modalLastPhysicalHID,
-			Shift:       a.modalLastShift,
+			PhysicalHID: a.modal.lastPhysicalHID,
+			Shift:       a.modal.lastShift,
 		}
 		res := sess.HandleKey(in, editorModalAdapter{d: d, st: st})
 		a.applyModalResult(g, d, st, sess, res)
