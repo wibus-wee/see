@@ -2643,6 +2643,9 @@ func (a *App) configuredServerFor(path string) *langserver.Server {
 
 // customIndex finds a configured server's index by its Server.
 func (a *App) customIndex(m *langserver.Server) int {
+	if m == nil {
+		return -1
+	}
 	for i, s := range a.customLSPs {
 		if s == m {
 			return i

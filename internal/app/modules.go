@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -147,11 +148,11 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 
 func (a *App) newCustomLanguageServer(spec config.LSPConfig, root string, folders []lsp.WorkspaceFolder, gen int, epoch uint64) *langserver.Server {
 	name := spec.Name
-	var srv *langserver.Server
-	srv = languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
+	var srvPtr atomic.Pointer[langserver.Server]
+	srv := languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				if idx := a.customIndex(srv); idx >= 0 {
+				if idx := a.customIndex(srvPtr.Load()); idx >= 0 {
 					a.customStates[idx] = struct {
 						state langserver.State
 						err   error
@@ -161,6 +162,7 @@ func (a *App) newCustomLanguageServer(spec config.LSPConfig, root string, folder
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog(name))
+	srvPtr.Store(srv)
 	a.wireApplyEdit(srv)
 	return srv
 }
