@@ -363,6 +363,12 @@ func (a *App) shortcuts() {
 		on(ui.Ctrl, ui.KeyPageUp, notInTerminal(func() { a.cycleTab(1) }))
 	}
 	on(ui.Cmd, ui.KeyF, notInTerminal(func() {
+		if g := a.focus; g != nil {
+			if d := a.docs[tabPath(g.active)]; d != nil && (d.largeDoc != nil || (d.buf != nil && d.plain)) {
+				a.openInFileFind(g, d)
+				return
+			}
+		}
 		if st := a.activeEditor(); st != nil {
 			st.Run(editor.Find)
 		}
@@ -410,7 +416,7 @@ func (a *App) escape() {
 		a.closeJumpSymbolPicker(g, true)
 		return
 	}
-	if st := a.quickHelp; st != nil {
+	if st := a.quickHelp.editor; st != nil {
 		a.dismissQuickHelp(st)
 		return
 	}
@@ -424,7 +430,7 @@ func (a *App) escape() {
 			return
 		}
 	}
-	pendingScopeRequest := a.scopeCancel != nil
+	pendingScopeRequest := a.scopeEdit.cancel != nil
 	hasChoices := a.choices != nil
 	hasPeek := a.git.peek != nil
 	a.setCodeActions(nil)
@@ -442,7 +448,7 @@ func (a *App) escape() {
 		a.setGitPeek(nil)
 	}
 	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
-		if st := a.activeEditor(); st != nil && st == a.scopeModeState {
+		if st := a.activeEditor(); st != nil && st == a.scopeEdit.modeState {
 			st.Run(editor.Cancel)
 		}
 	}

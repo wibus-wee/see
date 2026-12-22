@@ -23,11 +23,42 @@ const patternLimit = 24 << 10
 
 func main() {
 	race := flag.Bool("race", false, "run tests with the Go race detector")
+	skip := flag.String("skip", "", "comma-separated Go import paths to skip from non-app tests")
 	flag.Parse()
-	if err := verify(*race); err != nil {
+	if err := verify(*race, parseSkipList(*skip)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func parseSkipList(raw string) map[string]bool {
+	skip := make(map[string]bool)
+	for entry := range strings.SplitSeq(raw, ",") {
+		pkg := strings.TrimSpace(entry)
+		if pkg != "" && pkg != app {
+			skip[pkg] = true
+		}
+	}
+	return skip
+}
+
+func filterPackages(listed []string, skip map[string]bool) ([]string, error) {
+	var nonApp []string
+	foundApp := false
+	for _, pkg := range listed {
+		if pkg == app {
+			foundApp = true
+			continue
+		}
+		if skip[pkg] {
+			continue
+		}
+		nonApp = append(nonApp, pkg)
+	}
+	if !foundApp {
+		return nil, fmt.Errorf("go list did not include %s", app)
+	}
+	return nonApp, nil
 }
 
 func nonAppTestArgs(pkgs []string, race bool) []string {
@@ -47,24 +78,19 @@ func appBuildArgs(binary string, race bool) []string {
 	return append(args, "-c", "-o", binary, app)
 }
 
-func verify(race bool) error {
+func verify(race bool, skip map[string]bool) error {
 	list := exec.Command("go", "list", "./...")
 	list.Stderr = os.Stderr
 	out, err := list.Output()
 	if err != nil {
 		return fmt.Errorf("list packages: %w", err)
 	}
-	var nonApp []string
-	foundApp := false
-	for _, pkg := range strings.Fields(string(out)) {
-		if pkg == app {
-			foundApp = true
-		} else {
-			nonApp = append(nonApp, pkg)
-		}
+	nonApp, err := filterPackages(strings.Fields(string(out)), skip)
+	if err != nil {
+		return err
 	}
-	if !foundApp {
-		return fmt.Errorf("go list did not include %s", app)
+	if len(nonApp) == 0 {
+		return runApp(race)
 	}
 
 	rest := exec.Command("go", nonAppTestArgs(nonApp, race)...)

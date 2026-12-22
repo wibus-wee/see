@@ -438,42 +438,45 @@ func (a *App) activeServer() (state langserver.State, serverErr error, name stri
 // something to say: work in progress, or a state that went wrong. Ready,
 // and a server that is off, say nothing here.
 func (a *App) activityPending(state langserver.State) bool {
+	ws := a.watchers.summary()
 	switch {
 	case a.finding, a.taskCoordinator.isRunning(), a.find.running:
 		return true
 	case state == langserver.Failed, state == langserver.Starting, state == langserver.Degraded:
 		return true
-	case a.watchErr != nil:
+	case ws.hasEntries && (ws.status == watchFailed || ws.status == watchHintsOnly):
 		return true
 	}
 	return false
 }
 
 type toolbarActivityState struct {
-	server      langserver.State
-	name        string
-	serverError string
-	finding     bool
-	findLabel   string
-	searching   bool
-	watchError  string
-	task        *taskRun
-	taskRunning bool
+	server        langserver.State
+	name          string
+	serverError   string
+	finding       bool
+	findLabel     string
+	searching     bool
+	watchStatus   watchStatus
+	watchHasEntry bool
+	watchLabel    string
+	watchTooltip  string
+	task          *taskRun
+	taskRunning   bool
 }
 
 func (a *App) toolbarActivity() *ui.Signal[toolbarActivityState] {
 	read := func() toolbarActivityState {
 		state, err, name, _ := a.activeServer()
+		ws := a.watchers.summary()
 		run := a.taskCoordinator.current()
 		result := toolbarActivityState{
 			server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
+			watchStatus: ws.status, watchHasEntry: ws.hasEntries, watchLabel: ws.toolbarLabel(), watchTooltip: ws.toolbarTooltip(),
 			task: run, taskRunning: a.taskCoordinator.isRunning(),
 		}
 		if err != nil {
 			result.serverError = shortErr(err)
-		}
-		if a.watchErr != nil {
-			result.watchError = a.watchErr.Error()
 		}
 		return result
 	}
@@ -487,6 +490,9 @@ func (a *App) toolbarActivity() *ui.Signal[toolbarActivityState] {
 
 func (a *App) activityView() {
 	state, serverErr, name, retry := a.activeServer()
+	ws := a.watchers.summary()
+	watchFailedNow := ws.hasEntries && ws.status == watchFailed
+	watchHintsNow := ws.hasEntries && ws.status == watchHintsOnly
 	// Nothing to report, nothing to build: an empty pill would still take
 	// its height, pushing the title above the toolbar's middle.
 	if !a.activityPending(state) {
@@ -502,9 +508,9 @@ func (a *App) activityView() {
 		switch {
 		case a.finding, a.find.running, state == langserver.Starting:
 			dot = style.Palette.Accent
-		case state == langserver.Failed, a.watchErr != nil:
+		case state == langserver.Failed, watchFailedNow:
 			dot = colors().Err
-		case state == langserver.Degraded:
+		case state == langserver.Degraded, watchHintsNow:
 			dot = style.RGB(0xff, 0x95, 0x00)
 		}
 		if dot != colors().Muted {
@@ -545,8 +551,13 @@ func (a *App) activityView() {
 		case state == langserver.Starting:
 			ui.Spinner().Style(style.FontSize(11))
 			ui.Text(locales.MsgStarting()+name+"…").Style(style.FontSize(12), style.TextColor(colors().Muted))
-		case a.watchErr != nil:
-			ui.Text(locales.MsgNotWatchingForChanges()).Style(style.FontSize(12), style.TextColor(colors().Muted)).Tooltip(a.watchErr.Error())
+		case watchFailedNow:
+			ui.Text(ws.toolbarLabel()).Style(style.FontSize(12), style.TextColor(colors().Err), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(ws.toolbarTooltip())
+			ui.Button(locales.Retry()).Label(locales.MsgWatchRetryLabel()).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
+				a.retryFailedWatchers()
+			})
+		case watchHintsNow:
+			ui.Text(ws.toolbarLabel()).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(ws.toolbarTooltip())
 		case state == langserver.Degraded:
 			ui.Text(locales.MsgDegraded()+name).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00))).Tooltip(locales.MsgDegradedExplanation())
 		}

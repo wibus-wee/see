@@ -56,22 +56,29 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Install GTK 4
+      - name: Cache gopls
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/go/bin
+          key: gopls-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-v0.24.0
+      - name: Install Linux system packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev ripgrep
       - name: Install integration tools
         run: |
           if ! command -v rg >/dev/null; then
             case "$RUNNER_OS" in
-              Linux) sudo apt-get update && sudo apt-get install -y ripgrep ;;
               macOS) brew install ripgrep ;;
               Windows) choco install ripgrep --yes --no-progress ;;
             esac
           fi
-          go install golang.org/x/tools/gopls@v0.24.0
+          if ! command -v gopls >/dev/null; then
+            go install golang.org/x/tools/gopls@v0.24.0
+          fi
       - name: Verify formatting, arch guards, i18n matrix, behavior and contracts
         env:
           # gopls rejects Windows 8.3 aliases in the default user temp path.
@@ -79,16 +86,13 @@ jobs:
           TEMP: ${{ runner.temp }}
           # Linux runs verifyapp -race in the dedicated step below to avoid duplicating it.
           SEE_SKIP_VERIFYAPP: ${{ runner.os == 'Linux' && '1' || '0' }}
-        run: |
-          go test -count=1 ./internal/arch ./locales
-          go tool mygo vet .
-          ./scripts/verify.sh
+        run: ./scripts/verify.sh
       - name: Check all packages with race detector
         if: runner.os == 'Linux'
         run: |
           export SEE_RG="$(command -v rg)"
           export SEE_GOPLS="$(command -v gopls)"
-          CGO_ENABLED=1 go run ./scripts/verifyapp -race
+          CGO_ENABLED=1 go run ./scripts/verifyapp -race -skip=see/internal/arch,see/locales,see/scripts/perfbench
 
   ci:
     name: CI

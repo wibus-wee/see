@@ -3,7 +3,9 @@ package app
 import (
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"see/internal/config"
 	"see/internal/doccomment"
@@ -238,5 +240,74 @@ func TestReaderModePreservesRows(t *testing.T) {
 				t.Fatal("reader mode changed source")
 			}
 		})
+	}
+}
+
+func TestReaderAsyncParseZeroSyncOnPaintAndDropsStale(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("package big\n\n// Initial doc comment.\nfunc Init() {}\n")
+	padLine := "// filler line to grow file above 3.5 MiB without exceeding 4 MiB plain limit.\n"
+	for sb.Len() < (3<<20)+(512<<10) {
+		sb.WriteString(padLine)
+	}
+	sb.WriteString("func Tail() {}\n")
+
+	oldDebounce := readerParseDebounce
+	readerParseDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { readerParseDebounce = oldDebounce })
+
+	h := newHarness(t, writeTree(t, map[string]string{"big.go": sb.String()}))
+	d := h.open("big.go")
+	if d.buf == nil || d.buf.Language() == nil {
+		t.Fatalf("expected 3.5 MiB Go file to open with language, plain=%v", d.plain)
+	}
+
+	var inPaint atomic.Bool
+	var syncCalls atomic.Int32
+	var totalCalls atomic.Int32
+	oldParse := parseDocComments
+	parseDocComments = func(text, language string) []doccomment.Block {
+		totalCalls.Add(1)
+		if inPaint.Load() {
+			syncCalls.Add(1)
+		}
+		return oldParse(text, language)
+	}
+	t.Cleanup(func() { parseDocComments = oldParse })
+
+	// First edit: paintReader must NEVER call parseDocComments synchronously.
+	d.buf.Edit(editor.Edit{Start: len("package big\n\n// Initial "), End: len("package big\n\n// Initial "), Text: "updated "})
+	v1 := d.buf.Version()
+	inPaint.Store(true)
+	h.tt.Frame()
+	inPaint.Store(false)
+	if syncCalls.Load() != 0 {
+		t.Fatalf("paintReader ran %d synchronous doccomment.Parse calls on UI thread", syncCalls.Load())
+	}
+
+	// Second rapid edit before debounce fires: stale v1 must be superseded by v2.
+	d.buf.Edit(editor.Edit{Start: len("package big\n\n// Initial updated "), End: len("package big\n\n// Initial updated "), Text: "final "})
+	v2 := d.buf.Version()
+	if v2 == v1 {
+		t.Fatal("expected second edit to bump buffer version")
+	}
+	inPaint.Store(true)
+	h.tt.Frame()
+	inPaint.Store(false)
+	if syncCalls.Load() != 0 {
+		t.Fatalf("paintReader ran %d synchronous doccomment.Parse calls on second edit", syncCalls.Load())
+	}
+
+	h.settleFrames(func() bool {
+		return d.readerCache != nil && d.readerCache.version == v2
+	})
+	if totalCalls.Load() == 0 {
+		t.Fatal("expected background worker to parse updated doc comments")
+	}
+	if d.readerCache.version != v2 {
+		t.Fatalf("readerCache.version = %d, want %d", d.readerCache.version, v2)
+	}
+	if len(d.readerCache.blocks) == 0 || !strings.Contains(d.readerCache.blocks[0].Lines[0].Text, "final") {
+		t.Fatalf("expected updated doc comment block to reflect latest edit, got %+v", d.readerCache.blocks)
 	}
 }

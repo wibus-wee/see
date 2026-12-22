@@ -859,8 +859,10 @@ func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot, writtenObs fileobs.Obs
 		a.cacheRecovery(d)
 	}
 	if fi, err := os.Stat(d.path); err == nil {
+		d.size = fi.Size()
 		d.stamp = fileStamp{fi.Size(), fi.ModTime()}
 	}
+	a.onDocumentSaved(d)
 	d.setDiskStatus(false, false)
 	d.blameKey = ""
 	a.syncBlame(d)

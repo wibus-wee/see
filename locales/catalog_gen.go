@@ -17685,3 +17685,267 @@ func OpenAsText() string {
 func (msgs Messages) OpenAsText() string {
 	return Catalog.Format(msgs.locale, "openAsText", nil)
 }
+
+// MsgWatchFailedRoot says "Not watching {root}"
+// in the language the app shows.
+func MsgWatchFailedRoot(root string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchFailedRoot(root) })
+}
+
+// MsgWatchFailedRoot says "Not watching {root}"
+// in the language of msgs.
+func (msgs Messages) MsgWatchFailedRoot(root string) string {
+	return Catalog.Format(msgs.locale, "msgWatchFailedRoot", map[string]any{"root": root})
+}
+
+// MsgWatchFailedCount says "Not watching {count} roots"
+// in the language the app shows.
+func MsgWatchFailedCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchFailedCount(count) })
+}
+
+// MsgWatchFailedCount says "Not watching {count} roots"
+// in the language of msgs.
+func (msgs Messages) MsgWatchFailedCount(count string) string {
+	return Catalog.Format(msgs.locale, "msgWatchFailedCount", map[string]any{"count": count})
+}
+
+// MsgWatchHintsOnly says "Watch degraded (coarse reload)"
+// in the language the app shows.
+func MsgWatchHintsOnly() string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchHintsOnly() })
+}
+
+// MsgWatchHintsOnly says "Watch degraded (coarse reload)"
+// in the language of msgs.
+func (msgs Messages) MsgWatchHintsOnly() string {
+	return Catalog.Format(msgs.locale, "msgWatchHintsOnly", nil)
+}
+
+// MsgWatchHintsOnlyTip says "Watch limit reached for {roots}. Configure files.watcherExclude to restore full file watching."
+// in the language the app shows.
+func MsgWatchHintsOnlyTip(roots string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchHintsOnlyTip(roots) })
+}
+
+// MsgWatchHintsOnlyTip says "Watch limit reached for {roots}. Configure files.watcherExclude to restore full file watching."
+// in the language of msgs.
+func (msgs Messages) MsgWatchHintsOnlyTip(roots string) string {
+	return Catalog.Format(msgs.locale, "msgWatchHintsOnlyTip", map[string]any{"roots": roots})
+}
+
+// MsgWatchFailedTip says "File watching failed for {roots}: {detail}"
+// in the language the app shows.
+func MsgWatchFailedTip(roots string, detail string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchFailedTip(roots, detail) })
+}
+
+// MsgWatchFailedTip says "File watching failed for {roots}: {detail}"
+// in the language of msgs.
+func (msgs Messages) MsgWatchFailedTip(roots string, detail string) string {
+	return Catalog.Format(msgs.locale, "msgWatchFailedTip", map[string]any{"roots": roots, "detail": detail})
+}
+
+// MsgWatchRetryLabel says "Retry file watchers"
+// in the language the app shows.
+func MsgWatchRetryLabel() string {
+	return i18n.Say(func(l string) string { return In(l).MsgWatchRetryLabel() })
+}
+
+// MsgWatchRetryLabel says "Retry file watchers"
+// in the language of msgs.
+func (msgs Messages) MsgWatchRetryLabel() string {
+	return Catalog.Format(msgs.locale, "msgWatchRetryLabel", nil)
+}
+
+// MsgConfigWatchStopped says "Settings live reload stopped until restart."
+// in the language the app shows.
+func MsgConfigWatchStopped() string {
+	return i18n.Say(func(l string) string { return In(l).MsgConfigWatchStopped() })
+}
+
+// MsgConfigWatchStopped says "Settings live reload stopped until restart."
+// in the language of msgs.
+func (msgs Messages) MsgConfigWatchStopped() string {
+	return Catalog.Format(msgs.locale, "msgConfigWatchStopped", nil)
+}
+
+// MsgLossyFileBanner says "Non-UTF-8 or NUL bytes show as �. This file is read-only to protect its contents."
+// in the language the app shows.
+func MsgLossyFileBanner() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLossyFileBanner() })
+}
+
+// MsgLossyFileBanner says "Non-UTF-8 or NUL bytes show as �. This file is read-only to protect its contents."
+// in the language of msgs.
+func (msgs Messages) MsgLossyFileBanner() string {
+	return Catalog.Format(msgs.locale, "msgLossyFileBanner", nil)
+}
+
+// MsgLargeFileBanner says "Large file ({size}): {features} disabled."
+// in the language the app shows.
+func MsgLargeFileBanner(size string, features string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileBanner(size, features) })
+}
+
+// MsgLargeFileBanner says "Large file ({size}): {features} disabled."
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileBanner(size string, features string) string {
+	return Catalog.Format(msgs.locale, "msgLargeFileBanner", map[string]any{"size": size, "features": features})
+}
+
+// MsgLargeFileFeatureFormatOnSave says "format-on-save"
+// in the language the app shows.
+func MsgLargeFileFeatureFormatOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileFeatureFormatOnSave() })
+}
+
+// MsgLargeFileFeatureFormatOnSave says "format-on-save"
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileFeatureFormatOnSave() string {
+	return Catalog.Format(msgs.locale, "msgLargeFileFeatureFormatOnSave", nil)
+}
+
+// MsgLargeFileFeatureLanguage says "syntax highlighting and language features"
+// in the language the app shows.
+func MsgLargeFileFeatureLanguage() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileFeatureLanguage() })
+}
+
+// MsgLargeFileFeatureLanguage says "syntax highlighting and language features"
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileFeatureLanguage() string {
+	return Catalog.Format(msgs.locale, "msgLargeFileFeatureLanguage", nil)
+}
+
+// MsgLargeFileFeatureRecovery says "crash recovery"
+// in the language the app shows.
+func MsgLargeFileFeatureRecovery() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileFeatureRecovery() })
+}
+
+// MsgLargeFileFeatureRecovery says "crash recovery"
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileFeatureRecovery() string {
+	return Catalog.Format(msgs.locale, "msgLargeFileFeatureRecovery", nil)
+}
+
+// MsgLargeFileFeatureDiskBacked says "in-memory editing (disk-backed read-only mode)"
+// in the language the app shows.
+func MsgLargeFileFeatureDiskBacked() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileFeatureDiskBacked() })
+}
+
+// MsgLargeFileFeatureDiskBacked says "in-memory editing (disk-backed read-only mode)"
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileFeatureDiskBacked() string {
+	return Catalog.Format(msgs.locale, "msgLargeFileFeatureDiskBacked", nil)
+}
+
+// MsgLargeFileListSeparator says ", "
+// in the language the app shows.
+func MsgLargeFileListSeparator() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeFileListSeparator() })
+}
+
+// MsgLargeFileListSeparator says ", "
+// in the language of msgs.
+func (msgs Messages) MsgLargeFileListSeparator() string {
+	return Catalog.Format(msgs.locale, "msgLargeFileListSeparator", nil)
+}
+
+// MsgLargeDocFindPlaceholder says "Find in file…"
+// in the language the app shows.
+func MsgLargeDocFindPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocFindPlaceholder() })
+}
+
+// MsgLargeDocFindPlaceholder says "Find in file…"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocFindPlaceholder() string {
+	return Catalog.Format(msgs.locale, "msgLargeDocFindPlaceholder", nil)
+}
+
+// MsgLargeDocMatches says "{current} / {total}"
+// in the language the app shows.
+func MsgLargeDocMatches(current string, total string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocMatches(current, total) })
+}
+
+// MsgLargeDocMatches says "{current} / {total}"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocMatches(current string, total string) string {
+	return Catalog.Format(msgs.locale, "msgLargeDocMatches", map[string]any{"current": current, "total": total})
+}
+
+// MsgLargeDocScanning says "Scanning… ({total})"
+// in the language the app shows.
+func MsgLargeDocScanning(total string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocScanning(total) })
+}
+
+// MsgLargeDocScanning says "Scanning… ({total})"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocScanning(total string) string {
+	return Catalog.Format(msgs.locale, "msgLargeDocScanning", map[string]any{"total": total})
+}
+
+// MsgLargeDocNoMatches says "No matches"
+// in the language the app shows.
+func MsgLargeDocNoMatches() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocNoMatches() })
+}
+
+// MsgLargeDocNoMatches says "No matches"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocNoMatches() string {
+	return Catalog.Format(msgs.locale, "msgLargeDocNoMatches", nil)
+}
+
+// MsgLargeDocPrevMatch says "Previous match"
+// in the language the app shows.
+func MsgLargeDocPrevMatch() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocPrevMatch() })
+}
+
+// MsgLargeDocPrevMatch says "Previous match"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocPrevMatch() string {
+	return Catalog.Format(msgs.locale, "msgLargeDocPrevMatch", nil)
+}
+
+// MsgLargeDocNextMatch says "Next match"
+// in the language the app shows.
+func MsgLargeDocNextMatch() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocNextMatch() })
+}
+
+// MsgLargeDocNextMatch says "Next match"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocNextMatch() string {
+	return Catalog.Format(msgs.locale, "msgLargeDocNextMatch", nil)
+}
+
+// MsgLargeDocLines says "{count} lines"
+// in the language the app shows.
+func MsgLargeDocLines(count string) string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocLines(count) })
+}
+
+// MsgLargeDocLines says "{count} lines"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocLines(count string) string {
+	return Catalog.Format(msgs.locale, "msgLargeDocLines", map[string]any{"count": count})
+}
+
+// MsgLargeDocReadOnly says "Disk-backed read-only text"
+// in the language the app shows.
+func MsgLargeDocReadOnly() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLargeDocReadOnly() })
+}
+
+// MsgLargeDocReadOnly says "Disk-backed read-only text"
+// in the language of msgs.
+func (msgs Messages) MsgLargeDocReadOnly() string {
+	return Catalog.Format(msgs.locale, "msgLargeDocReadOnly", nil)
+}
