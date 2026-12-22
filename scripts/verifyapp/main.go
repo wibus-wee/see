@@ -18,6 +18,11 @@ import (
 
 const app = "see/internal/app"
 
+// packageTestTimeout bounds each go test batch. The app suite runs on shared
+// macOS GitHub runners where a shard can take well over five minutes under
+// load; keep this in sync with docs/specs/conformance/lane-c-conformance.md.
+const packageTestTimeout = "15m"
+
 // Leave room below the Windows command-line limit, including executable paths.
 const patternLimit = 24 << 10
 
@@ -66,7 +71,7 @@ func nonAppTestArgs(pkgs []string, race bool) []string {
 	if race {
 		args = append(args, "-race")
 	}
-	args = append(args, "-count=1", "-timeout=5m")
+	args = append(args, "-count=1", "-timeout="+packageTestTimeout)
 	return append(args, pkgs...)
 }
 
@@ -218,7 +223,7 @@ func runShard(binary string, id int, tests []string) result {
 	var total result
 	for _, batch := range batches(tests) {
 		cmd := exec.Command("go", "tool", "test2json", "-p", app, binary,
-			"-test.count=1", "-test.timeout=5m", "-test.paniconexit0", "-test.v=test2json", "-test.run="+pattern(batch))
+			"-test.count=1", "-test.timeout="+packageTestTimeout, "-test.paniconexit0", "-test.v=test2json", "-test.run="+pattern(batch))
 		cmd.Dir = "internal/app"
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
