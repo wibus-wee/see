@@ -831,6 +831,12 @@ func TestIsWhitelistedStringAtAndIsRegexStart(t *testing.T) {
 
 func TestSymlinkedRootDirtyDedupAndActiveFileTieBreaking(t *testing.T) {
 	base := t.TempDir()
+	// Resolve the temp dir itself first: on macOS /var is a symlink to
+	// /private/var, so an unresolved base gives walked files and dirty
+	// files different prefixes and makes their path ordering platform-specific.
+	if resolved, err := filepath.EvalSymlinks(base); err == nil {
+		base = resolved
+	}
 	realRoot := filepath.Join(base, "real")
 	if err := os.MkdirAll(realRoot, 0o755); err != nil {
 		t.Fatal(err)
