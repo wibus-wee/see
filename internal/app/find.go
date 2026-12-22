@@ -553,26 +553,56 @@ func (a *App) addFindResultsForSearch(gen int, seq int, files []search.File) {
 	}
 }
 
+type findMatchDelta struct {
+	path  string
+	delta int
+}
+
 // addFindResults puts files of results in path order, open. Overlapping
 // workspace roots can find the same file twice; its matches merge into one
 // file identity instead of becoming two replace targets.
 func (a *App) addFindResults(files []search.File) {
 	f := &a.find
 	defer f.refreshView()
-	f.compactCache = nil
 	if f.manualFolded == nil {
 		f.manualFolded = make(map[findKey]bool)
 	}
-	for _, file := range files {
-		i, found := slices.BinarySearchFunc(f.results, file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
+	if len(files) == 0 {
+		return
+	}
+	incoming := slices.Clone(files)
+	slices.SortFunc(incoming, func(x, y search.File) int { return strings.Compare(x.Path, y.Path) })
+	n := 0
+	for _, file := range incoming {
+		if n > 0 && incoming[n-1].Path == file.Path {
+			incoming[n-1].Matches = mergeFindMatches(incoming[n-1].Matches, file.Matches)
+			incoming[n-1].FromUnsaved = incoming[n-1].FromUnsaved || file.FromUnsaved
+			continue
+		}
+		incoming[n] = file
+		n++
+	}
+	incoming = incoming[:n]
+
+	var added []search.File
+	var updated []findMatchDelta
+	lo := 0
+	for _, file := range incoming {
+		rel, found := slices.BinarySearchFunc(f.results[lo:], file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
+		i := lo + rel
 		if found {
 			before := len(f.results[i].Matches)
 			f.results[i].Matches = mergeFindMatches(f.results[i].Matches, file.Matches)
 			f.results[i].FromUnsaved = f.results[i].FromUnsaved || file.FromUnsaved
-			f.stats.Matches += len(f.results[i].Matches) - before
+			if delta := len(f.results[i].Matches) - before; delta != 0 {
+				f.stats.Matches += delta
+				updated = append(updated, findMatchDelta{path: file.Path, delta: delta})
+			}
+			lo = i + 1
 			continue
 		}
-		f.results = slices.Insert(f.results, i, file)
+		lo = i
+		added = append(added, file)
 		fileKey := findKey{path: file.Path, match: -1}
 		if !f.collapseNew && !f.manualFolded[fileKey] {
 			f.expanded.Add(fileKey)
@@ -580,8 +610,38 @@ func (a *App) addFindResults(files []search.File) {
 		f.stats.Files++
 		f.stats.Matches += len(file.Matches)
 	}
-	if !f.collapseNew && f.compactTree != nil && f.compactTree.Peek() {
+	if len(added) > 0 {
+		oldLen := len(f.results)
+		f.results = slices.Grow(f.results, len(added))[:oldLen+len(added)]
+		for i, j, k := oldLen-1, len(added)-1, len(f.results)-1; j >= 0; k-- {
+			if i >= 0 && f.results[i].Path > added[j].Path {
+				f.results[k] = f.results[i]
+				i--
+			} else {
+				f.results[k] = added[j]
+				j--
+			}
+		}
+	}
+	if f.compactTree == nil || !f.compactTree.Peek() {
+		f.compactCache = nil
+		return
+	}
+	if f.compactCache != nil {
+		newDirs := f.compactCache.applyBatch(a, added, updated)
+		if !f.collapseNew {
+			for _, k := range newDirs {
+				if !f.manualFolded[k] {
+					f.expanded.Add(k)
+				}
+			}
+		}
+		return
+	}
+	if !f.collapseNew {
 		a.expandCompactFindDirs()
+	} else {
+		a.ensureCompactFindTree()
 	}
 }
 
@@ -692,138 +752,6 @@ func (a *App) findRoots() []findKey {
 		roots[i] = findKey{path: r.Path, match: -1}
 	}
 	return roots
-}
-
-type findCompactNode struct {
-	key          findKey
-	label        string
-	totalMatches int
-	dirs         []*findCompactNode
-	files        []string
-}
-
-func (n *findCompactNode) childrenKeys() []findKey {
-	out := make([]findKey, 0, len(n.dirs)+len(n.files))
-	for _, d := range n.dirs {
-		out = append(out, d.key)
-	}
-	for _, p := range n.files {
-		out = append(out, findKey{path: p, match: -1})
-	}
-	return out
-}
-
-type findCompactTree struct {
-	roots []findKey
-	nodes map[findKey]*findCompactNode
-}
-
-func (a *App) ensureCompactFindTree() *findCompactTree {
-	if a.find.compactCache != nil {
-		return a.find.compactCache
-	}
-	type rawDir struct {
-		name     string
-		relKey   string
-		children map[string]*rawDir
-		files    []search.File
-	}
-	rootDir := &rawDir{children: make(map[string]*rawDir)}
-	for _, f := range a.find.results {
-		display := filepath.ToSlash(a.workspacePath(f.Path))
-		dir := filepath.ToSlash(filepath.Dir(display))
-		if dir == "." || dir == "" {
-			rootDir.files = append(rootDir.files, f)
-			continue
-		}
-		cur := rootDir
-		var prefix string
-		for _, seg := range strings.Split(dir, "/") {
-			if seg == "" || seg == "." {
-				continue
-			}
-			if prefix == "" {
-				prefix = seg
-			} else {
-				prefix += "/" + seg
-			}
-			child := cur.children[seg]
-			if child == nil {
-				child = &rawDir{name: seg, relKey: prefix, children: make(map[string]*rawDir)}
-				cur.children[seg] = child
-			}
-			cur = child
-		}
-		cur.files = append(cur.files, f)
-	}
-	tree := &findCompactTree{nodes: make(map[findKey]*findCompactNode)}
-	var build func(r *rawDir) *findCompactNode
-	build = func(r *rawDir) *findCompactNode {
-		label := r.name
-		keyRel := r.relKey
-		cur := r
-		for len(cur.files) == 0 && len(cur.children) == 1 {
-			var only *rawDir
-			for _, c := range cur.children {
-				only = c
-			}
-			label += "/" + only.name
-			cur = only
-		}
-		node := &findCompactNode{
-			key:   findKey{path: keyRel, match: -2, dir: true},
-			label: label,
-		}
-		dirNames := make([]string, 0, len(cur.children))
-		for name := range cur.children {
-			dirNames = append(dirNames, name)
-		}
-		slices.Sort(dirNames)
-		for _, name := range dirNames {
-			child := build(cur.children[name])
-			node.dirs = append(node.dirs, child)
-			node.totalMatches += child.totalMatches
-		}
-		slices.SortFunc(cur.files, func(x, y search.File) int {
-			return strings.Compare(filepath.Base(x.Path), filepath.Base(y.Path))
-		})
-		for _, f := range cur.files {
-			node.files = append(node.files, f.Path)
-			node.totalMatches += len(f.Matches)
-		}
-		tree.nodes[node.key] = node
-		return node
-	}
-	topNames := make([]string, 0, len(rootDir.children))
-	for name := range rootDir.children {
-		topNames = append(topNames, name)
-	}
-	slices.Sort(topNames)
-	for _, name := range topNames {
-		node := build(rootDir.children[name])
-		tree.roots = append(tree.roots, node.key)
-	}
-	slices.SortFunc(rootDir.files, func(x, y search.File) int {
-		return strings.Compare(filepath.Base(x.Path), filepath.Base(y.Path))
-	})
-	for _, f := range rootDir.files {
-		tree.roots = append(tree.roots, findKey{path: f.Path, match: -1})
-	}
-	a.find.compactCache = tree
-	return tree
-}
-
-func (a *App) expandCompactFindDirs() {
-	f := &a.find
-	tree := a.ensureCompactFindTree()
-	if f.manualFolded == nil {
-		f.manualFolded = make(map[findKey]bool)
-	}
-	for k := range tree.nodes {
-		if !f.manualFolded[k] {
-			f.expanded.Add(k)
-		}
-	}
 }
 
 // activateFindRow folds a file or directory row, or opens the match a match row names.
