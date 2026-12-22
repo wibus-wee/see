@@ -472,7 +472,8 @@ func TestGitWorktreeRemoveRefusesTheWorkspaceCheckout(t *testing.T) {
 // the repository's.
 func TestGitWorktreeStagesInItsOwnIndex(t *testing.T) {
 	h, root, linked := worktreeChangesHarness(t)
-	h.a.stageGitWorkingCopyChanges(linked, false, h.a.workingCopyAt(linked).changes)
+	linkedCopy := h.a.workingCopyAt(linked)
+	h.a.stageGitChanges(linked, linkedCopy, false, linkedCopy.changes)
 	h.settle(func() bool {
 		workingCopy := h.a.workingCopyAt(linked)
 		return workingCopy != nil && !workingCopy.busy && len(workingCopy.changes) == 1 && workingCopy.changes[0].Index != ' '

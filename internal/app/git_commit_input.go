@@ -42,71 +42,48 @@ func gitCommitKindOf(changes []git.Change, merging bool, message string, busy bo
 	return gitCommitConfirmEmpty
 }
 
-// commitBar is the fixed composer below the Git changes tree.
-func (a *App) commitBar(staged int, conflicted bool) {
+// gitCommitBar draws the commit composer for a checkout (either the active
+// repository when workingCopy is nil, or a grouped working copy).
+func (a *App) gitCommitBar(root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
 	if conflicted {
 		return
 	}
-	kind := func(message string) gitCommitKind {
-		return gitCommitKindOf(a.git.changes, a.git.merging, message, a.git.busy)
-	}
-	commit := func() {
-		a.commitGitChanges(kind(a.git.message))
-	}
-	a.gitComposer("git-commit-message", &a.git.message, kind, staged, a.git.merging, 0, commit)
-}
-
-// commitGitChanges is what the repository's composer does on commit: it
-// commits the staged changes, or asks to stage everything first, as
-// VSCode does, or to make an empty commit when nothing is left to stage.
-func (a *App) commitGitChanges(kind gitCommitKind) {
-	switch kind {
-	case gitCommitReady:
-		a.gitActions([][]string{{"commit", "-m", a.git.message}})
-	case gitCommitConfirmStageAll:
-		message := a.git.message
-		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), func() bool { return a.git.busy }, func() {
-			a.gitActions([][]string{{"add", "-A"}, {"commit", "-m", message}})
-		})
-	case gitCommitConfirmEmpty:
-		message := a.git.message
-		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), func() bool { return a.git.busy }, func() {
-			a.gitActions([][]string{{"commit", "--allow-empty", "-m", message}})
-		})
-	}
-}
-
-func (a *App) gitWorkingCopyCommitBar(root string, workingCopy *gitWorkingCopy, staged int, conflicted bool, level int) {
-	if conflicted {
-		return
+	checkout := a.gitCheckout(workingCopy)
+	key := "git-commit-message"
+	if workingCopy != nil {
+		key += ":" + root
 	}
 	kind := func(message string) gitCommitKind {
-		return gitCommitKindOf(workingCopy.changes, workingCopy.merging, message, workingCopy.busy || root == a.git.root && a.git.busy)
+		return gitCommitKindOf(checkout.changes, checkout.merging, message, a.gitCheckoutBusy(root, workingCopy))
 	}
 	commit := func() {
-		a.commitGitWorkingCopyChanges(root, workingCopy, kind(workingCopy.message))
+		a.commitGitCheckoutChanges(root, workingCopy, kind(checkout.message))
 	}
-	a.gitComposer("git-commit-message:"+root, &workingCopy.message, kind, staged, workingCopy.merging, level, commit)
+	a.gitComposer(key, &checkout.message, kind, staged, checkout.merging, level, commit)
 }
 
-func (a *App) commitGitWorkingCopyChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
+// commitGitCheckoutChanges is what a checkout's composer does on commit: it
+// commits the staged changes, or asks to stage everything first, as VSCode
+// does, or to make an empty commit when nothing is left to stage.
+func (a *App) commitGitCheckoutChanges(root string, workingCopy *gitWorkingCopy, kind gitCommitKind) {
+	checkout := a.gitCheckout(workingCopy)
 	// The question's yes answers for this checkout: the main repository's
 	// own busy covers a working copy that is the active one too.
-	workingCopyBusy := func() bool {
-		return workingCopy.busy || root == a.git.root && a.git.busy
+	busy := func() bool {
+		return a.gitCheckoutBusy(root, workingCopy)
 	}
 	switch kind {
 	case gitCommitReady:
-		a.runGitWorkingCopyActions(root, [][]string{{"commit", "-m", workingCopy.message}})
+		a.runGitCheckoutActions(root, workingCopy, [][]string{{"commit", "-m", checkout.message}})
 	case gitCommitConfirmStageAll:
-		message := workingCopy.message
-		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), workingCopyBusy, func() {
-			a.runGitWorkingCopyActions(root, [][]string{{"add", "-A"}, {"commit", "-m", message}})
+		message := checkout.message
+		a.askGitCommit(locales.GitCommitNoStaged(), locales.GitCommitStageAll(), busy, func() {
+			a.runGitCheckoutActions(root, workingCopy, [][]string{{"add", "-A"}, {"commit", "-m", message}})
 		})
 	case gitCommitConfirmEmpty:
-		message := workingCopy.message
-		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), workingCopyBusy, func() {
-			a.runGitWorkingCopyActions(root, [][]string{{"commit", "--allow-empty", "-m", message}})
+		message := checkout.message
+		a.askGitCommit(locales.GitCommitEmpty(), locales.GitCommitEmptyYes(), busy, func() {
+			a.runGitCheckoutActions(root, workingCopy, [][]string{{"commit", "--allow-empty", "-m", message}})
 		})
 	}
 }
