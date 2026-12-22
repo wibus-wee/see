@@ -513,6 +513,8 @@ func (a *App) document(g *group, d *doc) {
 		a.hexView(g, d)
 	case d.image != nil:
 		a.imagePreview(g, d)
+	case d.largeDoc != nil:
+		a.largeDocView(g, d)
 	case d.kind == workspace.TooLarge:
 		a.message(locales.TooLargeTitle(d.name),
 			locales.TooLargeDetail(size(d.size), size(workspace.MaxSize)), locales.MsgHEXVIEW(), func() {
@@ -582,13 +584,10 @@ func (a *App) document(g *group, d *doc) {
 				ui.Text(status).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(6, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 			}
 		})
-		if d.plain || d.lossy {
-			msg := "Large file: syntax highlighting is off."
-			if d.lossy {
-				msg = "Non-UTF-8 or NUL bytes show as \uFFFD. This file is read-only to protect its contents."
-			}
+		if msg := documentBannerText(d); msg != "" {
 			ui.Text(msg).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(3, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 		}
+		a.inFileFindBar(g, d, st, false)
 		previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
 		if previewing && isMarkdown(d.path) {
 			a.markdownView(g, d, st)

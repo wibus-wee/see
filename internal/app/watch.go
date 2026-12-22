@@ -146,13 +146,28 @@ func (a *App) startWatchFolder(root string) {
 	if cancel := a.watchCancels[root]; cancel != nil {
 		cancel()
 	}
+	a.watchers.stopRetry(watchKindWorkspace, root)
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.watchCancels[root] = cancel
 	gen := a.gen
+	wsCtx := a.gitCtx()
 	rootSettings := a.settingsForRoot(root)
 	watchExclude := workspaceExcludeRules{patterns: rootSettings.FilesWatcherExclude, clauses: rootSettings.FilesWatcherExcludeWhen}
 	current := func() bool {
 		return a.gen == gen && ctx.Err() == nil && a.isWorkspaceFolder(root)
+	}
+	reportFailure := func(err error) {
+		a.post.Post(func() {
+			if !current() {
+				return
+			}
+			a.watchers.setStatus(watchKindWorkspace, root, watchFailed, err)
+			a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindWorkspace, root, func() {
+				if a.gen == gen && a.isWorkspaceFolder(root) {
+					a.startWatchFolder(root)
+				}
+			})
+		})
 	}
 	a.safeGo("app/watch/startWatchFolder", func() {
 		// What git ignores is left out first, as build output, so that a
@@ -171,32 +186,37 @@ func (a *App) startWatchFolder(root string) {
 		ignore := func(rel string, isDir bool) bool {
 			return excludedByRules(watchExclude, root, filepath.ToSlash(rel)) || isDir && (workspace.IgnoredRel(rel) || ignored.Dir(rel))
 		}
+		hintsOnly := false
 		w, err := watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore})
 		if errors.Is(err, mygo.ErrWatchLimit) {
 			a.logf("watch: too many entries, falling back to hints")
+			hintsOnly = true
 			w, err = watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore, HintsOnly: true})
+		}
+		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				reportFailure(err)
+			}
+			return
+		}
+		status := watchActive
+		if hintsOnly {
+			status = watchHintsOnly
 		}
 		a.post.Post(func() {
 			if current() {
-				a.watching, a.watchErr = err == nil, err
+				a.watchers.setStatus(watchKindWorkspace, root, status, nil)
 			}
 		})
-		if err != nil {
-			return
-		}
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 					if errors.Is(err, io.EOF) {
 						err = errors.New("the folder was removed or moved")
 					}
-					a.post.Post(func() {
-						if current() {
-							a.watching, a.watchErr = false, err
-						}
-					})
+					reportFailure(err)
 				}
 				return
 			}

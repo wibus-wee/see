@@ -39,6 +39,8 @@ type group struct {
 	hexPreview      map[string]bool
 	hexLists        map[string]*ui.ScrollState
 	hexControls     map[string]*hexControl
+	largeControls   map[string]*largeDocControl
+	inFileFinds     map[string]*inFileFindControl
 	diffs           map[string]*gitDiffTab
 	tabSel          *ui.Signal[int]
 	tabScroll       *ui.ScrollState
@@ -812,6 +814,11 @@ func (a *App) releaseIfUnused(path string) {
 	d.seq++ // drop a load on its way
 	a.clearDocumentLinks(d)
 	a.clearFoldingRanges(d)
+	a.cancelReaderParse(d)
+	if d.largeDoc != nil {
+		_ = d.largeDoc.Close()
+		d.largeDoc = nil
+	}
 	if a.outline.requested.doc == d && a.outline.cancel != nil {
 		a.outline.cancel()
 		a.outline.cancel = nil

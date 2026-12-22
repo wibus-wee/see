@@ -34,40 +34,52 @@ func (a *App) startConfigWatch() {
 	if watch == nil || a.cfg == nil || a.cfg.Path() == "" {
 		return
 	}
+	cfgPath := a.cfg.Path()
+	a.watchers.stopRetry(watchKindConfig, cfgPath)
 	if a.configWatchCancel != nil {
 		a.configWatchCancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.configWatchCancel = cancel
-	cfgPath := a.cfg.Path()
 	dir := filepath.Dir(cfgPath)
 	base := filepath.Base(cfgPath)
+	reportFailure := func(err error) {
+		a.post.Post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			prevStatus, _, hadPrev := a.watchers.statusOf(watchKindConfig, cfgPath)
+			a.logf("config watch: %v", err)
+			if !hadPrev || prevStatus != watchFailed {
+				a.note(locales.MsgConfigWatchStopped())
+			}
+			a.watchers.setStatus(watchKindConfig, cfgPath, watchFailed, err)
+			a.watchers.scheduleRetry(ctx, a.post.Post, watchKindConfig, cfgPath, func() {
+				if ctx.Err() == nil {
+					a.startConfigWatch()
+				}
+			})
+		})
+	}
 	a.safeGo("app/config_watch/startConfigWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-				a.post.Post(func() {
-					if ctx.Err() != nil {
-						return
-					}
-					a.logf("config watch: %v", err)
-					a.note(configWatchStoppedNotice)
-				})
+				reportFailure(err)
 			}
 			return
 		}
+		a.post.Post(func() {
+			if ctx.Err() == nil {
+				a.watchers.setStatus(watchKindConfig, cfgPath, watchActive, nil)
+			}
+		})
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
 				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-					a.post.Post(func() {
-						if ctx.Err() != nil {
-							return
-						}
-						a.logf("config watch: %v", err)
-						a.note(configWatchStoppedNotice)
-					})
+					reportFailure(err)
 				}
 				return
 			}

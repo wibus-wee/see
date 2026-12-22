@@ -552,7 +552,7 @@ func (a *App) cherryPick(cm git.Commit) {
 				a.flash(locales.GitCherryPicked(cm.Short))
 				a.revealLogCommit(head)
 			}
-			if !a.watching {
+			if !a.watchers.isWorkspaceHealthy() {
 				a.refreshAll()
 			} else {
 				a.refreshGit()
