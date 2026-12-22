@@ -98,5 +98,5 @@ func (a *App) groupHasFocusTarget(g *group) bool {
 	if d == nil || d.loading || d.err != nil {
 		return false
 	}
-	return d.image != nil || g.hexPreview[d.path] || d.kind == workspace.Binary || g.eds[d.path] != nil
+	return d.image != nil || g.hexPreview[g.active] || d.kind == workspace.Binary || g.eds[d.path] != nil
 }

@@ -476,14 +476,15 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 		}
 		if showBytes {
 			label, tip := locales.MsgFileBytes(), locales.MsgShowFileBytes()
-			if g.hexPreview[p] {
+			if g.hexPreview[tab] {
 				label, tip = locales.MsgFileText(), locales.MsgShowFile()
 			}
-			glyphToggle(icons.Hex, label, tip, g.hexPreview[p], false).OnClick(func() {
+			glyphToggle(icons.Hex, label, tip, g.hexPreview[tab], false).OnClick(func() {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
-				g.hexPreview[p] = !g.hexPreview[p]
+				g.hexPreview[tab] = !g.hexPreview[tab]
+				a.onTabVisibilityChanged()
 				g.touch()
 			})
 		}
