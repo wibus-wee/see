@@ -557,6 +557,10 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 								st.Label = d.name
 								a.applyEditorPrefs(st)
 							}
+							if sess := g.modalSessions[old]; sess != nil {
+								delete(g.modalSessions, old)
+								g.modalSessions[path] = sess
+							}
 							if p, ok := g.pending[old]; ok {
 								delete(g.pending, old)
 								g.pending[path] = p

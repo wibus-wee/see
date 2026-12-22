@@ -73,7 +73,7 @@ type App struct {
 	ipcServer            *ipc.Server
 	ipcEndpoint          string
 	waitCoord            *WaitCoordinator
-	modalEngine          *modal.Engine
+	modalStore           *modal.Store
 	modalLastPhysicalHID uint16
 	modalLastShift       bool
 
@@ -1948,6 +1948,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 			st.GoTo(clampPos(d.buf, p.pos))
 			st.SetScrollY(p.y)
 		}
+		a.resetModalSessionsForDoc(d.path)
 		if force && wasModified {
 			a.removeRecovery(d)
 		}
