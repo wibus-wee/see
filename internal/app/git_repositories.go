@@ -271,7 +271,7 @@ func (a *App) selectGitRepository(root string) {
 	if a.jumpDate.visible != nil {
 		a.jumpDate.visible.Set(false)
 	}
-	a.git.resolvingPath = ""
+	a.clearConflictSaveLocks()
 	a.jumpDate = jumpToDate{visible: a.jumpDate.visible}
 	a.setGitRoot(root, a.gitDirIdentityFor(root))
 	a.git.changesScroll = nil // the new repository's Changes list starts at its top

@@ -12,8 +12,6 @@ import (
 	"github.com/egoist/mygo"
 
 	"see/internal/git"
-	"see/internal/langserver"
-	"see/internal/lsp"
 	"see/internal/workspace"
 )
 
@@ -245,21 +243,11 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 	}
 	if len(evs) > 0 {
 		a.scheduleGitRefreshForWorkspaceEvents(root, evs)
-		a.invalidateHover()
+		a.syncDocumentEvents(root, evs, docSyncOptions{})
 	}
 	dirs := map[string]bool{}
 	folderSettingsTouched := false
 	taskMarkersTouched := false
-	changes := map[*langserver.Server][]lsp.FileChange{}
-	notify := func(p string, kind lsp.FileChangeType) {
-		server := a.serverFor(p)
-		if name := filepath.Base(p); name == "go.mod" || name == "go.work" {
-			server = a.lsp
-		}
-		if server != nil {
-			changes[server] = append(changes[server], lsp.FileChange{URI: uriOf(p), Type: kind})
-		}
-	}
 	for _, ev := range evs {
 		if path.Base(ev.Path) == ".gitignore" || path.Base(ev.Path) == "exclude" && strings.Contains(ev.Path, ".git/info") {
 			a.rereadIgnoredAt(root, a.gitCtx(), a.gen)
@@ -274,26 +262,16 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		if p == filepath.Join(root, ".vscode", "settings.json") {
 			folderSettingsTouched = true
 		}
-		if a.formatterCache != nil {
-			a.formatterCache.Invalidate(p)
-		}
 		switch filepath.Base(p) {
 		case "go.mod", "package.json", "Cargo.toml", "Makefile", "GNUmakefile", "pyproject.toml", "run.json":
 			taskMarkersTouched = true
 		}
 		switch ev.Op {
 		case mygo.FileHint:
-			notify(p, lsp.FileChanged)
-			// Something under p changed: read again what is loaded there,
-			// and the documents in it.
+			// Something under p changed: read again what is loaded there.
 			for dir := range a.dirs {
 				if workspace.Within(p, dir) {
 					dirs[dir] = true
-				}
-			}
-			for _, d := range a.docs {
-				if workspace.Within(p, d.path) {
-					a.reloadDoc(d)
 				}
 			}
 			continue
@@ -303,25 +281,9 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 				continue
 			}
 			dirs[filepath.Dir(old)] = true
-			// A rename the watch reports closes one identity and opens
-			// another: documents at the old path are gone where they stand,
-			// never silently moved to a path the user did not put them at.
-			a.removed(old)
-			notify(old, lsp.FileDeleted)
-			notify(p, lsp.FileCreated)
+			a.removedWorkspaceEntries(old)
 		case mygo.FileRemove:
-			a.removed(p)
-			notify(p, lsp.FileDeleted)
-		case mygo.FileCreate, mygo.FileWrite:
-			delete(a.problems.disk, p)
-			if ev.Op == mygo.FileCreate {
-				notify(p, lsp.FileCreated)
-			} else {
-				notify(p, lsp.FileChanged)
-			}
-			if d := a.docs[p]; d != nil {
-				a.reloadDoc(d)
-			}
+			a.removedWorkspaceEntries(p)
 		}
 		if a.problems.started && !ev.IsDir && (ev.Op == mygo.FileCreate || ev.Op == mygo.FileRename) {
 			a.startProblemServer(p)
@@ -332,9 +294,6 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 		if ev.IsDir {
 			dirs[p] = true
 		}
-	}
-	for server, serverChanges := range changes {
-		server.WatchedFiles(serverChanges)
 	}
 	if folderSettingsTouched {
 		// The project's own nesting and exclude rules changed: apply them again, to
@@ -382,20 +341,11 @@ func (a *App) applyEventsAt(root string, evs []mygo.FileEvent) {
 // removed marks the documents at or under p as gone; their tabs stay
 // until the user closes them.
 func (a *App) removed(p string) {
-	for path := range a.problems.disk {
-		if workspace.Within(p, path) {
-			delete(a.problems.disk, path)
-		}
-	}
-	for _, d := range a.docs {
-		if workspace.Within(p, d.path) {
-			if d.buf != nil {
-				d.setDiskStatus(d.conflict, true)
-			} else {
-				a.reloadDoc(d) // shows why it cannot be read
-			}
-		}
-	}
+	a.markDocsRemoved(p)
+	a.removedWorkspaceEntries(p)
+}
+
+func (a *App) removedWorkspaceEntries(p string) {
 	// The folder itself and those under it: their rows go once their
 	// parent is read again.
 	for dir := range a.dirs {

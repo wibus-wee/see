@@ -141,6 +141,7 @@ func (a *App) renamed(old, dst string) {
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
 		d.setDiskStatus(d.conflict, false)
 		d.markdownOptions = nil
+		d.releaseMarkdownImages()
 		a.resetHexView(d)
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
@@ -176,6 +177,10 @@ func (a *App) renamed(old, dst string) {
 				delete(g.eds, path)
 				g.eds[next] = st
 				st.Label = d.name
+			}
+			if sess := g.modalSessions[path]; sess != nil {
+				delete(g.modalSessions, path)
+				g.modalSessions[next] = sess
 			}
 			if v, ok := g.pending[path]; ok {
 				delete(g.pending, path)

@@ -31,7 +31,10 @@ jobs:
           fi
           base="origin/${{ github.base_ref }}"
           changed=$(git diff --name-only "$base"...HEAD)
-          code=$(printf '%s\n' "$changed" | grep -Ev '^(docs/|website/|\.github/ISSUE_TEMPLATE/|LICENSE$|SECURITY\.md$|README.*\.md$|CHANGELOG\.md$|.*\.md$)' || true)
+          code="$({
+            printf '%s\n' "$changed" | grep -Fx 'CHANGELOG.md' || true
+            printf '%s\n' "$changed" | grep -Ev '^(docs/|website/|\.github/ISSUE_TEMPLATE/|LICENSE$|SECURITY\.md$|README.*\.md$|.*\.md$)' || true
+          } | sed '/^$/d')"
           if [ -n "$code" ]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
           else

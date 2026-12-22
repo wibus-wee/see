@@ -448,12 +448,20 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 			}
 			a.post.Post(func() {
 				if a.gen == gen && a.git.workingTreeWatches[root] == watch && len(evs) != 0 {
-					a.scheduleGitRefresh(root)
+					a.applyGitWorkingTreeEvents(root, evs)
 				}
 			})
 		}
 	})
 	return watch
+}
+
+func (a *App) applyGitWorkingTreeEvents(root string, evs []mygo.FileEvent) {
+	if root == "" || len(evs) == 0 {
+		return
+	}
+	a.scheduleGitRefresh(root)
+	a.syncDocumentEvents(root, evs, docSyncOptions{skipWorkspaceCovered: true})
 }
 
 // scheduleGitRefresh coalesces filesystem events into one trailing status

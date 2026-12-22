@@ -58,6 +58,7 @@ type gitState struct {
 	merging                bool
 	diffSeq                uint64
 	resolvingPath          string
+	resolvingPaths         map[string]int
 	peek                   *gitPeek
 	peekRevision           *ui.Signal[uint64]
 	picker                 branchPicker
@@ -121,7 +122,8 @@ type gitDiffTab struct {
 	partial              *gitPartialPatch
 	partRevision         *ui.Signal[uint64]
 	search               *searchEditView
-	oldBuffer, newBuffer *editor.Buffer // source buffers for a CLI file comparison
+	oldBuffer, newBuffer *editor.Buffer // source buffers for buffer-backed diffs
+	whitespaceSeq        uint64
 	name                 string
 	root                 string
 	changeRefreshSeq     uint64
@@ -135,7 +137,6 @@ type gitDiffTab struct {
 	localHistory         *localHistoryView
 	conflict             *gitConflictView
 	revision             *revisionView
-	combined             *combinedDiffView
 	// What the tab shows, to read it again in the next session: the
 	// commit's full hash, a renamed file's old path, and whether the
 	// change is of a file git does not track.
@@ -569,7 +570,7 @@ func (a *App) refreshGitDiscovery() {
 	a.git.loading, a.git.pending = false, false
 	a.setGitBusy(false)
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
-	a.git.resolvingPath = ""
+	a.clearConflictSaveLocks()
 	if a.gitRepositorySelectionEnabled() {
 		a.git.repositoriesLoaded = false
 		a.git.repositoryLabels = nil
@@ -1107,18 +1108,16 @@ func (a *App) discardGitChanges(chs []git.Change) {
 	if a.git.busy || a.git.root == "" || a.deleteConfirm.Get() != nil {
 		return
 	}
-	for _, ch := range chs {
-		joined, ok := gitFilePath(a.git.root, ch.Path)
-		if !ok {
-			continue
-		}
-		path := workspace.DocPath(a.root, a.realRoot, joined)
-		if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
-			a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
-			return
-		}
+	root := a.git.root
+	validated, ok, dirty := a.validateDiscardChanges(root, chs)
+	if dirty {
+		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+		return
 	}
-	message := locales.DiscardFilesQuestion(len(chs))
+	if !ok {
+		return
+	}
+	message := locales.DiscardFilesQuestion(len(validated))
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.DiscardChanges(), func() {
@@ -1126,16 +1125,23 @@ func (a *App) discardGitChanges(chs []git.Change) {
 				return
 			}
 			a.deleteConfirm.Set(nil)
-			a.setGitBusy(true)
-			ctx, root, gen, scopeSeq, trash := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, a.host.TrashItem
+			revalidated, ok, dirty := a.validateDiscardChanges(root, chs)
+			if dirty {
+				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+				return
+			}
+			if !ok {
+				return
+			}
+			lock, ok := a.beginGitCheckoutOp(root)
+			if !ok {
+				return
+			}
+			ctx, trash := a.gitCtx(), a.host.TrashItem
 			a.safeGo("app/git/discardGitChanges", func() {
 				var firstErr error
-				for _, ch := range chs {
-					joined, ok := gitFilePath(root, ch.Path)
-					if !ok {
-						continue
-					}
-					path := workspace.DocPath(a.root, a.realRoot, joined)
+				for _, item := range revalidated {
+					ch, path := item.change, item.docPath
 					var err error
 					if ch.Index == '?' {
 						err = trash(path)
@@ -1146,31 +1152,29 @@ func (a *App) discardGitChanges(chs []git.Change) {
 						firstErr = err
 					}
 					a.post.Post(func() {
+						if !a.gitCheckoutOpCurrent(lock) || err != nil {
+							return
+						}
 						if ch.Index == '?' {
-							if err == nil {
-								a.removed(path)
-							}
-						} else if d := a.docs[path]; d != nil && err == nil {
+							a.removed(path)
+						} else if d := a.docs[path]; d != nil {
 							a.reloadDoc(d)
 						}
-						if err == nil {
-							a.refreshDir(filepath.Dir(path))
-						}
+						a.refreshDir(filepath.Dir(path))
 					})
 				}
 				a.post.Post(func() {
-					if a.gen != gen || a.git.scopeSeq != scopeSeq {
+					if !a.gitCheckoutOpCurrent(lock) {
 						return
 					}
-					a.setGitBusy(false)
+					a.endGitCheckoutOp(lock, firstErr == nil)
 					if firstErr != nil {
 						a.fail(locales.MsgCouldNotDiscardGitChanges() + firstErr.Error())
 					} else {
-						a.git.diffSeq++
 						a.quick.files, a.quick.err = nil, nil
 						a.filter.forQuery = ""
 					}
-					a.refreshGit()
+					a.refreshGitCheckout(lock)
 				})
 			})
 		}},

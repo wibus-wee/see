@@ -557,6 +557,10 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 								st.Label = d.name
 								a.applyEditorPrefs(st)
 							}
+							if sess := g.modalSessions[old]; sess != nil {
+								delete(g.modalSessions, old)
+								g.modalSessions[path] = sess
+							}
 							if p, ok := g.pending[old]; ok {
 								delete(g.pending, old)
 								g.pending[path] = p
@@ -711,7 +715,7 @@ func loadedDiskChanged(d *doc, f workspace.File) bool {
 // saveDoc checks the last-read disk contents before writing, streaming directly
 // to avoid duplicating large documents on the UI thread.
 func (a *App) saveDoc(d *doc, overwrite bool) bool {
-	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
+	if a.isConflictSaveLocked(d.path) {
 		a.flash(gitConflictText("gitConflictSaving"))
 		return false
 	}
@@ -781,7 +785,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 		finish(false)
 		return
 	}
-	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
+	if a.isConflictSaveLocked(d.path) {
 		a.flash(gitConflictText("gitConflictSaving"))
 		finish(false)
 		return
@@ -867,8 +871,10 @@ func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot, writtenObs fileobs.Obs
 		a.cacheRecovery(d)
 	}
 	if fi, err := os.Stat(d.path); err == nil {
+		d.size = fi.Size()
 		d.stamp = fileStamp{fi.Size(), fi.ModTime()}
 	}
+	a.onDocumentSaved(d)
 	d.setDiskStatus(false, false)
 	d.blameKey = ""
 	a.syncBlame(d)

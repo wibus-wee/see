@@ -17,6 +17,7 @@ import (
 // delivered on the UI thread; the tracker owns its asynchronous CLI work.
 type wakaTimeIntegration struct {
 	revision      uint64
+	configuredKey string
 	editorVersion string
 	tracker       interface {
 		Record(path string, review, write bool)
@@ -52,6 +53,7 @@ func (w *wakaTimeIntegration) configure(key string) {
 		w.tracker = nil
 	}
 	key = strings.TrimSpace(key)
+	w.configuredKey = key
 	if key == "" {
 		w.mu.Lock()
 		w.validation = validationState{}
