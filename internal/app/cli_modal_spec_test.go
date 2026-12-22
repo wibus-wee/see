@@ -234,8 +234,8 @@ func TestCLIModalSpecEditorOnInputZeroCostMacrosIMEAndPanels(t *testing.T) {
 	dOff := hOff.a.openFile(filepath.Join(root, "code.go"), nil)
 	hOff.settle(func() bool { return hOff.a.focus.eds[dOff.path] != nil })
 	stOff := hOff.a.focus.eds[dOff.path]
-	if hOff.a.modal.engine != nil || stOff.NoInputMethod || stOff.CursorShape != editor.CursorBar {
-		t.Fatalf("disabled modal initialized engine or changed editor state: eng=%v noIME=%v shape=%v", hOff.a.modal.engine != nil, stOff.NoInputMethod, stOff.CursorShape)
+	if hOff.a.modal.store != nil || len(hOff.a.focus.modalSessions) != 0 || stOff.NoInputMethod || stOff.CursorShape != editor.CursorBar {
+		t.Fatalf("disabled modal initialized store/session or changed editor state: store=%v sessions=%d noIME=%v shape=%v", hOff.a.modal.store != nil, len(hOff.a.focus.modalSessions), stOff.NoInputMethod, stOff.CursorShape)
 	}
 	if hOff.a.modalEditorInput(hOff.a.focus, dOff, stOff, editor.InputEvent{Kind: editor.InputText, Text: "x"}) {
 		t.Fatal("disabled modal consumed key input")

@@ -178,6 +178,10 @@ func (a *App) renamed(old, dst string) {
 				g.eds[next] = st
 				st.Label = d.name
 			}
+			if sess := g.modalSessions[path]; sess != nil {
+				delete(g.modalSessions, path)
+				g.modalSessions[next] = sess
+			}
 			if v, ok := g.pending[path]; ok {
 				delete(g.pending, path)
 				g.pending[next] = v

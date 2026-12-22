@@ -10,47 +10,102 @@ import (
 	"see/internal/modal"
 )
 
-// modalState holds the headless modal editing engine and last physical key
-// event metadata needed to correlate KeyDown and Text events.
+// modalState holds the shared modal editing store and the last physical key
+// event metadata needed to correlate KeyDown and Text events; per-editor
+// engines live in group.modalSessions.
 type modalState struct {
-	engine          *modal.Engine
+	store           *modal.Store
 	lastPhysicalHID uint16
 	lastShift       bool
 }
 
-// ensureModalEngine initializes the app's headless modal state machine on
+// ensureModalStore initializes the app's shared modal state store on
 // first access and restores cross-session machine state from state.json.
-func (a *App) ensureModalEngine() *modal.Engine {
-	if a.modal.engine == nil {
+func (a *App) ensureModalStore() *modal.Store {
+	if a.modal.store == nil {
 		enabled := a.cfg != nil && a.cfg.ModalEnabled
 		var policy map[string]string
 		if a.cfg != nil {
 			policy = a.cfg.ModalCtrlPolicy
 		}
-		eng := modal.NewEngine(enabled, runtime.GOOS, policy)
+		store := modal.NewStore(enabled, runtime.GOOS, policy)
 		if a.cfg != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
-			eng.RestoreState(a.cfg.State().ModalState)
+			store.RestoreState(a.cfg.State().ModalState)
 		}
-		a.modal.engine = eng
+		a.modal.store = store
 	}
-	return a.modal.engine
+	return a.modal.store
+}
+
+// modalSessionFor returns the per-editor modal session scoped to (g, path),
+// allocating lazily only when modal editing is enabled.
+func (a *App) modalSessionFor(g *group, path string) *modal.Engine {
+	if a.cfg == nil || !a.cfg.ModalEnabled || g == nil || path == "" {
+		return nil
+	}
+	store := a.ensureModalStore()
+	if g.modalSessions == nil {
+		g.modalSessions = map[string]*modal.Engine{}
+	}
+	if sess := g.modalSessions[path]; sess != nil {
+		return sess
+	}
+	sess := store.NewSession()
+	g.modalSessions[path] = sess
+	return sess
 }
 
 func (a *App) syncModalConfig() {
-	if a.modal.engine == nil || a.cfg == nil {
+	if a.modal.store == nil || a.cfg == nil {
 		return
 	}
-	a.modal.engine.SetEnabled(a.cfg.ModalEnabled)
-	a.modal.engine.SetPolicy(runtime.GOOS, a.cfg.ModalCtrlPolicy)
+	a.modal.store.SetEnabled(a.cfg.ModalEnabled)
+	a.modal.store.SetPolicy(runtime.GOOS, a.cfg.ModalCtrlPolicy)
+	if !a.cfg.ModalEnabled {
+		for _, g := range a.groups() {
+			for _, sess := range g.modalSessions {
+				sess.Reset()
+			}
+		}
+	}
 }
 
 func (a *App) persistModalState() {
-	if a.modal.engine == nil || a.cfg == nil || a.cfg.State() == nil {
+	if a.modal.store == nil || a.cfg == nil || a.cfg.State() == nil {
 		return
 	}
-	snap := a.modal.engine.SnapshotState()
+	snap := a.modal.store.SnapshotState()
 	a.cfg.State().ModalState = &snap
 	a.saveConfigSoon()
+}
+
+func (a *App) syncFocusedModalVisualState() {
+	if a.cfg == nil || !a.cfg.ModalEnabled || a.focus == nil || a.focus.active == "" {
+		return
+	}
+	path := a.focus.active
+	st := a.focus.eds[path]
+	d := a.docs[path]
+	if st == nil || d == nil {
+		return
+	}
+	a.syncModalVisualState(a.modalSessionFor(a.focus, path), st)
+}
+
+func (a *App) resetModalSessionsForDoc(path string) {
+	if path == "" {
+		return
+	}
+	for _, g := range a.groups() {
+		sess := g.modalSessions[path]
+		if sess == nil {
+			continue
+		}
+		sess.Reset()
+		if st := g.eds[path]; st != nil {
+			a.syncModalVisualState(sess, st)
+		}
+	}
 }
 
 type editorModalAdapter struct {
@@ -143,7 +198,7 @@ func (b editorModalAdapter) ReplaceRange(start, end int, text string) {
 	b.d.buf.Edit(editor.Edit{Start: start, End: end, Text: text})
 }
 
-func (a *App) attachModalToEditor(_ *group, _ *doc, st *editor.State) {
+func (a *App) attachModalToEditor(g *group, d *doc, st *editor.State) {
 	if st == nil {
 		return
 	}
@@ -152,17 +207,20 @@ func (a *App) attachModalToEditor(_ *group, _ *doc, st *editor.State) {
 		st.CursorShape = editor.CursorBar
 		return
 	}
-	eng := a.ensureModalEngine()
-	eng.SetEnabled(true)
-	a.syncModalVisualState(eng, st)
+	if g == nil || d == nil || d.path == "" {
+		return
+	}
+	sess := a.modalSessionFor(g, d.path)
+	a.modal.store.SetEnabled(true)
+	a.syncModalVisualState(sess, st)
 }
 
 func (a *App) modalEditorInput(g *group, d *doc, st *editor.State, ev editor.InputEvent) bool {
 	if a.cfg == nil || !a.cfg.ModalEnabled || st == nil || d == nil {
 		return false
 	}
-	eng := a.ensureModalEngine()
-	if !eng.Enabled() {
+	sess := a.modalSessionFor(g, d.path)
+	if !sess.Enabled() {
 		return false
 	}
 	switch ev.Kind {
@@ -176,14 +234,14 @@ func (a *App) modalEditorInput(g *group, d *doc, st *editor.State, ev editor.Inp
 		if !isKey {
 			return false
 		}
-		res := eng.HandleKey(in, editorModalAdapter{d: d, st: st})
-		a.applyModalResult(g, d, st, eng, res)
+		res := sess.HandleKey(in, editorModalAdapter{d: d, st: st})
+		a.applyModalResult(g, d, st, sess, res)
 		return res.Consumed
 	case editor.InputText:
 		if ev.Text == "" {
 			return false
 		}
-		if (eng.Mode() == modal.ModeInsert || eng.Mode() == modal.ModeReplace) && utf8.RuneCountInString(ev.Text) > 1 {
+		if (sess.Mode() == modal.ModeInsert || sess.Mode() == modal.ModeReplace) && utf8.RuneCountInString(ev.Text) > 1 {
 			return false
 		}
 		r, _ := utf8.DecodeRuneInString(ev.Text)
@@ -192,8 +250,8 @@ func (a *App) modalEditorInput(g *group, d *doc, st *editor.State, ev editor.Inp
 			PhysicalHID: a.modal.lastPhysicalHID,
 			Shift:       a.modal.lastShift,
 		}
-		res := eng.HandleKey(in, editorModalAdapter{d: d, st: st})
-		a.applyModalResult(g, d, st, eng, res)
+		res := sess.HandleKey(in, editorModalAdapter{d: d, st: st})
+		a.applyModalResult(g, d, st, sess, res)
 		return res.Consumed
 	default:
 		return false
@@ -236,15 +294,25 @@ func (a *App) applyModalResult(g *group, d *doc, st *editor.State, eng *modal.En
 	}
 	switch res.ExAction.Type {
 	case modal.ExSave:
-		a.saveDoc(d, false)
+		if d != nil {
+			a.saveDocs([]*doc{d}, nil)
+		}
 	case modal.ExQuit:
-		a.closeTab(g, d.path)
-	case modal.ExSaveAndQuit:
-		if a.saveDoc(d, false) {
+		if d != nil {
 			a.closeTab(g, d.path)
 		}
+	case modal.ExSaveAndQuit:
+		if d != nil {
+			a.saveDocs([]*doc{d}, func(ok bool) {
+				if ok {
+					a.closeTab(g, d.path)
+				}
+			})
+		}
 	case modal.ExForceQuit:
-		a.closeTab(g, d.path)
+		if d != nil {
+			a.forceCloseTab(g, d.path)
+		}
 	case modal.ExMessage:
 		if res.ExAction.Message != "" {
 			a.note(res.ExAction.Message)
