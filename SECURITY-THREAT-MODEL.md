@@ -52,6 +52,7 @@ content the user asked to read:
 - language servers do not start (`internal/app/app.go` — documents are
   handed to a server only when `IsTrusted` holds);
 - background git auto-fetch and remote git operations (`fetch`, `pull`, `push`) do not run in untrusted workspaces (`internal/app/git.go`, `internal/app/remote.go`, `internal/git/remote.go`); manual remote actions prompt for trust, and trusting a workspace starts auto-fetch;
+- remote Markdown preview images (`![](...)` and HTML `<img>`/`<picture>`) are blocked in untrusted workspaces (zero outbound HTTP/HTTPS requests) and automatically reload once the workspace is trusted (`internal/app/markdown.go`, `internal/app/markdown_images.go`, `internal/app/trust.go`). When trusted, remote image fetches are restricted to public HTTPS endpoints with dial-time IP validation (blocking loopback, RFC 1918 private, link-local, CGNAT, unspecified, multicast, and IPv4-mapped IPv6 targets) and validated redirects;
 - tasks (`go build`, `go test`, …) do not run; invoking one raises the
   trust prompt instead (`internal/app/tasks.go`);
 - GitHub pull-request review: opening the review explicitly runs the user's authenticated `gh` in the trusted repository. `internal/prreview` validates the executable, passes arguments without a shell and sends review bodies on stdin. Reading does not publish drafts. Resolving a discussion or publishing a review requires a separate user action; submission checks the remote head and includes the reviewed commit ID. GitHub credentials and permissions remain those of `gh`;
@@ -164,6 +165,7 @@ escape the text they point into. Enforcement is layered:
   errors terminate the search rather than yielding half-results;
 - the regex playground refuses inputs beyond fixed byte budgets before
   evaluation;
+- Markdown preview local images are confined via `os.OpenRoot` and `workspace.JoinRel` to regular files inside the document's workspace root (rejecting `file:`/`data:` schemes, absolute/UNC paths, `..` escapes, escaping symlinks, and non-regular files) and both local and remote images enforce raw byte caps (`maxMarkdownImageBytes`), SVG DoS budgets (`preview.CheckSVG`), raster pixel ceilings (`64,000,000` pixels), bounded worker concurrency, and LRU eviction wired into idle memory reclamation (`internal/app/markdown_images.go`, `internal/mdhtml/image.go`, `internal/app/memory_reclaim.go`);
 - fuzz targets (`docs/specs/conformance/lane-e-fuzzing.md`) continuously
   probe the slicing, index mapping, and parsing code for panics and
   out-of-range coordinates — and have already caught and fixed three such
@@ -245,7 +247,7 @@ escape the text they point into. Enforcement is layered:
 
 | Claim | Evidence |
 | --- | --- |
-| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`, `internal/app/remote.go`, `internal/app/git.go`; language servers and git auto-fetch/network never start untrusted; untrusted git reads isolate executable `.git/config` (`TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch`, `TestMultiRootUntrustedWorkspaceGatesGitAutoFetch`, `TestUntrustedGitDisablesExecutableConfig`) |
+| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`, `internal/app/remote.go`, `internal/app/git.go`, `internal/app/markdown.go`, `internal/app/markdown_images.go`; language servers, git auto-fetch/network, and remote Markdown images never run untrusted; untrusted git reads isolate executable `.git/config` (`TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch`, `TestMultiRootUntrustedWorkspaceGatesGitAutoFetch`, `TestUntrustedGitDisablesExecutableConfig`, `TestMarkdownPreviewUntrustedZeroNetwork`) |
 | Workspace binaries never execute, in any spelling the file system equates — containment is decided in the disk's own spelling across every executable resolver | `TestConfiguredServerInsideWorkspaceNeverStarts`; `TestValidateExecutableDeniesCaseVariant`; `TestFindRipgrepDeniesWorkspaceVariants`; resolver rejection in `internal/languages/` |
 | Secrets out of See's own logging | `TestConfiguredServerSecretsStayOutOfTheLog` |
 | Secrets out of server stderr in the log — single redaction layer, no bypass | `TestConfiguredServerSecretsStayOutOfTheLog` (unmodified), `TestStartCrashRedactsOversizeStderrSecret`, `TestTailRedactsSecretSplitAcrossWrites`; admitted residual: derived forms and strict prefixes of incomplete secrets |
