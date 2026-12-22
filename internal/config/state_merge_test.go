@@ -16,12 +16,46 @@ import (
 func TestStateLockSubprocessHelper(t *testing.T) {
 	role := os.Getenv("SEE_STATE_LOCK_HELPER_ROLE")
 	statePath := os.Getenv("SEE_STATE_LOCK_HELPER_PATH")
+	barrierDir := os.Getenv("SEE_STATE_LOCK_HELPER_BARRIER")
 	if role == "" || statePath == "" {
 		return
 	}
 	st, err := LoadState(statePath)
 	if err != nil {
 		t.Fatalf("helper %s LoadState: %v", role, err)
+	}
+	if barrierDir != "" {
+		readyPath := filepath.Join(barrierDir, "ready-"+role)
+		if err := os.WriteFile(readyPath, []byte("ok"), 0o600); err != nil {
+			t.Fatalf("helper %s write ready marker: %v", role, err)
+		}
+		peer := "procB"
+		if role == "procB" {
+			peer = "procA"
+		}
+		peerPath := filepath.Join(barrierDir, "ready-"+peer)
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(peerPath); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("helper %s timed out waiting for peer %s", role, peer)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	ensureModal := func() *ModalPersistedState {
+		if st.ModalState == nil {
+			st.ModalState = &ModalPersistedState{}
+		}
+		if st.ModalState.Registers == nil {
+			st.ModalState.Registers = map[string]string{}
+		}
+		if st.ModalState.GlobalMarks == nil {
+			st.ModalState.GlobalMarks = map[string]FileMark{}
+		}
+		return st.ModalState
 	}
 	switch role {
 	case "procA":
@@ -48,12 +82,11 @@ func TestStateLockSubprocessHelper(t *testing.T) {
 			st.PDFPositions = map[string]PDFPosition{}
 		}
 		st.PDFPositions["/docs/a.pdf"] = PDFPosition{Page: 3, Scroll: 0.25}
-		st.ModalState = &ModalPersistedState{
-			Registers:   map[string]string{"a": "alpha"},
-			GlobalMarks: map[string]FileMark{"A": {Path: "/ws/a.go", Line: 10, Col: 2}},
-			CmdHistory:  []string{"w"},
-			FindHistory: []string{"foo"},
-		}
+		ms := ensureModal()
+		ms.Registers["a"] = "alpha"
+		ms.GlobalMarks["A"] = FileMark{Path: "/ws/a.go", Line: 10, Col: 2}
+		ms.CmdHistory = append(ms.CmdHistory, "w")
+		ms.FindHistory = append(ms.FindHistory, "foo")
 		if st.Workspaces == nil {
 			st.Workspaces = map[string]Workspace{}
 		}
@@ -89,12 +122,11 @@ func TestStateLockSubprocessHelper(t *testing.T) {
 			st.PDFPositions = map[string]PDFPosition{}
 		}
 		st.PDFPositions["/docs/b.pdf"] = PDFPosition{Page: 7, Scroll: 0.5}
-		st.ModalState = &ModalPersistedState{
-			Registers:   map[string]string{"b": "beta"},
-			GlobalMarks: map[string]FileMark{"B": {Path: "/ws/b.go", Line: 20, Col: 4}},
-			CmdHistory:  []string{"q"},
-			FindHistory: []string{"bar"},
-		}
+		ms := ensureModal()
+		ms.Registers["b"] = "beta"
+		ms.GlobalMarks["B"] = FileMark{Path: "/ws/b.go", Line: 20, Col: 4}
+		ms.CmdHistory = append(ms.CmdHistory, "q")
+		ms.FindHistory = append(ms.FindHistory, "bar")
 		if st.Workspaces == nil {
 			st.Workspaces = map[string]Workspace{}
 		}
@@ -116,6 +148,7 @@ func TestStateLockSubprocessHelper(t *testing.T) {
 
 func TestStateSaveConcurrentMultiProcessMerge(t *testing.T) {
 	dir := t.TempDir()
+	barrierDir := t.TempDir()
 	statePath := filepath.Join(dir, "state.json")
 
 	seed := &State{
@@ -141,9 +174,17 @@ func TestStateSaveConcurrentMultiProcessMerge(t *testing.T) {
 		t.Fatalf("os.Executable: %v", err)
 	}
 	cmdA := exec.Command(exe, "-test.run=^TestStateLockSubprocessHelper$")
-	cmdA.Env = append(os.Environ(), "SEE_STATE_LOCK_HELPER_ROLE=procA", "SEE_STATE_LOCK_HELPER_PATH="+statePath)
+	cmdA.Env = append(os.Environ(),
+		"SEE_STATE_LOCK_HELPER_ROLE=procA",
+		"SEE_STATE_LOCK_HELPER_PATH="+statePath,
+		"SEE_STATE_LOCK_HELPER_BARRIER="+barrierDir,
+	)
 	cmdB := exec.Command(exe, "-test.run=^TestStateLockSubprocessHelper$")
-	cmdB.Env = append(os.Environ(), "SEE_STATE_LOCK_HELPER_ROLE=procB", "SEE_STATE_LOCK_HELPER_PATH="+statePath)
+	cmdB.Env = append(os.Environ(),
+		"SEE_STATE_LOCK_HELPER_ROLE=procB",
+		"SEE_STATE_LOCK_HELPER_PATH="+statePath,
+		"SEE_STATE_LOCK_HELPER_BARRIER="+barrierDir,
+	)
 
 	if err := cmdA.Start(); err != nil {
 		t.Fatalf("start procA: %v", err)
