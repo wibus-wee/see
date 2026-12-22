@@ -37,6 +37,22 @@ func canonicalPathForMatch(path string) string {
 	return workspace.DiskSpelling(clean)
 }
 
+// canonicalParentPathForMatch resolves symlinks on parent directories (such as
+// a symlinked worktree root or /var -> /private/var) while keeping the leaf
+// entry's own name so an interior file symlink retains its distinct logical
+// document identity.
+func canonicalParentPathForMatch(path string) string {
+	if path == "" {
+		return ""
+	}
+	clean := filepath.Clean(path)
+	dir := filepath.Dir(clean)
+	if dir == clean {
+		return canonicalPathForMatch(clean)
+	}
+	return workspace.DiskSpelling(filepath.Join(canonicalPathForMatch(dir), filepath.Base(clean)))
+}
+
 func withinDiskPath(root, target string) bool {
 	if root == "" || target == "" {
 		return false
@@ -45,6 +61,16 @@ func withinDiskPath(root, target string) bool {
 		return true
 	}
 	return workspace.Within(canonicalPathForMatch(root), canonicalPathForMatch(target))
+}
+
+func withinDocumentPath(root, target string) bool {
+	if root == "" || target == "" {
+		return false
+	}
+	if workspace.Within(root, target) {
+		return true
+	}
+	return workspace.Within(canonicalPathForMatch(root), canonicalParentPathForMatch(target))
 }
 
 func (a *App) isCoveredByWorkspaceWatch(path string) bool {
@@ -64,7 +90,7 @@ func (a *App) matchingOpenDocs(path string) []*doc {
 	if path == "" || len(a.docs) == 0 {
 		return nil
 	}
-	canon := canonicalPathForMatch(path)
+	canon := canonicalParentPathForMatch(path)
 	var out []*doc
 	seen := map[*doc]bool{}
 	if d := a.docs[path]; d != nil {
@@ -75,7 +101,7 @@ func (a *App) matchingOpenDocs(path string) []*doc {
 		if d == nil || seen[d] {
 			continue
 		}
-		if docPath == path || canonicalPathForMatch(docPath) == canon {
+		if docPath == path || canonicalParentPathForMatch(docPath) == canon {
 			out = append(out, d)
 			seen[d] = true
 		}
@@ -122,9 +148,9 @@ func (a *App) syncDocumentEvents(root string, evs []mygo.FileEvent, opts docSync
 	}
 	clearDiskProblemsAt := func(p string) {
 		delete(a.problems.disk, p)
-		canon := canonicalPathForMatch(p)
+		canon := canonicalParentPathForMatch(p)
 		for path := range a.problems.disk {
-			if path == p || canonicalPathForMatch(path) == canon {
+			if path == p || canonicalParentPathForMatch(path) == canon {
 				delete(a.problems.disk, path)
 			}
 		}
@@ -148,7 +174,7 @@ func (a *App) syncDocumentEvents(root string, evs []mygo.FileEvent, opts docSync
 				if d == nil || reloaded[d] {
 					continue
 				}
-				if withinDiskPath(p, d.path) {
+				if withinDocumentPath(p, d.path) {
 					reloaded[d] = true
 					a.reloadDoc(d)
 				}
@@ -206,12 +232,12 @@ func (a *App) markDocsRemoved(p string) {
 		return
 	}
 	for path := range a.problems.disk {
-		if withinDiskPath(p, path) {
+		if withinDocumentPath(p, path) {
 			delete(a.problems.disk, path)
 		}
 	}
 	for _, d := range a.docs {
-		if d != nil && withinDiskPath(p, d.path) {
+		if d != nil && withinDocumentPath(p, d.path) {
 			if d.buf != nil {
 				d.setDiskStatus(d.conflict, true)
 			} else {
