@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/editor"
@@ -49,6 +50,7 @@ type testDesktopHarness struct {
 	primary   *fakeDesktopWindow
 	welcome   *fakeDesktopWindow
 	children  []*fakeDesktopWindow
+	allApps   []*App
 	q         chan func()
 	menuCalls int
 	lastMenu  *projectWindow
@@ -66,6 +68,39 @@ func (th *testDesktopHarness) drainPosts() int {
 			n++
 		default:
 			return n
+		}
+	}
+}
+
+func (th *testDesktopHarness) pendingAsyncLoads() bool {
+	for _, a := range th.allApps {
+		for _, d := range a.docs {
+			if d != nil && d.loading {
+				return true
+			}
+		}
+		if a.root != "" {
+			if dir := a.dirs[a.root]; dir != nil && !dir.loaded {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (th *testDesktopHarness) settle(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for {
+		th.drainPosts()
+		if !th.pendingAsyncLoads() || time.Now().After(deadline) {
+			return
+		}
+		select {
+		case fn := <-th.q:
+			if fn != nil {
+				fn()
+			}
+		case <-time.After(5 * time.Millisecond):
 		}
 	}
 }
@@ -104,6 +139,7 @@ func newTestDesktopHost(t *testing.T, cfg *config.Config) *testDesktopHarness {
 		dh:      dh,
 		primary: primaryWin,
 		welcome: welcomeWin,
+		allApps: []*App{a},
 		q:       make(chan func(), 1024),
 	}
 	a.post.set(platform.SchedulerFunc(func(fn func()) {
@@ -115,6 +151,7 @@ func newTestDesktopHost(t *testing.T, cfg *config.Config) *testDesktopHarness {
 	dh.createChildWindow = func(p *projectWindow, _ string) projectWindowHost {
 		cw := &fakeDesktopWindow{}
 		th.children = append(th.children, cw)
+		th.allApps = append(th.allApps, p.app)
 		p.app.host = &fakeHost{}
 		p.app.post.set(platform.SchedulerFunc(func(fn func()) {
 			select {
@@ -134,20 +171,30 @@ func newTestDesktopHost(t *testing.T, cfg *config.Config) *testDesktopHarness {
 	dh.menuReady = true
 
 	t.Cleanup(func() {
-		for _, p := range dh.projects {
-			if p.app.saveTimer != nil {
-				p.app.saveTimer.Stop()
+		for _, appInst := range th.allApps {
+			for _, d := range appInst.docs {
+				if d != nil && d.stdinCancel != nil {
+					d.stdinCancel()
+					d.stdinCancel = nil
+				}
 			}
-			p.app.closeWorkspace()
-			p.app.closeLogs()
 		}
+		th.settle(2 * time.Second)
+		for _, appInst := range th.allApps {
+			if appInst.saveTimer != nil {
+				appInst.saveTimer.Stop()
+			}
+			appInst.closeWorkspace()
+			appInst.closeLogs()
+		}
+		th.drainPosts()
 	})
 	return th
 }
 
 func TestDesktopHostOnOpenFileQueuesAndDrainsInOrder(t *testing.T) {
-	th := newTestDesktopHost(t, nil)
 	dir := t.TempDir()
+	th := newTestDesktopHost(t, nil)
 	fileA := filepath.Join(dir, "a.txt")
 	fileB := filepath.Join(dir, "b.txt")
 	fileC := filepath.Join(dir, "c.txt")
@@ -175,8 +222,8 @@ func TestDesktopHostOnOpenFileQueuesAndDrainsInOrder(t *testing.T) {
 	if len(th.dh.pendingOpen) != 0 {
 		t.Fatalf("pendingOpen = %v, want empty after drain", th.dh.pendingOpen)
 	}
-	docA := workspace.DocPath("", "", fileA)
-	docB := workspace.DocPath("", "", fileB)
+	docA := workspace.DiskSpelling(workspace.DocPath("", "", fileA))
+	docB := workspace.DiskSpelling(workspace.DocPath("", "", fileB))
 	if th.dh.app.docs[docA] == nil || th.dh.app.docs[docB] == nil {
 		t.Fatalf("expected both %q and %q to be opened, got docs=%v", docA, docB, th.dh.app.docs)
 	}
@@ -191,19 +238,19 @@ func TestDesktopHostOnOpenFileQueuesAndDrainsInOrder(t *testing.T) {
 	if th.primary.updates <= updatesBefore {
 		t.Fatal("expected onOpenFile after ready to dispatch via primary.win.Update")
 	}
-	docC := workspace.DocPath("", "", fileC)
+	docC := workspace.DiskSpelling(workspace.DocPath("", "", fileC))
 	if th.dh.app.docs[docC] == nil {
 		t.Fatalf("expected %q to be opened after ready", docC)
 	}
 }
 
 func TestDesktopHostOpenProjectReusesMatchingRootAndWorkspace(t *testing.T) {
-	cfg := &config.Config{}
-	cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
-	th := newTestDesktopHost(t, cfg)
 	dirA := t.TempDir()
 	dirB := t.TempDir()
 	wsFile := filepath.Join(t.TempDir(), "demo.code-workspace")
+	cfg := &config.Config{}
+	cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
+	th := newTestDesktopHost(t, cfg)
 	if err := os.WriteFile(wsFile, []byte(`{"folders":[{"path":"`+filepath.ToSlash(dirA)+`"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -262,8 +309,8 @@ func TestDesktopHostOpenProjectReusesMatchingRootAndWorkspace(t *testing.T) {
 }
 
 func TestDesktopHostCloseChildWindow(t *testing.T) {
-	th := newTestDesktopHost(t, nil)
 	dir := t.TempDir()
+	th := newTestDesktopHost(t, nil)
 
 	// Primary remains empty (root == ""), child opens dir.
 	child := th.dh.openProject(dir)
@@ -306,9 +353,9 @@ func TestDesktopHostCloseChildWindow(t *testing.T) {
 
 func TestDesktopHostClosePrimaryAndWelcomeWindow(t *testing.T) {
 	t.Run("closePrimaryWindow with multiple projects activates projects[1]", func(t *testing.T) {
-		th := newTestDesktopHost(t, nil)
 		dirA := t.TempDir()
 		dirB := t.TempDir()
+		th := newTestDesktopHost(t, nil)
 		th.dh.app.openWorkspace(dirA)
 		child := th.dh.openProject(dirB)
 		th.dh.activate(th.dh.primary)
@@ -360,8 +407,8 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 	})
 
 	t.Run("existing root reused unless --new-window", func(t *testing.T) {
-		th := newTestDesktopHost(t, nil)
 		dir := t.TempDir()
+		th := newTestDesktopHost(t, nil)
 		file := filepath.Join(dir, "main.go")
 		if err := os.WriteFile(file, []byte("package main\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -381,7 +428,7 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 		if len(th.dh.projects) != 1 {
 			t.Fatalf("projects = %d after file in existing root, want 1", len(th.dh.projects))
 		}
-		if th.dh.app.docs[workspace.DocPath("", "", file)] == nil {
+		if th.dh.app.docs[workspace.DiskSpelling(workspace.DocPath("", "", file))] == nil {
 			t.Fatalf("expected %q to be opened in primary", file)
 		}
 
@@ -393,11 +440,11 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 	})
 
 	t.Run("diff, multi-target, and add-folder routing", func(t *testing.T) {
+		dirA := t.TempDir()
+		dirB := t.TempDir()
 		cfg := &config.Config{}
 		cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
 		th := newTestDesktopHost(t, cfg)
-		dirA := t.TempDir()
-		dirB := t.TempDir()
 		file1 := filepath.Join(dirA, "one.txt")
 		file2 := filepath.Join(dirA, "two.txt")
 		for _, f := range []string{file1, file2} {
@@ -440,8 +487,8 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 	})
 
 	t.Run("stdin and merge routing", func(t *testing.T) {
-		th := newTestDesktopHost(t, nil)
 		dir := t.TempDir()
+		th := newTestDesktopHost(t, nil)
 		ours := filepath.Join(dir, "ours.txt")
 		theirs := filepath.Join(dir, "theirs.txt")
 		base := filepath.Join(dir, "base.txt")
@@ -451,6 +498,9 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 			if err := os.WriteFile(f, []byte("line\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if err := os.WriteFile(stdinFile+".done", nil, 0o644); err != nil {
+			t.Fatal(err)
 		}
 
 		// OpenMergeArg routes to primary.
@@ -468,8 +518,8 @@ func TestDesktopHostHandleSecondInstance(t *testing.T) {
 }
 
 func TestDesktopHostHandleIPCOpenAndWaitRegistration(t *testing.T) {
-	th := newTestDesktopHost(t, nil)
 	dir := t.TempDir()
+	th := newTestDesktopHost(t, nil)
 	fileA := filepath.Join(dir, "a.txt")
 	fileB := filepath.Join(dir, "b.txt")
 	if err := os.WriteFile(fileA, []byte("alpha\n"), 0o644); err != nil {
@@ -487,7 +537,7 @@ func TestDesktopHostHandleIPCOpenAndWaitRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handleIPCOpen returned error: %v", err)
 	}
-	docA := th.dh.app.docs[workspace.DocPath("", "", fileA)]
+	docA := th.dh.app.docs[workspace.DiskSpelling(workspace.DocPath("", "", fileA))]
 	if docA == nil {
 		t.Fatalf("expected %q to be opened via IPC", fileA)
 	}
@@ -666,6 +716,7 @@ func TestDesktopHostHandleWillQuit(t *testing.T) {
 }
 
 func TestDesktopHostBroadcastsRevealAndLocale(t *testing.T) {
+	standaloneDir := t.TempDir()
 	cfg := &config.Config{}
 	cfg.SetBetaEnabled(config.BetaSidebarVibrancy, true)
 	cfg.SetBetaSetting(config.BetaSidebarVibrancy, "material", string(mygo.VibrancySidebar))
@@ -699,7 +750,7 @@ func TestDesktopHostBroadcastsRevealAndLocale(t *testing.T) {
 	}
 
 	// revealOpenFile finds a standalone doc in another window and activates it.
-	filePath := workspace.DocPath("", "", filepath.Join(t.TempDir(), "standalone.txt"))
+	filePath := workspace.DocPath("", "", filepath.Join(standaloneDir, "standalone.txt"))
 	child.app.docs[filePath] = &doc{path: filePath}
 	th.dh.activate(th.dh.primary)
 	if !th.dh.revealOpenFile(th.dh.app, filePath) {
