@@ -239,9 +239,11 @@ func (a *App) workspaceSessionForWindow() (config.Workspace, bool) {
 			return out, true
 		}
 	}
-	// All existing slots are claimed by sibling windows; this newly opened
-	// duplicate window starts with a clean slot rather than cloning a sibling.
-	return config.Workspace{}, false
+	// When no saved slot matches this window's ID (for example, a newly opened
+	// duplicate window whose sibling already holds the saved slot(s)), fall back
+	// to the workspace's top-level session so it starts with the saved workspace
+	// state while persisting future changes into its own windowSessionID slot.
+	return s, true
 }
 
 // saveProjectsOnQuit persists every open project window's session slot during
