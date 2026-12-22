@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -103,7 +104,8 @@ func TestRendererImageLRUEvictionAndClear(t *testing.T) {
 		defer tt.Close()
 		tt.Frame()
 		<-loadedCh
-		for range 200 {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
 			tt.Frame()
 			r.mu.Lock()
 			elem := r.images[src]
@@ -112,6 +114,7 @@ func TestRendererImageLRUEvictionAndClear(t *testing.T) {
 			if done && (!expectNonNil || sig.Peek() != nil) {
 				break
 			}
+			time.Sleep(time.Millisecond)
 		}
 		return sig.Peek()
 	}

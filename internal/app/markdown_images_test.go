@@ -187,14 +187,11 @@ func TestMarkdownPreviewTrustTransitionReloadsRemoteImages(t *testing.T) {
 
 	var r1, r2 ui.Rect
 	var ok1, ok2 bool
-	for range 200 {
-		h.tt.Frame()
+	h.settleFrames(func() bool {
 		r1, ok1 = h.tt.Find("Remote MD")
 		r2, ok2 = h.tt.Find("Remote HTML")
-		if ok1 && r1.W == 180 && ok2 && r2.W == 220 {
-			break
-		}
-	}
+		return ok1 && r1.W == 180 && ok2 && r2.W == 220
+	})
 	if !ok1 || r1.W != 180 || !ok2 || r2.W != 220 {
 		t.Fatalf("remote images did not reload after trust grant: md=(%v,%v) html=(%v,%v)", ok1, r1.W, ok2, r2.W)
 	}
@@ -571,8 +568,7 @@ func TestReclaimIdleMemoryClearsMarkdownPreviewBitmaps(t *testing.T) {
 	d := h.open("README.md")
 	h.tt.Frame()
 	h.a.openMarkdownTab(h.a.focus)
-	h.settle(func() bool {
-		h.tt.Frame()
+	h.settleFrames(func() bool {
 		if len(d.markdownPreviews) == 0 {
 			return false
 		}
