@@ -152,52 +152,120 @@ func (a *App) setDiffPatch(d *editor.DiffState, p editor.FilePatch, full bool) {
 	}
 }
 
+func (a *App) newBufferDiffState(v *gitDiffTab, old, new *editor.Buffer, hide bool) *editor.DiffState {
+	d := &editor.DiffState{Theme: a.edTheme, LineSelection: v.revision != nil && !hide}
+	setBufferDiffWhitespace(d, old, new, hide)
+	if v.revision != nil {
+		d.OnLineSelection = func(r editor.DiffLineRange) {
+			v.lineSel, v.lineSelOn = r, true
+		}
+	}
+	a.applyDiffPrefs(d)
+	disableInlineForLargeDiff(d)
+	return d
+}
+
+func (a *App) refreshBufferDiffWhitespace(g *group, v *gitDiffTab, hide bool) {
+	old, new := v.oldBuffer, v.newBuffer
+	if old == nil || new == nil {
+		return
+	}
+	v.whitespaceSeq++
+	seq := v.whitespaceSeq
+	totalBytes := old.Len() + new.Len()
+	totalLines := old.LineCount() + new.LineCount()
+	if !hide || (totalBytes <= localHistoryAsyncBytes && totalLines <= largeDiffMaxLines) {
+		v.state = a.newBufferDiffState(v, old, new, hide)
+		v.lineSelOn = false
+		if v.revision != nil {
+			bumpGitView(v.revision.viewRevision)
+		}
+		g.touch()
+		return
+	}
+	theme, post := a.edTheme, a.post.Post
+	a.safeGo("app/diff_whitespace/refreshBufferDiffWhitespace", func() {
+		d := &editor.DiffState{Theme: theme}
+		setBufferDiffWhitespace(d, old, new, true)
+		post(func() {
+			if v.whitespaceSeq != seq || !a.hasDiffTab(v) {
+				return
+			}
+			if v.revision != nil {
+				d.OnLineSelection = func(r editor.DiffLineRange) {
+					v.lineSel, v.lineSelOn = r, true
+				}
+			}
+			a.applyDiffPrefs(d)
+			disableInlineForLargeDiff(d)
+			v.lineSelOn = false
+			v.state = d
+			if v.revision != nil {
+				bumpGitView(v.revision.viewRevision)
+			}
+			g.touch()
+		})
+	})
+}
+
 func (a *App) updateDiffWhitespace() {
 	if a.diffWhitespaceHidden == a.cfg.HideWhitespaceChanges {
 		return
 	}
 	a.diffWhitespaceHidden = a.cfg.HideWhitespaceChanges
+	hide := a.cfg.HideWhitespaceChanges
 	for _, g := range a.groups() {
+		touched := false
 		for _, v := range g.diffs {
 			switch {
 			case v.localHistory != nil && v.state != nil:
 				a.selectLocalHistorySnapshot(v, v.localHistory.selected)
-			case v.oldBuffer != nil:
-				if a.cfg.HideWhitespaceChanges {
-					setBufferDiffWhitespace(v.state, v.oldBuffer, v.newBuffer, true)
-				} else {
-					d := &editor.DiffState{Old: v.oldBuffer, New: v.newBuffer, Theme: a.edTheme}
-					a.applyDiffPrefs(d)
-					v.state = d
-				}
+				touched = true
+			case v.oldBuffer != nil && v.newBuffer != nil:
+				a.refreshBufferDiffWhitespace(g, v, hide)
+				touched = true
+			case v.revision != nil:
+				bumpGitView(v.revision.viewRevision)
+				touched = true
 			case v.state != nil:
 				a.setDiffPatch(v.state, v.patch, true)
+				touched = true
 			case v.log != nil && v.log.detail != nil:
 				for _, f := range v.log.detail.files {
 					if f.diff != nil {
 						a.setDiffPatch(f.diff, f.patch, false)
 					}
 				}
+				bumpGitView(v.log.detail.viewRevision)
+				bumpGitView(v.log.viewRevision)
+				touched = true
 			case v.commit != nil:
 				for _, f := range v.commit.files {
 					if f.diff != nil {
 						a.setDiffPatch(f.diff, f.patch, false)
 					}
 				}
+				bumpGitView(v.commit.viewRevision)
+				touched = true
 			case v.branch != nil:
 				for _, f := range v.branch.files {
 					if f.diff != nil {
 						a.setDiffPatch(f.diff, f.patch, true)
 					}
 				}
+				bumpGitView(v.branch.viewRevision)
+				touched = true
 			}
+		}
+		if touched {
+			g.touch()
 		}
 	}
 }
 
 func (a *App) toggleDiffWhitespace() {
 	a.cfg.HideWhitespaceChanges = !a.cfg.HideWhitespaceChanges
-	a.updateDiffWhitespace()
+	a.onDiffSettingsChanged()
 	a.settingsChanged()
 }
 

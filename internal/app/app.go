@@ -32,6 +32,7 @@ import (
 	"see/internal/git"
 	"see/internal/grammar"
 	"see/internal/ipc"
+	"see/internal/largedoc"
 	"see/internal/localhistory"
 	"see/internal/lsp"
 	"see/internal/modal"
@@ -104,8 +105,7 @@ type App struct {
 	reveal              string // a path to choose in the tree once its row shows
 	suppressReveal      int    // >0 while a tree-open transaction is activating its file: its row is already in view, so activation must not reveal (scroll) the tree again
 	filter              treeFilter
-	watchErr            error
-	watching            bool
+	watchers            watchManager
 	watchCancels        map[string]context.CancelFunc
 	workspaceFileCancel context.CancelFunc
 	ignored             map[string]*git.Ignored // what Git ignores under each folder root
@@ -337,6 +337,7 @@ type doc struct {
 	markdownVersion      uint64
 	markdownCached       bool
 	hex                  *hexState
+	largeDoc             *largedoc.Document
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
 	focusOnLoad       bool // the opener asked the keyboard once its editor exists
@@ -383,6 +384,11 @@ type doc struct {
 	blameCancel       context.CancelFunc
 	languageInlays    []editor.Inlay
 	readerCache       *readerCache
+	readerSeq         uint64
+	readerTimer       *time.Timer
+	readerCancel      context.CancelFunc
+	readerPendingVer  uint64
+	readerPendingLang string
 	parameterInlays   []editor.Inlay
 	inlayVersion      uint64 // version of the cached hint offsets
 	inlayKey          inlayKey
@@ -715,6 +721,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			cancel()
 			delete(a.watchCancels, root)
 		}
+		a.watchers.remove(watchKindWorkspace, root)
 		delete(a.ignored, root)
 		a.treeOpen.Delete(root)
 	}
@@ -997,6 +1004,9 @@ func (a *App) closeWorkspace() {
 	a.callsInit()
 	a.reveal = ""
 	a.filter = treeFilter{}
+	for _, d := range a.docs {
+		a.closeDocResources(d)
+	}
 	a.docs = map[string]*doc{}
 	a.closed = nil
 	a.resetLayout()
@@ -1007,7 +1017,7 @@ func (a *App) closeWorkspace() {
 	a.setCodeActions(nil)
 	a.resetTrustStateForWorkspace()
 	a.lspState, a.lspErr = langserver.Off, nil
-	a.watchErr, a.watching = nil, false
+	a.watchers.clearWorkspace()
 	a.closeBranchPicker()
 	pickerVisible := a.git.picker.visible
 	a.git = gitState{}
@@ -1395,8 +1405,9 @@ func (a *App) refreshDir(dir string) {
 }
 
 // refreshAll reads every loaded directory and open document again, for
-// when watching is not possible.
+// when watching is not possible, and restarts any failed watchers.
 func (a *App) refreshAll() {
+	a.retryFailedWatchers()
 	a.refreshGitForUser()
 	a.invalidateHover()
 	for dir := range a.dirs {
@@ -1763,6 +1774,13 @@ func (a *App) loadDoc(d *doc) {
 		}
 		var buf *editor.Buffer
 		var decodedCharset encoding.Charset
+		var openedLargeDoc *largedoc.Document
+		if err == nil && f.Kind == workspace.TooLarge {
+			if ld, cs := openLargeTextDoc(path, langHint); ld != nil {
+				openedLargeDoc, decodedCharset = ld, cs
+				f.Kind, f.Plain = workspace.Text, true
+			}
+		}
 		if err == nil && f.Kind == workspace.BadEncoding && !lossy {
 			if df, cs, ok := readEncodedDocument(path, f, langHint); ok {
 				f = df
@@ -1772,7 +1790,8 @@ func (a *App) loadDoc(d *doc) {
 		if err == nil && picture == nil && (f.Kind == workspace.BadEncoding || f.Kind == workspace.Binary) && lossy {
 			f = readLossy(path, f)
 		}
-		if err == nil && picture == nil && f.Kind == workspace.Text && needBuf {
+		var initialReader *readerCache
+		if err == nil && picture == nil && openedLargeDoc == nil && f.Kind == workspace.Text && needBuf {
 			// Build the buffer here, off the UI thread: it is safe from
 			// any goroutine, and a big file takes a while.
 			buf = editor.NewBuffer(f.Text)
@@ -1781,18 +1800,32 @@ func (a *App) loadDoc(d *doc) {
 				buf.Set(f.Text)
 			}
 			if !f.Plain {
-				buf.SetLanguage(languageFor(name, f.Text))
+				lang := languageFor(name, f.Text)
+				buf.SetLanguage(lang)
+				if lang != nil {
+					initialReader = &readerCache{
+						version:  buf.Version(),
+						language: lang.Name,
+						blocks:   parseDocComments(f.Text, lang.Name),
+					}
+				}
 			}
 		}
 		// Compare with what is shown here, off the UI thread, so the UI
 		// thread replaces the text only when it changed.
-		same := err == nil && f.Kind == workspace.Text && !needBuf && snapEquals(snap, f.Text)
+		same := err == nil && openedLargeDoc == nil && f.Kind == workspace.Text && !needBuf && snapEquals(snap, f.Text)
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d || d.seq != seq {
+				if openedLargeDoc != nil {
+					_ = openedLargeDoc.Close()
+				}
 				return
 			}
 			d.recoveryFallbackPath = ""
 			if d.buf != nil && d.buf.Version() != snap.Version() {
+				if openedLargeDoc != nil {
+					_ = openedLargeDoc.Close()
+				}
 				a.finishDocLoading(d)
 				a.reloadDoc(d)
 				return
@@ -1802,6 +1835,14 @@ func (a *App) loadDoc(d *doc) {
 			}
 			if picture != nil {
 				f.Kind = workspace.Binary
+			}
+			if openedLargeDoc != nil {
+				a.applyLargeDocLoaded(d, openedLargeDoc, decodedCharset, f)
+				return
+			}
+			if d.largeDoc != nil {
+				_ = d.largeDoc.Close()
+				d.largeDoc = nil
 			}
 			if recovery != nil && err == nil && f.Kind == workspace.Text && recovery.Text == f.Text {
 				a.removeRecovery(d)
@@ -1820,6 +1861,9 @@ func (a *App) loadDoc(d *doc) {
 			}
 			if err == nil && f.Kind == workspace.Text && f.Plain && d.syntaxEng == nil {
 				d.syntaxEng = syntaxhl.New(f.Size, syntaxhl.DefaultExactLimit)
+			}
+			if initialReader != nil && d.buf != nil && d.buf.Version() == initialReader.version && d.buf.Language() != nil && d.buf.Language().Name == initialReader.language {
+				d.readerCache = initialReader
 			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
 				a.resetHexView(d)
@@ -3101,32 +3145,6 @@ func (a *App) openProject(path string) {
 		return
 	}
 	a.openWorkspace(path)
-}
-
-func (a *App) retryClangd() {
-	if a.clangLSP != nil {
-		a.invalidateHover()
-		a.clangLSP.Retry()
-		a.clangState, a.clangErr = a.clangLSP.Status()
-		a.openServerDocuments(a.clangLSP)
-	}
-}
-func (a *App) retrySwiftLSP() {
-	if a.swiftLSP != nil {
-		a.invalidateHover()
-		a.swiftLSP.Retry()
-		a.swiftState, a.swiftErr = a.swiftLSP.Status()
-		a.openServerDocuments(a.swiftLSP)
-	}
-}
-
-func (a *App) retryCMake() {
-	if a.cmakeLSP != nil {
-		a.invalidateHover()
-		a.cmakeLSP.Retry()
-		a.cmakeState, a.cmakeErr = a.cmakeLSP.Status()
-		a.openServerDocuments(a.cmakeLSP)
-	}
 }
 
 // configLoadNote is what the startup tells the user when the settings

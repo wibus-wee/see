@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,15 +39,55 @@ func (s SnapshotLineSource) LineCount() int    { return s.Snap.LineCount() }
 func (s SnapshotLineSource) Line(i int) string { return s.Snap.Line(i) }
 func (s SnapshotLineSource) Version() uint64   { return s.Snap.Version() }
 
+const largeDocLineBatch = 1024
+
+type largeDocLineCache struct {
+	mu    sync.Mutex
+	start int
+	lines []string
+}
+
 // LargeDocLineSource adapts *largedoc.Document for bounded viewport-line search.
 type LargeDocLineSource struct {
-	Doc *largedoc.Document
-	Ver uint64
+	Doc   *largedoc.Document
+	Ver   uint64
+	cache *largeDocLineCache
+}
+
+// NewLargeDocLineSource creates a LargeDocLineSource with a bounded sequential
+// read-ahead cache so scanning millions of lines avoids per-line disk reads.
+func NewLargeDocLineSource(doc *largedoc.Document, ver uint64) LargeDocLineSource {
+	return LargeDocLineSource{
+		Doc:   doc,
+		Ver:   ver,
+		cache: &largeDocLineCache{start: -1},
+	}
 }
 
 func (s LargeDocLineSource) LineCount() int  { return int(s.Doc.LineCount()) }
 func (s LargeDocLineSource) Version() uint64 { return s.Ver }
 func (s LargeDocLineSource) Line(i int) string {
+	if i < 0 || s.Doc == nil {
+		return ""
+	}
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		if s.cache.start >= 0 && i >= s.cache.start && i < s.cache.start+len(s.cache.lines) {
+			line := s.cache.lines[i-s.cache.start]
+			s.cache.mu.Unlock()
+			return line
+		}
+		s.cache.mu.Unlock()
+		lines, err := s.Doc.Viewport(context.Background(), int64(i), largeDocLineBatch)
+		if err != nil || len(lines) == 0 {
+			return ""
+		}
+		s.cache.mu.Lock()
+		s.cache.start = i
+		s.cache.lines = lines
+		s.cache.mu.Unlock()
+		return lines[0]
+	}
 	lines, err := s.Doc.Viewport(context.Background(), int64(i), 1)
 	if err != nil || len(lines) == 0 {
 		return ""
@@ -70,6 +111,7 @@ type InFileMatch struct {
 // InFileFinder performs time-sliced, memory-bounded in-file searches with
 // sparse refill checkpoints for navigation across millions of matches.
 type InFileFinder struct {
+	mu          sync.Mutex
 	src         LineSource
 	version     uint64
 	opts        search.Options
@@ -114,7 +156,9 @@ func NewInFileFinder(src LineSource, opts search.Options) (*InFileFinder, error)
 // Cancel aborts ongoing incremental work cleanly.
 func (f *InFileFinder) Cancel() {
 	f.seq.Add(1)
+	f.mu.Lock()
 	f.done = true
+	f.mu.Unlock()
 }
 
 // IsStale reports whether the backing source changed since search start.
@@ -123,22 +167,44 @@ func (f *InFileFinder) IsStale() bool {
 }
 
 // Window returns the currently buffered bounded match window.
-func (f *InFileFinder) Window() []InFileMatch { return f.matches }
+func (f *InFileFinder) Window() []InFileMatch {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]InFileMatch(nil), f.matches...)
+}
 
 // WindowStart returns the global index of Window()[0].
-func (f *InFileFinder) WindowStart() int { return f.windowStart }
+func (f *InFileFinder) WindowStart() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.windowStart
+}
 
 // TotalFound returns the total matches discovered so far.
-func (f *InFileFinder) TotalFound() int { return f.totalFound }
+func (f *InFileFinder) TotalFound() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.totalFound
+}
 
 // Checkpoints returns sparse refill checkpoints collected during scanning.
-func (f *InFileFinder) Checkpoints() []RefillCheckpoint { return f.checkpoints }
+func (f *InFileFinder) Checkpoints() []RefillCheckpoint {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]RefillCheckpoint(nil), f.checkpoints...)
+}
 
 // Done reports whether scanning reached the end of the source.
-func (f *InFileFinder) Done() bool { return f.done }
+func (f *InFileFinder) Done() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.done
+}
 
 // Current returns the currently selected match in window, if available.
 func (f *InFileFinder) Current() (InFileMatch, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	idx := f.cursor - f.windowStart
 	if idx < 0 || idx >= len(f.matches) {
 		return InFileMatch{}, false
@@ -149,6 +215,12 @@ func (f *InFileFinder) Current() (InFileMatch, bool) {
 // Step advances scanning for at most budget (or single line minimum when budget > 0),
 // keeping len(Window()) <= InFileMaxWindowMatches.
 func (f *InFileFinder) Step(budget time.Duration) (added int, finished bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stepLocked(budget)
+}
+
+func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished bool) {
 	if f.done || f.matcher == nil || f.IsStale() {
 		f.done = true
 		return 0, true
@@ -201,7 +273,7 @@ func (f *InFileFinder) Step(budget time.Duration) (added int, finished bool) {
 // ScanToCompletion finishes scanning (used by tests or synchronous jumps).
 func (f *InFileFinder) ScanToCompletion(maxDuration time.Duration) {
 	deadline := time.Now().Add(maxDuration)
-	for !f.done && time.Now().Before(deadline) {
+	for !f.Done() && time.Now().Before(deadline) {
 		f.Step(InFileContinuationBudget)
 	}
 }
@@ -210,11 +282,17 @@ func (f *InFileFinder) ScanToCompletion(maxDuration time.Duration) {
 // Window() using sparse checkpoints, refilling at most InFileMaxWindowMatches
 // entries without scanning from line 0.
 func (f *InFileFinder) JumpTo(globalIdx int) (InFileMatch, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.jumpToLocked(globalIdx)
+}
+
+func (f *InFileFinder) jumpToLocked(globalIdx int) (InFileMatch, bool) {
 	if f.matcher == nil || f.src == nil || f.IsStale() {
 		return InFileMatch{}, false
 	}
 	for !f.done && globalIdx >= f.totalFound {
-		f.Step(InFileContinuationBudget)
+		f.stepLocked(InFileContinuationBudget)
 	}
 	if globalIdx < 0 || globalIdx >= f.totalFound {
 		return InFileMatch{}, false
@@ -257,8 +335,10 @@ func (f *InFileFinder) JumpTo(globalIdx int) (InFileMatch, bool) {
 
 // Next moves to the next match globally (wrapping around once finished).
 func (f *InFileFinder) Next() (InFileMatch, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.totalFound == 0 {
-		f.Step(InFileInitialBudget)
+		f.stepLocked(InFileInitialBudget)
 	}
 	if f.totalFound == 0 {
 		return InFileMatch{}, false
@@ -266,26 +346,31 @@ func (f *InFileFinder) Next() (InFileMatch, bool) {
 	target := f.cursor + 1
 	if target >= f.totalFound {
 		if !f.done {
-			f.Step(InFileContinuationBudget)
+			f.stepLocked(InFileContinuationBudget)
 		}
 		if target >= f.totalFound {
 			target = 0
 		}
 	}
-	return f.JumpTo(target)
+	return f.jumpToLocked(target)
 }
 
 // Prev moves to the previous match globally.
 func (f *InFileFinder) Prev() (InFileMatch, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.totalFound == 0 {
 		return InFileMatch{}, false
 	}
 	target := f.cursor - 1
 	if target < 0 {
 		if !f.done {
-			f.ScanToCompletion(500 * time.Millisecond)
+			deadline := time.Now().Add(500 * time.Millisecond)
+			for !f.done && time.Now().Before(deadline) {
+				f.stepLocked(InFileContinuationBudget)
+			}
 		}
 		target = f.totalFound - 1
 	}
-	return f.JumpTo(target)
+	return f.jumpToLocked(target)
 }

@@ -52,7 +52,15 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
 		}
 		if v.busy {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() { ui.Spinner(); ui.Text(prText("prWorking")) })
+			ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text(prText("prWorking"))
+				if !v.mutating {
+					ui.Button(locales.Cancel()).OnClick(func() {
+						a.cancelPullRequestReviewLoad(v)
+					})
+				}
+			})
 			return
 		}
 		if r == nil || v.choosing {
