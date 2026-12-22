@@ -406,7 +406,7 @@ func TestDiscoveredRepositoryChangesStayGroupedAndScoped(t *testing.T) {
 		t.Fatal("initial group diffs should expose partial-stageable hunks")
 	}
 
-	h.a.stageGitWorkingCopyChanges(backend, false, []git.Change{backChange})
+	h.a.stageGitChanges(backend, backCopy, false, []git.Change{backChange})
 	h.settle(func() bool {
 		return !backCopy.busy && !backCopy.loading && backView.partial == nil && len(backView.state.Hunks()) == 0
 	})
@@ -460,7 +460,7 @@ func TestDiscoveredRepositoryChangesStayGroupedAndScoped(t *testing.T) {
 		return view != nil && view.state != nil && view.partial != nil
 	})
 	stagedView := h.a.focus.diffs[stagedKey]
-	h.a.stageGitWorkingCopyChanges(backend, true, backendState.Changes)
+	h.a.stageGitChanges(backend, backCopy, true, backendState.Changes)
 	h.settle(func() bool {
 		return !backCopy.busy && !backCopy.loading && stagedView.partial == nil && len(stagedView.state.Hunks()) == 0 && backView.partial != nil
 	})
@@ -468,16 +468,16 @@ func TestDiscoveredRepositoryChangesStayGroupedAndScoped(t *testing.T) {
 	if err != nil || len(backendState.Changes) != 1 || backendState.Changes[0].Index != ' ' || backendState.Changes[0].Work != 'M' {
 		t.Fatalf("unstaging backend group changed the wrong repository: state=%+v err=%v", backendState.Changes, err)
 	}
-	h.a.stageGitWorkingCopyChanges(backend, false, backendState.Changes)
+	h.a.stageGitChanges(backend, backCopy, false, backendState.Changes)
 	h.settle(func() bool { return !backCopy.busy && !backCopy.loading })
-	h.a.runGitWorkingCopyAction(backend, "commit", "-m", "backend grouped commit")
+	h.a.runGitCheckoutActions(backend, backCopy, [][]string{{"commit", "-m", "backend grouped commit"}})
 	h.settle(func() bool { return !backCopy.busy && !backCopy.loading })
 	commit, err := git.Command(context.Background(), backend, "log", "-1", "--format=%s")
 	if err != nil || strings.TrimSpace(string(commit)) != "backend grouped commit" {
 		t.Fatalf("backend group's commit went to the wrong repository: commit=%q err=%v", commit, err)
 	}
 
-	h.a.discardGitWorkingCopyChange(frontend, frontChange)
+	h.a.discardGitChanges(frontend, frontCopy, []git.Change{frontChange})
 	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("discarding a group change did not ask for confirmation")
 	}
@@ -626,11 +626,11 @@ func TestGitWorkingCopyRefreshRejectsReplacedRepositoryState(t *testing.T) {
 	h.a.wsCtx = ctx
 	h.a.git.repositories = []string{root}
 	h.a.git.repositoriesLoaded = true
-	old := &gitWorkingCopy{changes: []git.Change{{Path: "old snapshot"}}}
+	old := &gitWorkingCopy{gitCheckoutState: gitCheckoutState{changes: []git.Change{{Path: "old snapshot"}}}}
 	h.a.git.workingCopies = map[string]*gitWorkingCopy{root: old}
 	h.a.refreshGitWorkingCopy(root)
 	result := queuedGitResult(t, h)
-	current := &gitWorkingCopy{changes: []git.Change{{Path: "current snapshot"}}}
+	current := &gitWorkingCopy{gitCheckoutState: gitCheckoutState{changes: []git.Change{{Path: "current snapshot"}}}}
 	h.a.git.workingCopies[root] = current
 	result()
 	if got := h.a.git.workingCopies[root].changes[0].Path; got != "current snapshot" {
@@ -950,5 +950,142 @@ func TestInitialDiscoveryReadsChildRepositoriesBesideTheSelectedWorkspaceReposit
 	})
 	if got := h.a.git.workingCopies[child].changes; len(got) != 1 || got[0].Path != "child.txt" {
 		t.Fatalf("initial discovery did not read child repository beside the selected one: %+v", got)
+	}
+}
+
+func TestDiscardGitChangesRejectsMalformedRelativePaths(t *testing.T) {
+	parent := t.TempDir()
+	outside := filepath.Join(parent, "outside.txt")
+	if err := os.WriteFile(outside, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := nestedGitRepo(t, filepath.Join(parent, "repo"), "a.txt", "base\n", "changed\n")
+	h := newHarness(t, root)
+	h.readGit()
+
+	malformed := []git.Change{{Path: "../outside.txt", Index: '?'}}
+	h.a.discardGitChanges(h.a.git.root, nil, malformed)
+	if h.a.deleteConfirm.Get() != nil {
+		t.Fatal("single-repo discard accepted malformed path")
+	}
+
+	wc := &gitWorkingCopy{}
+	h.a.git.workingCopies = map[string]*gitWorkingCopy{root: wc}
+	h.a.discardGitChanges(root, wc, malformed)
+	if h.a.deleteConfirm.Get() != nil {
+		t.Fatal("working-copy discard accepted malformed path")
+	}
+	if data, err := os.ReadFile(outside); err != nil || string(data) != "keep\n" {
+		t.Fatalf("outside file was modified: data=%q err=%v", data, err)
+	}
+}
+
+func TestDiscardGitChangesRechecksModifiedDocsOnConfirm(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "base a\n", "b.txt": "base b\n"})
+	writeFile(t, root, "a.txt", "dirty a\n")
+	writeFile(t, root, "b.txt", "dirty b\n")
+	h := newHarness(t, root)
+	h.readGit()
+
+	pathB := filepath.Join(h.a.root, "b.txt")
+	h.a.userOpen(pathB)
+	h.settle(func() bool { return h.a.docs[pathB] != nil && h.a.docs[pathB].buf != nil })
+
+	h.a.discardGitChanges(h.a.git.root, nil, []git.Change{
+		{Path: "a.txt", Index: ' ', Work: 'M'},
+		{Path: "b.txt", Index: ' ', Work: 'M'},
+	})
+	q := h.a.deleteConfirm.Get()
+	if q == nil {
+		t.Fatal("expected discard confirmation dialog")
+	}
+
+	// Dirty b.txt after the confirmation opened.
+	h.a.docs[pathB].buf.Set("unsaved dirty b\n")
+	if !h.a.docs[pathB].buf.Modified() {
+		t.Fatal("expected b.txt buffer to be modified")
+	}
+
+	q.actions[0].fn()
+	if h.a.git.busy {
+		t.Fatal("discard started despite modified document on confirmation")
+	}
+	if _, isErr := h.feedbackError(); !isErr {
+		t.Fatal("expected unsaved-edits error feedback")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "a.txt")); err != nil || string(data) != "dirty a\n" {
+		t.Fatalf("a.txt was discarded despite aborted confirmation: data=%q err=%v", data, err)
+	}
+}
+
+func TestDiscardGitChangesGuardsStaleGenerationCallbacks(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "base a\n", "b.txt": "base b\n"})
+	writeFile(t, root, "a.txt", "dirty a\n")
+	writeFile(t, root, "b.txt", "dirty b\n")
+	h := newHarness(t, root)
+	h.readGit()
+
+	pathA := filepath.Join(h.a.root, "a.txt")
+	h.a.userOpen(pathA)
+	h.settle(func() bool { return h.a.docs[pathA] != nil && h.a.docs[pathA].buf != nil })
+
+	h.a.discardGitChanges(h.a.git.root, nil, []git.Change{
+		{Path: "a.txt", Index: ' ', Work: 'M'},
+		{Path: "b.txt", Index: ' ', Work: 'M'},
+	})
+	q := h.a.deleteConfirm.Get()
+	if q == nil {
+		t.Fatal("expected discard confirmation dialog")
+	}
+	q.actions[0].fn()
+
+	// Collect all 3 posted callbacks (2 per-file + 1 completion) without running them yet.
+	callbacks := []func(){
+		queuedGitResult(t, h),
+		queuedGitResult(t, h),
+		queuedGitResult(t, h),
+	}
+
+	// Simulate workspace switch before the posted callbacks run.
+	h.a.gen++
+	h.a.git.busy = true
+	docA := h.a.docs[pathA]
+	beforeSeq := docA.gitBaseSeq
+	for _, fn := range callbacks {
+		fn()
+	}
+	if !h.a.git.busy {
+		t.Fatal("stale discard completion cleared busy on newer workspace generation")
+	}
+	if docA.gitBaseSeq != beforeSeq || docA.buf.String() != "dirty a\n" {
+		t.Fatalf("stale per-file discard callback mutated doc in newer generation: text=%q", docA.buf.String())
+	}
+}
+
+func TestRunGitCheckoutActionsSyncsActiveCheckoutAcrossSymlinkAlias(t *testing.T) {
+	parent := t.TempDir()
+	realRepo := nestedGitRepo(t, filepath.Join(parent, "real-repo"), "a.txt", "base\n", "changed\n")
+	aliasRepo := filepath.Join(parent, "alias-repo")
+	if err := os.Symlink(realRepo, aliasRepo); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+
+	h := newHarness(t, realRepo)
+	h.readGit()
+	wc := &gitWorkingCopy{}
+	h.a.git.workingCopies = map[string]*gitWorkingCopy{aliasRepo: wc}
+	diffBefore := h.a.git.diffSeq
+
+	h.a.runGitCheckoutActions(aliasRepo, wc, [][]string{{"add", "--", "a.txt"}})
+	if !wc.busy || !h.a.git.busy {
+		t.Fatalf("symlink-alias action did not mark both working copy and active git state busy: wc.busy=%v git.busy=%v", wc.busy, h.a.git.busy)
+	}
+	h.settle(func() bool { return !wc.busy && !h.a.git.busy && !h.a.git.loading })
+	if h.a.git.diffSeq <= diffBefore {
+		t.Fatalf("symlink-alias action did not advance active git.diffSeq: before=%d after=%d", diffBefore, h.a.git.diffSeq)
+	}
+	st, err := git.Sync(context.Background(), realRepo, false)
+	if err != nil || len(st.Changes) != 1 || st.Changes[0].Index != 'M' || st.Changes[0].Work != ' ' {
+		t.Fatalf("symlink-alias stage did not stage change: changes=%+v err=%v", st.Changes, err)
 	}
 }

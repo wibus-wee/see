@@ -303,7 +303,7 @@ func TestRunGitWorkingCopyActionsClearsBusyAcrossSymlinkedPaths(t *testing.T) {
 	wc := &gitWorkingCopy{}
 	h.a.git.workingCopies = map[string]*gitWorkingCopy{symlinkRoot: wc}
 
-	h.a.runGitWorkingCopyActions(symlinkRoot, [][]string{{"add", "--", "a.txt"}})
+	h.a.runGitCheckoutActions(symlinkRoot, wc, [][]string{{"add", "--", "a.txt"}})
 	if !h.a.git.busy || !wc.busy {
 		t.Fatalf("expected both a.git.busy (%v) and wc.busy (%v) to be set via canonical matching", h.a.git.busy, wc.busy)
 	}
@@ -319,13 +319,13 @@ func TestUnifiedGitCheckoutGuards(t *testing.T) {
 		d := h.open("a.txt")
 
 		// Malformed path must be rejected before confirmation.
-		h.a.discardGitChanges([]git.Change{{Path: "../escape.txt", Work: 'M'}})
+		h.a.discardGitChanges(root, nil, []git.Change{{Path: "../escape.txt", Work: 'M'}})
 		if h.a.deleteConfirm.Get() != nil {
 			t.Fatal("discardGitChanges accepted malformed ../ path")
 		}
 
 		// Open confirmation while buffer is clean, then dirty buffer before confirming.
-		h.a.discardGitChanges([]git.Change{{Path: "a.txt", Work: 'M'}})
+		h.a.discardGitChanges(root, nil, []git.Change{{Path: "a.txt", Work: 'M'}})
 		q := h.a.deleteConfirm.Get()
 		if q == nil {
 			t.Fatal("expected discard confirmation dialog")
@@ -347,9 +347,9 @@ func TestUnifiedGitCheckoutGuards(t *testing.T) {
 		h.readGit()
 		h.a.git.workingCopies = map[string]*gitWorkingCopy{root: {}}
 
-		h.a.discardGitWorkingCopyChanges(root, []git.Change{{Path: "../escape.txt", Index: '?'}})
+		h.a.discardGitChanges(root, h.a.workingCopyAt(root), []git.Change{{Path: "../escape.txt", Index: '?'}})
 		if h.a.deleteConfirm.Get() != nil {
-			t.Fatal("discardGitWorkingCopyChanges accepted malformed ../ path")
+			t.Fatal("discardGitChanges accepted malformed ../ path")
 		}
 	})
 
