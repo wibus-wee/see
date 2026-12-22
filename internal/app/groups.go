@@ -751,6 +751,7 @@ func (a *App) closeTab(g *group, path string) {
 		a.recordClosedTab(g, path)
 	}
 	a.detachTab(g, path)
+	delete(g.hexPreview, path)
 	if !g.hasDocument(docPath) {
 		if cs := a.completions[g.id]; cs != nil && cs.path == docPath {
 			a.cancelCompletions(g, cs.editor)

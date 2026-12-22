@@ -183,6 +183,13 @@ func TestMarkdownPreviewIsolatedFromHexView(t *testing.T) {
 	if _, found := h.tt.Find("Hello Markdown"); !found {
 		t.Fatal("markdown preview tab did not render Markdown content")
 	}
+
+	// Closing the source tab must clear its hexPreview entry even while the
+	// sibling Markdown Preview tab keeps the underlying document open.
+	h.a.closeTab(g, d.path)
+	if g.hexPreview[d.path] {
+		t.Fatal("closing source tab leaked g.hexPreview entry")
+	}
 }
 
 func TestDocumentSaveResetsHexView(t *testing.T) {
