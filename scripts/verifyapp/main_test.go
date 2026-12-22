@@ -88,3 +88,77 @@ func TestRaceCommandArgs(t *testing.T) {
 		t.Fatalf("appBuildArgs(true) = %v, want %v", got, want)
 	}
 }
+
+func TestFilterPackages(t *testing.T) {
+	allPkgs := []string{
+		app,
+		"see/internal/arch",
+		"see/internal/ipc",
+		"see/locales",
+		"see/scripts/perfbench",
+	}
+
+	for _, tc := range []struct {
+		name    string
+		listed  []string
+		rawSkip string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name:    "empty skip preserves all non-app packages",
+			listed:  allPkgs,
+			rawSkip: "",
+			want:    []string{"see/internal/arch", "see/internal/ipc", "see/locales", "see/scripts/perfbench"},
+		},
+		{
+			name:    "comma-separated list with whitespace and empty entries",
+			listed:  allPkgs,
+			rawSkip: " see/internal/arch , , see/locales,  see/scripts/perfbench ",
+			want:    []string{"see/internal/ipc"},
+		},
+		{
+			name:    "refuses to skip see/internal/app",
+			listed:  allPkgs,
+			rawSkip: "see/internal/app,see/locales",
+			want:    []string{"see/internal/arch", "see/internal/ipc", "see/scripts/perfbench"},
+		},
+		{
+			name:    "empty non-app result when all non-app packages skipped",
+			listed:  []string{app, "see/internal/arch", "see/locales"},
+			rawSkip: "see/internal/arch,see/locales",
+			want:    nil,
+		},
+		{
+			name:    "errors when see/internal/app is missing",
+			listed:  []string{"see/internal/arch", "see/locales"},
+			rawSkip: "see/internal/arch",
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			skip := parseSkipList(tc.rawSkip)
+			if skip[app] {
+				t.Fatalf("parseSkipList(%q) must not include %s", tc.rawSkip, app)
+			}
+			got, err := filterPackages(tc.listed, skip)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("filterPackages() err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("filterPackages() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("filterPackages directly refuses to skip see/internal/app", func(t *testing.T) {
+		got, err := filterPackages([]string{app, "see/internal/ipc"}, map[string]bool{app: true})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []string{"see/internal/ipc"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("filterPackages() = %v, want %v", got, want)
+		}
+	})
+}
