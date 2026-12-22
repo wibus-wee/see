@@ -382,10 +382,7 @@ func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
 	q := &confirmation{message: message}
 	// A checkout with unsaved edits in this window is never removed from
 	// under the user: the question offers the file's own save first.
-	for _, d := range a.docs {
-		if d.buf == nil || !d.buf.Modified() || !workspace.Within(worktree.Path, d.path) {
-			continue
-		}
+	if len(a.dirtyDocsInCheckout(worktree.Path)) > 0 {
 		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 		return
 	}
@@ -395,6 +392,10 @@ func (a *App) confirmRemoveGitWorktree(worktree git.Worktree) {
 				return
 			}
 			a.deleteConfirm.Set(nil)
+			if len(a.dirtyDocsInCheckout(worktree.Path)) > 0 {
+				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+				return
+			}
 			a.removeGitWorktree(worktree, false, 0)
 		}},
 		{locales.Cancel(), func() {
@@ -474,6 +475,10 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 		a.fail(locales.MsgGit() + gitErrLine(cause))
 		return
 	}
+	if len(a.dirtyDocsInCheckout(worktree.Path)) > 0 {
+		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+		return
+	}
 	label := filepath.Base(worktree.Path)
 	if worktree.Branch != "" {
 		label += " " + worktree.Branch
@@ -489,6 +494,10 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 				return
 			}
 			a.deleteConfirm.Set(nil)
+			if len(a.dirtyDocsInCheckout(worktree.Path)) > 0 {
+				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+				return
+			}
 			a.removeGitWorktree(worktree, true, asked)
 		}},
 		{locales.Cancel(), func() {

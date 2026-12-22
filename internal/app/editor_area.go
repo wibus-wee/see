@@ -503,7 +503,7 @@ func (a *App) document(g *group, d *doc) {
 	if st.Theme == nil {
 		st.Theme = a.edTheme
 	}
-	a.watchDocumentVersion(g, d, st)
+	a.watchDocumentVersion(d, st)
 	a.documentBanners(g, d, st)
 	previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
 	if previewing && isMarkdown(d.path) {

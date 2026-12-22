@@ -303,8 +303,10 @@ func (a *App) deleteConfirmDialog(q *confirmation) {
 // focus is read live, both ways: a snapshot taken when the panel was built
 // goes stale when the keyboard leaves for the editor without a rebuild,
 // and would keep blocking the editor's keys while the terminal is open.
+// Non-terminal bottom views (Tasks, Output, References, Calls) share panelOf
+// and must not route shortcuts or Escape to terminal actions.
 func (a *App) terminalFocused() bool {
-	return a.term.open && a.term.panelOf.FocusWithin()
+	return a.term.open && a.term.view == panelTerminal && a.term.panelOf.FocusWithin()
 }
 
 // shortcuts registers the app's keys wherever the focus is. While a

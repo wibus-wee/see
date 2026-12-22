@@ -96,10 +96,13 @@ func Find(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 
+	foldCase := specFor(lang).foldCase
+	symbolRe := compileSymbolRegexp(ident.Bare, foldCase)
+
 	// REQ-NAV-060: Local scope isolation (parameters/local variables stay within enclosing function).
 	if scope, isLocal := EnclosingLocalScope(lang, req.Lines, activeTokens, req.Line, ident.Bare); isLocal {
 		res.LocalScoped = true
-		locs := searchLinesForSymbol(lang, req.Path, req.Lines, activeTokens, scope.StartLine, scope.EndLine, ident.Bare, specFor(lang).foldCase, effKind, nil)
+		locs := searchLinesForSymbol(lang, req.Path, req.Lines, activeTokens, scope.StartLine, scope.EndLine, symbolRe, effKind, nil)
 		if effKind == QueryDefinition {
 			var decls []Location
 			for _, l := range locs {
@@ -138,14 +141,14 @@ func Find(ctx context.Context, req Request) (Result, error) {
 	}
 
 	// Phase 1 + 2: primary project files (skipping dependency directories)
-	locs, err := twoPhaseWorkspaceSearch(ctx, req, roots, dirtyNorm, ident.Bare, specFor(lang).foldCase, effKind, receiverTypes, false)
+	locs, err := twoPhaseWorkspaceSearch(ctx, req, roots, activeCanon, dirtyNorm, ident.Bare, foldCase, symbolRe, effKind, receiverTypes, false)
 	if err != nil {
 		return Result{}, err
 	}
 
 	// Fallback into read-only dependency directories if definition search found 0 hits
 	if len(locs) == 0 && effKind == QueryDefinition && req.IncludeDependencies && ctx.Err() == nil {
-		depLocs, depErr := twoPhaseWorkspaceSearch(ctx, req, roots, nil, ident.Bare, specFor(lang).foldCase, effKind, receiverTypes, true)
+		depLocs, depErr := twoPhaseWorkspaceSearch(ctx, req, roots, activeCanon, nil, ident.Bare, foldCase, symbolRe, effKind, receiverTypes, true)
 		if depErr != nil {
 			return Result{}, depErr
 		}
@@ -160,12 +163,18 @@ func Find(ctx context.Context, req Request) (Result, error) {
 }
 
 type fileCandidate struct {
-	path    string
-	content string
-	hasMem  bool
+	path     string
+	content  string
+	hasMem   bool
+	isActive bool
 }
 
-func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, dirtyNorm map[string]string, symbol string, foldCase bool, effKind QueryKind, receiverTypes []string, depPass bool) ([]Location, error) {
+type rankedLocation struct {
+	loc      Location
+	isActive bool
+}
+
+func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, activeCanon string, dirtyNorm map[string]string, symbol string, foldCase bool, symbolRe *regexp.Regexp, effKind QueryKind, receiverTypes []string, depPass bool) ([]Location, error) {
 	var candidates []fileCandidate
 	seen := make(map[string]bool)
 
@@ -173,7 +182,12 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 		for cp, mem := range dirtyNorm {
 			if RelatedLanguages(req.Path, cp) && containsIdentQuick(mem, symbol, foldCase) {
 				seen[cp] = true
-				candidates = append(candidates, fileCandidate{path: cp, content: mem, hasMem: true})
+				candidates = append(candidates, fileCandidate{
+					path:     cp,
+					content:  mem,
+					hasMem:   true,
+					isActive: cp == activeCanon,
+				})
 			}
 		}
 	}
@@ -182,7 +196,7 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		walkRootCandidates(ctx, root, req, depPass, seen, symbol, foldCase, &candidates)
+		walkRootCandidates(ctx, root, activeCanon, req, depPass, seen, &candidates)
 	}
 
 	if len(candidates) == 0 {
@@ -199,7 +213,7 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 
 	var (
 		mu      sync.Mutex
-		allLocs []Location
+		allLocs []rankedLocation
 		wg      sync.WaitGroup
 	)
 	for range workers {
@@ -228,10 +242,12 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 				lines := splitStrictLines(txt)
 				lang := DetectLanguage(cand.path)
 				toks := ScanTokens(lang, lines)
-				locs := searchLinesForSymbol(lang, cand.path, lines, toks, 0, len(lines)-1, symbol, foldCase, effKind, receiverTypes)
+				locs := searchLinesForSymbol(lang, cand.path, lines, toks, 0, len(lines)-1, symbolRe, effKind, receiverTypes)
 				if len(locs) > 0 {
 					mu.Lock()
-					allLocs = append(allLocs, locs...)
+					for _, l := range locs {
+						allLocs = append(allLocs, rankedLocation{loc: l, isActive: cand.isActive})
+					}
 					mu.Unlock()
 				}
 			}
@@ -243,9 +259,9 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 	}
 
 	if effKind == QueryDefinition {
-		var decls []Location
+		var decls []rankedLocation
 		for _, l := range allLocs {
-			if l.IsDecl {
+			if l.loc.IsDecl {
 				decls = append(decls, l)
 			}
 		}
@@ -256,29 +272,32 @@ func twoPhaseWorkspaceSearch(ctx context.Context, req Request, roots []string, d
 		}
 	}
 
-	activeCanon := canonicalPath(req.Path)
 	sort.Slice(allLocs, func(i, j int) bool {
-		if allLocs[i].Score != allLocs[j].Score {
-			return allLocs[i].Score > allLocs[j].Score
+		a, b := allLocs[i], allLocs[j]
+		if a.loc.Score != b.loc.Score {
+			return a.loc.Score > b.loc.Score
 		}
-		sameA := canonicalPath(allLocs[i].Path) == activeCanon
-		sameB := canonicalPath(allLocs[j].Path) == activeCanon
-		if sameA != sameB {
-			return sameA
+		if a.isActive != b.isActive {
+			return a.isActive
 		}
-		if allLocs[i].Path != allLocs[j].Path {
-			return allLocs[i].Path < allLocs[j].Path
+		if a.loc.Path != b.loc.Path {
+			return a.loc.Path < b.loc.Path
 		}
-		if allLocs[i].Pos.Line != allLocs[j].Pos.Line {
-			return allLocs[i].Pos.Line < allLocs[j].Pos.Line
+		if a.loc.Pos.Line != b.loc.Pos.Line {
+			return a.loc.Pos.Line < b.loc.Pos.Line
 		}
-		return allLocs[i].Pos.Character < allLocs[j].Pos.Character
+		return a.loc.Pos.Character < b.loc.Pos.Character
 	})
-	return allLocs, nil
+	out := make([]Location, len(allLocs))
+	for i, r := range allLocs {
+		out[i] = r.loc
+	}
+	return out, nil
 }
 
-func walkRootCandidates(ctx context.Context, root string, req Request, depPass bool, seen map[string]bool, symbol string, foldCase bool, out *[]fileCandidate) {
+func walkRootCandidates(ctx context.Context, root, activeCanon string, req Request, depPass bool, seen map[string]bool, out *[]fileCandidate) {
 	const maxFileSize = 4 << 20
+	rootCanon := canonicalPath(root)
 	var visit func(dir, relDir string, insideDep bool, stack *workspace.GitIgnoreStack)
 	visit = func(dir, relDir string, insideDep bool, stack *workspace.GitIgnoreStack) {
 		if ctx.Err() != nil {
@@ -333,7 +352,7 @@ func walkRootCandidates(ctx context.Context, root string, req Request, depPass b
 			if !depPass && (curStack.Match(rel, false) || (req.Skip != nil && req.Skip(root, rel, false))) {
 				continue
 			}
-			cp := canonicalPath(full)
+			cp := filepath.Join(rootCanon, filepath.FromSlash(rel))
 			if seen[cp] {
 				continue
 			}
@@ -341,18 +360,24 @@ func walkRootCandidates(ctx context.Context, root string, req Request, depPass b
 				continue
 			}
 			seen[cp] = true
-			*out = append(*out, fileCandidate{path: full})
+			*out = append(*out, fileCandidate{
+				path:     full,
+				isActive: cp == activeCanon,
+			})
 		}
 	}
 	visit(root, "", false, &workspace.GitIgnoreStack{})
 }
 
-func searchLinesForSymbol(lang, path string, lines []string, tokens []LineTokens, startLine, endLine int, symbol string, foldCase bool, effKind QueryKind, receiverTypes []string) []Location {
+func compileSymbolRegexp(symbol string, foldCase bool) *regexp.Regexp {
 	pat := `\b` + regexp.QuoteMeta(symbol) + `\b`
 	if foldCase {
 		pat = `(?i)` + pat
 	}
-	re := regexp.MustCompile(pat)
+	return regexp.MustCompile(pat)
+}
+
+func searchLinesForSymbol(lang, path string, lines []string, tokens []LineTokens, startLine, endLine int, re *regexp.Regexp, effKind QueryKind, receiverTypes []string) []Location {
 	var out []Location
 	baseLower := strings.ToLower(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	lo := max(0, startLine)

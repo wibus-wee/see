@@ -35,7 +35,10 @@ if [[ -z "$changed_unique" ]]; then
 fi
 
 # Classify docs-only vs code/config changes.
-code_changes="$(printf '%s\n' "$changed_unique" | grep -Ev '^(docs/|website/|\.github/ISSUE_TEMPLATE/|LICENSE$|SECURITY\.md$|README.*\.md$|CHANGELOG\.md$|.*\.md$)' || true)"
+code_changes="$({
+  printf '%s\n' "$changed_unique" | grep -Fx 'CHANGELOG.md' || true
+  printf '%s\n' "$changed_unique" | grep -Ev '^(docs/|website/|\.github/ISSUE_TEMPLATE/|LICENSE$|SECURITY\.md$|README.*\.md$|.*\.md$)' || true
+} | sed '/^$/d' | sort -u)"
 if [[ -z "$code_changes" ]]; then
   echo "# Docs-only change detected; 0 Go test targets selected."
   exit 0
@@ -74,6 +77,10 @@ for f in files:
         has_go = True
     if f == "app.go":
         seeds.add(mod)
+    elif f == "CHANGELOG.md":
+        for pkg in (mod, f"{mod}/internal/app", f"{mod}/internal/updater"):
+            if pkg in all_pkgs:
+                seeds.add(pkg)
     elif f.startswith("locales/"):
         seeds.add(f"{mod}/locales")
     elif f.startswith("internal/") or f.startswith("scripts/"):

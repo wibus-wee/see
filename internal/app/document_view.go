@@ -49,46 +49,25 @@ func (a *App) documentNonTextMode(g *group, d *doc, st *editor.State) bool {
 	return true
 }
 
-func (a *App) watchDocumentVersion(g *group, d *doc, st *editor.State) {
-	ui.Watch(st.Version, func(v, _ uint64) {
-		d.notifyBufVersion(v)
-		a.syncBlame(d)
-		if v == d.lspVersion {
-			return
-		}
-		a.invalidateHover()
-		d.lspVersion = v
-		a.dropStaleReferences()
-		a.captureEditedLocalHistory(d)
-		if a.root == "" {
-			// Make a saved file's recovery record reachable from the shared
-			// standalone session if the process crashes.
-			a.saveConfigSoon()
-		}
-		if d.untitled {
-			a.cacheDraft(d)
-		} else if !d.lossy {
-			a.cacheRecovery(d)
-		}
-		if m := a.serverFor(d.path); m != nil {
-			m.Changed(d.uri, d.buf.Snapshot())
-		}
-		if d.buf.Modified() && g.preview == d.path {
-			a.pinPreview(g, d.path)
-		}
+func (a *App) watchDocumentVersion(d *doc, st *editor.State) {
+	ui.Watch(st.Version, func(_, _ uint64) {
+		a.onDocBufferEdited(d, true)
 	})
 }
 
 func (a *App) documentBanners(g *group, d *doc, st *editor.State) {
 	ui.DynamicOn(d.diskStatusSignal().Get, func(status documentDiskStatus) {
 		if status.conflict {
-			a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{{locales.Overwrite(), func() {
-				if d.buf != nil && d.buf.Len() > largeSaveThreshold {
-					a.saveDocAsync(d, true, nil)
-				} else {
-					a.saveDoc(d, true)
-				}
-			}}})
+			a.banner(colors().WarnBg, locales.FileChangedBanner(), []action{
+				{locales.Reload(), func() { a.reloadDocFromDisk(d) }},
+				{locales.Overwrite(), func() {
+					if d.buf != nil && d.buf.Len() > largeSaveThreshold {
+						a.saveDocAsync(d, true, nil)
+					} else {
+						a.saveDoc(d, true)
+					}
+				}},
+			})
 		}
 		if status.gone {
 			a.banner(colors().WarnBg, locales.FileDeletedBanner(), []action{

@@ -254,6 +254,103 @@ func FoldEqual(a, b string) bool {
 // component is probed, exact spelling or not — there is no fast path —
 // which on a network file system costs a directory listing per ancestor.
 func DiskSpelling(p string) string {
+	return diskSpelling(p, lookupDiskComponent)
+}
+
+// DiskSpellingCache memoizes DiskSpelling lookups and ancestor directory
+// listings for a single request batch. It is not safe for concurrent use and
+// must be scoped to one batch so between-request renames or case changes are
+// never served from stale directory entries. The zero value is ready to use.
+type DiskSpellingCache struct {
+	resolved map[string]string
+	dirs     map[string]cachedDirEntries
+}
+
+type cachedDirEntries struct {
+	names []string
+	exact map[string]struct{}
+	err   error
+}
+
+// NewDiskSpellingCache returns an initialized request-scoped DiskSpellingCache.
+func NewDiskSpellingCache() *DiskSpellingCache {
+	return &DiskSpellingCache{
+		resolved: make(map[string]string),
+		dirs:     make(map[string]cachedDirEntries),
+	}
+}
+
+// Resolve returns the same on-disk path spelling as DiskSpelling(p), reusing
+// cached path resolutions and ancestor directory listings within this cache.
+func (c *DiskSpellingCache) Resolve(p string) string {
+	if c == nil {
+		return DiskSpelling(p)
+	}
+	if c.resolved != nil {
+		if got, ok := c.resolved[p]; ok {
+			return got
+		}
+	} else {
+		c.resolved = make(map[string]string)
+	}
+	got := diskSpelling(p, c.lookupComponent)
+	c.resolved[p] = got
+	return got
+}
+
+func (c *DiskSpellingCache) lookupComponent(dir, comp string) (exact bool, candidate string, ok bool) {
+	if c.dirs == nil {
+		c.dirs = make(map[string]cachedDirEntries)
+	}
+	cd, cached := c.dirs[dir]
+	if !cached {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			cd = cachedDirEntries{err: err}
+		} else {
+			names := make([]string, len(entries))
+			exactSet := make(map[string]struct{}, len(entries))
+			for i, e := range entries {
+				name := e.Name()
+				names[i] = name
+				exactSet[name] = struct{}{}
+			}
+			cd = cachedDirEntries{names: names, exact: exactSet}
+		}
+		c.dirs[dir] = cd
+	}
+	if cd.err != nil {
+		return false, "", false
+	}
+	if _, isExact := cd.exact[comp]; isExact {
+		return true, "", true
+	}
+	for _, name := range cd.names {
+		if FoldEqual(name, comp) {
+			return false, name, true
+		}
+	}
+	return false, "", true
+}
+
+func lookupDiskComponent(dir, comp string) (exact bool, candidate string, ok bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, "", false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name == comp {
+			return true, "", true
+		}
+		if candidate == "" && FoldEqual(name, comp) {
+			candidate = name
+		}
+	}
+	return false, candidate, true
+}
+
+func diskSpelling(p string, lookup func(dir, comp string) (exact bool, candidate string, ok bool)) string {
 	p = StripWindowsExtendedPrefix(p)
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -278,20 +375,9 @@ func DiskSpelling(p string) string {
 		if comp == "" {
 			continue
 		}
-		entries, err := os.ReadDir(cur)
-		if err != nil {
+		exact, candidate, ok := lookup(cur, comp)
+		if !ok {
 			break
-		}
-		exact := false
-		candidate := ""
-		for _, e := range entries {
-			if e.Name() == comp {
-				exact = true
-				break
-			}
-			if candidate == "" && FoldEqual(e.Name(), comp) {
-				candidate = e.Name()
-			}
 		}
 		spelling := comp
 		if !exact && candidate != "" {

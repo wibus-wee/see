@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"see/locales"
@@ -321,9 +322,16 @@ func (a *App) cloneRepository() {
 	q.cloning.Set(true)
 	q.err.Set("")
 	post := a.post.Post
+	roots := a.workspaceFolderPaths()
 	a.safeGo("app/welcome/cloneRepository", func() {
 		target := filepath.Join(dir, cloneRepoName(url))
-		err := gitClone(url, target)
+		var err error
+		if len(roots) > 0 {
+			_, err = resolveValidatedGit(cloneValidationRoots(target, roots))
+		}
+		if err == nil {
+			err = gitClone(url, target)
+		}
 		post(func() {
 			q.cloning.Set(false)
 			if err != nil {
@@ -341,15 +349,78 @@ func (a *App) cloneRepository() {
 // prompt-suppressing environment rather than through it. It is a variable
 // so tests can see the call without a network.
 var gitClone = func(url, target string) error {
+	return gitCloneWithRoots(url, target, nil)
+}
+
+func gitCloneWithRoots(url, target string, extraRoots []string) error {
+	gitBin, err := resolveValidatedGit(cloneValidationRoots(target, extraRoots))
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, "git", "clone", "--progress", "--", url, target)
+	cmd := proc.CommandContext(ctx, gitBin,
+		"-c", "core.fsmonitor=false",
+		"-c", "protocol.ext.allow=never",
+		"clone", "--progress", "--", url, target,
+	)
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func resolveValidatedGit(roots []string) (string, error) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(gitBin) {
+		abs, absErr := filepath.Abs(gitBin)
+		if absErr != nil {
+			return "", absErr
+		}
+		gitBin = abs
+	}
+	if err := proc.ValidateExecutableRoots(roots, gitBin); err != nil {
+		return "", err
+	}
+	return gitBin, nil
+}
+
+func cloneValidationRoots(target string, extraRoots []string) []string {
+	roots := existingWorkspaceRoots(extraRoots)
+	if target != "" {
+		if parent := nearestExistingDir(filepath.Dir(target)); parent != "" {
+			roots = append(roots, parent)
+		}
+	}
+	return roots
+}
+
+// nearestExistingDir walks up from dir to the closest existing directory,
+// stopping before the filesystem root so a missing top-level path does not
+// treat the entire volume as an untrusted root.
+func nearestExistingDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for cur := filepath.Clean(abs); ; {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		if info, err := os.Stat(cur); err == nil && info.IsDir() {
+			return cur
+		}
+		cur = parent
+	}
 }
 
 // expandTilde makes a path under the user's home of a leading ~.
