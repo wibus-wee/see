@@ -69,8 +69,7 @@ func (a *App) refreshDiscoveredTasks() {
 func taskMessage(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 
 func (a *App) showTasks() {
-	a.term.focus = nil
-	a.term.setLayout(true, a.term.maximized, panelTasks)
+	a.showPanelView(panelTasks)
 }
 
 func (a *App) runGoTask(kind tasks.Kind) {

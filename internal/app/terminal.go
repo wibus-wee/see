@@ -447,23 +447,12 @@ func (a *App) toggleTerminal() {
 	}
 	tp := &a.term
 	if tp.open {
-		tp.setLayout(false, false, tp.view)
-		tp.focus = nil
-		if a.focus != nil {
-			a.focusEditor = a.focus.eds[a.focus.active]
-		}
+		a.hidePanel()
 		return
 	}
-	tp.setLayout(true, tp.maximized, panelTerminal)
-	a.focusEditor = nil
+	a.showPanelView(panelTerminal)
 	if len(tp.tabs) == 0 {
 		a.newTerminalTab()
-	} else if tp.active != nil {
-		target := tp.active.active
-		if tp.active.zoom != nil {
-			target = tp.active.zoom
-		}
-		tp.requestFocus(target)
 	}
 }
 
@@ -580,21 +569,16 @@ func (a *App) closePane(p *termPane) {
 		case tab.active == p:
 			tab.active = left[min(i, len(left)-1)]
 		}
-		if tp.focus == p {
-			var next *termPane
-			if tp.active != nil {
-				next = tp.active.active
-				if tp.active.zoom != nil {
-					next = tp.active.zoom
-				}
-			} else if a.focus != nil {
+		if tp.isFocused(p) {
+			next := tp.activePane()
+			if next == nil && a.focus != nil {
 				a.focusEditor = a.focus.eds[a.focus.active]
 			}
 			tp.requestFocus(next)
 		}
 		if len(tp.tabs) == 0 {
-			tp.setLayout(false, false, tp.view)
 			tp.renaming = nil
+			a.hidePanel()
 		}
 		tp.refreshContent()
 		return
@@ -675,18 +659,11 @@ func (a *App) closeTermTab(tab *termTab) {
 		tp.active = nil
 		if n := len(tp.tabs); n > 0 {
 			tp.active = tp.tabs[min(i, n-1)]
-			tp.focus = tp.active.active
-			if tp.active.zoom != nil {
-				tp.focus = tp.active.zoom
-			}
+			tp.requestFocus(tp.activePane())
 		}
 	}
 	if len(tp.tabs) == 0 {
-		tp.setLayout(false, false, tp.view)
-		tp.focus = nil
-		if a.focus != nil {
-			a.focusEditor = a.focus.eds[a.focus.active]
-		}
+		a.hidePanel()
 	}
 }
 
@@ -815,7 +792,7 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 	}
 	tp := &a.term
 	tp.setLayout(s.PanelOpen, tp.maximized, panelTerminal)
-	tp.focus = nil
+	tp.requestFocus(nil)
 	a.withTerminal(func() {
 		if a.root == "" || len(tp.tabs) > 0 {
 			return
@@ -864,12 +841,8 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 		if tp.active == nil && len(tp.tabs) > 0 {
 			tp.active = tp.tabs[0]
 		}
-		if tp.active != nil {
-			tp.focus = tp.active.active
-			if tp.active.zoom != nil {
-				tp.focus = tp.active.zoom
-			}
-			tp.requestFocus(tp.focus)
+		if tp.open && tp.view == panelTerminal && tp.active != nil {
+			tp.requestFocus(tp.activePane())
 		}
 		if len(tp.tabs) == 0 {
 			tp.setLayout(false, tp.maximized, tp.view)
@@ -929,6 +902,7 @@ func (a *App) closeTerminals() {
 		}
 	}
 	pct := a.term.pct
+	sig := a.term.focusSig
 	a.term = termPanel{
 		pct:                 pct,
 		loading:             a.term.loading,
@@ -940,7 +914,9 @@ func (a *App) closeTerminals() {
 		runExternalTerminal: a.term.runExternalTerminal,
 		termOS:              a.term.termOS,
 		layoutRev:           a.term.layoutRev,
+		focusSig:            sig,
 	}
+	a.term.requestFocus(nil)
 	bumpGitView(a.term.layoutRev)
 }
 
@@ -1064,10 +1040,9 @@ func (a *App) editorPanelLayout(editors func()) {
 	// takes the keyboard from the terminal: ask for it back.
 	if tp.wasMax != tp.maximized {
 		tp.wasMax = tp.maximized
-		if tp.view == panelTerminal && tp.active != nil {
-			tp.focusReq = tp.active.active
-			if tp.active.zoom != nil {
-				tp.focusReq = tp.active.zoom
+		if tp.open && tp.view == panelTerminal {
+			if target := tp.activePane(); target != nil {
+				tp.requestFocus(target)
 			}
 		}
 	}
