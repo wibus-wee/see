@@ -2,10 +2,13 @@ package staticnav
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"see/internal/workspace"
 )
 
 func TestExtractSymbolsCrossLineStateAndDenoising(t *testing.T) {
@@ -823,5 +826,143 @@ func TestIsWhitelistedStringAtAndIsRegexStart(t *testing.T) {
 		if got := isRegexStart(tc.line, tc.slashPos); got != tc.want {
 			t.Errorf("isRegexStart(%q, %d) = %v, want %v", tc.line, tc.slashPos, got, tc.want)
 		}
+	}
+}
+
+func TestSymlinkedRootDirtyDedupAndActiveFileTieBreaking(t *testing.T) {
+	base := t.TempDir()
+	// Resolve the temp dir itself first: on macOS /var is a symlink to
+	// /private/var, so an unresolved base gives walked files and dirty
+	// files different prefixes and makes their path ordering platform-specific.
+	if resolved, err := filepath.EvalSymlinks(base); err == nil {
+		base = resolved
+	}
+	realRoot := filepath.Join(base, "real")
+	if err := os.MkdirAll(realRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkRoot := filepath.Join(base, "link")
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	srcA := "package demo\nfunc callerA() {\n\tSharedSym()\n}\n"
+	srcM := "package demo\nfunc callerM() {\n\tSharedSym()\n\tSharedSym()\n}\n"
+	srcZDisk := "package demo\nfunc callerZ() {\n\tSharedSym()\n}\n"
+	srcZDirty := "package demo\nfunc callerZ() {\n\tSharedSym()\n\tSharedSym()\n}\n"
+
+	for name, body := range map[string]string{
+		"a.go": srcA,
+		"m.go": srcM,
+		"z.go": srcZDisk,
+	} {
+		if err := os.WriteFile(filepath.Join(realRoot, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	linesM := strings.Split(srcM, "\n")
+
+	cases := []struct {
+		name      string
+		root      string
+		active    string
+		dirtyPath string
+	}{
+		{
+			name:      "symlinked root and active with real dirty path",
+			root:      linkRoot,
+			active:    filepath.Join(linkRoot, "m.go"),
+			dirtyPath: filepath.Join(realRoot, "z.go"),
+		},
+		{
+			name:      "real root with symlinked active and dirty path",
+			root:      realRoot,
+			active:    filepath.Join(linkRoot, "m.go"),
+			dirtyPath: filepath.Join(linkRoot, "z.go"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := Find(context.Background(), Request{
+				Kind:       QueryReferences,
+				Root:       tc.root,
+				Path:       tc.active,
+				Lines:      linesM,
+				Line:       2,
+				Col:        2,
+				DirtyFiles: map[string]string{tc.dirtyPath: srcZDirty},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Expected: 2 hits in active m.go (first due to active-file tie-breaker even though "m.go" > "a.go"),
+			// 1 hit in a.go, 2 hits in dirty z.go (deduplicated against on-disk z.go).
+			if len(res.Locations) != 5 {
+				t.Fatalf("expected 5 deduplicated locations, got %d: %+v", len(res.Locations), res.Locations)
+			}
+			wantBases := []string{"m.go", "m.go", "a.go", "z.go", "z.go"}
+			wantLines := []int{2, 3, 2, 2, 3}
+			for i, loc := range res.Locations {
+				if gotBase := filepath.Base(loc.Path); gotBase != wantBases[i] || loc.Pos.Line != wantLines[i] {
+					t.Errorf("loc[%d] = (%s, line %d), want (%s, line %d)",
+						i, gotBase, loc.Pos.Line, wantBases[i], wantLines[i])
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkFindAndDiskSpelling(b *testing.B) {
+	for _, numFiles := range []int{500, 2000, 5000} {
+		b.Run(fmt.Sprintf("files=%d", numFiles), func(b *testing.B) {
+			root := b.TempDir()
+			const filesPerDir = 50
+			var activePath string
+			var activeLines []string
+
+			for i := 0; i < numFiles; i++ {
+				dir := filepath.Join(root, fmt.Sprintf("pkg%03d", i/filesPerDir))
+				if i%filesPerDir == 0 {
+					if err := os.MkdirAll(dir, 0o755); err != nil {
+						b.Fatal(err)
+					}
+				}
+				p := filepath.Join(dir, fmt.Sprintf("file_%04d.go", i))
+				content := fmt.Sprintf("package pkg%03d\nfunc use_%04d() {\n\tTargetSymbol()\n\tTargetSymbol()\n\tTargetSymbol()\n}\n", i/filesPerDir, i)
+				if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+					b.Fatal(err)
+				}
+				if i == numFiles/2 {
+					activePath = p
+					activeLines = strings.Split(content, "\n")
+				}
+			}
+
+			req := Request{
+				Kind:  QueryReferences,
+				Root:  root,
+				Path:  activePath,
+				Lines: activeLines,
+				Line:  2,
+				Col:   2,
+			}
+
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				res, err := Find(context.Background(), req)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(res.Locations) != numFiles*3 {
+					b.Fatalf("got %d locations, want %d", len(res.Locations), numFiles*3)
+				}
+				var cache workspace.DiskSpellingCache
+				for _, loc := range res.Locations {
+					_ = cache.Resolve(loc.Path)
+				}
+			}
+		})
 	}
 }
