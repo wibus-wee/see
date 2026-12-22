@@ -7,7 +7,6 @@ package modal
 
 import (
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -138,104 +137,80 @@ type Result struct {
 	Error       error
 }
 
-// Engine executes modal key grammars without UI toolkit dependencies.
+// Engine executes modal key grammars for a single editor session backed by a shared Store.
 type Engine struct {
-	enabled    bool
-	policy     CtrlPolicy
-	mode       Mode
-	count      int
-	countSet   bool
-	reg        byte
-	regSet     bool
-	op         byte
-	pending    string // multi-key prefix such as "g", "f", "F", "t", "T", "r", "q", "@", "m", "'", "`", or textobj "i"/"a"
-	lastFindOp byte
-	lastFindCh rune
+	*Store
 
+	mode         Mode
+	count        int
+	countSet     bool
+	reg          byte
+	regSet       bool
+	op           byte
+	pending      string // multi-key prefix such as "g", "f", "F", "t", "T", "r", "q", "@", "m", "'", "`", or textobj "i"/"a"
 	visualAnchor int
 	cmdPrefix    byte // ':' or '/'
 	cmdBuf       string
-	lastSearch   string
-	cmdHistory   []string
-	findHistory  []string
-
-	registers   map[string]string
-	localMarks  map[string]map[byte]CursorPos // filePath -> 'a'..'z' -> pos
-	globalMarks map[string]config.FileMark
-
-	// Macro recording & replay state
-	recordingReg byte
-	recordBuf    []KeyInput
-	macros       map[byte][]KeyInput
-	lastMacro    byte
-	macroDepth   int
-	macroSteps   int
 
 	// Dot-repeat capture state
 	recordingDot bool
 	dotCapture   []KeyInput
-	lastDot      []KeyInput
 }
 
-// NewEngine creates a modal engine with initial enabled status, OS policy, and restored state.
+// NewEngine creates a standalone modal engine with its own Store.
 func NewEngine(enabled bool, goos string, ctrlOverrides map[string]string) *Engine {
-	return &Engine{
-		enabled:     enabled,
-		policy:      DefaultCtrlPolicy(goos, ctrlOverrides),
-		mode:        ModeNormal,
-		registers:   make(map[string]string),
-		localMarks:  make(map[string]map[byte]CursorPos),
-		globalMarks: make(map[string]config.FileMark),
-		macros:      make(map[byte][]KeyInput),
+	return NewStore(enabled, goos, ctrlOverrides).NewSession()
+}
+
+// Reset clears per-editor transient modal state and returns the session to Normal mode.
+func (e *Engine) Reset() {
+	if e == nil {
+		return
 	}
+	e.mode = ModeNormal
+	e.visualAnchor = 0
+	e.cmdPrefix = 0
+	e.cmdBuf = ""
+	e.recordingDot = false
+	e.dotCapture = nil
+	e.resetPending()
 }
 
 // SetEnabled enables or disables modal processing; disabling resets transient state immediately.
 func (e *Engine) SetEnabled(enabled bool) {
-	if e.enabled == enabled {
+	if e == nil || e.Store == nil {
 		return
 	}
-	e.enabled = enabled
+	e.Store.SetEnabled(enabled)
 	if !enabled {
-		e.mode = ModeNormal
-		e.resetPending()
-		e.recordingReg = 0
-		e.recordBuf = nil
+		e.Reset()
 	}
-}
-
-// SetPolicy updates Ctrl conflict routing.
-func (e *Engine) SetPolicy(goos string, overrides map[string]string) {
-	e.policy = DefaultCtrlPolicy(goos, overrides)
 }
 
 // Enabled reports whether modal editing is active.
-func (e *Engine) Enabled() bool { return e != nil && e.enabled }
+func (e *Engine) Enabled() bool { return e != nil && e.Store != nil && e.Store.Enabled() }
 
 // Mode returns the current modal state.
-func (e *Engine) Mode() Mode { return e.mode }
+func (e *Engine) Mode() Mode {
+	if e == nil {
+		return ModeNormal
+	}
+	return e.mode
+}
 
 // CommandLineText returns the current `:` or `/` prompt string when in ModeCommandLine.
 func (e *Engine) CommandLineText() string {
-	if e.mode != ModeCommandLine {
+	if e == nil || e.mode != ModeCommandLine {
 		return ""
 	}
 	return string(e.cmdPrefix) + e.cmdBuf
 }
 
-// RecordingRegister returns the register currently being recorded (`q<reg>`), or 0 if idle.
-func (e *Engine) RecordingRegister() byte { return e.recordingReg }
-
-// Register reads the current text stored in register name (`""`, `"a`, `"0`, `"+`, etc.).
-func (e *Engine) Register(name string) string {
-	if name == "" {
-		name = `"`
-	}
-	return e.registers[name]
-}
-
 // CursorShapeForMode returns the appropriate caret geometry for the active mode.
 func (e *Engine) CursorShapeForMode() CursorShape {
+	if e == nil {
+		return CursorBlock
+	}
 	switch e.mode {
 	case ModeInsert:
 		return CursorBar
@@ -244,32 +219,6 @@ func (e *Engine) CursorShapeForMode() CursorShape {
 	default:
 		return CursorBlock
 	}
-}
-
-// SnapshotState exports cross-session registers, global marks, and histories
-// for machine-local state.json persistence (`REQ-CLI-070`).
-func (e *Engine) SnapshotState() config.ModalPersistedState {
-	return config.ModalPersistedState{
-		Registers:   maps.Clone(e.registers),
-		GlobalMarks: maps.Clone(e.globalMarks),
-		CmdHistory:  slices.Clone(e.cmdHistory),
-		FindHistory: slices.Clone(e.findHistory),
-	}
-}
-
-// RestoreState imports previously persisted registers, global marks, and histories.
-func (e *Engine) RestoreState(st *config.ModalPersistedState) {
-	if st == nil {
-		return
-	}
-	if len(st.Registers) > 0 {
-		e.registers = maps.Clone(st.Registers)
-	}
-	if len(st.GlobalMarks) > 0 {
-		e.globalMarks = maps.Clone(st.GlobalMarks)
-	}
-	e.cmdHistory = slices.Clone(st.CmdHistory)
-	e.findHistory = slices.Clone(st.FindHistory)
 }
 
 func (e *Engine) resetPending() {
@@ -543,13 +492,15 @@ func (e *Engine) handleVisual(ev KeyInput, buf BufferAdapter) Result {
 }
 
 func (e *Engine) visualRange(buf BufferAdapter) (int, int) {
-	a, b := e.visualAnchor, buf.CursorOffset()
+	n := max(buf.ByteLen(), 0)
+	a := min(max(e.visualAnchor, 0), n)
+	b := min(max(buf.CursorOffset(), 0), n)
 	lo, hi := min(a, b), max(a, b)
-	if hi < buf.ByteLen() {
+	if hi < n {
 		_, sz := utf8.DecodeRuneInString(buf.Text()[hi:])
 		hi += max(sz, 1)
 	}
-	return lo, min(hi, buf.ByteLen())
+	return lo, min(hi, n)
 }
 
 func (e *Engine) handleNormalOrOperator(ev KeyInput, buf BufferAdapter) Result {

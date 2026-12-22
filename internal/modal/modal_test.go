@@ -440,3 +440,72 @@ func TestExCommandsMarksAndSubstitutions(t *testing.T) {
 		t.Fatalf("expected ExSaveAndQuit, got %+v", qres.ExAction)
 	}
 }
+
+func TestStoreSharedAcrossSessionsWithIsolatedTransientState(t *testing.T) {
+	store := NewStore(true, "darwin", nil)
+	s1 := store.NewSession()
+	s2 := store.NewSession()
+
+	bufA := newMemBuf("/tmp/a.txt", "alpha beta gamma\nsecond line\n")
+	bufB := newMemBuf("/tmp/b.txt", "one two three\nfour five\n")
+
+	// Enter Visual mode with a large anchor in session 1.
+	sendKeys(s1, bufA, "$v")
+	if s1.Mode() != ModeVisualChar {
+		t.Fatalf("s1 mode = %v, want ModeVisualChar", s1.Mode())
+	}
+	if s2.Mode() != ModeNormal {
+		t.Fatalf("s2 mode = %v, want ModeNormal (must not inherit s1 mode)", s2.Mode())
+	}
+
+	// Pressing 'd' in s2 enters OperatorPending rather than deleting with s1's visualAnchor.
+	sendKeys(s2, bufB, "d")
+	if s2.Mode() != ModeOperatorPending {
+		t.Fatalf("s2 mode after d = %v, want ModeOperatorPending", s2.Mode())
+	}
+	if bufB.Text() != "one two three\nfour five\n" {
+		t.Fatalf("bufB mutated unexpectedly: %q", bufB.Text())
+	}
+	if s1.Mode() != ModeVisualChar {
+		t.Fatalf("s1 mode altered by s2: %v", s1.Mode())
+	}
+
+	// Resetting s1 clears only s1's transient state.
+	s1.Reset()
+	if s1.Mode() != ModeNormal || s1.visualAnchor != 0 {
+		t.Fatalf("s1 not reset: mode=%v anchor=%d", s1.Mode(), s1.visualAnchor)
+	}
+	if s2.Mode() != ModeOperatorPending {
+		t.Fatalf("s2 affected by s1.Reset(): mode=%v", s2.Mode())
+	}
+	s2.Reset()
+
+	// Yank in s1 and paste in s2 via shared Store registers.
+	sendKeys(s1, bufA, `0"ayy`)
+	if store.Register("a") != "alpha beta gamma\n" {
+		t.Fatalf("shared register a = %q", store.Register("a"))
+	}
+	sendKeys(s2, bufB, `0"ap`)
+	if !strings.Contains(bufB.Text(), "alpha beta gamma\n") {
+		t.Fatalf("s2 failed to paste shared register a: %q", bufB.Text())
+	}
+
+	// SnapshotState / RestoreState work directly on Store.
+	sendKeys(s1, bufA, "mA")
+	snap := store.SnapshotState()
+	restored := NewStore(true, "darwin", nil)
+	restored.RestoreState(&snap)
+	if restored.Register("a") != "alpha beta gamma\n" || restored.SnapshotState().GlobalMarks["A"].Path != "/tmp/a.txt" {
+		t.Fatalf("restored store mismatch: reg=%q marks=%+v", restored.Register("a"), restored.SnapshotState().GlobalMarks)
+	}
+
+	// Disabling store aborts active macro recording cleanly.
+	sendKeys(s1, bufA, "qa")
+	if store.RecordingRegister() != 'a' {
+		t.Fatalf("RecordingRegister() = %q, want 'a'", store.RecordingRegister())
+	}
+	store.SetEnabled(false)
+	if store.RecordingRegister() != 0 || s1.Enabled() || s2.Enabled() {
+		t.Fatalf("disabling store did not abort recording/disable sessions: rec=%q s1=%v s2=%v", store.RecordingRegister(), s1.Enabled(), s2.Enabled())
+	}
+}

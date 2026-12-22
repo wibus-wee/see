@@ -313,3 +313,52 @@ func TestHandleVisualEscapeCtrlAndNilBuffer(t *testing.T) {
 		}
 	})
 }
+
+func TestVisualRangeClampsOutOfBoundsAnchorAndCursor(t *testing.T) {
+	tests := []struct {
+		name   string
+		text   string
+		anchor int
+		cursor int
+		wantLo int
+		wantHi int
+	}{
+		{
+			name:   "anchor beyond shrunk buffer",
+			text:   "short",
+			anchor: 500,
+			cursor: 1,
+			wantLo: 1,
+			wantHi: 5,
+		},
+		{
+			name:   "negative anchor",
+			text:   "short",
+			anchor: -10,
+			cursor: 2,
+			wantLo: 0,
+			wantHi: 3,
+		},
+		{
+			name:   "empty buffer with stale anchor",
+			text:   "",
+			anchor: 42,
+			cursor: 0,
+			wantLo: 0,
+			wantHi: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := NewEngine(true, "darwin", nil)
+			buf := newMemBuf("/tmp/clamp.txt", tc.text)
+			e.visualAnchor = tc.anchor
+			buf.SetCursorOffset(tc.cursor)
+			lo, hi := e.visualRange(buf)
+			if lo != tc.wantLo || hi != tc.wantHi {
+				t.Fatalf("visualRange() = (%d, %d), want (%d, %d)", lo, hi, tc.wantLo, tc.wantHi)
+			}
+		})
+	}
+}
