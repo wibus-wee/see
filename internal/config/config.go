@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,6 +166,12 @@ type Config struct {
 	// backup write fails with it; Save must complete the backup before
 	// overwriting the only copy, as REQ-CFG-040's overwrite gate demands.
 	unprotected []byte
+	// lastConfigDigest is the SHA-256 of the config.json bytes last loaded
+	// from or saved to disk. Save skips rewriting config.json when the
+	// marshaled preference bytes match it, and live reload ignores file
+	// events whose on-disk bytes match it.
+	lastConfigDigest    [32]byte
+	hasLastConfigDigest bool
 }
 
 type SavedFindQuery struct {
@@ -274,12 +281,14 @@ func Load(p string) *Config {
 		return c
 	}
 	var legacyState bool
+	var loadedRaw []byte
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			c.issues = append(c.issues, Issue{Kind: IssueReadFailed, File: p, Detail: RedactConfigText(err.Error())})
 		}
 	} else {
+		loadedRaw = data
 		var betaChanged bool
 		betaChanged, legacyState = c.decodeWithMigration(data)
 		if migrated := c.migrateBeta(); migrated || betaChanged {
@@ -313,8 +322,20 @@ func Load(p string) *Config {
 		if err := c.Save(); err != nil {
 			log.Printf("saving migrated settings: %v", err)
 		}
+	} else if loadedRaw != nil && !c.hasLoadFailure() {
+		c.lastConfigDigest = sha256.Sum256(loadedRaw)
+		c.hasLastConfigDigest = true
 	}
 	return c
+}
+
+func (c *Config) hasLoadFailure() bool {
+	for _, issue := range c.issues {
+		if issue.Kind == IssueReadFailed || issue.Kind == IssueParseFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // decode fills the configuration from the file's bytes. The boolean
@@ -731,7 +752,18 @@ func fieldTypes() map[string]reflect.Type {
 }
 
 // SetPath moves the configuration to p, which the next Save writes.
-func (c *Config) SetPath(p string) { c.path = p }
+func (c *Config) SetPath(p string) {
+	if c.path != p {
+		c.hasLastConfigDigest = false
+	}
+	c.path = p
+}
+
+// MatchesDiskDigest reports whether data matches the SHA-256 digest of the
+// config.json bytes last loaded from or written to disk.
+func (c *Config) MatchesDiskDigest(data []byte) bool {
+	return c != nil && c.hasLastConfigDigest && sha256.Sum256(data) == c.lastConfigDigest
+}
 
 // Path is where this configuration is saved.
 func (c *Config) Path() string { return c.path }
@@ -791,6 +823,10 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
+	digest := sha256.Sum256(data)
+	if len(c.unprotected) == 0 && c.hasLastConfigDigest && c.lastConfigDigest == digest {
+		return c.ensureState().Save()
+	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
 	}
@@ -817,6 +853,8 @@ func (c *Config) Save() error {
 	}); err != nil {
 		return err
 	}
+	c.lastConfigDigest = digest
+	c.hasLastConfigDigest = true
 	return c.ensureState().Save()
 }
 

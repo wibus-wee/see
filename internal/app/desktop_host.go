@@ -87,6 +87,8 @@ func newDesktopHost(a *App, cfg *config.Config, name string, waitCoord *WaitCoor
 	a.editorPrefsChanged = h.refreshEditorPrefs
 	a.vibrancyChanged = h.refreshVibrancy
 	a.gitDiscoveryChanged = h.refreshGitDiscovery
+	a.configReloaded = h.refreshConfigReload
+	a.themeChanged = h.refreshTheme
 	return h
 }
 
@@ -104,6 +106,14 @@ func (h *desktopHost) refreshGitDiscovery() {
 			p.app.refreshGitDiscovery()
 		}
 	}
+}
+
+func (h *desktopHost) refreshConfigReload(diff configReloadDiff) {
+	broadcastConfigReloadToProjects(h.projects, diff)
+}
+
+func (h *desktopHost) refreshTheme() {
+	reloadThemeInProjects(h.projects)
 }
 
 func (h *desktopHost) refreshTrust() {
@@ -203,6 +213,8 @@ func (h *desktopHost) openProject(path string) *projectWindow {
 	child.editorPrefsChanged = h.refreshEditorPrefs
 	child.gitDiscoveryChanged = h.refreshGitDiscovery
 	child.vibrancyChanged = h.refreshVibrancy
+	child.configReloaded = h.refreshConfigReload
+	child.themeChanged = h.refreshTheme
 	child.ownsStandaloneSession = false
 	child.version = h.app.version
 	child.hasWelcome = true
