@@ -248,6 +248,7 @@ func (a *App) restoreLocalHistorySelected(g *group, key string, v *gitDiffTab) {
 	lh.doc.localHistoryVer = lh.buffer.Version()
 	lh.doc.localHistorySaved = now.Add(time.Nanosecond)
 	a.writeLocalHistory(lh.doc, lh.buffer.Snapshot().String(), lh.doc.localHistorySaved)
+	a.onDocBufferEdited(lh.doc, false)
 	lh.version, lh.currentText = lh.buffer.Version(), lh.buffer.Snapshot().String()
 	a.selectLocalHistorySnapshot(v, lh.selected)
 	lh.restored = true
