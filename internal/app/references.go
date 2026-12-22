@@ -207,8 +207,7 @@ func (a *App) pinReferences(ch *defChoices) {
 		version: a.referenceDocVersion(ch.from),
 		symbol:  a.referenceSymbol(ch.from),
 	})
-	a.term.focus = nil
-	a.term.setLayout(true, a.term.maximized, panelReferences)
+	a.showPanelView(panelReferences)
 	a.setChoices(nil)
 }
 
@@ -240,8 +239,7 @@ func (a *App) findUsagesPinned() {
 	version := snap.Version()
 	if d == nil {
 		if staticnav.SupportsLanguage(path) {
-			a.term.focus = nil
-			a.term.setLayout(true, a.term.maximized, panelReferences)
+			a.showPanelView(panelReferences)
 			a.staticFallbackPinnedReferences(g, from, path, snap, pos, version)
 		}
 		return
@@ -249,20 +247,17 @@ func (a *App) findUsagesPinned() {
 	m := a.serverFor(d.path)
 	if m == nil {
 		if staticnav.SupportsLanguage(d.path) {
-			a.term.focus = nil
-			a.term.setLayout(true, a.term.maximized, panelReferences)
+			a.showPanelView(panelReferences)
 			a.staticFallbackPinnedReferences(g, from, d.path, snap, pos, version)
 			return
 		}
 		rl.noServer = true
-		a.term.focus = nil
-		a.term.setLayout(true, a.term.maximized, panelReferences)
+		a.showPanelView(panelReferences)
 		return
 	}
 	rl.noServer = false
 	if !a.workspaceTrusted() {
-		a.term.focus = nil
-		a.term.setLayout(true, a.term.maximized, panelReferences)
+		a.showPanelView(panelReferences)
 		if staticnav.SupportsLanguage(d.path) {
 			a.requestTrust(func() { a.findUsagesPinned() })
 			a.staticFallbackPinnedReferences(g, from, d.path, snap, pos, version)
@@ -275,8 +270,7 @@ func (a *App) findUsagesPinned() {
 	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
 	rl.loading, rl.err = true, nil
-	a.term.focus = nil
-	a.term.setLayout(true, a.term.maximized, panelReferences)
+	a.showPanelView(panelReferences)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
 	a.finding = true

@@ -63,13 +63,30 @@ func (a *App) legacyTermNodeView(tab *termTab, n *termNode) {
 }
 
 func (a *App) legacyTermPaneView(tab *termTab, p *termPane) {
-	box := ui.Column().Key(p).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
-	if len(tab.panes()) > 1 && tab.active == p {
-		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, s.Palette.Accent, 0)
+	tp := &a.term
+	box := ui.Column().Key(p).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	if len(tab.panes()) > 1 {
+		sig := tp.focusSignal()
+		focused := func() bool { return sig.Get() == p }
+		hovered := ui.NewSignal(false)
+		box.OnHover(func(in bool) { hovered.Set(in) })
+		box.Style(
+			s.BorderWidth(1, 0, 0, 0),
+			s.Dynamic(func() s.Attr {
+				if focused() {
+					return s.BorderColor(s.Palette.Accent)
+				}
+				return s.BorderColor(colors().Hairline)
+			}),
+		)
+		box.Children(func() {
+			a.termPaneHeaderBar(tab, p, focused, hovered)
+			body := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+			body.Children(func() { a.termTerminalView(tab, p) })
 		})
+	} else {
+		box.Children(func() { a.termTerminalView(tab, p) })
 	}
-	box.Children(func() { a.termTerminalView(tab, p) })
 	p.bounds = box.Bounds()
 }
 
@@ -77,9 +94,7 @@ func (a *App) legacyTermPaneView(tab *termTab, p *termPane) {
 // panel's other views, then each terminal pane.
 func (a *App) legacyTermList() {
 	tp := &a.term
-	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Background(colors().TabBar), s.BorderColor(colors().Hairline), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+	ui.Column().Style(s.Width(168), s.NoShrink(true), s.Height(s.Fill), s.Background(func() s.Color { return colors().TabBar }), s.BorderColor(hairlineColor), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 4), s.Gap(0), s.Align(s.Center)).Children(func() {
 			small := func(icon *ui.SVG, label, tip string, fn func()) {
 				iconButton(icon, label, tip, false).Style(s.Padding(3)).OnClick(fn)
@@ -105,19 +120,8 @@ func (a *App) legacyTermList() {
 				b.Children(func() { symbolIcon(icon, 12, colors().Muted) })
 				b.OnClick(fn)
 			}
-			compact(maxIcon, maxTip, maxTip, func() {
-				if tp.view == panelTerminal && tp.active != nil {
-					target := tp.active.active
-					if tp.active.zoom != nil {
-						target = tp.active.zoom
-					}
-					tp.requestFocus(target)
-				}
-				tp.setLayout(tp.open, !tp.maximized, tp.view)
-			})
-			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() {
-				tp.setLayout(false, false, tp.view)
-			})
+			compact(maxIcon, maxTip, maxTip, a.togglePanelMaximize)
+			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.hidePanel)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 4, 4), s.Gap(1)).Children(func() {
@@ -144,8 +148,7 @@ func (a *App) legacyPanelRow(key string, view panelView, label string, icon *ui.
 			a.showTasks()
 			return
 		}
-		tp.focus = nil
-		tp.setLayout(tp.open, tp.maximized, view)
+		a.showPanelView(view)
 	})
 	row.Children(func() {
 		if icon != nil {
@@ -178,8 +181,7 @@ func (a *App) legacyTermPaneRow(i, j int, tab *termTab, p *termPane, nested bool
 		tp.active = tab
 		tab.active = p
 		tab.zoom = nil
-		tp.requestFocus(p)
-		tp.setLayout(tp.open, tp.maximized, panelTerminal)
+		a.showPanelView(panelTerminal)
 	})
 	row.Children(func() {
 		if nested {
