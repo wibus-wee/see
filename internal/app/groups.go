@@ -466,6 +466,7 @@ func (a *App) activateIn(g *group, path string) {
 	}
 	a.setFocusedGroup(g)
 	g.active = path
+	a.onTabVisibilityChanged()
 	if v := g.diffs[path]; v != nil && v.commit != nil && !v.commit.loading && v.commit.err == "" {
 		a.loadCommitFilesView(v.commit)
 	}
@@ -770,6 +771,7 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 		a.recordClosedTab(g, path)
 	}
 	a.detachTab(g, path)
+	delete(g.hexPreview, path)
 	if !g.hasDocument(docPath) {
 		if cs := a.completions[g.id]; cs != nil && cs.path == docPath {
 			a.cancelCompletions(g, cs.editor)
@@ -784,7 +786,6 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 		delete(g.minimaps, docPath)
 		delete(g.pending, docPath)
 		delete(g.markdownPreview, docPath)
-		delete(g.hexPreview, docPath)
 		delete(g.hexLists, docPath)
 		if v := g.hexControls[docPath]; v != nil && v.cancel != nil {
 			v.cancel()
@@ -798,6 +799,7 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
 		a.host.SetTitle(appName())
 	}
+	a.onTabVisibilityChanged()
 	a.closeRegexPlaygroundForSource(g, docPath)
 	if p := a.tabFile(g, g.active); a.focus == g && p != "" {
 		a.revealInTree(p)

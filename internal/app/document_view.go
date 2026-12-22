@@ -22,9 +22,9 @@ func (a *App) documentNonTextMode(g *group, d *doc, st *editor.State) bool {
 			ui.Spinner()
 			ui.Text(locales.MsgLoading2() + d.name + "…").Style(style.TextColor(colors().Muted))
 		})
-	case !g.hexPreview[d.path] && d.video:
+	case !g.hexPreview[g.active] && d.video:
 		a.videoPreview(g, d)
-	case g.hexPreview[d.path] || d.kind == workspace.Binary && d.image == nil:
+	case (!isMarkdownTab(g.active) && g.hexPreview[g.active]) || d.kind == workspace.Binary && d.image == nil:
 		a.hexView(g, d)
 	case d.image != nil:
 		a.imagePreview(g, d)
@@ -34,7 +34,8 @@ func (a *App) documentNonTextMode(g *group, d *doc, st *editor.State) bool {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
-				g.hexPreview[d.path] = true
+				g.hexPreview[g.active] = true
+				a.onTabVisibilityChanged()
 				g.touch()
 			})
 	case d.kind == workspace.BadEncoding:

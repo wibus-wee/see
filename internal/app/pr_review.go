@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -17,8 +19,9 @@ import (
 // prReviewLoad, prReviewSubmit, and prReviewSetResolved call the real prreview
 // methods in production; tests swap them to avoid spawning gh.
 var (
-	prReviewLoad   = prreview.Load
-	prReviewSubmit = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
+	prReviewLoadTimeout = 30 * time.Second
+	prReviewLoad        = prreview.Load
+	prReviewSubmit      = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
 		return r.Submit(ctx, event, body, comments)
 	}
 	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
@@ -35,6 +38,7 @@ type pullRequestReview struct {
 	prReviewPresentation
 	numberText                   string
 	cancel                       context.CancelFunc
+	loadSeq                      uint64
 	root, key                    string
 	review                       *prreview.Review
 	state                        reviewstate.State
@@ -163,12 +167,19 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 	if v.cancel != nil {
 		v.cancel()
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	v.loadSeq++
+	seq := v.loadSeq
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewLoadTimeout)
 	v.cancel = cancel
 	v.busy = true
 	v.msg = locales.PrLoading()
 	load := prReviewLoad
 	a.safeGo("app/pr_review/loadPullRequestReview", func() {
+		defer cancel()
 		r, e := load(ctx, v.root, number)
 		var s reviewstate.State
 		var scopes [2][]reviewFile
@@ -181,12 +192,24 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		if e == nil {
 			scopes[1], e = reviewFiles(r.PreviousSHA, r.IntervalDiff)
 		}
+		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if ctx.Err() != nil {
+			if v.loadSeq != seq {
 				return
 			}
+			v.cancel = nil
 			defer v.refreshView()
 			v.busy = false
+			if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(e, context.DeadlineExceeded) {
+				if v.review != nil {
+					v.choosing = true
+				}
+				v.msg = "Timed out loading pull request."
+				return
+			}
+			if ctxErr != nil {
+				return
+			}
 			if e != nil {
 				v.msg = e.Error()
 				return
@@ -204,6 +227,23 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.review, v.state, v.scopes, v.msg = r, s, scopes, r.IntervalError
 		})
 	})
+}
+
+func (a *App) cancelPullRequestReviewLoad(v *pullRequestReview) {
+	if v == nil || !v.busy || v.mutating {
+		return
+	}
+	v.loadSeq++
+	if v.cancel != nil {
+		v.cancel()
+		v.cancel = nil
+	}
+	v.busy = false
+	v.msg = ""
+	if v.review != nil {
+		v.choosing = true
+	}
+	v.refreshView()
 }
 func (v *pullRequestReview) save() {
 	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {

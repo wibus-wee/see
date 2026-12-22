@@ -170,10 +170,10 @@ func (a *App) hexView(g *group, d *doc) {
 			}).OnClick(func() {
 				a.copyHex(d, control, c)
 			})
-			if !g.hexPreview[d.path] && d.kind == workspace.Binary && d.image == nil && !d.video && viewSize <= workspace.MaxSize {
+			if !g.hexPreview[g.active] && d.kind == workspace.Binary && d.image == nil && !d.video && viewSize <= workspace.MaxSize {
 				ui.Button(locales.OpenAsText()).Style(style.Height(26)).OnClick(func() {
 					d.lossy = true
-					delete(g.hexPreview, d.path)
+					delete(g.hexPreview, g.active)
 					a.reloadDoc(d)
 				})
 			}
