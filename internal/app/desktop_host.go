@@ -619,8 +619,8 @@ func (h *desktopHost) handleWillQuit(*mygo.QuitEvent) {
 		h.app.wakaTime.configure("")
 	}
 	h.waitCoord.CompleteAll(0)
+	saveProjectsOnQuit(h.projects)
 	for _, p := range h.projects {
-		p.app.saveConfig()
 		p.app.stopGitAutoFetch()
 		if p.app.configWatchCancel != nil {
 			p.app.configWatchCancel()

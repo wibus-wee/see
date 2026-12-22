@@ -137,8 +137,13 @@ func (a *App) startConfigWatch() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.configWatchCancel = cancel
+	statePath := config.StatePath(cfgPath)
 	dir := filepath.Dir(cfgPath)
 	base := filepath.Base(cfgPath)
+	stateBase := ""
+	if statePath != "" {
+		stateBase = filepath.Base(statePath)
+	}
 	reportFailure := func(err error) {
 		a.post.Post(func() {
 			if ctx.Err() != nil {
@@ -179,24 +184,60 @@ func (a *App) startConfigWatch() {
 				}
 				return
 			}
-			touched := false
+			cfgTouched := false
+			stateTouched := false
 			wakaTouched := false
 			for _, ev := range evs {
 				if ev.Path == base || ev.OldPath == base || filepath.Base(ev.Path) == base {
-					touched = true
+					cfgTouched = true
+				}
+				if stateBase != "" && (ev.Path == stateBase || ev.OldPath == stateBase || filepath.Base(ev.Path) == stateBase) {
+					stateTouched = true
 				}
 				if ev.Path == "wakatime.key" || ev.OldPath == "wakatime.key" || filepath.Base(ev.Path) == "wakatime.key" {
 					wakaTouched = true
 				}
 			}
-			if touched {
+			if cfgTouched {
 				a.post.Post(func() { a.reloadConfigLive(cfgPath) })
+			}
+			if stateTouched {
+				a.post.Post(func() { a.reloadStateLive(statePath) })
 			}
 			if wakaTouched {
 				a.post.Post(a.syncWakaTimeKey)
 			}
 		}
 	})
+}
+
+// reloadStateLive merges non-conflicting external state.json updates written by
+// concurrent instances into the running process without overwriting local
+// unsaved mutations.
+func (a *App) reloadStateLive(statePath string) {
+	if statePath == "" || a.cfg == nil {
+		return
+	}
+	configSaveMu.Lock()
+	res, err := a.cfg.ReloadStateExternal(statePath)
+	configSaveMu.Unlock()
+	if err != nil {
+		a.logWarnf("see: state reload: %v", err)
+		return
+	}
+	if !res.Changed {
+		return
+	}
+	if res.RecentChanged {
+		a.cfg.NotifyRecentChanged()
+	}
+	if res.TrustedChanged {
+		a.syncTrustState()
+		a.notifyTrustChanged()
+	}
+	if res.ModalChanged && a.modal.store != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
+		a.modal.store.RestoreState(a.cfg.State().ModalState)
+	}
 }
 
 func (a *App) syncWakaTimeKey() {

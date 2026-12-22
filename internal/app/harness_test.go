@@ -137,6 +137,7 @@ func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, heigh
 	h.a = newApp(cfg)
 	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
 	t.Cleanup(func() {
+		releaseWindowSessionSlot(h.a)
 		releaseStandalonePaths(h.a)
 		h.a.closeLogs()
 	})
