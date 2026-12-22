@@ -83,6 +83,7 @@ type App struct {
 	root                string // the first folder root
 	realRoot            string // with symlinks resolved, as servers may report it
 	workspaceID         string // folder or .code-workspace path used for saved state
+	windowSessionID     string // per-window session slot ID within Workspaces[workspaceID].Windows
 	workspaceFolders    []workspace.Folder
 	workspaceChanged    bool
 	workspaceSettings   workspace.Settings
@@ -646,6 +647,7 @@ func (a *App) adoptCodeWorkspace(workspaceFile string) {
 	}
 	old := a.workspaceID
 	a.workspaceID = workspaceFile
+	a.moveWindowSessionSlot(old, workspaceFile)
 	a.workspaceChanged = false
 	if a.cfg.Workspaces != nil {
 		if session, ok := a.cfg.Workspaces[old]; ok {
@@ -848,11 +850,12 @@ func (a *App) openWorkspace(dir string) {
 	if a.cfg == nil || a.cfg.Modules.GitEnabled() {
 		a.startGit()
 	}
+	a.claimWindowSessionSlot()
 	a.restoreSession()
 	if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 		a.startProjectDiagnostics()
 	}
-	a.windowWidth, a.windowHeight = config.WorkspaceSize(a.cfg.Workspaces[workspaceID])
+	a.windowWidth, a.windowHeight = a.workspaceSizeForWindow()
 	a.host.SetWorkspaceSize(a.windowWidth, a.windowHeight)
 	a.cfg.LastWorkspace = workspaceID
 	a.cfg.AddRecent(workspaceID)
@@ -952,9 +955,16 @@ func (a *App) closeWorkspace() {
 	a.renameEntry = nil
 	a.cancelRename()
 	a.deleteConfirm.Set(nil)
-	// Persist the session before throwing its documents away. In particular,
-	// a standalone window may own entries in the shared empty-root session.
-	a.saveConfig()
+	// Persist the session before throwing its documents away. When a sibling
+	// window remains open on the same workspace, drop only this window's slot
+	// so active siblings keep their layouts intact.
+	if a.root != "" && a.hasSiblingWindowOnWorkspace() {
+		a.closeWorkspaceSessionSlot()
+	} else {
+		a.saveConfig()
+		releaseWindowSessionSlot(a)
+		a.windowSessionID = ""
+	}
 	a.regexPlayground = nil
 	bumpGitView(a.regexToolRevision)
 	a.regexToolWindow.resetWorkspace()

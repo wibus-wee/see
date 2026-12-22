@@ -347,7 +347,7 @@ func (a *App) syncTrustState() {
 }
 
 func (a *App) removeTrust(path string) {
-	a.cfg.Trusted = slices.DeleteFunc(a.cfg.Trusted, func(t string) bool { return t == path })
+	a.cfg.RevokeTrust(path)
 	a.settingsChanged()
 	if a.trustHub != nil {
 		a.enforceTrust()

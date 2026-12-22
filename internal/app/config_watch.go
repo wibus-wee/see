@@ -40,8 +40,13 @@ func (a *App) startConfigWatch() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.configWatchCancel = cancel
 	cfgPath := a.cfg.Path()
+	statePath := config.StatePath(cfgPath)
 	dir := filepath.Dir(cfgPath)
 	base := filepath.Base(cfgPath)
+	stateBase := ""
+	if statePath != "" {
+		stateBase = filepath.Base(statePath)
+	}
 	a.safeGo("app/config_watch/startConfigWatch", func() {
 		w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 		if err != nil {
@@ -71,18 +76,53 @@ func (a *App) startConfigWatch() {
 				}
 				return
 			}
-			touched := false
+			cfgTouched := false
+			stateTouched := false
 			for _, ev := range evs {
 				if ev.Path == base || ev.OldPath == base || filepath.Base(ev.Path) == base {
-					touched = true
-					break
+					cfgTouched = true
+				}
+				if stateBase != "" && (ev.Path == stateBase || ev.OldPath == stateBase || filepath.Base(ev.Path) == stateBase) {
+					stateTouched = true
 				}
 			}
-			if touched {
+			if cfgTouched {
 				a.post.Post(func() { a.reloadConfigLive(cfgPath) })
+			}
+			if stateTouched {
+				a.post.Post(func() { a.reloadStateLive(statePath) })
 			}
 		}
 	})
+}
+
+// reloadStateLive merges non-conflicting external state.json updates written by
+// concurrent instances into the running process without overwriting local
+// unsaved mutations.
+func (a *App) reloadStateLive(statePath string) {
+	if statePath == "" || a.cfg == nil {
+		return
+	}
+	configSaveMu.Lock()
+	res, err := a.cfg.ReloadStateExternal(statePath)
+	configSaveMu.Unlock()
+	if err != nil {
+		a.logWarnf("see: state reload: %v", err)
+		return
+	}
+	if !res.Changed {
+		return
+	}
+	if res.RecentChanged {
+		a.cfg.NotifyRecentChanged()
+	}
+	if res.TrustedChanged {
+		a.syncTrustState()
+		a.notifyTrustChanged()
+	}
+	if res.ModalChanged && a.modalEngine != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
+		a.modalEngine.RestoreState(a.cfg.State().ModalState)
+	}
 }
 
 // reloadConfigLive reloads user configuration on disk edits while preserving
