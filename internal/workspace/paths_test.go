@@ -247,3 +247,58 @@ func TestCaseVariantSameFileProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskSpellingCacheParity(t *testing.T) {
+	dir := t.TempDir()
+	deep := filepath.Join(dir, "Sources", "Deep")
+	other := filepath.Join(dir, "Sources", "Other")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fileA := filepath.Join(deep, "My File.go")
+	fileB := filepath.Join(deep, "Another.go")
+	fileC := filepath.Join(other, "Sibling.go")
+	notADir := filepath.Join(dir, "Sources", "NotADir")
+	for _, p := range []string{fileA, fileB, fileC, notADir} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inputs := []string{
+		fileA,
+		fileA, // repeated exact path
+		fileB, // shared ancestor directory
+		fileC, // shared parent directory
+		filepath.Join(dir, "sources", "deep", "my file.go"),
+		filepath.Join(dir, "sources", "deep", "my file.go"), // repeated case variant
+		filepath.Join(dir, "SOURCES", "DEEP", "ANOTHER.GO"),
+		filepath.Join(dir, "Sources", "deep", "NEW FILE.GO"),            // missing leaf
+		filepath.Join(dir, "Sources", "NoSuchDir", "Sub", "File.go"),    // missing intermediate dir
+		filepath.Join(dir, "Sources", "NoSuchDir", "Sub", "Other.go"),   // repeated missing ancestor
+		filepath.Join(dir, "Sources", "NotADir", "child.go"),            // ReadDir fails on regular file
+		filepath.Join(dir, "Sources", "NotADir", "nested", "deeper.go"), // repeated failed ReadDir
+	}
+
+	for _, tc := range []struct {
+		name  string
+		cache *DiskSpellingCache
+	}{
+		{name: "zero-value", cache: &DiskSpellingCache{}},
+		{name: "constructor", cache: NewDiskSpellingCache()},
+		{name: "nil-receiver", cache: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for i, in := range inputs {
+				want := DiskSpelling(in)
+				got := tc.cache.Resolve(in)
+				if got != want {
+					t.Errorf("input[%d] %q: Resolve() = %q, want DiskSpelling() = %q", i, in, got, want)
+				}
+			}
+		})
+	}
+}

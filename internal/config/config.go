@@ -1,7 +1,7 @@
 package config
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -166,9 +166,12 @@ type Config struct {
 	// backup write fails with it; Save must complete the backup before
 	// overwriting the only copy, as REQ-CFG-040's overwrite gate demands.
 	unprotected []byte
-	// lastConfigJSON caches the canonical config.json bytes last loaded from or
-	// written to path so state-only saves do not rewrite config.json.
-	lastConfigJSON []byte
+	// lastConfigDigest is the SHA-256 of the config.json bytes last loaded
+	// from or saved to disk. Save skips rewriting config.json when the
+	// marshaled preference bytes match it, and live reload ignores file
+	// events whose on-disk bytes match it.
+	lastConfigDigest    [32]byte
+	hasLastConfigDigest bool
 }
 
 type SavedFindQuery struct {
@@ -278,14 +281,14 @@ func Load(p string) *Config {
 		return c
 	}
 	var legacyState bool
-	var configFileExisted bool
+	var loadedRaw []byte
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			c.issues = append(c.issues, Issue{Kind: IssueReadFailed, File: p, Detail: RedactConfigText(err.Error())})
 		}
 	} else {
-		configFileExisted = true
+		loadedRaw = data
 		var betaChanged bool
 		betaChanged, legacyState = c.decodeWithMigration(data)
 		if migrated := c.migrateBeta(); migrated || betaChanged {
@@ -316,18 +319,24 @@ func Load(p string) *Config {
 		c.syncFromState()
 	}
 
-	if configFileExisted && !legacyState && len(c.issues) == 0 && len(c.unprotected) == 0 {
-		if canon, err := json.MarshalIndent(c, "", "  "); err == nil && jsonBytesSemanticallyEqual(data, canon) {
-			c.lastConfigJSON = canon
-		}
-	}
-
 	if legacyState {
 		if err := c.Save(); err != nil {
 			log.Printf("saving migrated settings: %v", err)
 		}
+	} else if loadedRaw != nil && !c.hasLoadFailure() {
+		c.lastConfigDigest = sha256.Sum256(loadedRaw)
+		c.hasLastConfigDigest = true
 	}
 	return c
+}
+
+func (c *Config) hasLoadFailure() bool {
+	for _, issue := range c.issues {
+		if issue.Kind == IssueReadFailed || issue.Kind == IssueParseFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // decode fills the configuration from the file's bytes. The boolean
@@ -746,7 +755,7 @@ func fieldTypes() map[string]reflect.Type {
 // SetPath moves the configuration to p, which the next Save writes.
 func (c *Config) SetPath(p string) {
 	if c.path != p {
-		c.lastConfigJSON = nil
+		c.hasLastConfigDigest = false
 		if c.state != nil {
 			c.state.SetPath(StatePath(p))
 		}
@@ -754,18 +763,10 @@ func (c *Config) SetPath(p string) {
 	c.path = p
 }
 
-func jsonBytesSemanticallyEqual(a, b []byte) bool {
-	if bytes.Equal(a, b) {
-		return true
-	}
-	var va, vb any
-	if err := json.Unmarshal(a, &va); err != nil {
-		return false
-	}
-	if err := json.Unmarshal(b, &vb); err != nil {
-		return false
-	}
-	return reflect.DeepEqual(va, vb)
+// MatchesDiskDigest reports whether data matches the SHA-256 digest of the
+// config.json bytes last loaded from or written to disk.
+func (c *Config) MatchesDiskDigest(data []byte) bool {
+	return c != nil && c.hasLastConfigDigest && sha256.Sum256(data) == c.lastConfigDigest
 }
 
 // Path is where this configuration is saved.
@@ -826,6 +827,16 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
+	digest := sha256.Sum256(data)
+	if len(c.unprotected) == 0 && c.hasLastConfigDigest && c.lastConfigDigest == digest {
+		if _, statErr := os.Stat(c.path); statErr == nil {
+			if err := c.ensureState().Save(); err != nil {
+				return err
+			}
+			c.syncFromState()
+			return nil
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
 	}
@@ -846,21 +857,14 @@ func (c *Config) Save() error {
 			}
 		}
 	}
-	skipConfigWrite := false
-	if len(c.unprotected) == 0 && len(c.lastConfigJSON) > 0 && bytes.Equal(data, c.lastConfigJSON) {
-		if _, statErr := os.Stat(c.path); statErr == nil {
-			skipConfigWrite = true
-		}
+	if err := atomicfile.WriteFilePerm(c.path, 0o600, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}); err != nil {
+		return err
 	}
-	if !skipConfigWrite {
-		if err := atomicfile.WriteFilePerm(c.path, 0o600, func(w io.Writer) error {
-			_, err := w.Write(data)
-			return err
-		}); err != nil {
-			return err
-		}
-		c.lastConfigJSON = data
-	}
+	c.lastConfigDigest = digest
+	c.hasLastConfigDigest = true
 	if err := c.ensureState().Save(); err != nil {
 		return err
 	}
