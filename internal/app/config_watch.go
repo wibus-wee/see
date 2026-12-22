@@ -235,8 +235,8 @@ func (a *App) reloadStateLive(statePath string) {
 		a.syncTrustState()
 		a.notifyTrustChanged()
 	}
-	if res.ModalChanged && a.modalStore != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
-		a.modalStore.RestoreState(a.cfg.State().ModalState)
+	if res.ModalChanged && a.modal.store != nil && a.cfg.State() != nil && a.cfg.State().ModalState != nil {
+		a.modal.store.RestoreState(a.cfg.State().ModalState)
 	}
 }
 

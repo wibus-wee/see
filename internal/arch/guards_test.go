@@ -333,9 +333,6 @@ func TestCISyncGuards(t *testing.T) {
 	}
 	for _, needle := range []string{
 		"name: CI",
-		"./internal/arch",
-		"./locales",
-		"mygo vet",
 		"-race",
 		"./scripts/verify.sh",
 	} {

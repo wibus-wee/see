@@ -35,7 +35,6 @@ import (
 	"see/internal/largedoc"
 	"see/internal/localhistory"
 	"see/internal/lsp"
-	"see/internal/modal"
 	"see/internal/nav"
 	"see/internal/operr"
 	"see/internal/preview"
@@ -55,28 +54,26 @@ import (
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
-	wakaTime             *wakaTimeIntegration
-	mobile               mobileState
-	post                 *poster // runs fn on the UI thread, then redraws
-	trustHub             *trustHub
-	trustChanged         func()
-	editorPrefsChanged   func()
-	gitDiscoveryChanged  func()
-	vibrancyChanged      func()
-	configReloaded       func(configReloadDiff)
-	themeChanged         func()
-	host                 platform.Desktop // the window and the desktop around it
-	windowWidth          int
-	windowHeight         int
-	startLSP             func(logf func(string, ...any)) langserver.Starter
-	loadingAfterFunc     func(time.Duration, func()) stoppableTimer
-	cfg                  *config.Config
-	ipcServer            *ipc.Server
-	ipcEndpoint          string
-	waitCoord            *WaitCoordinator
-	modalStore           *modal.Store
-	modalLastPhysicalHID uint16
-	modalLastShift       bool
+	wakaTime            *wakaTimeIntegration
+	mobile              mobileState
+	post                *poster // runs fn on the UI thread, then redraws
+	trustHub            *trustHub
+	trustChanged        func()
+	editorPrefsChanged  func()
+	gitDiscoveryChanged func()
+	vibrancyChanged     func()
+	configReloaded      func(configReloadDiff)
+	themeChanged        func()
+	host                platform.Desktop // the window and the desktop around it
+	windowWidth         int
+	windowHeight        int
+	startLSP            func(logf func(string, ...any)) langserver.Starter
+	loadingAfterFunc    func(time.Duration, func()) stoppableTimer
+	cfg                 *config.Config
+	ipcServer           *ipc.Server
+	ipcEndpoint         string
+	waitCoord           *WaitCoordinator
+	modal               modalState
 
 	diffWhitespaceHidden bool
 
@@ -131,11 +128,7 @@ type App struct {
 	focusEditor           *editor.State // an editor to give the keyboard to
 	focusPreview          string        // a preview to give the keyboard to once loaded
 	closed                []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
-	quickHelp             *editor.State
-	quickHelpRange        [2]int
-	quickHelpHide         func()
-	quickHelpRequest      *editor.State
-	quickHelpSeq          uint64
+	quickHelp             quickHelpState
 	rightSidebar          rightSidebarState
 	rightSidebarLayoutRev *ui.Signal[uint64]
 	rightNavRev           *ui.Signal[uint64]
@@ -151,15 +144,7 @@ type App struct {
 	grammarReg        *grammar.Registry
 	finding           bool // a navigation request is on its way
 	findingLabel      string
-	scopeSeq          uint64
-	scopeRevision     *ui.Signal[uint64]
-	scopeCancel       context.CancelFunc
-	scopePendingState *editor.State
-	scopePendingGroup *group
-	scopePendingPath  string
-	scopeModeState    *editor.State
-	scopeModeGroup    *group
-	scopeModePath     string
+	scopeEdit         scopeEditState
 	selCancel         context.CancelFunc // a selection range request on its way
 	selStack          []editor.Selection // the selections Expand Selection grew, for Shrink Selection
 	choices           *defChoices        // several definitions to choose from
@@ -177,36 +162,7 @@ type App struct {
 	renameSeq         uint64
 	renameCancel      context.CancelFunc
 
-	lsp         *langserver.Server
-	serverEpoch uint64
-	cmakeLSP    *langserver.Server
-	cmakeState  langserver.State
-	cmakeErr    error
-	clangLSP    *langserver.Server
-	clangState  langserver.State
-	clangErr    error
-	swiftLSP    *langserver.Server
-	swiftState  langserver.State
-	swiftErr    error
-	tsLSP       *langserver.Server
-	tsState     langserver.State
-	tsErr       error
-	tsEpoch     uint64
-	// customLSPs are the configured language servers, by the index of
-	// their config.LSP entry; customStates tracks each one's state.
-	customLSPs     map[int]*langserver.Server
-	customLSPSpecs []config.LSPConfig
-	customCovers   map[int]func(path string) bool
-	customStates   map[int]struct {
-		state langserver.State
-		err   error
-	}
-	serverJob           bool
-	serverJobs          *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
-	serverJobName       string          // the tool an installation or a removal is of
-	serverJobErr        string
-	lspState            langserver.State
-	lspErr              error
+	lspPoolState
 	trustState          trustLifecycle
 	trustDismissed      bool
 	trustAsk            bool               // asking whether to trust the workspace
@@ -243,40 +199,29 @@ type App struct {
 	allowDirty    bool
 	quitApproved  bool
 
-	navigator               *ui.Signal[int]    // the primary sidebar's navigator
-	workspace               *ui.Signal[string] // root, for the views that follow it
-	recentRev               *ui.Signal[uint64] // bumped as the recent folders change
-	rightNavigator          int                // the view moved into the right sidebar, or navNone
-	navigatorDragging       bool               // a primary navigator view is being dragged
-	sidebarOff              *ui.Signal[bool]
-	titleButton             ui.Element // the toolbar's project name, over which its menu shows
-	titleOpen               *ui.Signal[bool]
-	avatars                 map[string]*avatarEntry // authors' pictures, by email
-	ctx                     *ui.Context             // the window of the app, for menus and work outside its view
-	branchHandle            ui.Element              // the toolbar's branch, under which the branch picker shows
-	welcomeNote             *ui.Signal[string]      // why a folder did not open, on the welcome window
-	clone                   welcomeClone            // the welcome window's Clone Repository dialog
-	showWelcome             *ui.Signal[bool]        // the welcome window over an open workspace
-	hasWelcome              bool                    // this app owns the welcome window
-	version                 string                  // the app's, shown on the welcome window
-	sidebarW                *ui.Signal[float32]
-	saveTimer               *time.Timer // a settings save waiting for changes to stop
-	restoringSession        bool
-	ownsStandaloneSession   bool                // the primary window alone restores the empty-root session
-	standaloneSessionDocs   map[string]struct{} // recovery entries this window owns in the shared empty-root session
-	discardedSessionDocs    map[string]struct{} // documents approved for discard until their workspace is gone
-	theme                   *ui.Theme
-	edTheme                 *editor.Theme // a stable object: applyAppearance replaces its contents
-	themeDark               bool
-	themeAccent             style.Color
-	themeGen                int // bumped when the themes' contents are replaced
-	customPalette           *theme.Palette
-	customTheme             *theme.CustomTheme
-	previewTheme            *theme.CustomTheme
-	themeCustomApplied      *theme.CustomTheme
-	themesDirOverride       string
-	themeWatchCancel        context.CancelFunc
-	themeRev                *ui.Signal[uint64]
+	navigator             *ui.Signal[int]    // the primary sidebar's navigator
+	workspace             *ui.Signal[string] // root, for the views that follow it
+	recentRev             *ui.Signal[uint64] // bumped as the recent folders change
+	rightNavigator        int                // the view moved into the right sidebar, or navNone
+	navigatorDragging     bool               // a primary navigator view is being dragged
+	sidebarOff            *ui.Signal[bool]
+	titleButton           ui.Element // the toolbar's project name, over which its menu shows
+	titleOpen             *ui.Signal[bool]
+	avatars               map[string]*avatarEntry // authors' pictures, by email
+	ctx                   *ui.Context             // the window of the app, for menus and work outside its view
+	branchHandle          ui.Element              // the toolbar's branch, under which the branch picker shows
+	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
+	clone                 welcomeClone            // the welcome window's Clone Repository dialog
+	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
+	hasWelcome            bool                    // this app owns the welcome window
+	version               string                  // the app's, shown on the welcome window
+	sidebarW              *ui.Signal[float32]
+	saveTimer             *time.Timer // a settings save waiting for changes to stop
+	restoringSession      bool
+	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
+	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
+	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
+	themeState
 	configWatchCancel       context.CancelFunc
 	gitFetchCancel          context.CancelFunc
 	extensionsLoaded        []*extensions.Extension
@@ -288,6 +233,58 @@ type App struct {
 	release                 releaseLifecycleState
 	// setAppearance forces light or dark, or "" the system's; the app's
 	// windows follow it.
+}
+
+// lspPoolState holds the app's managed built-in and custom language server
+// instances, their lifecycle status, and tool installation job state.
+type lspPoolState struct {
+	lsp         *langserver.Server
+	serverEpoch uint64
+	cmakeLSP    *langserver.Server
+	cmakeState  langserver.State
+	cmakeErr    error
+	clangLSP    *langserver.Server
+	clangState  langserver.State
+	clangErr    error
+	swiftLSP    *langserver.Server
+	swiftState  langserver.State
+	swiftErr    error
+	tsLSP       *langserver.Server
+	tsState     langserver.State
+	tsErr       error
+	tsEpoch     uint64
+	// customLSPs are the configured language servers, by the index of
+	// their config.LSP entry; customStates tracks each one's state.
+	customLSPs     map[int]*langserver.Server
+	customLSPSpecs []config.LSPConfig
+	customCovers   map[int]func(path string) bool
+	customStates   map[int]struct {
+		state langserver.State
+		err   error
+	}
+	serverJob     bool
+	serverJobs    *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
+	serverJobName string          // the tool an installation or a removal is of
+	serverJobErr  string
+	lspState      langserver.State
+	lspErr        error
+}
+
+// themeState holds the active UI and editor themes, custom theme palettes,
+// preview overrides, and theme file watcher state.
+type themeState struct {
+	theme              *ui.Theme
+	edTheme            *editor.Theme // a stable object: applyAppearance replaces its contents
+	themeDark          bool
+	themeAccent        style.Color
+	themeGen           int // bumped when the themes' contents are replaced
+	customPalette      *theme.Palette
+	customTheme        *theme.CustomTheme
+	previewTheme       *theme.CustomTheme
+	themeCustomApplied *theme.CustomTheme
+	themesDirOverride  string
+	themeWatchCancel   context.CancelFunc
+	themeRev           *ui.Signal[uint64]
 }
 
 const navNone = -1
@@ -327,17 +324,7 @@ type doc struct {
 	saving               bool
 	buf                  *editor.Buffer
 	colorCache           colorLiteralCache
-	video                bool
-	image                *ui.Bitmap
-	imageZoom            preview.ZoomState
-	livePreview          *preview.LivePreviewState
-	markdownOptions      *markdown.Options
-	markdownPreviews     []*markdownPreview
-	markdownText         string
-	markdownVersion      uint64
-	markdownCached       bool
-	hex                  *hexState
-	largeDoc             *largedoc.Document
+	docPreviewState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
 	focusOnLoad       bool // the opener asked the keyboard once its editor exists
@@ -372,16 +359,51 @@ type doc struct {
 	gitChanges        *editor.DiffState
 	gitBaseSeq        uint64
 	gitBaseKey        string // what the committed version was read for; see loadGitBase
-	blame             []git.BlameLine
-	blameKey          string
-	blameVersion      uint64
-	blameLineCount    int
-	blameReady        bool
-	blameProvisional  bool
-	blameRevision     *ui.Signal[uint64]
-	blameSeq          uint64
-	blameTimer        *time.Timer
-	blameCancel       context.CancelFunc
+	docBlameState
+	docInlayState
+	docLinksState
+	docFoldState
+	baseLang         *editor.Language
+	wrappedLang      *editor.Language
+	wrappedInlays    bool
+	wrappedFold      bool // wrappedLang folds by the server's ranges
+	manualLanguage   *editor.Language
+	languageManual   bool
+	languageRevision *ui.Signal[uint64]
+	detectedVersion  uint64
+	detectedName     string
+	languageChecked  bool
+	docLocalHistoryState
+}
+
+type docPreviewState struct {
+	video            bool
+	image            *ui.Bitmap
+	imageZoom        preview.ZoomState
+	livePreview      *preview.LivePreviewState
+	markdownOptions  *markdown.Options
+	markdownPreviews []*markdownPreview
+	markdownText     string
+	markdownVersion  uint64
+	markdownCached   bool
+	hex              *hexState
+	largeDoc         *largedoc.Document
+}
+
+type docBlameState struct {
+	blame            []git.BlameLine
+	blameKey         string
+	blameVersion     uint64
+	blameLineCount   int
+	blameReady       bool
+	blameProvisional bool
+	blameRevision    *ui.Signal[uint64]
+	blameSeq         uint64
+	blameTimer       *time.Timer
+	blameCancel      context.CancelFunc
+}
+
+type docInlayState struct {
 	languageInlays    []editor.Inlay
 	readerCache       *readerCache
 	readerSeq         uint64
@@ -395,31 +417,30 @@ type doc struct {
 	inlaySeq          int
 	inlayTimer        *time.Timer
 	inlayCancel       context.CancelFunc
-	docLinks          []docLink
-	linkBufVer        uint64 // the buffer's version docLinks were built of
-	linkLocal         bool   // docLinks came of the Markdown parser, not a server
-	linkRevision      *ui.Signal[uint64]
-	linkVersion       uint64 // the buffer's version links were last asked for
-	linkSeq           int
-	linkTimer         *time.Timer
-	linkCancel        context.CancelFunc
-	foldRanges        map[int]int // line its range starts on -> last it hides
-	foldBufVer        uint64      // the buffer's version foldRanges came of
-	foldVersion       uint64      // the buffer's version ranges were last asked for
-	foldSeq           int
-	foldTimer         *time.Timer
-	foldCancel        context.CancelFunc
-	foldFolder        *foldFolder // the language's Folder, once wrapped
-	baseLang          *editor.Language
-	wrappedLang       *editor.Language
-	wrappedInlays     bool
-	wrappedFold       bool // wrappedLang folds by the server's ranges
-	manualLanguage    *editor.Language
-	languageManual    bool
-	languageRevision  *ui.Signal[uint64]
-	detectedVersion   uint64
-	detectedName      string
-	languageChecked   bool
+}
+
+type docLinksState struct {
+	docLinks     []docLink
+	linkBufVer   uint64 // the buffer's version docLinks were built of
+	linkLocal    bool   // docLinks came of the Markdown parser, not a server
+	linkRevision *ui.Signal[uint64]
+	linkVersion  uint64 // the buffer's version links were last asked for
+	linkSeq      int
+	linkTimer    *time.Timer
+	linkCancel   context.CancelFunc
+}
+
+type docFoldState struct {
+	foldRanges  map[int]int // line its range starts on -> last it hides
+	foldBufVer  uint64      // the buffer's version foldRanges came of
+	foldVersion uint64      // the buffer's version ranges were last asked for
+	foldSeq     int
+	foldTimer   *time.Timer
+	foldCancel  context.CancelFunc
+	foldFolder  *foldFolder // the language's Folder, once wrapped
+}
+
+type docLocalHistoryState struct {
 	localHistoryTimer *time.Timer
 	localHistoryVer   uint64
 	localHistorySaved time.Time
@@ -470,7 +491,7 @@ func newApp(cfg *config.Config) *App {
 		localHistoryErr:        localHistoryErr,
 		dirs:                   map[string]*dirState{},
 		dirsRevision:           ui.NewSignal(uint64(0)),
-		scopeRevision:          ui.NewSignal(uint64(0)),
+		scopeEdit:              scopeEditState{revision: ui.NewSignal(uint64(0))},
 		editorSettingsRevision: ui.NewSignal(uint64(0)),
 		post:                   newPoster(nil),
 		host:                   platform.NoDesktop{},
@@ -481,12 +502,12 @@ func newApp(cfg *config.Config) *App {
 		workspace:              ui.NewSignal(""),
 		recentRev:              ui.NewSignal(uint64(0)),
 		welcomeNote:            ui.NewSignal(""),
-		serverJobs:             ui.NewSignal(0),
+		lspPoolState:           lspPoolState{serverJobs: ui.NewSignal(0)},
 		clone:                  newWelcomeClone(),
 		sidebarOff:             ui.NewSignal(false),
 		titleOpen:              ui.NewSignal(false),
 		showWelcome:            ui.NewSignal(false),
-		themeRev:               ui.NewSignal(uint64(0)),
+		themeState:             themeState{themeRev: ui.NewSignal(uint64(0))},
 		confirm:                ui.NewSignal[*confirmation](nil),
 		deleteConfirm:          ui.NewSignal[*confirmation](nil),
 		treeOpen:               ui.NewSet[string](),
@@ -2767,34 +2788,6 @@ func (a *App) retryCustomLSP(idx int) {
 	a.openServerDocuments(m)
 }
 
-func (a *App) retryTypeScriptLSP() {
-	if a.tsLSP != nil {
-		a.invalidateHover()
-		a.tsLSP.Retry()
-		a.tsState, a.tsErr = a.tsLSP.Status()
-		a.openServerDocuments(a.tsLSP)
-	}
-}
-
-func (a *App) resetTypeScriptServer() {
-	a.tsEpoch++
-	a.tsState, a.tsErr = langserver.Off, nil
-	a.tsLSP = nil
-	if a.root == "" {
-		return
-	}
-	gen, epoch := a.gen, a.tsEpoch
-	a.tsLSP = languages.NewTypeScriptServer(a.root, lspWorkspaceFolders(a.workspaceFolders), languages.StartTypeScript(a.serverLog("tsrs")), func(s langserver.State, err error) {
-		a.post.Post(func() {
-			if a.gen == gen && a.tsEpoch == epoch {
-				a.tsState, a.tsErr = s, err
-				a.serverStateLog("tsrs", s, err)
-			}
-		})
-	}, a.diagnosticsHandler(gen), a.serverLog("tsrs"))
-	a.wireApplyEdit(a.tsLSP)
-}
-
 func (a *App) openLanguageDocument(m *langserver.Server, ctx context.Context, d *doc, docURI string) {
 	client, err := m.Get(ctx)
 	if err != nil {
@@ -3138,18 +3131,4 @@ func (a *App) selectRelated(ch *defChoices, index int) {
 	} else {
 		ch.previewEditor.TextBackgrounds = nil
 	}
-}
-
-// configLoadNote is what the startup tells the user when the settings
-// file degraded on load, or nothing when it loaded cleanly.
-func configLoadNote(cfg *config.Config) string {
-	issues := cfg.Issues()
-	if len(issues) == 0 {
-		return ""
-	}
-	details := make([]string, len(issues))
-	for i, issue := range issues {
-		details[i] = issue.Error()
-	}
-	return locales.Catalog.Format(i18n.Locale(), "msgConfigLoadProblem", map[string]any{"detail": strings.Join(details, "; ")})
 }

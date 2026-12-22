@@ -272,7 +272,7 @@ func TestEditAllInScopeEditorContextMenuTargetsClickedPane(t *testing.T) {
 	if len(targetState.Selections()) != 3 || len(activeState.Selections()) != 1 {
 		t.Fatalf("context command targeted the active editor: clicked=%+v active=%+v feedback=%v", targetState.Selections(), activeState.Selections(), h.feedbackTexts())
 	}
-	if h.a.scopeModeState != targetState || h.a.scopeModeGroup != target {
+	if h.a.scopeEdit.modeState != targetState || h.a.scopeEdit.modeGroup != target {
 		t.Fatal("scope mode did not retain the clicked editor target")
 	}
 }
@@ -353,7 +353,7 @@ func TestEditAllInScopeModeSurvivesFocusChange(t *testing.T) {
 	if status := h.a.scopeEditStatus(st); status != "" {
 		t.Fatalf("inactive editor showed scope status %q", status)
 	}
-	if h.a.scopeModeState != st {
+	if h.a.scopeEdit.modeState != st {
 		t.Fatal("focus change cleared the still-active scope selections")
 	}
 	h.a.focus = scopeGroup
@@ -532,7 +532,7 @@ func TestEditAllInScopeRejectsStaleResults(t *testing.T) {
 				before = slices.Clone(current.Selections())
 			}
 			close(release)
-			h.settle(func() bool { return h.a.scopeCancel == nil })
+			h.settle(func() bool { return h.a.scopeEdit.cancel == nil })
 			if current != nil && !slices.Equal(current.Selections(), before) {
 				t.Fatalf("stale request changed selections: %+v, before %+v", current.Selections(), before)
 			}
@@ -676,7 +676,7 @@ func TestEditAllInScopeTrustAndSourceGating(t *testing.T) {
 	before := slices.Clone(st.Selections())
 	current := manager.Current()
 	h.a.editAllInScope()
-	if !h.a.trustAsk || h.a.scopeCancel != nil || manager.Current() != current || !slices.Equal(st.Selections(), before) {
+	if !h.a.trustAsk || h.a.scopeEdit.cancel != nil || manager.Current() != current || !slices.Equal(st.Selections(), before) {
 		t.Fatalf("untrusted workspace started or changed an edit: trustAsk=%v client=%v selections=%+v", h.a.trustAsk, manager.Current(), st.Selections())
 	}
 	st.ReadOnly = true
