@@ -3140,13 +3140,6 @@ func (a *App) selectRelated(ch *defChoices, index int) {
 	}
 }
 
-func (a *App) openProject(path string) {
-	if a.root != "" && a.host.OpenProjectWindow(path) {
-		return
-	}
-	a.openWorkspace(path)
-}
-
 // configLoadNote is what the startup tells the user when the settings
 // file degraded on load, or nothing when it loaded cleanly.
 func configLoadNote(cfg *config.Config) string {
