@@ -315,6 +315,7 @@ func Load(p string) *Config {
 			st.Workspaces = c.Workspaces
 		}
 		c.state = st
+		c.state.onMerged = c.syncFromState
 		c.syncFromState()
 	}
 
@@ -755,6 +756,9 @@ func fieldTypes() map[string]reflect.Type {
 func (c *Config) SetPath(p string) {
 	if c.path != p {
 		c.hasLastConfigDigest = false
+		if c.state != nil {
+			c.state.SetPath(StatePath(p))
+		}
 	}
 	c.path = p
 }
@@ -825,7 +829,13 @@ func (c *Config) Save() error {
 	}
 	digest := sha256.Sum256(data)
 	if len(c.unprotected) == 0 && c.hasLastConfigDigest && c.lastConfigDigest == digest {
-		return c.ensureState().Save()
+		if _, statErr := os.Stat(c.path); statErr == nil {
+			if err := c.ensureState().Save(); err != nil {
+				return err
+			}
+			c.syncFromState()
+			return nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
@@ -855,7 +865,11 @@ func (c *Config) Save() error {
 	}
 	c.lastConfigDigest = digest
 	c.hasLastConfigDigest = true
-	return c.ensureState().Save()
+	if err := c.ensureState().Save(); err != nil {
+		return err
+	}
+	c.syncFromState()
+	return nil
 }
 
 // IsTrusted reports whether root is a workspace the user trusts.
@@ -864,6 +878,18 @@ func (c *Config) IsTrusted(root string) bool { return slices.Contains(c.Trusted,
 func (c *Config) Trust(root string) {
 	if !c.IsTrusted(root) {
 		c.Trusted = append(c.Trusted, root)
+	}
+	if c.state != nil {
+		c.state.tombstones.unmarkTrustedRemoved(root)
+	}
+}
+
+// RevokeTrust removes root from the trusted workspace list and records a
+// tombstone so stale disk state does not resurrect it on merge.
+func (c *Config) RevokeTrust(root string) {
+	c.Trusted = slices.DeleteFunc(c.Trusted, func(t string) bool { return t == root })
+	if c.state != nil {
+		c.state.tombstones.markTrustedRemoved(root)
 	}
 }
 
@@ -877,21 +903,37 @@ func (c *Config) AddRecent(root string) {
 	if len(c.Recent) > MaxRecent {
 		c.Recent = c.Recent[:MaxRecent]
 	}
+	if c.state != nil {
+		c.state.tombstones.unmarkRecentRemoved(root)
+	}
 	c.recentChanged()
 }
 
 func (c *Config) RemoveRecent(root string) {
 	c.Recent = slices.DeleteFunc(c.Recent, func(p string) bool { return p == root })
+	if c.state != nil {
+		c.state.tombstones.markRecentRemoved(root)
+	}
 	c.recentChanged()
 }
 
 func (c *Config) ClearRecent() {
+	if c.state != nil {
+		for _, p := range c.Recent {
+			c.state.tombstones.markRecentRemoved(p)
+		}
+		c.state.tombstones.clearedRecent = true
+	}
 	c.Recent = nil
 	c.recentChanged()
 	if err := c.Save(); err != nil {
 		log.Printf("saving settings: %v", err)
 	}
 }
+
+// NotifyRecentChanged notifies registered recent-folder listeners after an
+// external state.json reload updates Recent.
+func (c *Config) NotifyRecentChanged() { c.recentChanged() }
 
 // SetRecentHook sets what runs when the recent folders change.
 func (c *Config) SetRecentHook(fn func()) { c.onRecent = fn }

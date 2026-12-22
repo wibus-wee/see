@@ -1,10 +1,15 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -12,7 +17,258 @@ import (
 	"see/internal/git"
 	"see/internal/nav"
 	"see/internal/workspace"
+	"see/locales"
 )
+
+type windowSlotKey struct {
+	cfg         *config.Config
+	workspaceID string
+}
+
+var windowSessionRegistry = struct {
+	sync.Mutex
+	byApp map[*App]windowSlotBinding
+	slots map[windowSlotKey]map[string]*App
+}{
+	byApp: map[*App]windowSlotBinding{},
+	slots: map[windowSlotKey]map[string]*App{},
+}
+
+type windowSlotBinding struct {
+	key    windowSlotKey
+	slotID string
+}
+
+func newWindowSessionID() string {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "win-default"
+	}
+	return "win-" + hex.EncodeToString(raw[:])
+}
+
+func (a *App) claimWindowSessionSlot() string {
+	if a == nil || a.cfg == nil || a.workspaceID == "" {
+		return ""
+	}
+	releaseWindowSessionSlot(a)
+	key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	active := windowSessionRegistry.slots[key]
+	if active == nil {
+		active = map[string]*App{}
+		windowSessionRegistry.slots[key] = active
+	}
+	var chosen string
+	if ws, ok := a.cfg.Workspaces[a.workspaceID]; ok && len(ws.Windows) > 0 {
+		ids := make([]string, 0, len(ws.Windows))
+		for id := range ws.Windows {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if owner, taken := active[id]; !taken || owner == a {
+				chosen = id
+				break
+			}
+		}
+	}
+	if chosen == "" {
+		for {
+			cand := newWindowSessionID()
+			if _, taken := active[cand]; !taken {
+				chosen = cand
+				break
+			}
+		}
+	}
+	active[chosen] = a
+	windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: chosen}
+	a.windowSessionID = chosen
+	return chosen
+}
+
+func (a *App) ensureWindowSessionSlot() string {
+	if a == nil || a.workspaceID == "" {
+		return ""
+	}
+	if a.windowSessionID != "" {
+		key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+		windowSessionRegistry.Lock()
+		if b, ok := windowSessionRegistry.byApp[a]; !ok || b.key != key || b.slotID != a.windowSessionID {
+			if ok {
+				if prev := windowSessionRegistry.slots[b.key]; prev != nil {
+					delete(prev, b.slotID)
+					if len(prev) == 0 {
+						delete(windowSessionRegistry.slots, b.key)
+					}
+				}
+			}
+			active := windowSessionRegistry.slots[key]
+			if active == nil {
+				active = map[string]*App{}
+				windowSessionRegistry.slots[key] = active
+			}
+			active[a.windowSessionID] = a
+			windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: a.windowSessionID}
+		}
+		windowSessionRegistry.Unlock()
+		return a.windowSessionID
+	}
+	return a.claimWindowSessionSlot()
+}
+
+func (a *App) moveWindowSessionSlot(oldWorkspaceID, newWorkspaceID string) {
+	if a == nil || a.windowSessionID == "" || oldWorkspaceID == newWorkspaceID {
+		return
+	}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	if b, ok := windowSessionRegistry.byApp[a]; ok {
+		if prev := windowSessionRegistry.slots[b.key]; prev != nil {
+			delete(prev, b.slotID)
+			if len(prev) == 0 {
+				delete(windowSessionRegistry.slots, b.key)
+			}
+		}
+		delete(windowSessionRegistry.byApp, a)
+	}
+	if newWorkspaceID == "" {
+		return
+	}
+	key := windowSlotKey{cfg: a.cfg, workspaceID: newWorkspaceID}
+	active := windowSessionRegistry.slots[key]
+	if active == nil {
+		active = map[string]*App{}
+		windowSessionRegistry.slots[key] = active
+	}
+	active[a.windowSessionID] = a
+	windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: a.windowSessionID}
+}
+
+func releaseWindowSessionSlot(a *App) {
+	if a == nil {
+		return
+	}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	if b, ok := windowSessionRegistry.byApp[a]; ok {
+		if active := windowSessionRegistry.slots[b.key]; active != nil {
+			if active[b.slotID] == a {
+				delete(active, b.slotID)
+			}
+			if len(active) == 0 {
+				delete(windowSessionRegistry.slots, b.key)
+			}
+		}
+		delete(windowSessionRegistry.byApp, a)
+	}
+}
+
+func (a *App) hasSiblingWindowOnWorkspace() bool {
+	if a == nil || a.cfg == nil || a.workspaceID == "" {
+		return false
+	}
+	key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	active := windowSessionRegistry.slots[key]
+	for _, owner := range active {
+		if owner != a {
+			return true
+		}
+	}
+	return false
+}
+
+// closeWorkspaceSessionSlot removes this window's session slot when a sibling
+// window remains open on the same workspaceID, without wiping sibling layouts.
+func (a *App) closeWorkspaceSessionSlot() {
+	configSaveMu.Lock()
+	defer configSaveMu.Unlock()
+	if a.saveTimer != nil {
+		a.saveTimer.Stop()
+		a.saveTimer = nil
+	}
+	wsID := a.workspaceID
+	slotID := a.windowSessionID
+	releaseWindowSessionSlot(a)
+	a.windowSessionID = ""
+	if a.cfg == nil || wsID == "" || slotID == "" {
+		return
+	}
+	if ws, ok := a.cfg.Workspaces[wsID]; ok && len(ws.Windows) > 0 {
+		if _, exists := ws.Windows[slotID]; exists {
+			nextWindows := make(map[string]config.WindowSession, len(ws.Windows)-1)
+			maps.Copy(nextWindows, ws.Windows)
+			delete(nextWindows, slotID)
+			ws.Windows = nextWindows
+			if len(nextWindows) > 0 {
+				ids := make([]string, 0, len(nextWindows))
+				for id := range nextWindows {
+					ids = append(ids, id)
+				}
+				sort.Strings(ids)
+				ws.ApplyWindowSession(nextWindows[ids[0]])
+			}
+			a.cfg.Workspaces[wsID] = ws
+		}
+	}
+	if err := a.cfg.Save(); err != nil {
+		a.logErrorf("saving settings: %v", err)
+		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
+	}
+}
+
+func (a *App) workspaceSessionForWindow() (config.Workspace, bool) {
+	if a.cfg == nil {
+		return config.Workspace{}, false
+	}
+	s, ok := a.cfg.Workspaces[a.workspaceID]
+	if !ok {
+		return config.Workspace{}, false
+	}
+	if a.root == "" || len(s.Windows) == 0 {
+		return s, true
+	}
+	if a.windowSessionID != "" {
+		if slot, found := s.Windows[a.windowSessionID]; found {
+			out := config.Workspace{Folders: s.Folders, Windows: s.Windows}
+			out.ApplyWindowSession(slot)
+			return out, true
+		}
+	}
+	// When no saved slot matches this window's ID (for example, a newly opened
+	// duplicate window whose sibling already holds the saved slot(s)), fall back
+	// to the workspace's top-level session so it starts with the saved workspace
+	// state while persisting future changes into its own windowSessionID slot.
+	return s, true
+}
+
+// saveProjectsOnQuit persists every open project window's session slot during
+// OnWillQuit so duplicate windows on the same workspace keep all active layouts.
+func saveProjectsOnQuit(projects []*projectWindow) {
+	for _, p := range projects {
+		if p == nil || p.app == nil {
+			continue
+		}
+		if p.win != nil && p.win.IsDestroyed() {
+			continue
+		}
+		p.app.saveConfig()
+	}
+}
+
+func (a *App) workspaceSizeForWindow() (int, int) {
+	if s, ok := a.workspaceSessionForWindow(); ok {
+		return config.WorkspaceSize(s)
+	}
+	if a.cfg != nil {
+		return config.WorkspaceSize(a.cfg.Workspaces[a.workspaceID])
+	}
+	return config.DefaultWindowWidth, config.DefaultWindowHeight
+}
 
 var diskSpelling = workspace.DiskSpelling
 
@@ -110,9 +366,15 @@ func (a *App) captureSession() {
 	}
 	rightSidebar := a.rightSidebar.layout
 	workspace.RightSidebar = &rightSidebar
+	existing := a.cfg.Workspaces[a.workspaceID]
 	if len(workspace.Folders) == 0 && !a.workspaceChanged && !a.isCodeWorkspace() {
-		workspace.Folders = slices.Clone(a.cfg.Workspaces[a.workspaceID].Folders)
+		workspace.Folders = slices.Clone(existing.Folders)
 	}
+	slotID := a.ensureWindowSessionSlot()
+	nextWindows := make(map[string]config.WindowSession, len(existing.Windows)+1)
+	maps.Copy(nextWindows, existing.Windows)
+	nextWindows[slotID] = workspace.ToWindowSession()
+	workspace.Windows = nextWindows
 	a.cfg.Workspaces[a.workspaceID] = workspace
 }
 
@@ -213,7 +475,7 @@ func (a *App) restoreSession() {
 	if a.root == "" && !a.ownsStandaloneSession {
 		return
 	}
-	s, ok := a.cfg.Workspaces[a.workspaceID]
+	s, ok := a.workspaceSessionForWindow()
 	if !ok {
 		return
 	}
