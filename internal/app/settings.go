@@ -2137,6 +2137,7 @@ func (a *App) advancedPane() {
 				}
 				a.wakaTime.configure("")
 				a.settings.wakaLoaded = false
+				prevModules := a.cfg.Modules
 				a.cfg.ResetPreferences()
 				mygo.App.SetLocale("")
 				a.settings.languageChoice = 0
@@ -2145,9 +2146,9 @@ func (a *App) advancedPane() {
 				a.settings.languageChoiceSet = false
 				a.settings.termWheelRows, a.settings.termTrackpadScale = 0, 0
 				a.settings.termFeaturesDraft, a.settings.editorFeaturesDraft = "", ""
-				a.reloadActiveTheme()
+				a.reloadActiveThemeAcrossWindows()
 				a.applyTerminalPrefs()
-				a.applyModuleToggles()
+				a.applyModuleTogglesDiff(prevModules)
 				refreshIconThemes(a.cfg, runtime.GOOS)
 				refreshSidebarDensity()
 				a.applyEditorPrefsAcrossWindows()

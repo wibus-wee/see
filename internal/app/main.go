@@ -136,6 +136,10 @@ func Main() {
 		}
 	}
 	a.gitDiscoveryChanged = refreshGitDiscovery
+	refreshConfigReload := func(diff configReloadDiff) { broadcastConfigReloadToProjects(projects, diff) }
+	a.configReloaded = refreshConfigReload
+	refreshTheme := func() { reloadThemeInProjects(projects) }
+	a.themeChanged = refreshTheme
 	// Files and folders opened with the application, as by a drop on its
 	// Dock icon: they wait for the windows to exist when the app starts
 	// with one, and open in the windows that fit them after.
@@ -299,6 +303,8 @@ func Main() {
 			child.editorPrefsChanged = refreshEditorPrefs
 			child.gitDiscoveryChanged = refreshGitDiscovery
 			child.vibrancyChanged = refreshVibrancy
+			child.configReloaded = refreshConfigReload
+			child.themeChanged = refreshTheme
 			child.ownsStandaloneSession = false
 			child.version = a.version
 			child.hasWelcome = true
@@ -702,6 +708,7 @@ func Main() {
 			if p.app.wsCancel != nil {
 				p.app.wsCancel()
 			}
+			p.app.taskCoordinator.stopAndWait(2 * time.Second)
 			p.app.closeTerminals()
 			if p.app.lsp != nil {
 				p.app.lsp.StopWait(2 * time.Second)

@@ -144,6 +144,23 @@ func isStaticDeclaration(path string, snap editor.Snapshot, pos editor.Pos) bool
 	return isDecl
 }
 
+func staticNavTargets(res staticnav.Result) []target {
+	if len(res.Locations) == 0 {
+		return nil
+	}
+	var cache workspace.DiskSpellingCache
+	targets := make([]target, 0, len(res.Locations))
+	for _, loc := range res.Locations {
+		targets = append(targets, target{
+			name: res.Symbol,
+			path: cache.Resolve(loc.Path),
+			pos:  loc.Pos,
+			end:  loc.End,
+		})
+	}
+	return targets
+}
+
 func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap editor.Snapshot, pos editor.Pos, goal staticnav.QueryKind, navKind string, existingSeq uint64, existingGen int, fallbackErr error) {
 	if !staticnav.SupportsLanguage(path) {
 		return
@@ -201,15 +218,7 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 			IncludeDependencies: true,
 			Skip:                skipFn,
 		})
-		var targets []target
-		for _, loc := range res.Locations {
-			targets = append(targets, target{
-				name: res.Symbol,
-				path: workspace.DiskSpelling(loc.Path),
-				pos:  loc.Pos,
-				end:  loc.End,
-			})
-		}
+		targets := staticNavTargets(res)
 		a.post.Post(func() {
 			if a.navTimer != nil {
 				a.navTimer.Stop()
@@ -307,15 +316,7 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 				return excludedByRules(rootExcludes[root], root, slashRel)
 			},
 		})
-		var targets []target
-		for _, loc := range res.Locations {
-			targets = append(targets, target{
-				name: res.Symbol,
-				path: workspace.DiskSpelling(loc.Path),
-				pos:  loc.Pos,
-				end:  loc.End,
-			})
-		}
+		targets := staticNavTargets(res)
 		a.post.Post(func() {
 			defer a.references.refreshView()
 			if a.navTimer != nil {
