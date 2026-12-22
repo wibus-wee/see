@@ -120,6 +120,13 @@ func (a *App) renamed(old, dst string) {
 			}
 		}
 	}
+	type renamedDoc struct {
+		next          string
+		d             *doc
+		pendingTarget bool
+		mediaChanged  bool
+	}
+	var movedDocs []renamedDoc
 	for path, d := range a.docs {
 		if !workspace.Within(old, path) {
 			continue
@@ -145,72 +152,32 @@ func (a *App) renamed(old, dst string) {
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
 		}
-		a.docs[next] = d
 		if mediaChanged && (d.buf == nil || !d.buf.Modified()) {
 			d.stamp = fileStamp{}
 		}
-		for _, g := range a.groups() {
-			for i, p := range g.order {
-				if p == path {
-					g.order[i] = next
-				} else if p == markdownTab(path) {
-					g.order[i] = markdownTab(next)
-				}
-			}
-			for i, p := range g.mru {
-				if p == path {
-					g.mru[i] = next
-				} else if p == markdownTab(path) {
-					g.mru[i] = markdownTab(next)
-				}
-			}
-			if g.active == path {
-				g.active = next
-			} else if g.active == markdownTab(path) {
-				g.active = markdownTab(next)
-			}
-			if g.preview == path {
-				g.preview = next
-			}
-			if st := g.eds[path]; st != nil {
-				delete(g.eds, path)
-				g.eds[next] = st
-				st.Label = d.name
-			}
-			if v, ok := g.pending[path]; ok {
-				delete(g.pending, path)
-				g.pending[next] = v
-			}
-			if v, ok := g.hexPreview[path]; ok {
-				delete(g.hexPreview, path)
-				g.hexPreview[next] = v
-			}
-			if v, ok := g.hexControls[path]; ok {
-				if v.cancel != nil {
-					v.cancel()
-					v.cancel = nil
-					v.searching = false
-					v.seq++
-				}
-				delete(g.hexControls, path)
-				g.hexControls[next] = v
-			}
-			if v, ok := g.hexLists[path]; ok {
-				delete(g.hexLists, path)
-				g.hexLists[next] = v
-			}
-			if v, ok := g.markdownPreview[path]; ok {
-				delete(g.markdownPreview, path)
-				g.markdownPreview[next] = v
-			}
-		}
-		if pendingTarget {
+		movedDocs = append(movedDocs, renamedDoc{
+			next:          next,
+			d:             d,
+			pendingTarget: pendingTarget,
+			mediaChanged:  mediaChanged,
+		})
+	}
+	for _, mv := range movedDocs {
+		a.docs[mv.next] = mv.d
+	}
+	if a.localHistoryStore != nil {
+		_ = a.localHistoryStore.Rename(old, dst)
+	}
+	a.rebindPath(old, dst, false, false)
+	for _, mv := range movedDocs {
+		d, next := mv.d, mv.next
+		if mv.pendingTarget {
 			a.releaseIfUnused(next)
 			if a.docs[next] != d {
 				continue
 			}
 		}
-		if d.buf == nil || mediaChanged && !d.buf.Modified() {
+		if d.buf == nil || mv.mediaChanged && !d.buf.Modified() {
 			a.loadDoc(d)
 		} else {
 			if d.buf.Modified() {

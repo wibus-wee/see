@@ -706,3 +706,142 @@ func dirJSONBytes(t *testing.T, dir string) int64 {
 	}
 	return total
 }
+
+func TestStoreRenameFileAndDirectory(t *testing.T) {
+	t.Run("single file rename after disk move", func(t *testing.T) {
+		storeDir := t.TempDir()
+		workDir := t.TempDir()
+		oldPath := filepath.Join(workDir, "alpha.go")
+		newPath := filepath.Join(workDir, "beta.go")
+		if err := os.WriteFile(oldPath, []byte("v2\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		store := New(storeDir)
+		now := time.Now().UTC()
+		if _, _, err := store.Add(oldPath, "v1\n", now.Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Add(oldPath, "v2\n", now); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(oldPath, newPath); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := store.Rename(oldPath, newPath); err != nil {
+			t.Fatalf("Rename: %v", err)
+		}
+
+		oldSnaps, err := store.List(oldPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(oldSnaps) != 0 {
+			t.Fatalf("oldPath snapshots = %+v, want empty", oldSnaps)
+		}
+		newSnaps, err := store.List(newPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(newSnaps) != 2 || newSnaps[0].Text != "v2\n" || newSnaps[1].Text != "v1\n" {
+			t.Fatalf("newPath snapshots = %+v", newSnaps)
+		}
+
+		count, total := store.indexStats()
+		if count != 1 || total != dirJSONBytes(t, storeDir) {
+			t.Fatalf("indexStats = (%d, %d), want (1, %d)", count, total, dirJSONBytes(t, storeDir))
+		}
+
+		reopened := New(storeDir)
+		reopenedSnaps, err := reopened.List(newPath)
+		if err != nil || len(reopenedSnaps) != 2 {
+			t.Fatalf("reopened List = %+v, err=%v", reopenedSnaps, err)
+		}
+	})
+
+	t.Run("directory rename re-keys nested files without touching siblings", func(t *testing.T) {
+		storeDir := t.TempDir()
+		workDir := t.TempDir()
+		oldDir := filepath.Join(workDir, "pkg")
+		newDir := filepath.Join(workDir, "core")
+		siblingDir := filepath.Join(workDir, "pkg2")
+		if err := os.MkdirAll(filepath.Join(oldDir, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(siblingDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		aOld := filepath.Join(oldDir, "a.go")
+		bOld := filepath.Join(oldDir, "sub", "b.go")
+		cSibling := filepath.Join(siblingDir, "c.go")
+		for _, p := range []string{aOld, bOld, cSibling} {
+			if err := os.WriteFile(p, []byte("init\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		store := New(storeDir)
+		now := time.Now().UTC()
+		if _, _, err := store.Add(aOld, "a-snap\n", now); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Add(bOld, "b-snap\n", now); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Add(cSibling, "c-snap\n", now); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Rename(oldDir, newDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Rename(oldDir, newDir); err != nil {
+			t.Fatalf("Rename dir: %v", err)
+		}
+
+		aNew := filepath.Join(newDir, "a.go")
+		bNew := filepath.Join(newDir, "sub", "b.go")
+		if got, err := store.List(aNew); err != nil || len(got) != 1 || got[0].Text != "a-snap\n" {
+			t.Fatalf("aNew snapshots = %+v, err=%v", got, err)
+		}
+		if got, err := store.List(bNew); err != nil || len(got) != 1 || got[0].Text != "b-snap\n" {
+			t.Fatalf("bNew snapshots = %+v, err=%v", got, err)
+		}
+		if got, err := store.List(cSibling); err != nil || len(got) != 1 || got[0].Text != "c-snap\n" {
+			t.Fatalf("cSibling snapshots = %+v, err=%v", got, err)
+		}
+		if got, err := store.List(aOld); err != nil || len(got) != 0 {
+			t.Fatalf("aOld should be empty, got %+v, err=%v", got, err)
+		}
+	})
+
+	t.Run("merges snapshots when destination already has history", func(t *testing.T) {
+		storeDir := t.TempDir()
+		workDir := t.TempDir()
+		oldPath := filepath.Join(workDir, "old.go")
+		newPath := filepath.Join(workDir, "new.go")
+		store := New(storeDir)
+		now := time.Now().UTC()
+		if _, _, err := store.Add(oldPath, "from-old\n", now.Add(-2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Add(newPath, "from-new\n", now.Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Rename(oldPath, newPath); err != nil {
+			t.Fatalf("Rename merge: %v", err)
+		}
+		got, err := store.List(newPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Text != "from-new\n" || got[1].Text != "from-old\n" {
+			t.Fatalf("merged snapshots = %+v", got)
+		}
+		count, total := store.indexStats()
+		if count != 1 || total != dirJSONBytes(t, storeDir) {
+			t.Fatalf("indexStats = (%d, %d), want (1, %d)", count, total, dirJSONBytes(t, storeDir))
+		}
+	})
+}
