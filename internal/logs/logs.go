@@ -55,6 +55,13 @@ func (s *Store) SetSink(sink Sink) {
 	s.mu.Unlock()
 }
 
+// Sink returns the currently attached sink, or nil if none is attached.
+func (s *Store) Sink() Sink {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sink
+}
+
 // Revision returns the store's monotonic revision counter, incremented on
 // every Add and Clear.
 func (s *Store) Revision() uint64 {
