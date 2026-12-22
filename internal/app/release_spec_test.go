@@ -5,9 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"see/internal/config"
+	"see/internal/datadir"
+	"see/internal/logs"
 	"see/internal/updater"
+	"see/locales"
 )
 
 func TestReleaseLifecyclePostUpdateSlicingAndPersistence(t *testing.T) {
@@ -100,4 +104,56 @@ func TestReleaseLifecycleChannelGuidanceDiagnosticsAndRelocation(t *testing.T) {
 	}
 
 	_ = os.Getenv("HOME") // keep os import clean if extended later
+}
+
+type stubDroppedSink struct {
+	dropped uint64
+}
+
+func (s stubDroppedSink) Write(logs.Entry) {}
+func (s stubDroppedSink) Close() error     { return nil }
+func (s stubDroppedSink) Dropped() uint64  { return s.dropped }
+
+func TestCopyDiagnosticSummaryNilCtxAndContext(t *testing.T) {
+	base := t.TempDir()
+	r := datadir.Root{
+		Portable: true,
+		Base:     base,
+		Config:   filepath.Join(base, "config"),
+		Cache:    filepath.Join(base, "cache"),
+	}
+	t.Cleanup(datadir.SetForTest(&r))
+
+	cw := updater.NewCrashLogWriter(r.Cache, 5, 4096)
+	crashPath, err := cw.Write(time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC), "panic: diagnostic-test")
+	if err != nil {
+		t.Fatalf("CrashLogWriter.Write: %v", err)
+	}
+
+	var fb []feedbackEntry
+	prevFB := feedbackLog
+	feedbackLog = &fb
+	t.Cleanup(func() { feedbackLog = prevFB })
+
+	a := newApp(config.Load(""))
+	a.version = "0.5.0"
+	a.logs.SetSink(stubDroppedSink{dropped: 9})
+
+	summary := a.copyDiagnosticSummary()
+	if len(fb) == 0 || fb[len(fb)-1].kind != feedbackFailure || fb[len(fb)-1].msg != locales.MsgClipboardUnavailable() {
+		t.Fatalf("expected clipboard unavailable failure notice when a.ctx == nil, got %+v", fb)
+	}
+	for _, want := range []string{
+		"See Version: 0.5.0",
+		"Logs Directory: " + r.LogsDir(),
+		"Latest Crash Report: " + crashPath,
+		"Dropped Log Entries: 9",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("diagnostic summary missing %q:\n%s", want, summary)
+		}
+	}
+	if !strings.Contains(summary, "(") {
+		t.Fatalf("expected OSVersion parenthetical in diagnostic summary:\n%s", summary)
+	}
 }

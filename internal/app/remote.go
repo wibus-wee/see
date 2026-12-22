@@ -105,7 +105,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 					a.flash(done)
 					a.clearNotifyIncoming()
 				}
-				if args[0] == "pull" && !a.watching {
+				if args[0] == "pull" && !a.watchers.isWorkspaceHealthy() {
 					a.refreshAll()
 				}
 			}

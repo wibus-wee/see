@@ -406,7 +406,7 @@ func (a *App) runBranchJob(done string, job func() error) {
 				a.fail(locales.MsgGit() + gitErrLine(err))
 			} else {
 				a.flash(done)
-				if !a.watching {
+				if !a.watchers.isWorkspaceHealthy() {
 					a.refreshAll()
 				}
 			}
