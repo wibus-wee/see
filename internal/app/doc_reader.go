@@ -1,15 +1,22 @@
 package app
 
 import (
+	"context"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"see/internal/doccomment"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+)
+
+var (
+	parseDocComments    = doccomment.Parse
+	readerParseDebounce = 40 * time.Millisecond
 )
 
 type readerCache struct {
@@ -106,17 +113,119 @@ func readerBlockRaw(block doccomment.Block, selections []editor.Selection) bool 
 	return false
 }
 
+func snapshotText(snap editor.Snapshot) string {
+	var b strings.Builder
+	b.Grow(snap.Len())
+	snap.Chunks(0, snap.Len(), func(chunk string) bool {
+		b.WriteString(chunk)
+		return true
+	})
+	return b.String()
+}
+
+func (a *App) cancelReaderParse(d *doc) {
+	if d == nil {
+		return
+	}
+	d.readerSeq++
+	if d.readerTimer != nil {
+		d.readerTimer.Stop()
+		d.readerTimer = nil
+	}
+	if d.readerCancel != nil {
+		d.readerCancel()
+		d.readerCancel = nil
+	}
+	d.readerPendingVer = 0
+	d.readerPendingLang = ""
+}
+
+func (a *App) scheduleReaderParse(d *doc, language string) {
+	if d == nil || d.buf == nil || language == "" {
+		return
+	}
+	ver := d.buf.Version()
+	if d.readerPendingVer == ver && d.readerPendingLang == language && (d.readerTimer != nil || d.readerCancel != nil) {
+		return
+	}
+	a.cancelReaderParse(d)
+	seq := d.readerSeq
+	gen := a.gen
+	d.readerPendingVer = ver
+	d.readerPendingLang = language
+	delay := readerParseDebounce
+	start := func() {
+		if a.gen != gen || a.docs[d.path] != d || d.readerSeq != seq || d.buf == nil {
+			return
+		}
+		if d.buf.Version() != ver || d.buf.Language() == nil || d.buf.Language().Name != language {
+			return
+		}
+		d.readerTimer = nil
+		snap := d.buf.Snapshot()
+		parentCtx := a.wsCtx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		ctx, cancel := context.WithCancel(parentCtx)
+		d.readerCancel = cancel
+		a.safeGo("app/doc_reader/parse", func() {
+			if ctx.Err() != nil {
+				return
+			}
+			blocks := parseDocComments(snapshotText(snap), language)
+			if ctx.Err() != nil {
+				return
+			}
+			a.post.Post(func() {
+				if a.gen != gen || a.docs[d.path] != d || d.readerSeq != seq || d.buf == nil {
+					return
+				}
+				if d.buf.Version() != snap.Version() || d.buf.Language() == nil || d.buf.Language().Name != language {
+					return
+				}
+				d.readerCancel = nil
+				d.readerPendingVer = 0
+				d.readerPendingLang = ""
+				d.readerCache = &readerCache{
+					version:  snap.Version(),
+					language: language,
+					blocks:   blocks,
+				}
+				for _, g := range a.groups() {
+					if st := g.eds[d.path]; st != nil {
+						st.Refresh()
+					}
+				}
+			})
+		})
+	}
+	if delay <= 0 {
+		start()
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		a.post.Post(func() {
+			if d.readerTimer != timer {
+				return
+			}
+			start()
+		})
+	})
+	d.readerTimer = timer
+}
+
 func (a *App) paintReader(p *ui.Painter, bounds ui.Rect, d *doc, st *editor.State, colors []editor.Replacement) {
-	if a.cfg.HideDocComments || d.buf.Language() == nil {
+	if a.cfg.HideDocComments || d.buf == nil || d.buf.Language() == nil {
 		return
 	}
 	language := d.buf.Language().Name
 	cache := d.readerCache
 	if cache == nil || cache.version != d.buf.Version() || cache.language != language {
-		cache = &readerCache{version: d.buf.Version(), language: language, blocks: doccomment.Parse(d.buf.String(), language)}
-		d.readerCache = cache
+		a.scheduleReaderParse(d, language)
 	}
-	if len(cache.blocks) == 0 {
+	if cache == nil || cache.language != language || len(cache.blocks) == 0 {
 		return
 	}
 	if count, _ := st.FindMatches(); count > 0 {
@@ -145,6 +254,7 @@ func (a *App) paintReader(p *ui.Painter, bounds ui.Rect, d *doc, st *editor.Stat
 		return
 	}
 	scroll, snap := st.ScrollY(), d.buf.Snapshot()
+	snapLen := snap.Len()
 	first, last := st.VisibleLines()
 	offset := snap.LineStart(first)
 	sels := st.Selections()
@@ -152,6 +262,9 @@ func (a *App) paintReader(p *ui.Painter, bounds ui.Rect, d *doc, st *editor.Stat
 		sels = nil
 	}
 	for _, block := range cache.blocks[sort.Search(len(cache.blocks), func(i int) bool { return cache.blocks[i].End >= offset }):] {
+		if block.Start < 0 || block.Start > snapLen {
+			break
+		}
 		startLine := snap.LineOf(block.Start)
 		if startLine > last {
 			break
@@ -162,13 +275,16 @@ func (a *App) paintReader(p *ui.Painter, bounds ui.Rect, d *doc, st *editor.Stat
 		lineText := snap.Line(startLine)
 		indent := len(lineText) - len(strings.TrimLeft(lineText, " \t"))
 		railX := textX - st.ScrollX()
-		if indent > 0 {
+		if indent > 0 && block.Start+indent <= snapLen {
 			if caret, ok := st.Rect(block.Start + indent); ok {
 				railX = bounds.X + caret.X
 			}
 		}
 		p.Clip(clip, 0, func() {
 			for _, line := range block.Lines {
+				if line.Start < 0 || line.Start > snapLen {
+					continue
+				}
 				row := snap.LineOf(line.Start)
 				if row < first || row > last {
 					continue
