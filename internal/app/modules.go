@@ -152,13 +152,10 @@ func (a *App) newCustomLanguageServer(spec config.LSPConfig, root string, folder
 	srv := languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				if idx := a.customIndex(srvPtr.Load()); idx >= 0 {
-					a.customStates[idx] = struct {
-						state langserver.State
-						err   error
-					}{s, err}
-				}
+				// Log every transition, even after the server was replaced or
+				// unregistered, so configured-server lifecycle stays auditable.
 				a.serverStateLog(name, s, err)
+				a.onServerState(srvPtr.Load(), name, s, err, false)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog(name))

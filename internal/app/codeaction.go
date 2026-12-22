@@ -407,6 +407,9 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 				a.lspFailure(err)
 				return
 			}
+			if d.buf == nil || d.buf.Version() != cs.version {
+				return
+			}
 			a.applyCodeAction(cs, resolved)
 		})
 	})

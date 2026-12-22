@@ -382,8 +382,11 @@ func (a *App) enforceTrust() {
 	a.problems.refreshView()
 	for _, d := range a.docs {
 		d.diagnostics = nil
+		d.diagnosticServer = nil
+		d.diagnosticClient = nil
 		d.notifyDiagnostics()
 		a.clearFoldingRanges(d)
+		a.clearInlayHints(d)
 		if d.linkSeq > 0 {
 			a.clearDocumentLinks(d)
 		}
@@ -413,6 +416,7 @@ func (a *App) stopLanguageServers() {
 		m.Stop()
 	}
 	a.lsp, a.tsLSP, a.clangLSP, a.swiftLSP, a.cmakeLSP = nil, nil, nil, nil, nil
+	a.serverEpochs = nil
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.tsState, a.tsErr = langserver.Off, nil
 	a.swiftState, a.swiftErr = langserver.Off, nil

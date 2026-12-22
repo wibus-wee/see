@@ -102,9 +102,19 @@ func (a *App) setupDocumentDecorations(g *group, d *doc, st *editor.State) {
 	ui.Effect(func() {
 		st.Version()
 		d.linkRevision.Get()
+		a.serverEpochValue(a.serverFor(d.path))
 		a.syncDocumentLinks(d, st)
 	})
-	a.syncFoldingRanges(d, st)
+	ui.Effect(func() {
+		st.Version()
+		a.serverEpochValue(a.serverFor(d.path))
+		a.syncFoldingRanges(d, st)
+	})
+	ui.Effect(func() {
+		st.Version()
+		a.serverEpochValue(a.serverFor(d.path))
+		a.syncInlayHints(d, st)
+	})
 	textBackgrounds := st.TextBackgrounds
 	symbols := &a.symbolHighlights
 	if symbols.revision == nil {

@@ -844,8 +844,7 @@ func (a *App) releaseIfUnused(path string) {
 		a.removeRecovery(d)
 	}
 	d.seq++ // drop a load on its way
-	a.clearDocumentLinks(d)
-	a.clearFoldingRanges(d)
+	a.clearDocAnnotations(d)
 	a.cancelReaderParse(d)
 	if d.largeDoc != nil {
 		_ = d.largeDoc.Close()

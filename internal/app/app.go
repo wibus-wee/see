@@ -238,21 +238,22 @@ type App struct {
 // lspPoolState holds the app's managed built-in and custom language server
 // instances, their lifecycle status, and tool installation job state.
 type lspPoolState struct {
-	lsp         *langserver.Server
-	serverEpoch uint64
-	cmakeLSP    *langserver.Server
-	cmakeState  langserver.State
-	cmakeErr    error
-	clangLSP    *langserver.Server
-	clangState  langserver.State
-	clangErr    error
-	swiftLSP    *langserver.Server
-	swiftState  langserver.State
-	swiftErr    error
-	tsLSP       *langserver.Server
-	tsState     langserver.State
-	tsErr       error
-	tsEpoch     uint64
+	lsp          *langserver.Server
+	serverEpoch  uint64
+	serverEpochs map[*langserver.Server]*ui.Signal[uint64]
+	cmakeLSP     *langserver.Server
+	cmakeState   langserver.State
+	cmakeErr     error
+	clangLSP     *langserver.Server
+	clangState   langserver.State
+	clangErr     error
+	swiftLSP     *langserver.Server
+	swiftState   langserver.State
+	swiftErr     error
+	tsLSP        *langserver.Server
+	tsState      langserver.State
+	tsErr        error
+	tsEpoch      uint64
 	// customLSPs are the configured language servers, by the index of
 	// their config.LSP entry; customStates tracks each one's state.
 	customLSPs     map[int]*langserver.Server
@@ -353,6 +354,8 @@ type doc struct {
 	lspVersion        uint64
 	diagnostics       []editor.Diagnostic
 	diagnosticVersion uint64
+	diagnosticServer  *langserver.Server
+	diagnosticClient  langserver.Client
 	diagnosticsRev    *ui.Signal[uint64]
 	bufVersion        *ui.Signal[uint64]
 	gitBase           *editor.Buffer
@@ -425,6 +428,7 @@ type docLinksState struct {
 	linkLocal    bool   // docLinks came of the Markdown parser, not a server
 	linkRevision *ui.Signal[uint64]
 	linkVersion  uint64 // the buffer's version links were last asked for
+	linkEpoch    uint64 // server epoch links were last asked for
 	linkSeq      int
 	linkTimer    *time.Timer
 	linkCancel   context.CancelFunc
@@ -434,10 +438,12 @@ type docFoldState struct {
 	foldRanges  map[int]int // line its range starts on -> last it hides
 	foldBufVer  uint64      // the buffer's version foldRanges came of
 	foldVersion uint64      // the buffer's version ranges were last asked for
+	foldEpoch   uint64      // server epoch ranges were last asked for
 	foldSeq     int
 	foldTimer   *time.Timer
 	foldCancel  context.CancelFunc
-	foldFolder  *foldFolder // the language's Folder, once wrapped
+	foldFolder  *foldFolder          // the language's Folder, once wrapped
+	semantic    *semanticHighlighter // stable semantic highlighter reused across re-wraps
 }
 
 type docLocalHistoryState struct {
@@ -917,40 +923,40 @@ func (a *App) initLanguageServers() {
 		OnState: func(s langserver.State, err error) {
 			a.post.Post(func() {
 				if a.gen == gen && a.serverEpoch == epoch {
-					a.lspState, a.lspErr = s, err
-					a.serverStateLog("gopls", s, err)
+					a.onServerState(a.lsp, "gopls", s, err, true)
 				}
 			})
 		},
 		OnDiagnostics: a.diagnosticsHandler(gen),
 		Logf:          a.serverLog("gopls"),
 	})
+	a.serverEpochSignal(a.lsp)
 	a.wireApplyEdit(a.lsp)
 	a.resetTypeScriptServer()
 	a.clangLSP = languages.NewClangdServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.clangState, a.clangErr = s, err
-				a.serverStateLog("clangd", s, err)
+				a.onServerState(a.clangLSP, "clangd", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("clangd"))
 	a.swiftLSP = languages.NewSwiftServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.swiftState, a.swiftErr = s, err
-				a.serverStateLog("sourcekit-lsp", s, err)
+				a.onServerState(a.swiftLSP, "sourcekit-lsp", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("sourcekit-lsp"))
 	a.cmakeLSP = languages.NewCMakeServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.cmakeState, a.cmakeErr = s, err
-				a.serverStateLog("cmake-language-server", s, err)
+				a.onServerState(a.cmakeLSP, "cmake-language-server", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("cmake-language-server"))
+	a.serverEpochSignal(a.clangLSP)
+	a.serverEpochSignal(a.swiftLSP)
+	a.serverEpochSignal(a.cmakeLSP)
 	a.wireApplyEdit(a.clangLSP)
 	a.wireApplyEdit(a.swiftLSP)
 	a.wireApplyEdit(a.cmakeLSP)
@@ -964,6 +970,7 @@ func (a *App) initLanguageServers() {
 	for i, spec := range a.customLSPSpecs {
 		a.customCovers[i] = languages.ConfiguredCovers(spec)
 		a.customLSPs[i] = a.newCustomLanguageServer(spec, root, folders, gen, epoch)
+		a.serverEpochSignal(a.customLSPs[i])
 	}
 }
 
@@ -2685,10 +2692,7 @@ func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
 
 func (a *App) retryLSP() {
 	if a.lsp != nil {
-		a.invalidateHover()
-		a.lsp.Retry()
-		a.lspState, a.lspErr = a.lsp.Status()
-		a.openServerDocuments(a.lsp)
+		a.retryServer(a.lsp, "gopls")
 		if a.problems.started {
 			a.startProblemServer(filepath.Join(a.root, "go.mod"))
 		}
@@ -2778,14 +2782,11 @@ func (a *App) retryCustomLSP(idx int) {
 	if m == nil {
 		return
 	}
-	a.invalidateHover()
-	m.Retry()
-	s, err := m.Status()
-	a.customStates[idx] = struct {
-		state langserver.State
-		err   error
-	}{s, err}
-	a.openServerDocuments(m)
+	name := ""
+	if idx >= 0 && idx < len(a.customLSPSpecs) {
+		name = a.customLSPSpecs[idx].Name
+	}
+	a.retryServer(m, name)
 }
 
 func (a *App) openLanguageDocument(m *langserver.Server, ctx context.Context, d *doc, docURI string) {
@@ -2850,20 +2851,26 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = editor.NewTokenHighlighter(baseLang.Tokenizer, text)
 		}
 		if sem {
-			h := &semanticHighlighter{
-				base:       base,
-				app:        a,
-				doc:        d,
-				server:     m,
-				gen:        gen,
-				uri:        d.uri,
-				ctx:        ctx,
-				invalidate: invalidate,
-			}
-			base = h
-			h.wake(text)
-			if hook := semanticHighlighterHook; hook != nil {
-				hook(h)
+			if h := d.semantic; h != nil && h.server == m && h.gen == gen && h.uri == d.uri && h.ctx == ctx {
+				h.rebind(base, invalidate, text)
+				base = h
+			} else {
+				h := &semanticHighlighter{
+					base:       base,
+					app:        a,
+					doc:        d,
+					server:     m,
+					gen:        gen,
+					uri:        d.uri,
+					ctx:        ctx,
+					invalidate: invalidate,
+				}
+				d.semantic = h
+				base = h
+				h.wake(text)
+				if hook := semanticHighlighterHook; hook != nil {
+					hook(h)
+				}
 			}
 		}
 		if fold {
