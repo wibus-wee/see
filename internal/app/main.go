@@ -702,6 +702,7 @@ func Main() {
 			if p.app.wsCancel != nil {
 				p.app.wsCancel()
 			}
+			p.app.taskCoordinator.stopAndWait(2 * time.Second)
 			p.app.closeTerminals()
 			if p.app.lsp != nil {
 				p.app.lsp.StopWait(2 * time.Second)
