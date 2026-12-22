@@ -164,6 +164,7 @@ func TestMarkdownPreviewIsolatedFromHexView(t *testing.T) {
 		t.Fatalf("click hex toggle on source tab: %v", err)
 	}
 	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 })
 	if !g.hexPreview[d.path] {
 		t.Fatal("source tab did not enable hexPreview")
 	}
@@ -207,6 +208,7 @@ func TestDocumentSaveResetsHexView(t *testing.T) {
 	g.hexPreview[d.path] = true
 	g.touch()
 	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 })
 	if d.hex == nil || d.hex.sess == nil {
 		t.Fatal("hex view did not initialize rangeio session")
 	}
@@ -229,6 +231,7 @@ func TestDocumentSaveResetsHexView(t *testing.T) {
 
 	// Next frame in Hex View must reopen with the new size and bytes.
 	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 })
 	if d.hex == nil || d.hex.sess == nil {
 		t.Fatal("hex view did not reopen session after save")
 	}
@@ -247,11 +250,11 @@ func TestVideoPausesOnTabSwitchCloseAndHexToggle(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	other := h.open("other.txt")
-	vid := h.open("clip.mp4")
 	g := h.a.focus
 
 	p, _ := testVideoPlayer(t)
-	g.videos = map[string]*videoPreview{vid.path: {player: p}}
+	g.videos = map[string]*videoPreview{filepath.Join(h.a.root, "clip.mp4"): {player: p}}
+	vid := h.open("clip.mp4")
 	if !p.Playing() {
 		t.Fatal("expected test video player to start playing")
 	}
@@ -272,6 +275,8 @@ func TestVideoPausesOnTabSwitchCloseAndHexToggle(t *testing.T) {
 	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
 		t.Fatalf("click hex toggle on video tab: %v", err)
 	}
+	h.tt.Frame()
+	h.settle(func() bool { return vid.hex != nil && len(vid.hex.pending) == 0 })
 	if p.Playing() {
 		t.Fatal("toggling Hex View on video tab did not pause playback")
 	}
