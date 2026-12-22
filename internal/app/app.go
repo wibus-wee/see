@@ -41,7 +41,6 @@ import (
 	"see/internal/proc"
 	"see/internal/staticnav"
 	"see/internal/syntaxhl"
-	"see/internal/tasks"
 	"see/internal/theme"
 	"see/internal/uiguard"
 	"see/internal/uri"
@@ -213,16 +212,13 @@ type App struct {
 
 	symbolHighlights symbolHighlightState
 
-	hover                  hoverState
-	signature              signatureState
-	completions            map[int]*completionState
-	task                   *taskRun
+	hover       hoverState
+	signature   signatureState
+	completions map[int]*completionState
+	taskCoordinator
 	taskList               *ui.Signal[int] // the task output line chosen
 	formatterCache         *formatter.ProbeCache
 	approvalStore          *approval.Store
-	discoveredTasks        tasks.DiscoveryResult
-	pendingTaskApproval    *taskApprovalPrompt
-	taskRev                *ui.Signal[int]
 	repoSettingDiagnostics []string
 	term                   termPanel
 	logs                   logs.Store
@@ -980,9 +976,7 @@ func (a *App) closeWorkspace() {
 	}
 	a.cancelNav()
 	a.endTabCycle()
-	a.stopGoTask()
-	a.task = nil
-	a.taskList.Set(-1)
+	a.taskCoordinator.resetForBoundary(a.taskList)
 	a.closeTerminals()
 	for _, g := range a.groups() {
 		for path := range g.videos {

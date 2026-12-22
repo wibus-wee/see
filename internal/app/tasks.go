@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
@@ -24,17 +25,191 @@ import (
 )
 
 type taskApprovalPrompt struct {
-	task   tasks.DiscoveredTask
-	digest string
+	task     tasks.DiscoveredTask
+	digest   string
+	root     string
+	gen      int
+	trustGen uint64
 }
 
 type taskRun struct {
-	kind   tasks.Kind
-	label  string
-	output *tasks.Output
-	cancel context.CancelFunc
-	status string
-	err    error
+	kind     tasks.Kind
+	label    string
+	root     string
+	gen      int
+	trustGen uint64
+	output   *tasks.Output
+	cancel   context.CancelFunc
+	done     chan struct{}
+	status   string
+	err      error
+}
+
+func (r *taskRun) displayTitle() string {
+	if r == nil {
+		return ""
+	}
+	if r.label != "" {
+		return r.label
+	}
+	return "go " + strings.Join(r.kind.Args(), " ")
+}
+
+// taskCoordinator owns active task runs, pending digest approvals, discovered
+// tasks, and the reactive taskRev signal so every state transition and
+// workspace/trust boundary stays synchronized.
+type taskCoordinator struct {
+	task                *taskRun
+	pendingTaskApproval *taskApprovalPrompt
+	discoveredTasks     tasks.DiscoveryResult
+	taskRev             *ui.Signal[int]
+	stopping            []*taskRun
+}
+
+func (c *taskCoordinator) rev() *ui.Signal[int] {
+	if c.taskRev == nil {
+		c.taskRev = ui.NewSignal(0)
+	}
+	return c.taskRev
+}
+
+func (c *taskCoordinator) bump() {
+	sig := c.rev()
+	sig.Set(sig.Peek() + 1)
+}
+
+func (c *taskCoordinator) current() *taskRun {
+	return c.task
+}
+
+func (c *taskCoordinator) running() *taskRun {
+	if c.task != nil && c.task.status == "taskRunning" {
+		return c.task
+	}
+	return nil
+}
+
+func (c *taskCoordinator) isRunning() bool {
+	return c.running() != nil
+}
+
+func (c *taskCoordinator) pendingApproval() *taskApprovalPrompt {
+	return c.pendingTaskApproval
+}
+
+func (c *taskCoordinator) setDiscovered(res tasks.DiscoveryResult) {
+	c.discoveredTasks = res
+	c.bump()
+}
+
+func (c *taskCoordinator) setPendingApproval(p *taskApprovalPrompt) {
+	c.pendingTaskApproval = p
+	c.bump()
+}
+
+func (c *taskCoordinator) clearPendingApproval() {
+	c.pendingTaskApproval = nil
+	c.bump()
+}
+
+func (c *taskCoordinator) startRun(run *taskRun) {
+	c.pruneStopping()
+	c.task = run
+	c.bump()
+}
+
+func (c *taskCoordinator) stop() {
+	if run := c.running(); run != nil && run.cancel != nil {
+		run.cancel()
+	}
+}
+
+func (c *taskCoordinator) pruneStopping() {
+	if len(c.stopping) == 0 {
+		return
+	}
+	kept := c.stopping[:0]
+	for _, run := range c.stopping {
+		if run == nil || run.done == nil {
+			continue
+		}
+		select {
+		case <-run.done:
+		default:
+			kept = append(kept, run)
+		}
+	}
+	c.stopping = kept
+}
+
+// resetForBoundary tears down task state across workspace switches and trust
+// revocations: cancels any running task, clears pending approvals and
+// discovered tasks, resets taskList selection, and bumps taskRev.
+func (c *taskCoordinator) resetForBoundary(taskList *ui.Signal[int]) {
+	if run := c.task; run != nil {
+		if run.cancel != nil {
+			run.cancel()
+		}
+		if run.done != nil {
+			select {
+			case <-run.done:
+			default:
+				c.stopping = append(c.stopping, run)
+			}
+		}
+		c.task = nil
+	}
+	c.pruneStopping()
+	c.pendingTaskApproval = nil
+	c.discoveredTasks = tasks.DiscoveryResult{}
+	if taskList != nil {
+		taskList.Set(-1)
+	}
+	c.bump()
+}
+
+// stopAndWait cancels any active task and waits up to timeout for active or
+// recently cancelled task goroutines to finish process-group termination.
+func (c *taskCoordinator) stopAndWait(timeout time.Duration) {
+	var runs []*taskRun
+	if c.task != nil {
+		runs = append(runs, c.task)
+	}
+	if len(c.stopping) > 0 {
+		runs = append(runs, c.stopping...)
+		c.stopping = nil
+	}
+	for _, run := range runs {
+		if run != nil && run.cancel != nil {
+			run.cancel()
+		}
+	}
+	if len(runs) == 0 {
+		return
+	}
+	if timeout <= 0 {
+		for _, run := range runs {
+			if run != nil && run.done != nil {
+				select {
+				case <-run.done:
+				default:
+				}
+			}
+		}
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, run := range runs {
+		if run == nil || run.done == nil {
+			continue
+		}
+		select {
+		case <-run.done:
+		case <-timer.C:
+			return
+		}
+	}
 }
 
 func (a *App) ensureApprovalStore() *approval.Store {
@@ -46,31 +221,26 @@ func (a *App) ensureApprovalStore() *approval.Store {
 }
 
 func (a *App) ensureTaskRev() *ui.Signal[int] {
-	if a.taskRev == nil {
-		a.taskRev = ui.NewSignal(0)
-	}
-	return a.taskRev
+	return a.taskCoordinator.rev()
 }
 
 func (a *App) refreshDiscoveredTasks() {
 	if a.root == "" {
-		a.discoveredTasks = tasks.DiscoveryResult{}
+		a.taskCoordinator.setDiscovered(tasks.DiscoveryResult{})
 		return
 	}
 	res, err := tasks.Discover(a.root)
 	if err == nil {
-		a.discoveredTasks = res
+		a.taskCoordinator.setDiscovered(res)
+		return
 	}
-	if a.taskRev != nil {
-		a.taskRev.Set(a.taskRev.Peek() + 1)
-	}
+	a.taskCoordinator.bump()
 }
 
 func taskMessage(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
 
 func (a *App) showTasks() {
-	a.term.focus = nil
-	a.term.setLayout(true, a.term.maximized, panelTasks)
+	a.showPanelView(panelTasks)
 }
 
 func (a *App) runGoTask(kind tasks.Kind) {
@@ -83,21 +253,42 @@ func (a *App) runGoTask(kind tasks.Kind) {
 	}
 	a.showTasks()
 	a.ensureFiles()
-	if a.task != nil && a.task.status == "taskRunning" {
+	if a.taskCoordinator.isRunning() {
 		return
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
-	run := &taskRun{kind: kind, output: &tasks.Output{}, cancel: cancel, status: "taskRunning"}
-	a.task = run
-	gen, root, post := a.gen, a.root, a.post
+	wsCtx := a.wsCtx
+	if wsCtx == nil {
+		wsCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(wsCtx)
+	done := make(chan struct{})
+	gen, root, trustGen, post := a.gen, a.root, a.trustGeneration(), a.post
+	run := &taskRun{
+		kind:     kind,
+		root:     root,
+		gen:      gen,
+		trustGen: trustGen,
+		output:   &tasks.Output{},
+		cancel:   cancel,
+		done:     done,
+		status:   "taskRunning",
+	}
 	var pending atomic.Bool
 	run.output.Changed = func() {
 		if pending.CompareAndSwap(false, true) {
-			post.Post(func() { pending.Store(false) })
+			post.Post(func() {
+				pending.Store(false)
+				if a.gen != gen || a.trustGeneration() != trustGen || a.taskCoordinator.current() != run {
+					return
+				}
+				a.taskCoordinator.bump()
+			})
 		}
 	}
+	a.taskCoordinator.startRun(run)
 	roots := a.workspaceFolderPaths()
 	a.safeGo("app/tasks/runGoTask", func() {
+		defer close(done)
 		defer cancel()
 		err := shellpath.Wait(ctx)
 		if err == nil {
@@ -116,7 +307,7 @@ func (a *App) runGoTask(kind tasks.Kind) {
 			}
 		}
 		post.Post(func() {
-			if a.gen != gen || a.task != run {
+			if a.gen != gen || a.trustGeneration() != trustGen || a.taskCoordinator.current() != run {
 				return
 			}
 			run.err = err
@@ -128,15 +319,14 @@ func (a *App) runGoTask(kind tasks.Kind) {
 			default:
 				run.status = "taskSucceeded"
 			}
+			a.taskCoordinator.bump()
 			a.notifyTaskDone(run)
 		})
 	})
 }
 
 func (a *App) stopGoTask() {
-	if a.task != nil && a.task.status == "taskRunning" {
-		a.task.cancel()
-	}
+	a.taskCoordinator.stop()
 }
 
 func (a *App) runDiscoveredTask(t tasks.DiscoveredTask) {
@@ -160,52 +350,90 @@ func (a *App) runDiscoveredTask(t tasks.DiscoveredTask) {
 		return
 	}
 	if t.RequiresApproval && !a.ensureApprovalStore().IsApproved(t.ID, digest) {
-		a.pendingTaskApproval = &taskApprovalPrompt{task: t, digest: digest}
+		a.taskCoordinator.setPendingApproval(&taskApprovalPrompt{
+			task:     t,
+			digest:   digest,
+			root:     a.root,
+			gen:      a.gen,
+			trustGen: a.trustGeneration(),
+		})
 		a.showTasks()
-		if a.taskRev != nil {
-			a.taskRev.Set(a.taskRev.Peek() + 1)
-		}
 		return
 	}
-	a.executeDiscoveredTask(t)
+	a.executeDiscoveredTaskBound(t, a.root, a.gen, a.trustGeneration())
 }
 
 func (a *App) approvePendingTask() {
-	p := a.pendingTaskApproval
+	p := a.taskCoordinator.pendingApproval()
 	if p == nil {
+		return
+	}
+	if !a.workspaceTrusted() || a.root == "" || p.root != a.root || p.gen != a.gen || p.trustGen != a.trustGeneration() {
+		a.taskCoordinator.clearPendingApproval()
 		return
 	}
 	_ = a.ensureApprovalStore().Approve(approval.Record{
 		ID:      p.task.ID,
 		Kind:    approval.KindRunTask,
-		Root:    a.root,
+		Root:    p.root,
 		Digest:  p.digest,
 		Summary: p.task.Command + " " + strings.Join(p.task.Args, " "),
 	})
-	t := p.task
-	a.pendingTaskApproval = nil
-	if a.taskRev != nil {
-		a.taskRev.Set(a.taskRev.Peek() + 1)
-	}
-	a.executeDiscoveredTask(t)
+	a.taskCoordinator.clearPendingApproval()
+	a.executeDiscoveredTaskBound(p.task, p.root, p.gen, p.trustGen)
 }
 
 func (a *App) cancelPendingTask() {
-	a.pendingTaskApproval = nil
-	if a.taskRev != nil {
-		a.taskRev.Set(a.taskRev.Peek() + 1)
+	a.taskCoordinator.clearPendingApproval()
+}
+
+func pathWithinRoot(root, candidate string) bool {
+	if root == "" || candidate == "" {
+		return false
 	}
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(candidate))
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
-	a.showTasks()
-	if a.task != nil && a.task.status == "taskRunning" {
+	if t.Cwd != "" && !pathWithinRoot(a.root, t.Cwd) {
 		return
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
-	run := &taskRun{label: t.Name, output: &tasks.Output{}, cancel: cancel, status: "taskRunning"}
-	a.task = run
-	gen, post, roots := a.gen, a.post, a.workspaceFolderPaths()
+	a.executeDiscoveredTaskBound(t, a.root, a.gen, a.trustGeneration())
+}
+
+func (a *App) executeDiscoveredTaskBound(t tasks.DiscoveredTask, originRoot string, originGen int, originTrustGen uint64) {
+	if t.Command == "" || a.root == "" || !a.workspaceTrusted() {
+		return
+	}
+	if originRoot == "" || originRoot != a.root || originGen != a.gen || originTrustGen != a.trustGeneration() {
+		return
+	}
+	a.showTasks()
+	if a.taskCoordinator.isRunning() {
+		return
+	}
+	wsCtx := a.wsCtx
+	if wsCtx == nil {
+		wsCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(wsCtx)
+	done := make(chan struct{})
+	gen, root, trustGen, post, roots := a.gen, a.root, a.trustGeneration(), a.post, a.workspaceFolderPaths()
+	run := &taskRun{
+		label:    t.Name,
+		root:     root,
+		gen:      gen,
+		trustGen: trustGen,
+		output:   &tasks.Output{},
+		cancel:   cancel,
+		done:     done,
+		status:   "taskRunning",
+	}
+	a.taskCoordinator.startRun(run)
 	var envList []string
 	if len(t.Env) > 0 {
 		envList = os.Environ()
@@ -214,6 +442,7 @@ func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
 		}
 	}
 	a.safeGo("app/tasks/executeDiscoveredTask", func() {
+		defer close(done)
 		defer cancel()
 		_ = shellpath.Wait(ctx)
 		res, err := proc.RunBounded(ctx, proc.RunSpec{
@@ -230,7 +459,7 @@ func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
 			_, _ = run.output.Write(res.Stderr)
 		}
 		post.Post(func() {
-			if a.gen != gen || a.task != run {
+			if a.gen != gen || a.trustGeneration() != trustGen || a.taskCoordinator.current() != run {
 				return
 			}
 			run.err = err
@@ -242,9 +471,7 @@ func (a *App) executeDiscoveredTask(t tasks.DiscoveredTask) {
 			default:
 				run.status = "taskSucceeded"
 			}
-			if a.taskRev != nil {
-				a.taskRev.Set(a.taskRev.Peek() + 1)
-			}
+			a.taskCoordinator.bump()
 			a.notifyTaskDone(run)
 		})
 	})
@@ -294,14 +521,16 @@ func (a *App) taskView() {
 			ui.Box().Style(s.Grow(1))
 			ui.Button(taskMessage("tasksBuild")).Label(commandLabel("go.build")).OnClick(func() { a.runGoTask(tasks.Build) })
 			ui.Button(taskMessage("tasksTest")).Label(commandLabel("go.test")).OnClick(func() { a.runGoTask(tasks.Test) })
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.task != nil && a.task.status == "taskRunning" {
-				ui.Button(taskMessage("tasksStop")).Label(commandLabel("tasks.stop")).OnClick(a.stopGoTask)
-			}
+			ui.Dynamic(func() {
+				a.taskCoordinator.rev().Get()
+				if a.taskCoordinator.isRunning() {
+					ui.Button(taskMessage("tasksStop")).Label(commandLabel("tasks.stop")).OnClick(a.stopGoTask)
+				}
+			})
 		})
 		ui.Dynamic(func() {
-			a.ensureTaskRev().Get()
-			if p := a.pendingTaskApproval; p != nil {
+			a.taskCoordinator.rev().Get()
+			if p := a.taskCoordinator.pendingApproval(); p != nil {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(4), s.Background(colors().WarnBg)).Children(func() {
 					ui.Text("Approve Task Execution (SHA-256 Digest Bound)").Style(s.FontSize(12), s.FontWeight(s.Bold))
 					ui.Text(fmt.Sprintf("%s: %s %s", p.task.Name, p.task.Command, strings.Join(p.task.Args, " "))).Style(s.FontSize(11))
@@ -313,52 +542,44 @@ func (a *App) taskView() {
 				})
 			}
 		})
-		run := a.task
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(taskMessage("tasksDiskHint")).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(0, 12))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if run == nil {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(taskMessage("tasksEmpty")).Style(s.TextColor(colors().Muted), s.Padding(12))
-			return
-		}
-		header := run.label
-		if header == "" {
-			header = "go " + strings.Join(run.kind.Args(), " ")
-		}
-		ui.Text(header+" — "+taskMessage(run.status)).Style(s.FontSize(12), s.Padding(4, 12))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if run.err != nil && run.status == "taskFailed" {
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(run.err.Error()).Style(s.TextColor(colors().Err), s.Padding(4, 12))
-		}
-		text, truncated := run.output.Snapshot()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if truncated {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(taskMessage("tasksTruncated")).Style(s.TextColor(colors().Muted), s.Padding(4, 12))
-		}
-		lines := strings.Split(text, "\n")
-		type taskLine struct {
-			index int
-			text  string
-		}
-		items := make([]taskLine, len(lines))
-		for i, line := range lines {
-			items[i] = taskLine{index: i, text: line}
-		}
-		ui.List(items, func(it taskLine) int { return it.index }, func(it taskLine, _ ui.ListRow) {
-			line := it.text
-			path, pos, linked := taskLocation(a.root, line)
-			if linked {
-				row := ui.ButtonBase().Style(s.Justify(s.Start), s.Width(s.Fill), s.Height(24), s.Padding(2, 12), s.Radius(4), hoverBackground(pillColor)).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
-				row.OnClick(func() { a.openTaskLocation(path, pos) })
-				row.Children(func() {
-					ui.Text(line).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Accent))
-				})
-			} else {
-				ui.Text(line).Style(s.FontSize(12), s.Padding(2, 12)).Selectable()
+		ui.Text(taskMessage("tasksDiskHint")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(0, 12))
+		ui.Dynamic(func() {
+			a.taskCoordinator.rev().Get()
+			run := a.taskCoordinator.current()
+			if run == nil {
+				ui.Text(taskMessage("tasksEmpty")).Style(s.TextColor(mutedColor), s.Padding(12))
+				return
 			}
-		}).Select(a.taskList).Style(s.Grow(1), s.Width(s.Fill)).Label(taskMessage("tasksTitle"))
+			ui.Text(run.displayTitle()+" — "+taskMessage(run.status)).Style(s.FontSize(12), s.Padding(4, 12))
+			if run.err != nil && run.status == "taskFailed" {
+				ui.Text(run.err.Error()).Style(s.TextColor(func() s.Color { return colors().Err }), s.Padding(4, 12))
+			}
+			text, truncated := run.output.Snapshot()
+			if truncated {
+				ui.Text(taskMessage("tasksTruncated")).Style(s.TextColor(mutedColor), s.Padding(4, 12))
+			}
+			lines := strings.Split(text, "\n")
+			type taskLine struct {
+				index int
+				text  string
+			}
+			items := make([]taskLine, len(lines))
+			for i, line := range lines {
+				items[i] = taskLine{index: i, text: line}
+			}
+			ui.List(items, func(it taskLine) int { return it.index }, func(it taskLine, _ ui.ListRow) {
+				line := it.text
+				path, pos, linked := taskLocation(a.root, line)
+				if linked {
+					row := ui.ButtonBase().Style(s.Justify(s.Start), s.Width(s.Fill), s.Height(24), s.Padding(2, 12), s.Radius(4), hoverBackground(pillColor)).Label(fmt.Sprintf("%s:%d:%d", path, pos.Line+1, pos.Col+1)).Tooltip(line)
+					row.OnClick(func() { a.openTaskLocation(path, pos) })
+					row.Children(func() {
+						ui.Text(line).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Accent))
+					})
+				} else {
+					ui.Text(line).Style(s.FontSize(12), s.Padding(2, 12)).Selectable()
+				}
+			}).Select(a.taskList).Style(s.Grow(1), s.Width(s.Fill)).Label(taskMessage("tasksTitle"))
+		})
 	})
 }
