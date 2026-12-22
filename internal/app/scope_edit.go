@@ -11,12 +11,27 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
 	"see/internal/workspace"
 	"see/locales"
 )
+
+// scopeEditState tracks in-flight Edit All in Scope requests and the active
+// multi-cursor scope editing session.
+type scopeEditState struct {
+	seq          uint64
+	revision     *ui.Signal[uint64]
+	cancel       context.CancelFunc
+	pendingState *editor.State
+	pendingGroup *group
+	pendingPath  string
+	modeState    *editor.State
+	modeGroup    *group
+	modePath     string
+}
 
 type documentHighlightsProvider interface {
 	HasDocumentHighlights() bool
@@ -67,11 +82,11 @@ func (a *App) scopeEditCommandEnabled(g *group, d *doc, st *editor.State) bool {
 }
 
 func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
-	if a.scopeCancel != nil {
+	if a.scopeEdit.cancel != nil {
 		a.cancelScopeEditRequest()
 	}
-	a.scopeSeq++
-	request := a.scopeSeq
+	a.scopeEdit.seq++
+	request := a.scopeEdit.seq
 	d, st = a.scopeEditDocumentFor(g, d, st)
 	if d == nil || st == nil {
 		a.note(scopeEditText("scopeEditSourceOnly", nil))
@@ -97,9 +112,9 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 	selections := slices.Clone(st.Selections())
 	gen, root, path, active := a.gen, a.root, d.path, g.active
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
-	a.scopeCancel = cancel
-	a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = st, g, path
-	bumpGitView(a.scopeRevision)
+	a.scopeEdit.cancel = cancel
+	a.scopeEdit.pendingState, a.scopeEdit.pendingGroup, a.scopeEdit.pendingPath = st, g, path
+	bumpGitView(a.scopeEdit.revision)
 	a.safeGo("app/scope_edit/editAllInScopeFor", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
@@ -118,12 +133,12 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 			}
 		}
 		a.post.Post(func() {
-			if a.scopeSeq != request {
+			if a.scopeEdit.seq != request {
 				return
 			}
-			a.scopeCancel = nil
-			a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = nil, nil, ""
-			defer bumpGitView(a.scopeRevision)
+			a.scopeEdit.cancel = nil
+			a.scopeEdit.pendingState, a.scopeEdit.pendingGroup, a.scopeEdit.pendingPath = nil, nil, ""
+			defer bumpGitView(a.scopeEdit.revision)
 			if a.gen != gen || a.root != root || a.layout == nil || a.layout.find(g) == nil ||
 				g.active != active || g.eds[path] != st || a.docs[path] != d || d.path != path ||
 				d.uri != docURI || st.Buffer != d.buf ||
@@ -143,34 +158,34 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 				a.note(scopeEditText("scopeEditEmpty", nil))
 			default:
 				st.SetSelections(ranges...)
-				a.scopeModeState, a.scopeModeGroup, a.scopeModePath = st, g, path
+				a.scopeEdit.modeState, a.scopeEdit.modeGroup, a.scopeEdit.modePath = st, g, path
 			}
 		})
 	})
 }
 
 func (a *App) cancelScopeEditRequest() {
-	if a.scopeCancel == nil {
+	if a.scopeEdit.cancel == nil {
 		return
 	}
-	a.scopeSeq++
-	a.scopeCancel()
-	a.scopeCancel = nil
-	a.scopePendingState, a.scopePendingGroup, a.scopePendingPath = nil, nil, ""
-	bumpGitView(a.scopeRevision)
+	a.scopeEdit.seq++
+	a.scopeEdit.cancel()
+	a.scopeEdit.cancel = nil
+	a.scopeEdit.pendingState, a.scopeEdit.pendingGroup, a.scopeEdit.pendingPath = nil, nil, ""
+	bumpGitView(a.scopeEdit.revision)
 }
 
 func (a *App) scopeEditStatus(st *editor.State) string {
-	if a.scopeCancel != nil && a.scopePendingState == st &&
-		a.scopePendingGroup == a.focus && a.scopePendingPath == a.activePath() {
+	if a.scopeEdit.cancel != nil && a.scopeEdit.pendingState == st &&
+		a.scopeEdit.pendingGroup == a.focus && a.scopeEdit.pendingPath == a.activePath() {
 		return scopeEditText("scopeEditSearching", nil)
 	}
-	if a.scopeModeState != st || a.scopeModeGroup != a.focus || a.scopeModePath != a.activePath() {
+	if a.scopeEdit.modeState != st || a.scopeEdit.modeGroup != a.focus || a.scopeEdit.modePath != a.activePath() {
 		return ""
 	}
 	count := len(st.Selections())
 	if count < 2 {
-		a.scopeModeState, a.scopeModeGroup, a.scopeModePath = nil, nil, ""
+		a.scopeEdit.modeState, a.scopeEdit.modeGroup, a.scopeEdit.modePath = nil, nil, ""
 		return ""
 	}
 	return scopeEditText("scopeEditActive", map[string]any{"count": count})

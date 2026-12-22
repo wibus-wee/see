@@ -38,7 +38,7 @@ func (a *App) symbolHighlightTarget() symbolHighlightTarget {
 		return symbolHighlightTarget{}
 	}
 	d, st := a.scopeEditDocument()
-	if st == nil || a.scopePendingState == st {
+	if st == nil || a.scopeEdit.pendingState == st {
 		return symbolHighlightTarget{}
 	}
 	sels := st.Selections()
