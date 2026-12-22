@@ -4,19 +4,23 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
 // DiagnosticInfo captures non-sensitive runtime environment details formatted for
 // bug reports and the About panel (`REQ-REL-090`).
 type DiagnosticInfo struct {
-	Version       string
-	OS            string
-	Arch          string
-	OSVersion     string
-	DisplayServer string
-	Channel       InstallChannel
-	Portable      bool
+	Version         string
+	OS              string
+	Arch            string
+	OSVersion       string
+	DisplayServer   string
+	Channel         InstallChannel
+	Portable        bool
+	LogsDir         string
+	LatestCrashPath string
+	DroppedLogCount uint64
 }
 
 // CurrentDiagnosticInfo gathers live environment details combined with app metadata.
@@ -28,6 +32,7 @@ func CurrentDiagnosticInfo(version string, ch InstallChannel, portable bool) Dia
 		Version:       version,
 		OS:            runtime.GOOS,
 		Arch:          runtime.GOARCH,
+		OSVersion:     detectOSVersion(),
 		DisplayServer: DetectDisplayServer(runtime.GOOS),
 		Channel:       ch,
 		Portable:      portable,
@@ -65,7 +70,9 @@ func (d DiagnosticInfo) FormatIssueSummary() string {
 	if ch == "" {
 		ch = string(ChannelSelfUpdate)
 	}
-	return fmt.Sprintf(
+	var b strings.Builder
+	fmt.Fprintf(
+		&b,
 		"See Version: %s\nOS / Arch: %s\nDisplay Server: %s\nInstall Channel: %s\nPortable Mode: %t",
 		d.Version,
 		osDesc,
@@ -73,4 +80,17 @@ func (d DiagnosticInfo) FormatIssueSummary() string {
 		ch,
 		d.Portable,
 	)
+	if strings.TrimSpace(d.LogsDir) != "" {
+		b.WriteString("\nLogs Directory: ")
+		b.WriteString(d.LogsDir)
+	}
+	if strings.TrimSpace(d.LatestCrashPath) != "" {
+		b.WriteString("\nLatest Crash Report: ")
+		b.WriteString(d.LatestCrashPath)
+	}
+	if d.DroppedLogCount > 0 {
+		b.WriteString("\nDropped Log Entries: ")
+		b.WriteString(strconv.FormatUint(d.DroppedLogCount, 10))
+	}
+	return b.String()
 }

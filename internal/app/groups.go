@@ -11,6 +11,7 @@ import (
 
 	"see/internal/ipc"
 	"see/internal/lsp"
+	"see/internal/modal"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -33,6 +34,7 @@ type group struct {
 	preview         string
 	pendingPreview  *previewTransition
 	eds             map[string]*editor.State
+	modalSessions   map[string]*modal.Engine
 	minimaps        map[string]*minimap
 	pending         map[string]goTo // where to go once a document loads
 	markdownPreview map[string]bool
@@ -147,6 +149,7 @@ func (a *App) observeFocusedGroup(g *group) {
 		if a.scopePendingState != nil || a.scopeModeState != nil {
 			bumpGitView(a.scopeRevision)
 		}
+		a.syncFocusedModalVisualState()
 	}
 }
 
@@ -480,6 +483,7 @@ func (a *App) activateIn(g *group, path string) {
 	if p := a.tabFile(g, path); p != "" {
 		a.revealInTree(p)
 	}
+	a.syncFocusedModalVisualState()
 	a.saveConfigSoon()
 }
 
@@ -689,6 +693,16 @@ func (a *App) detachTab(g *group, path string) {
 // closeTab closes a tab of g. A document no group shows any more is let
 // go; a group left without tabs goes, unless it is the last.
 func (a *App) closeTab(g *group, path string) {
+	a.closeTabWithForce(g, path, false)
+}
+
+// forceCloseTab closes a tab of g without prompting to save. Unsaved changes
+// are discarded only when closing the last open tab for that document.
+func (a *App) forceCloseTab(g *group, path string) {
+	a.closeTabWithForce(g, path, true)
+}
+
+func (a *App) closeTabWithForce(g *group, path string, force bool) {
 	if p := g.pendingPreview; p != nil {
 		switch path {
 		case p.doc.path:
@@ -735,15 +749,21 @@ func (a *App) closeTab(g *group, path string) {
 				break
 			}
 		}
-		isPreview := path != docPath
-		if last && a.guardDirty([]*doc{d}, func() {
-			closePath := d.path
-			if isPreview {
-				closePath = markdownTab(d.path)
+		if last {
+			if force {
+				a.discardDocs([]*doc{d})
+			} else {
+				isPreview := path != docPath
+				if a.guardDirty([]*doc{d}, func() {
+					closePath := d.path
+					if isPreview {
+						closePath = markdownTab(d.path)
+					}
+					a.closeTab(g, closePath)
+				}) {
+					return
+				}
 			}
-			a.closeTab(g, closePath)
-		}) {
-			return
 		}
 	}
 	if !g.closing {
@@ -760,6 +780,7 @@ func (a *App) closeTab(g *group, path string) {
 		}
 		g.closeVideo(docPath)
 		delete(g.eds, docPath)
+		delete(g.modalSessions, docPath)
 		delete(g.minimaps, docPath)
 		delete(g.pending, docPath)
 		delete(g.markdownPreview, docPath)
@@ -780,6 +801,9 @@ func (a *App) closeTab(g *group, path string) {
 	a.closeRegexPlaygroundForSource(g, docPath)
 	if p := a.tabFile(g, g.active); a.focus == g && p != "" {
 		a.revealInTree(p)
+	}
+	if a.focus == g {
+		a.syncFocusedModalVisualState()
 	}
 	a.saveConfigSoon()
 }
@@ -876,6 +900,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 		a.detachTab(from, path)
 		if !from.hasDocument(underlying) {
 			delete(from.eds, underlying)
+			delete(from.modalSessions, underlying)
 			delete(from.minimaps, underlying)
 			delete(from.pending, underlying)
 		}
@@ -883,6 +908,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 		return
 	}
 	ed := from.eds[path]
+	sess := from.modalSessions[path]
 	previewMarkdown := from.markdownPreview[path]
 	previewHex := from.hexPreview[path]
 	hexList := from.hexLists[path]
@@ -936,6 +962,12 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 		} else {
 			targetEd := ed
 			to.eds[path] = targetEd
+			if !alreadyOpen && sess != nil {
+				if to.modalSessions == nil {
+					to.modalSessions = map[string]*modal.Engine{}
+				}
+				to.modalSessions[path] = sess
+			}
 			if d := a.docs[path]; d != nil {
 				// The editor goes with the tab, so its callbacks must name the
 				// group it shows in now: Cmd+click and the context menu would
@@ -951,6 +983,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	a.detachTab(from, path)
 	if !from.hasDocument(path) {
 		delete(from.eds, path)
+		delete(from.modalSessions, path)
 	}
 	delete(from.pending, path)
 	delete(from.markdownPreview, path)

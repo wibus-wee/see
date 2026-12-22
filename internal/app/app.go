@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"see/internal/languages"
@@ -72,7 +73,7 @@ type App struct {
 	ipcServer            *ipc.Server
 	ipcEndpoint          string
 	waitCoord            *WaitCoordinator
-	modalEngine          *modal.Engine
+	modalStore           *modal.Store
 	modalLastPhysicalHID uint16
 	modalLastShift       bool
 
@@ -200,18 +201,19 @@ type App struct {
 		state langserver.State
 		err   error
 	}
-	serverJob      bool
-	serverJobs     *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
-	serverJobName  string          // the tool an installation or a removal is of
-	serverJobErr   string
-	lspState       langserver.State
-	lspErr         error
-	trustState     trustLifecycle
-	trustDismissed bool
-	trustAsk       bool               // asking whether to trust the workspace
-	trustRev       *ui.Signal[uint64] // reactive revision bumped on trust state transitions
-	afterTrust     func()             // what to do once trusted
-	feedback       feedbackState
+	serverJob           bool
+	serverJobs          *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
+	serverJobName       string          // the tool an installation or a removal is of
+	serverJobErr        string
+	lspState            langserver.State
+	lspErr              error
+	trustState          trustLifecycle
+	trustDismissed      bool
+	trustAsk            bool               // asking whether to trust the workspace
+	trustRev            *ui.Signal[uint64] // reactive revision bumped on trust state transitions
+	afterTrust          func()             // what to do once trusted
+	markdownImageClient *http.Client       // optional test override for markdown remote image loads
+	feedback            feedbackState
 
 	symbolHighlights symbolHighlightState
 
@@ -330,6 +332,7 @@ type doc struct {
 	imageZoom            preview.ZoomState
 	livePreview          *preview.LivePreviewState
 	markdownOptions      *markdown.Options
+	markdownPreviews     []*markdownPreview
 	markdownText         string
 	markdownVersion      uint64
 	markdownCached       bool
@@ -1955,6 +1958,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 			st.GoTo(clampPos(d.buf, p.pos))
 			st.SetScrollY(p.y)
 		}
+		a.resetModalSessionsForDoc(d.path)
 		if force && wasModified {
 			a.removeRecovery(d)
 		}

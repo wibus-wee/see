@@ -298,3 +298,54 @@ func TestSliceChangelogSanitizationCrashLogsAndDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrentDiagnosticInfoAndFormatIssueSummaryContext(t *testing.T) {
+	info := CurrentDiagnosticInfo("0.5.0", ChannelSelfUpdate, true)
+	if info.OSVersion == "" {
+		t.Fatalf("expected CurrentDiagnosticInfo to populate OSVersion on %s", runtime.GOOS)
+	}
+
+	cacheDir := t.TempDir()
+	if got := LatestCrashLog(cacheDir); got != "" {
+		t.Fatalf("LatestCrashLog(empty) = %q, want empty", got)
+	}
+	cw := NewCrashLogWriter(cacheDir, 5, 4096)
+	base := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	first, err := cw.Write(base, "panic: first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := cw.Write(base.Add(time.Second), "panic: second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("expected distinct crash log paths, got %q", second)
+	}
+	if got := LatestCrashLog(cacheDir); got != second {
+		t.Fatalf("LatestCrashLog = %q, want %q", got, second)
+	}
+
+	info.LogsDir = filepath.Join(cacheDir, "logs")
+	info.LatestCrashPath = second
+	summaryNoDrops := info.FormatIssueSummary()
+	for _, want := range []string{
+		"See Version: 0.5.0",
+		"(" + info.OSVersion + ")",
+		"Logs Directory: " + info.LogsDir,
+		"Latest Crash Report: " + second,
+	} {
+		if !strings.Contains(summaryNoDrops, want) {
+			t.Fatalf("FormatIssueSummary missing %q:\n%s", want, summaryNoDrops)
+		}
+	}
+	if strings.Contains(summaryNoDrops, "Dropped Log Entries:") {
+		t.Fatalf("expected Dropped Log Entries omitted when zero:\n%s", summaryNoDrops)
+	}
+
+	info.DroppedLogCount = 17
+	summaryWithDrops := info.FormatIssueSummary()
+	if !strings.Contains(summaryWithDrops, "Dropped Log Entries: 17") {
+		t.Fatalf("expected Dropped Log Entries: 17:\n%s", summaryWithDrops)
+	}
+}

@@ -1,9 +1,16 @@
 package proc
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+)
+
+var (
+	reEnvSecretAssign = regexp.MustCompile(`(?im)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|KEY|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*([^\s]+)`)
+	reAuthHeader      = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+`)
+	reGitHubTokenLit  = regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]+\b`)
 )
 
 // secretNameParts are the lowercase substrings of environment variable
@@ -95,6 +102,16 @@ func RedactSecrets(s string, env []string) string {
 		s = strings.ReplaceAll(s, secret, "<redacted>")
 	}
 	return s
+}
+
+// RedactText redacts sensitive environment values plus credential assignments
+// (KEY=value), Bearer/Basic authorization headers, and GitHub token literals.
+func RedactText(raw string, env []string) string {
+	redacted := RedactSecrets(raw, env)
+	redacted = reEnvSecretAssign.ReplaceAllString(redacted, "$1=<redacted>")
+	redacted = reAuthHeader.ReplaceAllString(redacted, "$1 <redacted>")
+	redacted = reGitHubTokenLit.ReplaceAllString(redacted, "<redacted>")
+	return redacted
 }
 
 // Tail is a writer that keeps only the last max bytes written to it,

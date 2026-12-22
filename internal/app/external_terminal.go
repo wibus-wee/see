@@ -81,13 +81,21 @@ func (a *App) terminalDirOK(dir string) bool {
 // openExternalTerminalAt opens the configured external terminal in dir.
 func (a *App) openExternalTerminalAt(dir string) {
 	name, gen := externalTerminalName(a.cfg.ExternalTerminal), a.gen
-	cmd, err := externalTerminalCommand(name, a.cfg.ExternalTerminalPath, dir, runtime.GOOS)
+	platform := a.term.termOS
+	if platform == "" {
+		platform = runtime.GOOS
+	}
+	cmd, err := externalTerminalCommand(name, a.cfg.ExternalTerminalPath, dir, platform)
 	if err != nil {
 		a.fail(err.Error())
 		return
 	}
+	run := a.term.runExternalTerminal
+	if run == nil {
+		run = (*exec.Cmd).CombinedOutput
+	}
 	a.safeGo("app/external_terminal/openExternalTerminalAt", func() {
-		out, err := cmd.CombinedOutput()
+		out, err := run(cmd)
 		if err != nil {
 			detail := strings.TrimSpace(string(out))
 			if detail == "" {
