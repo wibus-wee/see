@@ -11,6 +11,7 @@
 package mdhtml
 
 import (
+	"container/list"
 	"strings"
 	"sync"
 
@@ -34,9 +35,23 @@ type Renderer struct {
 	// LoadImage loads the image at src, on a goroutine of its own. It has
 	// the contract of markdown.Options.LoadImage.
 	LoadImage func(src string) (ui.ImageSource, error)
+	// MaxConcurrentImages caps concurrent image loads across HTML blocks.
+	// Zero uses defaultMaxConcurrentImages.
+	MaxConcurrentImages int
+	// MaxCachedImages caps the number of retained image entries in the LRU.
+	// Zero uses defaultMaxCachedImages.
+	MaxCachedImages int
+	// MaxCachedBytes caps estimated retained image bytes in the LRU.
+	// Zero uses defaultMaxCachedBytes.
+	MaxCachedBytes int64
 
-	mu     sync.Mutex
-	images map[string]*imageEntry
+	mu          sync.Mutex
+	gen         uint64
+	images      map[string]*list.Element
+	lru         *list.List
+	cachedBytes int64
+	queue       []queuedImageLoad
+	active      int
 }
 
 // Doc is a Markdown source prepared for one view: its HTML blocks that

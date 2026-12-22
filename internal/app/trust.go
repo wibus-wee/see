@@ -161,6 +161,7 @@ func (a *App) resetTrustStateForWorkspace() {
 	a.trustAsk, a.afterTrust = false, nil
 	a.trustDismissed = false
 	a.trustState.knownTrusted = a.workspaceTrusted()
+	a.syncMarkdownPreviewTrust()
 	a.syncTrustBanner()
 	a.bumpTrustUI()
 }
@@ -286,6 +287,7 @@ func (a *App) applyTrustGranted(runContinuation bool) {
 	a.trustState.knownTrusted = true
 	a.trustAsk = false
 	a.trustDismissed = false
+	a.syncMarkdownPreviewTrust()
 	a.bumpTrustGeneration()
 	a.syncTrustBanner()
 	a.bumpTrustUI()
@@ -390,6 +392,7 @@ func (a *App) enforceTrust() {
 			}
 		}
 	}
+	a.syncMarkdownPreviewTrust()
 	a.bumpTrustGeneration()
 	a.resetInspectorForTrustChange()
 	a.refreshOutline()

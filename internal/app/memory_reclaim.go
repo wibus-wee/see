@@ -59,6 +59,7 @@ func (a *App) reclaimIdleMemory(force bool) (evictedPages, releasedBitmaps int) 
 			d.markdownCached = false
 			d.markdownText = ""
 		}
+		releasedBitmaps += d.releaseMarkdownImages()
 		if d.syntaxEng != nil {
 			d.syntaxEng.ClearWindows()
 		}

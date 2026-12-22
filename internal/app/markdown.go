@@ -70,33 +70,122 @@ func (d *doc) notifyBufVersion(v uint64) {
 // and the nested views its HTML blocks make share one image loader and
 // one link handler, so both follow the same files and appearance.
 type markdownPreview struct {
+	images   *markdownImageLoader
+	onLink   func(string)
 	options  *markdown.Options
 	renderer *mdhtml.Renderer
 	view     *markdown.ViewElement
 }
 
 func (a *App) newMarkdownPreview(d *doc) *markdownPreview {
-	images := newMarkdownImageLoader(filepath.Dir(d.path))
-	p := &markdownPreview{}
-	onLink := func(dest string) {
+	docDir := filepath.Dir(d.path)
+	rootDir := a.workspaceRootForPath(d.path)
+	if rootDir == "" {
+		rootDir = docDir
+	}
+	images := newMarkdownImageLoaderWithConfig(markdownImageLoaderConfig{
+		docDir:      docDir,
+		rootDir:     rootDir,
+		allowRemote: a.workspaceTrusted(),
+		httpClient:  a.markdownImageClient,
+	})
+	p := &markdownPreview{images: images}
+	p.onLink = func(dest string) {
 		if p.view != nil {
 			a.openMarkdownLink(d, p.view.ScrollToAnchor, dest)
 		} else {
 			a.followDocLink(d, dest)
 		}
 	}
-	p.renderer = &mdhtml.Renderer{Link: onLink, LoadImage: images.Load}
+	p.renderer = &mdhtml.Renderer{Link: p.onLink, LoadImage: images.Load}
 	p.renderer.View = func(doc *mdhtml.Doc, share bool) ui.Element {
 		o := &markdown.Options{
 			LoadImage:      images.Load,
-			OnLink:         onLink,
+			OnLink:         p.onLink,
 			ShareSelection: share,
 		}
 		doc.Install(o)
 		return markdown.View(doc.Source(), o).Element
 	}
-	p.options = &markdown.Options{LoadImage: images.Load, OnLink: onLink}
+	p.resetOptions()
 	return p
+}
+
+func (p *markdownPreview) resetOptions() {
+	if p == nil || p.images == nil {
+		return
+	}
+	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: p.onLink}
+}
+
+func (p *markdownPreview) syncTrust(trusted bool) int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.SetAllowRemote(trusted)
+	if p.renderer != nil {
+		if trusted {
+			p.renderer.ClearFailed()
+		} else {
+			p.renderer.Clear()
+		}
+	}
+	p.resetOptions()
+	return released
+}
+
+func (p *markdownPreview) clearImageCaches() int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.Clear()
+	if p.renderer != nil {
+		p.renderer.Clear()
+	}
+	p.resetOptions()
+	return released
+}
+
+func (d *doc) addMarkdownPreview(p *markdownPreview) {
+	if d == nil || p == nil {
+		return
+	}
+	d.markdownPreviews = append(d.markdownPreviews, p)
+}
+
+func (d *doc) removeMarkdownPreview(p *markdownPreview) {
+	if d == nil || p == nil {
+		return
+	}
+	for i, existing := range d.markdownPreviews {
+		if existing == p {
+			d.markdownPreviews = append(d.markdownPreviews[:i], d.markdownPreviews[i+1:]...)
+			return
+		}
+	}
+}
+
+func (d *doc) releaseMarkdownImages() int {
+	if d == nil {
+		return 0
+	}
+	released := 0
+	for _, p := range d.markdownPreviews {
+		released += p.clearImageCaches()
+	}
+	return released
+}
+
+func (a *App) syncMarkdownPreviewTrust() {
+	trusted := a.workspaceTrusted()
+	for _, d := range a.docs {
+		if d == nil {
+			continue
+		}
+		for _, p := range d.markdownPreviews {
+			p.syncTrust(trusted)
+		}
+	}
 }
 
 // make prepares raw, installs the HTML block callbacks and builds the
@@ -110,6 +199,11 @@ func (p *markdownPreview) make(raw string) *markdown.ViewElement {
 
 func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 	md := a.newMarkdownPreview(d)
+	d.addMarkdownPreview(md)
+	ui.OnCleanup(func() {
+		d.removeMarkdownPreview(md)
+		md.clearImageCaches()
+	})
 	if d.livePreview == nil {
 		d.livePreview = &preview.LivePreviewState{}
 	}
@@ -129,6 +223,7 @@ func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 				st.Version()
 			}
 			d.bufVersionSignal().Get()
+			a.trustGenSignal().Get()
 			if d.buf != nil {
 				if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
 					raw := d.buf.String()
