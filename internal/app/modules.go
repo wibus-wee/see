@@ -156,8 +156,8 @@ func (a *App) newCustomLanguageServer(spec config.LSPConfig, root string, folder
 						state langserver.State
 						err   error
 					}{s, err}
-					a.serverStateLog(name, s, err)
 				}
+				a.serverStateLog(name, s, err)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog(name))
