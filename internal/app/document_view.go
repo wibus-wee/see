@@ -396,6 +396,7 @@ func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *edit
 	layout := ui.NewSignal(signatureLayout{})
 	ed.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintReader(p, r, d, st, *replacements)
+		a.syncInlayHints(d, st)
 		cs := a.completionFor(g)
 		refreshCompletionsAfterDeletion(st, cs)
 		if cs.resolvePending && !a.completionResolveCurrent(g, cs, st) {
