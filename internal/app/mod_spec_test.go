@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
@@ -19,19 +20,30 @@ import (
 
 type mockTermEmulator struct {
 	closed      bool
+	closeCount  int
+	cleared     int
 	dir         string
 	minContrast float32
 	appearance  string
+	sent        [][]byte
+	pasted      []string
+	pastedData  []transfer.Data
 }
 
-func (m *mockTermEmulator) Close()                                   {}
+func (m *mockTermEmulator) Close() {
+	m.closed = true
+	m.closeCount++
+}
 func (m *mockTermEmulator) Dir() string                              { return m.dir }
-func (m *mockTermEmulator) ClearScreen()                             {}
+func (m *mockTermEmulator) ClearScreen()                             { m.cleared++ }
 func (m *mockTermEmulator) SetScrollMultiplier(termScrollMultiplier) {}
 func (m *mockTermEmulator) SetFont(termFont)                         {}
 func (m *mockTermEmulator) SetCopyOnSelect(termCopyOnSelect)         {}
 func (m *mockTermEmulator) SetMinimumContrast(v float32)             { m.minContrast = v }
 func (m *mockTermEmulator) SetTheme(appearance string)               { m.appearance = appearance }
+func (m *mockTermEmulator) Send(b []byte)                            { m.sent = append(m.sent, slices.Clone(b)) }
+func (m *mockTermEmulator) Paste(s string)                           { m.pasted = append(m.pasted, s) }
+func (m *mockTermEmulator) PasteData(d transfer.Data)                { m.pastedData = append(m.pastedData, d) }
 
 type closingMockTermEmulator struct {
 	mockTermEmulator
