@@ -56,7 +56,7 @@ func (a *App) applyModuleToggles() {
 	if !mods.TerminalEnabled() {
 		a.closeTerminals()
 		if a.term.open && a.term.view == panelTerminal {
-			a.term.setLayout(false, false, a.term.view)
+			a.hidePanel()
 		}
 	}
 
