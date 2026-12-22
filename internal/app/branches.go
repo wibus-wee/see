@@ -354,6 +354,10 @@ func (a *App) chooseBranch(it branchItem) {
 	switch {
 	case it.create != "":
 		a.closeBranchPicker()
+		if len(a.dirtyDocsInCheckout(a.git.root)) > 0 {
+			a.fail(locales.MsgSaveOrRevertUnsavedEditsFirst())
+			return
+		}
 		ctx, root := a.gitCtx(), a.git.root
 		a.runBranchJob("Created and switched to "+it.create+".", func() error {
 			return git.CreateBranch(ctx, root, it.create)
@@ -370,6 +374,10 @@ func (a *App) chooseBranch(it branchItem) {
 		if p.compare {
 			a.selectBranchBase(*it.branch, p.target)
 		} else {
+			if len(a.dirtyDocsInCheckout(a.git.root)) > 0 {
+				a.fail(locales.MsgSaveOrRevertUnsavedEditsFirst())
+				return
+			}
 			b, all := *it.branch, p.branches
 			ctx, root := a.gitCtx(), a.git.root
 			a.runBranchJob("Switched to "+b.LocalName()+".", func() error {
@@ -383,18 +391,17 @@ func (a *App) chooseBranch(it branchItem) {
 // changes come back through the watcher, and the tree is read again for
 // a folder that is not watched.
 func (a *App) runBranchJob(done string, job func() error) {
-	if a.git.busy {
+	lock, ok := a.beginGitCheckoutOp(a.git.root)
+	if !ok {
 		return
 	}
-	a.setGitBusy(true)
-	gen, scopeSeq := a.gen, a.git.scopeSeq
 	a.safeGo("app/branches/runBranchJob", func() {
 		err := job()
 		a.post.Post(func() {
-			if a.gen != gen || a.git.scopeSeq != scopeSeq {
+			if !a.gitCheckoutOpCurrent(lock) {
 				return
 			}
-			a.setGitBusy(false)
+			a.endGitCheckoutOp(lock, false)
 			if err != nil {
 				a.fail(locales.MsgGit() + gitErrLine(err))
 			} else {

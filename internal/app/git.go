@@ -72,6 +72,7 @@ type gitState struct {
 	decor                 map[string]byte
 	initializing          bool // the workspace's folder is becoming a repository
 	resolvingPath         string
+	resolvingPaths        map[string]int
 	peek                  *gitPeek
 	peekRevision          *ui.Signal[uint64]
 	picker                branchPicker
@@ -577,7 +578,7 @@ func (a *App) refreshGitDiscovery() {
 	a.git.loading, a.git.pending = false, false
 	a.setGitBusy(false)
 	a.git.autoFetching, a.git.syncing, a.git.stashing = false, "", false
-	a.git.resolvingPath = ""
+	a.clearConflictSaveLocks()
 	if a.gitRepositorySelectionEnabled() {
 		a.git.repositoriesLoaded = false
 		a.git.repositoryLabels = nil
@@ -987,24 +988,15 @@ func (a *App) runGitCheckoutActions(root string, workingCopy *gitWorkingCopy, st
 	if root == "" || len(steps) == 0 {
 		return
 	}
-	if workingCopy != nil && (a.wsCtx == nil || a.workingCopyAt(root) != workingCopy) {
+	if workingCopy != nil && a.workingCopyAt(root) != workingCopy {
+		return
+	}
+	lock, ok := a.beginGitCheckoutOp(root)
+	if !ok {
 		return
 	}
 	checkout := a.gitCheckout(workingCopy)
-	active := workingCopy == nil || sameDirectory(root, a.git.root)
-	if checkout.busy || active && a.git.busy {
-		return
-	}
-	a.setGitCheckoutBusy(checkout, true)
-	if workingCopy != nil {
-		workingCopy.refreshSeq++
-		workingCopy.loading = false
-		workingCopy.diffSeq++
-	}
-	if active {
-		a.setGitBusy(true)
-	}
-	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
+	ctx := a.gitCtx()
 	a.safeGo("app/git/runGitCheckoutActions", func() {
 		var err error
 		for _, args := range steps {
@@ -1013,43 +1005,17 @@ func (a *App) runGitCheckoutActions(root string, workingCopy *gitWorkingCopy, st
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen {
+			if !a.gitCheckoutOpCurrent(lock) {
 				return
 			}
-			if workingCopy != nil {
-				if a.workingCopyAt(root) != workingCopy {
-					return
-				}
-			} else if a.git.scopeSeq != scopeSeq {
-				return
-			}
-			a.setGitCheckoutBusy(checkout, false)
-			stillActive := workingCopy == nil || sameDirectory(root, a.git.root)
-			if workingCopy != nil {
-				workingCopy.refreshSeq++
-				workingCopy.loading = false
-				workingCopy.diffSeq++
-				if stillActive {
-					a.setGitBusy(false)
-					a.git.diffSeq++
-				}
-			}
+			a.endGitCheckoutOp(lock, err == nil || workingCopy != nil)
 			if err != nil {
 				a.fail(locales.MsgGit() + err.Error())
-			} else {
-				if workingCopy == nil {
-					a.git.diffSeq++
-				}
-				if steps[len(steps)-1][0] == "commit" {
-					checkout.message = ""
-					a.flash(locales.MsgCommitted(committedSubject(steps)))
-				}
+			} else if steps[len(steps)-1][0] == "commit" {
+				checkout.message = ""
+				a.flash(locales.MsgCommitted(committedSubject(steps)))
 			}
-			if stillActive {
-				a.refreshGit()
-			} else {
-				a.refreshGitWorkingCopy(root)
-			}
+			a.refreshGitCheckout(lock)
 		})
 	})
 }
@@ -1085,100 +1051,73 @@ func (a *App) discardGitChanges(root string, workingCopy *gitWorkingCopy, change
 	if workingCopy != nil && (a.wsCtx == nil || a.workingCopyAt(root) != workingCopy) {
 		return
 	}
-	checkout := a.gitCheckout(workingCopy)
-	active := workingCopy == nil || sameDirectory(root, a.git.root)
-	if checkout.busy || active && a.git.busy {
+	if a.isGitCheckoutBusy(root) {
 		return
 	}
-	validChanges := make([]git.Change, 0, len(changes))
-	paths := make([]string, 0, len(changes))
-	for _, ch := range changes {
-		joined, ok := gitFilePath(root, ch.Path)
-		if !ok {
-			continue
-		}
-		path := workspace.DocPath(a.root, a.realRoot, joined)
-		if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
-			a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
-			return
-		}
-		validChanges = append(validChanges, ch)
-		paths = append(paths, path)
-	}
-	if len(validChanges) == 0 {
+	validated, ok, dirty := a.validateDiscardChanges(root, changes)
+	if dirty {
+		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 		return
 	}
-	message := locales.DiscardFilesQuestion(len(validChanges))
-	if len(validChanges) == 1 {
-		message = locales.DiscardFileQuestion(validChanges[0].Path)
-		if validChanges[0].Index == '?' {
-			message = locales.TrashUntrackedQuestion(validChanges[0].Path)
+	if !ok {
+		return
+	}
+	message := locales.DiscardFilesQuestion(len(validated))
+	if len(validated) == 1 {
+		message = locales.DiscardFileQuestion(validated[0].change.Path)
+		if validated[0].change.Index == '?' {
+			message = locales.TrashUntrackedQuestion(validated[0].change.Path)
 		}
 	}
 	confirmScopeSeq := a.git.scopeSeq
 	q := &confirmation{message: message}
 	q.actions = []action{
 		{locales.DiscardChanges(), func() {
-			if a.deleteConfirm.Get() != q || checkout.busy {
+			if a.deleteConfirm.Get() != q {
 				return
 			}
 			if workingCopy != nil {
 				if a.workingCopyAt(root) != workingCopy {
 					return
 				}
-			} else if a.git.scopeSeq != confirmScopeSeq || !sameDirectory(root, a.git.root) {
+			} else if a.git.scopeSeq != confirmScopeSeq || !a.gitRootMatchesSelected(root) {
 				return
 			}
-			stillActive := workingCopy == nil || sameDirectory(root, a.git.root)
-			if stillActive && a.git.busy {
+			if a.isGitCheckoutBusy(root) {
 				return
 			}
 			a.deleteConfirm.Set(nil)
-			for _, path := range paths {
-				if d := a.docs[path]; d != nil && d.buf != nil && d.buf.Modified() {
-					a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
-					return
-				}
+			revalidated, ok, dirty := a.validateDiscardChanges(root, changes)
+			if dirty {
+				a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
+				return
 			}
-			a.setGitCheckoutBusy(checkout, true)
-			if workingCopy != nil {
-				workingCopy.refreshSeq++
-				workingCopy.loading = false
-				workingCopy.diffSeq++
+			if !ok {
+				return
 			}
-			if stillActive {
-				a.setGitBusy(true)
+			lock, ok := a.beginGitCheckoutOp(root)
+			if !ok {
+				return
 			}
-			ctx, gen, scopeSeq, trash := a.gitCtx(), a.gen, a.git.scopeSeq, a.host.TrashItem
-			stillCurrent := func() bool {
-				if a.gen != gen {
-					return false
-				}
-				if workingCopy != nil {
-					return a.workingCopyAt(root) == workingCopy
-				}
-				return a.git.scopeSeq == scopeSeq
-			}
+			ctx, trash := a.gitCtx(), a.host.TrashItem
 			a.safeGo("app/git/discardGitChanges", func() {
 				var firstErr error
-				for i, ch := range validChanges {
+				for _, item := range revalidated {
+					ch, path := item.change, item.docPath
 					var err error
 					if ch.Index == '?' {
-						err = trash(paths[i])
+						err = trash(path)
 					} else {
 						_, err = git.Command(ctx, root, "restore", "--worktree", "--", ch.Path)
 					}
 					if err != nil && firstErr == nil {
 						firstErr = err
 					}
-					path := paths[i]
-					untracked := ch.Index == '?'
-					fileErr := err
 					a.post.Post(func() {
-						if !stillCurrent() || fileErr != nil {
+						if !a.gitCheckoutOpCurrent(lock) || err != nil {
 							return
 						}
-						if untracked {
+						if ch.Index == '?' {
 							a.removed(path)
 						} else if d := a.docs[path]; d != nil {
 							a.reloadDoc(d)
@@ -1187,34 +1126,17 @@ func (a *App) discardGitChanges(root string, workingCopy *gitWorkingCopy, change
 					})
 				}
 				a.post.Post(func() {
-					if !stillCurrent() {
+					if !a.gitCheckoutOpCurrent(lock) {
 						return
 					}
-					a.setGitCheckoutBusy(checkout, false)
-					doneActive := workingCopy == nil || sameDirectory(root, a.git.root)
-					if workingCopy != nil {
-						workingCopy.refreshSeq++
-						workingCopy.loading = false
-						workingCopy.diffSeq++
-						if doneActive {
-							a.setGitBusy(false)
-							a.git.diffSeq++
-						}
-					}
+					a.endGitCheckoutOp(lock, firstErr == nil || workingCopy != nil)
 					if firstErr != nil {
 						a.fail(locales.MsgCouldNotDiscardGitChanges() + firstErr.Error())
 					} else {
-						if workingCopy == nil {
-							a.git.diffSeq++
-						}
 						a.quick.files, a.quick.err = nil, nil
 						a.filter.forQuery = ""
 					}
-					if doneActive {
-						a.refreshGit()
-					} else {
-						a.refreshGitWorkingCopy(root)
-					}
+					a.refreshGitCheckout(lock)
 				})
 			})
 		}},
