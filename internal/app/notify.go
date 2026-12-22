@@ -2,7 +2,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 
 	"see/internal/safego"
 	"see/locales"
@@ -73,7 +72,7 @@ func (a *App) notifyTaskDone(run *taskRun) {
 		run.status == "taskSucceeded" && !a.cfg.NotifyDone {
 		return
 	}
-	body := "go " + strings.Join(run.kind.Args(), " ") + " — " + taskMessage(run.status)
+	body := run.displayTitle() + " — " + taskMessage(run.status)
 	a.notify(appName(), body)
 }
 

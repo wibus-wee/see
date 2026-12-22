@@ -2,13 +2,19 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"see/internal/config"
 	"see/internal/datadir"
 	"see/internal/extensions"
+	"see/internal/langserver"
+	"see/internal/languages"
+	"see/internal/lsp"
 	"see/locales"
 )
 
@@ -27,13 +33,25 @@ func (a *App) extensionsDir() string {
 // module tears down its background processes, watchers, tickers, and caches, and
 // hides its UI affordances; re-enabling initializes it lazily on demand.
 func (a *App) applyModuleToggles() {
+	disabled := false
+	a.applyModuleTogglesDiff(config.ModulesConfig{
+		Git:        &disabled,
+		Terminal:   &disabled,
+		Remote:     &disabled,
+		LSP:        &disabled,
+		Extensions: &disabled,
+	})
+}
+
+func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 	if a.cfg == nil {
 		return
 	}
 	mods := a.cfg.Modules
 
 	// LSP module: tear down all active servers and clear diagnostics if disabled;
-	// lazily restart if enabled in a trusted workspace.
+	// lazily restart if enabled in a trusted workspace, or reconcile custom
+	// language servers when LSP is already active.
 	if !mods.LSPEnabled() {
 		a.stopLanguageServers()
 		a.cancelNav()
@@ -47,20 +65,25 @@ func (a *App) applyModuleToggles() {
 				}
 			}
 		}
-	} else if a.root != "" && a.lsp == nil && a.workspaceTrusted() {
-		a.initLanguageServers()
-		a.openServerDocuments(nil)
+	} else if a.root != "" {
+		if a.lsp == nil && a.workspaceTrusted() {
+			a.initLanguageServers()
+			a.openServerDocuments(nil)
+		} else if a.lsp != nil {
+			a.reconcileCustomLanguageServers()
+		}
 	}
 
 	// Terminal module: terminate all running PTYs and hide terminal view.
 	if !mods.TerminalEnabled() {
 		a.closeTerminals()
 		if a.term.open && a.term.view == panelTerminal {
-			a.term.setLayout(false, false, a.term.view)
+			a.hidePanel()
 		}
 	}
 
 	// Git module: stop periodic fetch ticker, watches, clear caches, hide Git tab.
+	// Start Git only when transitioning from disabled to enabled.
 	if !mods.GitEnabled() {
 		a.stopGitAutoFetch()
 		for dir, w := range a.git.metadataWatches {
@@ -89,7 +112,7 @@ func (a *App) applyModuleToggles() {
 		}
 		bumpGitView(a.gitViewRevision())
 		bumpGitView(a.rightNavigatorRevision())
-	} else if a.root != "" && a.wsCtx != nil {
+	} else if !prev.GitEnabled() && a.root != "" && a.wsCtx != nil {
 		a.startGit()
 		a.reconcileGitMetadataWatches()
 		a.reconcileGitWorkingTreeWatches()
@@ -110,16 +133,121 @@ func (a *App) applyModuleToggles() {
 		bumpGitView(a.gitViewRevision())
 	}
 
-	// Extensions module: unload extension registry if disabled, reload if enabled.
+	// Extensions module: unload extension registry if disabled, reload only
+	// when transitioning from disabled to enabled.
 	if !mods.ExtensionsEnabled() {
 		a.extensionsLoaded = nil
 		a.extensionsErrs = nil
-	} else {
+	} else if !prev.ExtensionsEnabled() {
 		a.reloadExtensions()
 	}
 
 	bumpGitView(a.rightNavigatorRevision())
 	a.host.RefreshMenu()
+}
+
+func (a *App) newCustomLanguageServer(spec config.LSPConfig, root string, folders []lsp.WorkspaceFolder, gen int, epoch uint64) *langserver.Server {
+	name := spec.Name
+	var srvPtr atomic.Pointer[langserver.Server]
+	srv := languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
+		a.post.Post(func() {
+			if a.gen == gen && a.serverEpoch == epoch {
+				// Log every transition, even after the server was replaced or
+				// unregistered, so configured-server lifecycle stays auditable.
+				a.serverStateLog(name, s, err)
+				a.onServerState(srvPtr.Load(), name, s, err, false)
+			}
+		})
+	}, a.diagnosticsHandler(gen), a.serverLog(name))
+	srvPtr.Store(srv)
+	a.wireApplyEdit(srv)
+	return srv
+}
+
+func (a *App) reconcileCustomLanguageServers() {
+	if mobileUI || a.cfg == nil || !a.cfg.Modules.LSPEnabled() || a.root == "" || a.lsp == nil {
+		return
+	}
+	nextSpecs := languages.ConfiguredSpecs(a.cfg.LSP)
+	if len(nextSpecs) == len(a.customLSPSpecs) {
+		same := true
+		for i := range nextSpecs {
+			if !reflect.DeepEqual(nextSpecs[i], a.customLSPSpecs[i]) || a.customLSPs[i] == nil {
+				same = false
+				break
+			}
+		}
+		if same {
+			return
+		}
+	}
+	oldSpecs, oldLSPs, oldCovers, oldStates := a.customLSPSpecs, a.customLSPs, a.customCovers, a.customStates
+	reused := make([]bool, len(oldSpecs))
+	nextLSPs := make(map[int]*langserver.Server, len(nextSpecs))
+	nextCovers := make(map[int]func(string) bool, len(nextSpecs))
+	nextStates := make(map[int]struct {
+		state langserver.State
+		err   error
+	}, len(nextSpecs))
+	var started []*langserver.Server
+	folders := lspWorkspaceFolders(a.workspaceFolders)
+	for i, spec := range nextSpecs {
+		matched := -1
+		for oldIdx, oldSpec := range oldSpecs {
+			if !reused[oldIdx] && oldLSPs[oldIdx] != nil && reflect.DeepEqual(oldSpec, spec) {
+				matched = oldIdx
+				break
+			}
+		}
+		if matched >= 0 {
+			reused[matched] = true
+			nextLSPs[i] = oldLSPs[matched]
+			nextCovers[i] = oldCovers[matched]
+			if st, ok := oldStates[matched]; ok {
+				nextStates[i] = st
+			}
+			continue
+		}
+		nextCovers[i] = languages.ConfiguredCovers(spec)
+		srv := a.newCustomLanguageServer(spec, a.root, folders, a.gen, a.serverEpoch)
+		nextLSPs[i] = srv
+		started = append(started, srv)
+	}
+	var stoppedCovers []func(string) bool
+	for oldIdx, srv := range oldLSPs {
+		if oldIdx < len(reused) && reused[oldIdx] {
+			continue
+		}
+		if srv != nil {
+			srv.Stop()
+		}
+		if cov := oldCovers[oldIdx]; cov != nil {
+			stoppedCovers = append(stoppedCovers, cov)
+		}
+	}
+	a.customLSPSpecs, a.customLSPs, a.customCovers, a.customStates = nextSpecs, nextLSPs, nextCovers, nextStates
+	if len(stoppedCovers) > 0 {
+		a.invalidateHover()
+		for _, d := range a.docs {
+			for _, cov := range stoppedCovers {
+				if cov(d.path) {
+					d.diagnostics = nil
+					d.notifyDiagnostics()
+					for _, g := range a.groups() {
+						if st := g.eds[d.path]; st != nil && d.buf != nil {
+							st.SetDiagnostics(d.buf.Version(), nil)
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+	if a.workspaceTrusted() {
+		for _, srv := range started {
+			a.openServerDocuments(srv)
+		}
+	}
 }
 
 func (a *App) stopGitAutoFetch() {
@@ -141,6 +269,7 @@ func (a *App) reloadExtensions() {
 }
 
 func (a *App) setModuleEnabled(name string, on bool) {
+	prev := a.cfg.Modules
 	val := on
 	switch name {
 	case "git":
@@ -154,7 +283,7 @@ func (a *App) setModuleEnabled(name string, on bool) {
 	case "extensions":
 		a.cfg.Modules.Extensions = &val
 	}
-	a.applyModuleToggles()
+	a.applyModuleTogglesDiff(prev)
 	a.settingsChanged()
 }
 

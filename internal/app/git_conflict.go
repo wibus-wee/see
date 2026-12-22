@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -116,13 +115,14 @@ func (a *App) loadGitConflict(v *gitDiffTab) {
 	}
 	*m = gitConflictView{loading: true, viewRevision: m.viewRevision}
 	bumpGitView(m.viewRevision)
+	selected := a.gitRootMatchesSelected(root)
 	workingCopy := a.workingCopyAt(root)
 	ctx, gen, scopeSeq, name := a.gitCtx(), a.gen, a.git.scopeSeq, v.name
 	a.safeGo("app/git_conflict/loadGitConflict", func() {
 		file, err := git.LoadConflict(ctx, root, name)
 		a.post.Post(func() {
-			if a.gen != gen || root == a.git.root && a.git.scopeSeq != scopeSeq ||
-				root != a.git.root && (workingCopy == nil || a.workingCopyAt(root) != workingCopy) {
+			if a.gen != gen || selected && a.git.scopeSeq != scopeSeq ||
+				!selected && (workingCopy == nil || a.workingCopyAt(root) != workingCopy) {
 				return
 			}
 			m.loading, m.file, m.err = false, file, err
@@ -185,78 +185,47 @@ func (a *App) saveGitConflict(v *gitDiffTab) {
 	if root == "" {
 		root = a.git.root
 	}
-	workingCopy := a.workingCopyAt(root)
-	groupScoped := workingCopy != nil
-	busy := a.git.busy
-	if groupScoped {
-		busy = workingCopy.busy || root == a.git.root && a.git.busy
-	}
-	if busy || m.file == nil || m.err != nil || len(m.choices) == 0 || m.resolved != len(m.choices) || root == "" {
+	if a.isGitCheckoutBusy(root) || m.file == nil || m.err != nil || len(m.choices) == 0 || m.resolved != len(m.choices) || root == "" {
 		return
 	}
-	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
-	path := workspace.DocPath(a.root, a.realRoot, filepath.Join(root, filepath.FromSlash(v.name)))
-	if d := a.docs[path]; d != nil && (d.saving || d.buf != nil && d.buf.Modified()) {
+	path, ok := a.gitCheckoutDocPath(root, v.name)
+	if !ok {
+		return
+	}
+	if a.hasDirtyDocAtPath(path) {
 		a.fail(locales.MsgSaveOrCloseTheFileSUnsavedEdits())
 		return
 	}
-	if groupScoped {
-		a.setGitWorkingCopyBusy(workingCopy, true)
-		if root == a.git.root {
-			a.git.resolvingPath = path
-			a.setGitBusy(true)
-		}
-	} else {
-		a.git.resolvingPath = path
-		a.setGitBusy(true)
+	lock, ok := a.beginGitCheckoutOp(root)
+	if !ok {
+		return
 	}
-	if workingCopy != nil {
-		workingCopy.refreshSeq++
-		workingCopy.loading = false
-		workingCopy.diffSeq++
-	}
+	lockKey := a.lockConflictSavePath(path)
+	ctx := a.gitCtx()
 	m.saving = true
 	bumpGitView(m.viewRevision)
 	file, choices := m.file, slices.Clone(m.choices)
 	a.safeGo("app/git_conflict/saveGitConflict", func() {
 		err := file.Resolve(ctx, choices)
 		a.post.Post(func() {
-			if a.gen != gen || groupScoped && a.workingCopyAt(root) != workingCopy ||
-				!groupScoped && (a.git.scopeSeq != scopeSeq || a.git.root != root) {
+			if a.gen == lock.gen {
+				a.unlockConflictSavePath(lockKey)
+			}
+			if !a.gitCheckoutOpCurrent(lock) {
 				return
 			}
-			if groupScoped {
-				a.setGitWorkingCopyBusy(workingCopy, false)
-				if root == a.git.root {
-					a.git.resolvingPath = ""
-					a.setGitBusy(false)
-				}
-			} else {
-				a.git.resolvingPath = ""
-				a.setGitBusy(false)
-			}
+			a.endGitCheckoutOp(lock, err == nil)
 			m.saving = false
 			defer bumpGitView(m.viewRevision)
 			m.staged, m.err = err == nil, err
 			if err == nil {
 				m.file, m.choices, m.current, m.incoming, m.preview = nil, nil, nil, nil, nil
-				if groupScoped {
-					workingCopy.diffSeq++
-				} else {
-					a.git.diffSeq++
-				}
 				a.flash(gitConflictText("gitConflictStaged"))
 			}
-			if d := a.docs[path]; d != nil {
+			for _, d := range a.matchingOpenDocs(path) {
 				a.reloadDoc(d)
 			}
-			if root == a.git.root {
-				a.refreshGit()
-			} else {
-				workingCopy.refreshSeq++
-				workingCopy.loading = false
-				a.refreshGitWorkingCopy(root)
-			}
+			a.refreshGitCheckout(lock)
 		})
 	})
 }
@@ -342,7 +311,7 @@ func (a *App) gitConflictToolbar(v *gitDiffTab, openFile func()) {
 	root := a.gitDiffRoot(v)
 	busy := a.git.busy
 	if workingCopy := a.workingCopyAt(root); workingCopy != nil {
-		busy = workingCopy.busy || root == a.git.root && a.git.busy
+		busy = workingCopy.busy || a.isSelectedGitRoot(root) && a.git.busy
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 8), s.Gap(5), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

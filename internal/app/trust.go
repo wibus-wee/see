@@ -366,6 +366,7 @@ func (a *App) enforceTrust() {
 	a.trustState.knownTrusted = false
 	a.cancelTrustWait()
 	a.stopGitAutoFetch()
+	a.taskCoordinator.resetForBoundary(a.taskList)
 	a.stopLanguageServers()
 	a.initLanguageServers()
 	a.cancelNav()

@@ -711,7 +711,7 @@ func loadedDiskChanged(d *doc, f workspace.File) bool {
 // saveDoc checks the last-read disk contents before writing, streaming directly
 // to avoid duplicating large documents on the UI thread.
 func (a *App) saveDoc(d *doc, overwrite bool) bool {
-	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
+	if a.isConflictSaveLocked(d.path) {
 		a.flash(gitConflictText("gitConflictSaving"))
 		return false
 	}
@@ -781,7 +781,7 @@ func (a *App) saveDocAsync(d *doc, overwrite bool, done func(bool)) {
 		finish(false)
 		return
 	}
-	if a.git.resolvingPath != "" && a.git.resolvingPath == d.path {
+	if a.isConflictSaveLocked(d.path) {
 		a.flash(gitConflictText("gitConflictSaving"))
 		finish(false)
 		return

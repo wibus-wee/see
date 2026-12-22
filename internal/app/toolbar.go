@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"see/locales"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -445,7 +444,7 @@ func (a *App) activeServer() (state langserver.State, serverErr error, name stri
 // and a server that is off, say nothing here.
 func (a *App) activityPending(state langserver.State) bool {
 	switch {
-	case a.finding, a.task != nil && a.task.status == "taskRunning", a.find.running:
+	case a.finding, a.taskCoordinator.isRunning(), a.find.running:
 		return true
 	case state == langserver.Failed, state == langserver.Starting, state == langserver.Degraded:
 		return true
@@ -470,9 +469,10 @@ type toolbarActivityState struct {
 func (a *App) toolbarActivity() *ui.Signal[toolbarActivityState] {
 	read := func() toolbarActivityState {
 		state, err, name, _ := a.activeServer()
+		run := a.taskCoordinator.current()
 		result := toolbarActivityState{
 			server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
-			task: a.task, taskRunning: a.task != nil && a.task.status == "taskRunning",
+			task: run, taskRunning: a.taskCoordinator.isRunning(),
 		}
 		if err != nil {
 			result.serverError = shortErr(err)
@@ -519,9 +519,10 @@ func (a *App) activityView() {
 		case a.finding:
 			ui.Spinner().Style(style.FontSize(11))
 			ui.Text(a.findingLabel).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"))
-		case a.task != nil && a.task.status == "taskRunning":
+		case a.taskCoordinator.isRunning():
+			run := a.taskCoordinator.current()
 			ui.Spinner().Style(style.FontSize(11))
-			ui.Text("go "+strings.Join(a.task.kind.Args(), " ")).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			ui.Text(run.displayTitle()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(commandLabel("tasks.stop")).Style(style.Padding(0, 2), style.Radius(4), hoverBackground(pillColor))
 			stop.Children(func() { symbolIcon(icons.Stop, 10, colors().Muted) })
 			stop.OnClick(func() {

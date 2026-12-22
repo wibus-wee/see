@@ -7,7 +7,9 @@ import (
 )
 
 // Videos are streamed by the native player rather than loaded as source text.
-func readDocumentFile(path string) (workspace.File, error) {
+var readDocumentFile = defaultReadDocumentFile
+
+func defaultReadDocumentFile(path string) (workspace.File, error) {
 	if !isVideoPath(path) {
 		return workspace.ReadFile(path)
 	}

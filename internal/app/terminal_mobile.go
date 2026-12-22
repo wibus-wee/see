@@ -36,8 +36,8 @@ func (a *App) closeTerminals() {
 			}
 		}
 	}
-	a.term.tabs, a.term.active, a.term.focus = nil, nil, nil
-	a.term.open = false
+	a.term.tabs, a.term.active = nil, nil
+	a.term.setLayout(false, false, a.term.view)
 }
 
 func (a *App) termSession() (tabs []config.TermTab, active int, open bool) {
