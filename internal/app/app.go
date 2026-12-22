@@ -119,25 +119,26 @@ type App struct {
 	// a write landing in the teardown window can recreate a removed
 	// directory, which the harness cannot see and the cleanup cannot
 	// remove.
-	localHistoryWrites    sync.WaitGroup
-	layout                *layout
-	maximized             *group
-	dropActions           []func()
-	recents               []string // the files activated lately, across groups, most recent last
-	focus                 *group
-	focusGroupTarget      *group
-	nextGroup             int
-	focusEditor           *editor.State // an editor to give the keyboard to
-	focusPreview          string        // a preview to give the keyboard to once loaded
-	closed                []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
-	quickHelp             *editor.State
-	quickHelpRange        [2]int
-	quickHelpHide         func()
-	quickHelpRequest      *editor.State
-	quickHelpSeq          uint64
-	rightSidebar          rightSidebarState
-	rightSidebarLayoutRev *ui.Signal[uint64]
-	rightNavRev           *ui.Signal[uint64]
+	localHistoryWrites       sync.WaitGroup
+	testBeforeWorkspaceWrite func(path string)
+	layout                   *layout
+	maximized                *group
+	dropActions              []func()
+	recents                  []string // the files activated lately, across groups, most recent last
+	focus                    *group
+	focusGroupTarget         *group
+	nextGroup                int
+	focusEditor              *editor.State // an editor to give the keyboard to
+	focusPreview             string        // a preview to give the keyboard to once loaded
+	closed                   []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
+	quickHelp                *editor.State
+	quickHelpRange           [2]int
+	quickHelpHide            func()
+	quickHelpRequest         *editor.State
+	quickHelpSeq             uint64
+	rightSidebar             rightSidebarState
+	rightSidebarLayoutRev    *ui.Signal[uint64]
+	rightNavRev              *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
 
