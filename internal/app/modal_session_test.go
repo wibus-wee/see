@@ -181,6 +181,7 @@ func TestModalExSaveAndSaveQuitUntitledAndCancel(t *testing.T) {
 	h.a.newFile()
 	draft1 := h.a.docs[h.a.activePath()]
 	oldPath1 := draft1.path
+	draftCache1 := draft1.cache
 	draft1.buf.Set("hello untitled\n")
 	g := h.a.focus
 	h.settle(func() bool { return g.eds[oldPath1] != nil })
@@ -195,12 +196,17 @@ func TestModalExSaveAndSaveQuitUntitledAndCancel(t *testing.T) {
 	}
 	sendModalText(st1, ":w\n")
 	h.settle(func() bool { return !draft1.saving && !draft1.untitled })
+	h.settle(func() bool {
+		draftCache1.mu.Lock()
+		defer draftCache1.mu.Unlock()
+		return draftCache1.removed
+	})
 
 	if pickCalled != 1 {
 		t.Fatalf("expected Save As picker to be called once for :w, got %d", pickCalled)
 	}
-	if _, err := os.Stat(oldPath1); err == nil {
-		t.Fatalf("expected :w not to leave untitled file written at draft path %q", oldPath1)
+	if _, err := os.Stat(oldPath1); !os.IsNotExist(err) {
+		t.Fatalf("expected :w not to leave untitled file written at draft path %q: err=%v", oldPath1, err)
 	}
 	disk1, err := os.ReadFile(dest1)
 	if err != nil || string(disk1) != "hello untitled\n" {
