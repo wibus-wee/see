@@ -826,8 +826,10 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 	repo := gitRepo(t, map[string]string{"a.txt": "hello\n"})
 	cfg := config.Load(cfgPath)
 	h := newHarnessWithConfig(t, repo, cfg)
+	t.Cleanup(h.a.wsCancel)
 	h.a.trust()
 	h.a.extensionsDirOverride = t.TempDir()
+	h.settle(func() bool { return !h.a.git.loading })
 
 	// Install sentinels to detect any call to stopGitAutoFetch/startGit or reloadExtensions.
 	fetchStopped := false
@@ -874,6 +876,9 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 		t.Fatal("re-enabling git module did not restart git auto-fetch")
 	}
 	h.a.stopGitAutoFetch()
+	// Wait for the async git refresh spawned by startGit() to finish before
+	// t.TempDir() cleanup removes repo (prevents Windows sharing violations).
+	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
 }
 
 func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T) {
