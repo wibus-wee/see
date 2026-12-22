@@ -55,6 +55,35 @@ func (h *terminalHandle) SetTheme(appearance string) {
 	light, dark := terminalAppearanceThemes(appearance)
 	h.t.SetTheme(light, dark)
 }
+func (h *terminalHandle) Send(b []byte)             { h.t.Send(b) }
+func (h *terminalHandle) Paste(s string)            { h.t.Paste(s) }
+func (h *terminalHandle) PasteData(d transfer.Data) { h.t.PasteData(d) }
+
+// terminalInput is the desktop-only send/paste surface of a terminalEmulator,
+// kept in terminal.go so terminal_state.go never imports transfer or terminal.
+type terminalInput interface {
+	Send([]byte)
+	Paste(string)
+	PasteData(transfer.Data)
+}
+
+func (a *App) termPlatform() string {
+	if a.term.termOS != "" {
+		return a.term.termOS
+	}
+	return runtime.GOOS
+}
+
+func (a *App) setTerminalHooks(load func() error, create func(terminal.Options) (terminalEmulator, error)) {
+	a.term.loadTerminal = load
+	if create == nil {
+		a.term.newTerminal = nil
+		return
+	}
+	a.term.newTerminal = func(opts any) (terminalEmulator, error) {
+		return create(opts.(terminal.Options))
+	}
+}
 
 func terminalAppearanceThemes(appearance string) (*terminal.Theme, *terminal.Theme) {
 	switch appearance {
@@ -125,15 +154,16 @@ func (p *termPane) terminal() *terminal.Terminal {
 // pane or the workspace is gone.
 func (a *App) newTerm(p *termPane, dir string) error {
 	gen := a.gen
-	var t *terminal.Terminal
+	platform := a.termPlatform()
+	var emu terminalEmulator
 	var keybinds []terminal.Keybind
-	if runtime.GOOS == "windows" {
+	if platform == "windows" {
 		// Agent TUIs read the clipboard themselves with Control+V, as for
 		// pasting an image. Leave it to the program; the default keeps
 		// Control+Shift+V and Shift+Insert as the paste keys.
 		keybinds = append(keybinds, terminal.Keybind{Mods: ui.Ctrl, Key: ui.KeyV, Action: terminal.ActionNone})
 	}
-	t, err := terminal.New(terminal.Options{
+	opts := terminal.Options{
 		Dir: a.termDir(dir),
 		Command: func() []string {
 			if a.cfg.TermShell == "" {
@@ -199,15 +229,17 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		// knows: a terminal's line editor and full-screen programs all
 		// move by Home and End, and no program expects a Command chord.
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool {
-			seq, ok := terminalEditSequence(mods, key)
+			seq, ok := terminalEditSequenceForOS(platform, mods, key)
 			if ok {
-				t.Send([]byte(seq))
+				if in, ok := emu.(terminalInput); ok {
+					in.Send([]byte(seq))
+				}
 			}
 			return ok
 		},
 		OnTitle: func(title string) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed && p.terminal() == t {
+				if a.gen == gen && !p.closed && p.term == emu {
 					p.title = title
 					a.term.refreshContent()
 				}
@@ -215,7 +247,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		},
 		OnExit: func(code int) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed && p.terminal() == t {
+				if a.gen == gen && !p.closed && p.term == emu {
 					if code == 0 {
 						a.closePane(p) // close cleanly when shell exits normally
 						return
@@ -229,30 +261,35 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		},
 		OnBell: func() {
 			a.post.Post(func() {
-				if a.gen == gen && p.terminal() == t {
+				if a.gen == gen && p.term == emu {
 					a.terminalEvent(p, p.title, "")
 				}
 			})
 		},
 		OnNotify: func(title, body string) {
 			a.post.Post(func() {
-				if a.gen == gen && p.terminal() == t {
+				if a.gen == gen && p.term == emu {
 					a.terminalEvent(p, title, body)
 				}
 			})
 		},
 		OpenLink: func(link string) bool { return a.openTermLink(p, link) },
 		OnPaste: func(d transfer.Data) bool {
+			in, _ := emu.(terminalInput)
 			// A clipboard that holds an image and the path of the file it
 			// came from was copied as an image: paste the image, for the
 			// programs that read it themselves, rather than its path.
 			if img := pastedImage(d); len(img.Formats()) > 0 {
 				p.pasteImage = true
-				t.PasteData(img)
+				if in != nil {
+					in.PasteData(img)
+				}
 				return true
 			}
 			if files := pastedFiles(d); files != "" {
-				t.Paste(files)
+				if in != nil {
+					in.Paste(files)
+				}
 				return true
 			}
 			return false
@@ -273,11 +310,21 @@ func (a *App) newTerm(p *termPane, dir string) error {
 				}
 			})
 		},
-	})
+	}
+	var err error
+	if a.term.newTerminal != nil {
+		emu, err = a.term.newTerminal(opts)
+	} else {
+		var t *terminal.Terminal
+		t, err = terminal.New(opts)
+		if err == nil {
+			emu = &terminalHandle{t: t}
+		}
+	}
 	if err != nil {
 		return err
 	}
-	p.term = &terminalHandle{t: t}
+	p.term = emu
 	return nil
 }
 
@@ -294,7 +341,11 @@ func (a *App) newTerm(p *termPane, dir string) error {
 // Modifiers beyond Command and Shift make no editing chord: Command+Option
 // and Command+Control are the app's own (pane focus, history).
 func terminalEditSequence(mods ui.Modifiers, key ui.Key) (string, bool) {
-	if runtime.GOOS != "darwin" {
+	return terminalEditSequenceForOS(runtime.GOOS, mods, key)
+}
+
+func terminalEditSequenceForOS(goos string, mods ui.Modifiers, key ui.Key) (string, bool) {
+	if goos != "darwin" {
 		return "", false
 	}
 	if mods == 0 {
@@ -344,34 +395,43 @@ func (a *App) terminalEvent(p *termPane, title, body string) {
 // thread; packaged apps carry it.
 func (a *App) withTerminal(fn func()) {
 	tp := &a.term
-	if tp.loadErr != nil || tp.loading {
+	if tp.loadErr != nil {
 		return
 	}
-	if termLoaded {
+	if tp.loaded {
 		fn()
+		return
+	}
+	tp.pending = append(tp.pending, pendingTermCallback{gen: a.gen, fn: fn})
+	if tp.loading {
 		return
 	}
 	tp.loading = true
 	tp.refreshContent()
-	gen := a.gen
+	loader := tp.loadTerminal
+	if loader == nil {
+		loader = terminal.Load
+	}
 	a.safeGo("app/terminal/withTerminal", func() {
-		err := terminal.Load()
+		err := loader()
 		a.post.Post(func() {
 			tp.loading = false
+			pending := tp.pending
+			tp.pending = nil
 			tp.refreshContent()
 			if err != nil {
 				tp.loadErr = err
 				return
 			}
-			termLoaded = true
-			if a.gen == gen {
-				fn()
+			tp.loaded = true
+			for _, cb := range pending {
+				if cb.gen == a.gen {
+					cb.fn()
+				}
 			}
 		})
 	})
 }
-
-var termLoaded bool
 
 // clearTerminal clears the screen of a pane's terminal.
 func (a *App) clearTerminal(p *termPane) {
@@ -843,7 +903,19 @@ func (a *App) closeTerminals() {
 	}
 	pct := a.term.pct
 	sig := a.term.focusSig
-	a.term = termPanel{pct: pct, loadErr: a.term.loadErr, layoutRev: a.term.layoutRev, focusSig: sig}
+	a.term = termPanel{
+		pct:                 pct,
+		loading:             a.term.loading,
+		loaded:              a.term.loaded,
+		loadErr:             a.term.loadErr,
+		pending:             a.term.pending,
+		loadTerminal:        a.term.loadTerminal,
+		newTerminal:         a.term.newTerminal,
+		runExternalTerminal: a.term.runExternalTerminal,
+		termOS:              a.term.termOS,
+		layoutRev:           a.term.layoutRev,
+		focusSig:            sig,
+	}
 	a.term.requestFocus(nil)
 	bumpGitView(a.term.layoutRev)
 }

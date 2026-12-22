@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"os"
 	"reflect"
 	"see/locales"
 	"strings"
 	"sync/atomic"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -18,6 +20,10 @@ import (
 	"see/internal/logs"
 	"see/internal/operr"
 )
+
+var showLogsFolder = func(path string) {
+	mygo.Shell.ShowItemInFolder(path)
+}
 
 type logState struct {
 	defaultLogfPC    uintptr
@@ -43,11 +49,31 @@ func (a *App) logWarnf(format string, args ...any)  { a.logLevel(slog.LevelWarn,
 func (a *App) logErrorf(format string, args ...any) { a.logLevel(slog.LevelError, format, args...) }
 
 func (a *App) attachDefaultLogSink() {
-	if r, err := datadir.Resolve(); err == nil && r.LogsDir() != "" {
-		if sink, err := logs.NewFileSink(logs.FileSinkOptions{Dir: r.LogsDir()}); err == nil {
-			a.logs.SetSink(sink)
-		}
+	if a.logs.Sink() != nil {
+		a.closeLogs()
 	}
+	r, err := datadir.Resolve()
+	if err != nil {
+		msg := fmt.Sprintf("disk logging unavailable: failed to resolve data directory: %v", err)
+		a.logs.Add(slog.LevelWarn, "app", msg)
+		log.Printf("see: %s", msg)
+		return
+	}
+	logsDir := r.LogsDir()
+	if logsDir == "" {
+		msg := "disk logging unavailable: logs directory is empty"
+		a.logs.Add(slog.LevelWarn, "app", msg)
+		log.Printf("see: %s", msg)
+		return
+	}
+	sink, err := logs.AcquireFileSink(logs.FileSinkOptions{Dir: logsDir})
+	if err != nil {
+		msg := fmt.Sprintf("disk logging unavailable (%s): %v", logsDir, err)
+		a.logs.Add(slog.LevelWarn, "app", msg)
+		log.Printf("see: %s", msg)
+		return
+	}
+	a.logs.SetSink(sink)
 }
 
 func (a *App) notifyLogsChanged() {
@@ -63,7 +89,45 @@ func (a *App) notifyLogsChanged() {
 }
 
 func (a *App) closeLogs() {
-	_ = a.logs.Close()
+	if err := a.logs.Close(); err != nil {
+		msg := fmt.Sprintf("closing disk log sink failed: %v", err)
+		a.logs.Add(slog.LevelWarn, "app", msg)
+		log.Printf("see: %s", msg)
+	}
+}
+
+func (a *App) copyOutputLogs() string {
+	entries := a.logs.Snapshot()
+	if len(entries) == 0 {
+		a.note(locales.MsgNoOutputYet())
+		return ""
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		b.WriteString(logs.FormatEntryLine(e))
+	}
+	text := strings.TrimSuffix(b.String(), "\n")
+	if a.ctx == nil {
+		a.fail(locales.MsgClipboardUnavailable())
+		return text
+	}
+	a.copyText(text)
+	a.flash(locales.MsgCopiedOutput())
+	return text
+}
+
+func (a *App) openLogsFolder() {
+	r, err := datadir.Resolve()
+	if err != nil || r.LogsDir() == "" {
+		a.fail(locales.MsgLogsDirUnavailable())
+		return
+	}
+	logsDir := r.LogsDir()
+	if err := os.MkdirAll(logsDir, 0o700); err != nil {
+		a.fail(fmt.Sprintf("%s (%v)", locales.MsgLogsDirUnavailable(), err))
+		return
+	}
+	showLogsFolder(logsDir)
 }
 
 func (a *App) logLevel(level slog.Level, format string, args ...any) {
@@ -137,8 +201,14 @@ func logEntryColor(level slog.Level) func() s.Color {
 // logView draws the output panel.
 func (a *App) logView() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Align(s.Center), s.Gap(6)).Children(func() {
 			ui.Box().Style(s.Grow(1))
+			ui.Button(locales.Copy()).Label(locales.MsgCopyOutput()).OnClick(func() {
+				a.copyOutputLogs()
+			})
+			ui.Button(locales.MsgOpenLogs()).Label(locales.MsgOpenLogsFolder()).OnClick(func() {
+				a.openLogsFolder()
+			})
 			ui.Button(locales.MsgClear()).Label(locales.MsgClearOutput()).OnClick(func() {
 				a.logs.Clear()
 			})

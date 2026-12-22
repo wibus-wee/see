@@ -6730,6 +6730,78 @@ func (msgs Messages) MsgClearOutput() string {
 	return Catalog.Format(msgs.locale, "msgClearOutput", nil)
 }
 
+// MsgCopyOutput says "Copy Output"
+// in the language the app shows.
+func MsgCopyOutput() string {
+	return i18n.Say(func(l string) string { return In(l).MsgCopyOutput() })
+}
+
+// MsgCopyOutput says "Copy Output"
+// in the language of msgs.
+func (msgs Messages) MsgCopyOutput() string {
+	return Catalog.Format(msgs.locale, "msgCopyOutput", nil)
+}
+
+// MsgCopiedOutput says "Copied output"
+// in the language the app shows.
+func MsgCopiedOutput() string {
+	return i18n.Say(func(l string) string { return In(l).MsgCopiedOutput() })
+}
+
+// MsgCopiedOutput says "Copied output"
+// in the language of msgs.
+func (msgs Messages) MsgCopiedOutput() string {
+	return Catalog.Format(msgs.locale, "msgCopiedOutput", nil)
+}
+
+// MsgOpenLogs says "Open Logs"
+// in the language the app shows.
+func MsgOpenLogs() string {
+	return i18n.Say(func(l string) string { return In(l).MsgOpenLogs() })
+}
+
+// MsgOpenLogs says "Open Logs"
+// in the language of msgs.
+func (msgs Messages) MsgOpenLogs() string {
+	return Catalog.Format(msgs.locale, "msgOpenLogs", nil)
+}
+
+// MsgOpenLogsFolder says "Open Logs Folder"
+// in the language the app shows.
+func MsgOpenLogsFolder() string {
+	return i18n.Say(func(l string) string { return In(l).MsgOpenLogsFolder() })
+}
+
+// MsgOpenLogsFolder says "Open Logs Folder"
+// in the language of msgs.
+func (msgs Messages) MsgOpenLogsFolder() string {
+	return Catalog.Format(msgs.locale, "msgOpenLogsFolder", nil)
+}
+
+// MsgClipboardUnavailable says "Clipboard is unavailable."
+// in the language the app shows.
+func MsgClipboardUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).MsgClipboardUnavailable() })
+}
+
+// MsgClipboardUnavailable says "Clipboard is unavailable."
+// in the language of msgs.
+func (msgs Messages) MsgClipboardUnavailable() string {
+	return Catalog.Format(msgs.locale, "msgClipboardUnavailable", nil)
+}
+
+// MsgLogsDirUnavailable says "Logs folder is unavailable."
+// in the language the app shows.
+func MsgLogsDirUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).MsgLogsDirUnavailable() })
+}
+
+// MsgLogsDirUnavailable says "Logs folder is unavailable."
+// in the language of msgs.
+func (msgs Messages) MsgLogsDirUnavailable() string {
+	return Catalog.Format(msgs.locale, "msgLogsDirUnavailable", nil)
+}
+
 // MsgNoOutputYet says "No output yet."
 // in the language the app shows.
 func MsgNoOutputYet() string {

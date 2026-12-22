@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"see/internal/languages"
@@ -161,12 +162,13 @@ type App struct {
 	renameCancel      context.CancelFunc
 
 	lspPoolState
-	trustState     trustLifecycle
-	trustDismissed bool
-	trustAsk       bool               // asking whether to trust the workspace
-	trustRev       *ui.Signal[uint64] // reactive revision bumped on trust state transitions
-	afterTrust     func()             // what to do once trusted
-	feedback       feedbackState
+	trustState          trustLifecycle
+	trustDismissed      bool
+	trustAsk            bool               // asking whether to trust the workspace
+	trustRev            *ui.Signal[uint64] // reactive revision bumped on trust state transitions
+	afterTrust          func()             // what to do once trusted
+	markdownImageClient *http.Client       // optional test override for markdown remote image loads
+	feedback            feedbackState
 
 	symbolHighlights symbolHighlightState
 
@@ -374,15 +376,16 @@ type doc struct {
 }
 
 type docPreviewState struct {
-	video           bool
-	image           *ui.Bitmap
-	imageZoom       preview.ZoomState
-	livePreview     *preview.LivePreviewState
-	markdownOptions *markdown.Options
-	markdownText    string
-	markdownVersion uint64
-	markdownCached  bool
-	hex             *hexState
+	video            bool
+	image            *ui.Bitmap
+	imageZoom        preview.ZoomState
+	livePreview      *preview.LivePreviewState
+	markdownOptions  *markdown.Options
+	markdownPreviews []*markdownPreview
+	markdownText     string
+	markdownVersion  uint64
+	markdownCached   bool
+	hex              *hexState
 }
 
 type docBlameState struct {

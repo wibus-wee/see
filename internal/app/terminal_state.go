@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os/exec"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -57,29 +58,40 @@ type terminalEmulator interface {
 	SetTheme(appearance string)
 }
 
+type pendingTermCallback struct {
+	gen int
+	fn  func()
+}
+
 // termPanel is the bottom panel's state.
 type termPanel struct {
-	open       bool
-	view       panelView
-	maximized  bool
-	layoutRev  *ui.Signal[uint64]
-	contentRev uint64
-	tabs       []*termTab
-	active     *termTab
-	pct        float32 // the editors' share of the height, as a percentage
-	pctSig     *ui.Signal[float32]
-	nextID     int
-	loading    bool  // the emulator's library is loading
-	loadErr    error // it could not
-	focus      *termPane
-	focusSig   *ui.Signal[*termPane]
-	focusReq   *termPane  // a terminal to focus once its view is built
-	panelOf    ui.Element // the panel's place in the tree, for its focus read live
-	wasMax     bool       // the layout the last frame drew
-	renaming   *termTab
-	rename     string
-	renameSig  *ui.Signal[string]
-	renameOff  bool // whether the field had the keyboard
+	open                bool
+	view                panelView
+	maximized           bool
+	layoutRev           *ui.Signal[uint64]
+	contentRev          uint64
+	tabs                []*termTab
+	active              *termTab
+	pct                 float32 // the editors' share of the height, as a percentage
+	pctSig              *ui.Signal[float32]
+	nextID              int
+	loading             bool                  // the emulator's library is loading
+	loaded              bool                  // the emulator's library has loaded
+	loadErr             error                 // it could not
+	pending             []pendingTermCallback // callbacks queued while loading
+	loadTerminal        func() error
+	newTerminal         func(opts any) (terminalEmulator, error)
+	runExternalTerminal func(*exec.Cmd) ([]byte, error)
+	termOS              string // empty uses runtime.GOOS
+	focus               *termPane
+	focusSig            *ui.Signal[*termPane]
+	focusReq            *termPane  // a terminal to focus once its view is built
+	panelOf             ui.Element // the panel's place in the tree, for its focus read live
+	wasMax              bool       // the layout the last frame drew
+	renaming            *termTab
+	rename              string
+	renameSig           *ui.Signal[string]
+	renameOff           bool // whether the field had the keyboard
 }
 
 // focusSignal is the signal every terminal view binds its focus to. It

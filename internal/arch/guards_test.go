@@ -44,7 +44,7 @@ var allowedInternalDeps = map[string][]string{
 
 	// Layer 1 adapters & primitives
 	"see/internal/grammar":    {"see/internal/safego"},
-	"see/internal/logs":       {"see/internal/safego"},
+	"see/internal/logs":       {"see/internal/proc", "see/internal/safego"},
 	"see/internal/proc":       {"see/internal/operr", "see/internal/safego", "see/internal/uiguard", "see/internal/workspace"},
 	"see/internal/rangeio":    {"see/internal/uiguard"},
 	"see/internal/workspace":  {"see/internal/uri"},
