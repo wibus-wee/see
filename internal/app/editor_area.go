@@ -404,44 +404,34 @@ func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
 }
 
 func (a *App) groupContent(g *group) {
-	if v := g.diffs[g.active]; v != nil && v.commit != nil {
+	mode, v, d := a.resolveTabMode(g)
+	switch mode {
+	case tabModeCommit:
 		a.commitContent(g, v.commit)
-		return
-	} else if v != nil && v.search != nil {
+	case tabModeSearchEdit:
 		a.searchEditContent(g, v.search)
-		return
-	} else if v != nil && v.branch != nil {
+	case tabModeBranchDiff:
 		a.branchDiffContent(g, v.branch)
-		return
-	} else if v != nil && v.review != nil {
+	case tabModePRReview:
 		a.pullRequestReviewContent(g, v.review)
-		return
-	} else if v != nil && v.log != nil {
+	case tabModeGitLog:
 		a.gitLogContent(g, v.log)
-		return
-	} else if v != nil && v.revision != nil {
+	case tabModeRevision:
 		a.revisionContent(g, v)
-	} else if v != nil && v.localHistory != nil {
+	case tabModeLocalHistory:
 		a.localHistoryContent(g, v)
-		return
-	} else if v != nil && v.conflict != nil {
+	case tabModeGitConflict:
 		a.gitConflictContent(g, v)
-		return
-	} else if v != nil && v.combined != nil {
-		a.combinedDiffContent(g, v)
-		return
-	} else if v != nil && v.state == nil {
+	case tabModeDiffLoading:
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
 			ui.Spinner()
 			ui.Text(locales.MsgReading() + v.name + "…").Style(style.TextColor(colors().Muted))
 		})
-		return
-	} else if v != nil && v.change && v.patch.OldName == "" && v.patch.NewName == "" {
+	case tabModeDiffNoChanges:
 		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ui.Text(locales.MsgNoChanges()).Style(style.TextColor(colors().Muted))
 		})
-		return
-	} else if v != nil {
+	case tabModeDiff:
 		if a.diffChangesHidden(v.state) {
 			a.hiddenWhitespaceDiff()
 			return
@@ -470,27 +460,24 @@ func (a *App) groupContent(g *group) {
 		if a.focusGroupTarget == nil && view.FocusWithin() {
 			a.observeFocusedGroup(g)
 		}
-		return
-	}
-	d := a.docs[tabPath(g.active)]
-	if d == nil {
+	case tabModeDocument:
+		if d.loading {
+			visible := d.loadingVisible
+			ui.OnFrame(func(ui.Frame) bool {
+				if d.loading && d.loadingVisible == visible {
+					return true
+				}
+				g.touch()
+				return false
+			})
+		}
+		a.document(g, d)
+	case tabModeEmpty:
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(locales.MsgNoEditor()).Style(style.FontSize(20), style.TextColor(colors().Dim))
 			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+keyLabel("Cmd+Shift+", "O")+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
 		})
-		return
 	}
-	if d.loading {
-		visible := d.loadingVisible
-		ui.OnFrame(func(ui.Frame) bool {
-			if d.loading && d.loadingVisible == visible {
-				return true
-			}
-			g.touch()
-			return false
-		})
-	}
-	a.document(g, d)
 }
 
 func (a *App) document(g *group, d *doc) {
@@ -507,9 +494,9 @@ func (a *App) document(g *group, d *doc) {
 			ui.Spinner()
 			ui.Text(locales.MsgLoading2() + d.name + "…").Style(style.TextColor(colors().Muted))
 		})
-	case !g.hexPreview[d.path] && d.video:
+	case !g.hexPreview[g.active] && d.video:
 		a.videoPreview(g, d)
-	case g.hexPreview[d.path] || d.kind == workspace.Binary && d.image == nil:
+	case (!isMarkdownTab(g.active) && g.hexPreview[g.active]) || d.kind == workspace.Binary && d.image == nil:
 		a.hexView(g, d)
 	case d.image != nil:
 		a.imagePreview(g, d)
@@ -519,7 +506,8 @@ func (a *App) document(g *group, d *doc) {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
-				g.hexPreview[d.path] = true
+				g.hexPreview[g.active] = true
+				a.onTabVisibilityChanged()
 				g.touch()
 			})
 	case d.kind == workspace.BadEncoding:

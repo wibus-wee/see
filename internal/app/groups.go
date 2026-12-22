@@ -463,6 +463,7 @@ func (a *App) activateIn(g *group, path string) {
 	}
 	a.setFocusedGroup(g)
 	g.active = path
+	a.onTabVisibilityChanged()
 	if v := g.diffs[path]; v != nil && v.commit != nil && !v.commit.loading && v.commit.err == "" {
 		a.loadCommitFilesView(v.commit)
 	}
@@ -733,6 +734,7 @@ func (a *App) closeTab(g *group, path string) {
 	g.order = slices.DeleteFunc(g.order, func(p string) bool { return p == path })
 	g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
 	g.cycle = slices.DeleteFunc(g.cycle, func(p string) bool { return p == path })
+	delete(g.hexPreview, path)
 	if !g.hasDocument(docPath) {
 		if d := a.docs[docPath]; d != nil {
 			if d.stdinCancel != nil {
@@ -756,7 +758,6 @@ func (a *App) closeTab(g *group, path string) {
 		delete(g.minimaps, docPath)
 		delete(g.pending, docPath)
 		delete(g.markdownPreview, docPath)
-		delete(g.hexPreview, docPath)
 		delete(g.hexLists, docPath)
 		if v := g.hexControls[docPath]; v != nil && v.cancel != nil {
 			v.cancel()
@@ -779,6 +780,7 @@ func (a *App) closeTab(g *group, path string) {
 	if len(g.order) == 0 && len(a.groups()) > 1 {
 		a.removeGroup(g)
 	}
+	a.onTabVisibilityChanged()
 	a.closeRegexPlaygroundForSource(g, docPath)
 	if p := a.tabFile(g, g.active); a.focus == g && p != "" {
 		a.revealInTree(p)

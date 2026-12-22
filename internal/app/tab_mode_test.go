@@ -1,0 +1,345 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"see/internal/prreview"
+	"see/locales"
+)
+
+func TestTabModeDispatchExhaustiveAndNoFallthrough(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "before\n"})
+	writeFile(t, root, "a.txt", "after\n")
+
+	h := newHarness(t, root)
+	d := h.open("a.txt")
+	h.readGit()
+
+	g := h.a.focus
+	if g.diffs == nil {
+		g.diffs = map[string]*gitDiffTab{}
+	}
+	check := func(name string, tab *gitDiffTab, want tabMode) {
+		t.Helper()
+		key := diffTabPrefix + "mode-" + name
+		g.diffs[key] = tab
+		g.active = key
+		got, gotTab, gotDoc := h.a.resolveTabMode(g)
+		if got != want || gotTab != tab || gotDoc != nil {
+			t.Fatalf("%s: resolveTabMode = (%v, %p, %p), want (%v, %p, nil)", name, got, gotTab, gotDoc, want, tab)
+		}
+	}
+
+	check("commit", &gitDiffTab{commit: &commitView{}}, tabModeCommit)
+	check("search", &gitDiffTab{search: &searchEditView{}}, tabModeSearchEdit)
+	check("branch", &gitDiffTab{branch: &branchDiffView{}}, tabModeBranchDiff)
+	check("review", &gitDiffTab{review: &pullRequestReview{}}, tabModePRReview)
+	check("log", &gitDiffTab{log: &gitLogView{}}, tabModeGitLog)
+	check("revision", &gitDiffTab{revision: &revisionView{path: d.path}}, tabModeRevision)
+	check("localHistory", &gitDiffTab{localHistory: &localHistoryView{path: d.path}}, tabModeLocalHistory)
+	check("conflict", &gitDiffTab{conflict: &gitConflictView{}}, tabModeGitConflict)
+	check("loading", &gitDiffTab{name: "loading"}, tabModeDiffLoading)
+	check("noChanges", &gitDiffTab{state: &editor.DiffState{}, change: true}, tabModeDiffNoChanges)
+	check("diff", &gitDiffTab{state: &editor.DiffState{}}, tabModeDiff)
+
+	g.active = d.path
+	if mode, tab, doc := h.a.resolveTabMode(g); mode != tabModeDocument || tab != nil || doc != d {
+		t.Fatalf("document: resolveTabMode = (%v, %p, %p), want (tabModeDocument, nil, %p)", mode, tab, doc, d)
+	}
+	g.active = ""
+	if mode, tab, doc := h.a.resolveTabMode(g); mode != tabModeEmpty || tab != nil || doc != nil {
+		t.Fatalf("empty: resolveTabMode = (%v, %p, %p), want (tabModeEmpty, nil, nil)", mode, tab, doc)
+	}
+
+	// Render a real Revision Diff tab and verify "No Editor" never renders beneath it.
+	h.a.showRevision(g, d, "")
+	v := g.diffs[revisionPrefix+d.path]
+	h.settle(func() bool { return !v.revision.loading })
+	h.tt.Frame()
+	if _, found := h.tt.Find(locales.MsgNoEditor()); found {
+		t.Fatal("Revision Diff tab fell through and rendered No Editor placeholder")
+	}
+}
+
+func TestRevisionDiffWhitespaceTogglingRefreshesInPlace(t *testing.T) {
+	root := gitRepo(t, map[string]string{
+		"mixed.txt":  "alpha\nbeta\ngamma\n",
+		"spaces.txt": "only\nspaces\n",
+	})
+	h := newHarness(t, root)
+	h.readGit()
+
+	dMixed := h.open("mixed.txt")
+	dMixed.buf.Set("alpha\nbeta   \nGAMMA\n")
+	h.a.showRevision(h.a.focus, dMixed, "")
+	vMixed := h.a.focus.diffs[revisionPrefix+dMixed.path]
+	h.settle(func() bool { return !vMixed.revision.loading })
+	if vMixed.state == nil || vMixed.oldBuffer == nil || vMixed.newBuffer == nil {
+		t.Fatalf("revision diff missing state or source buffers: state=%v old=%v new=%v", vMixed.state, vMixed.oldBuffer, vMixed.newBuffer)
+	}
+	if len(vMixed.state.Hunks()) == 0 {
+		t.Fatal("expected initial revision diff hunks")
+	}
+	h.tt.Frame()
+
+	prevRev := vMixed.revision.viewRevision.Peek()
+	prevGroupRev := h.a.focus.revision.Peek()
+
+	// Toggle Hide Whitespace Changes ON: real change ("gamma" -> "GAMMA") stays,
+	// whitespace-only change ("beta" -> "beta   ") is hidden, and signals bump.
+	h.a.toggleDiffWhitespace()
+	if !h.a.cfg.HideWhitespaceChanges {
+		t.Fatal("HideWhitespaceChanges did not toggle on")
+	}
+	if got := len(vMixed.state.Hunks()); got != 1 {
+		t.Fatalf("hunks with whitespace hidden = %d, want 1 (non-whitespace change must not be blanked)", got)
+	}
+	if h := vMixed.state.Hunks()[0]; h.OldEnd-h.OldStart != 1 || h.NewEnd-h.NewStart != 1 {
+		t.Fatalf("filtered revision hunk = %+v, want single non-whitespace changed line", h)
+	}
+	if vMixed.revision.viewRevision.Peek() <= prevRev {
+		t.Fatalf("revision viewRevision did not bump on whitespace toggle: before=%d after=%d", prevRev, vMixed.revision.viewRevision.Peek())
+	}
+	if h.a.focus.revision.Peek() <= prevGroupRev {
+		t.Fatalf("group revision did not bump on whitespace toggle: before=%d after=%d", prevGroupRev, h.a.focus.revision.Peek())
+	}
+
+	// Toggle Hide Whitespace Changes OFF: full buffer diff and LineSelection restore.
+	h.a.toggleDiffWhitespace()
+	if h.a.cfg.HideWhitespaceChanges {
+		t.Fatal("HideWhitespaceChanges did not toggle off")
+	}
+	if !vMixed.state.LineSelection {
+		t.Fatal("LineSelection not restored when whitespace changes shown again")
+	}
+	if vMixed.state.Old != vMixed.oldBuffer || vMixed.state.New != vMixed.newBuffer {
+		t.Fatal("restored revision diff did not reattach source buffers")
+	}
+
+	// Whitespace-only revision diff hides all hunks when enabled and restores when disabled.
+	dSpaces := h.open("spaces.txt")
+	dSpaces.buf.Set("only  \nspaces\n")
+	h.a.showRevision(h.a.focus, dSpaces, "")
+	vSpaces := h.a.focus.diffs[revisionPrefix+dSpaces.path]
+	h.settle(func() bool { return !vSpaces.revision.loading })
+	if len(vSpaces.state.Hunks()) == 0 {
+		t.Fatal("expected whitespace hunk before hiding whitespace")
+	}
+	h.a.toggleDiffWhitespace()
+	if !h.a.diffChangesHidden(vSpaces.state) {
+		t.Fatalf("expected whitespace-only revision diff to report hidden changes, hunks=%d", len(vSpaces.state.Hunks()))
+	}
+	h.a.toggleDiffWhitespace()
+	if h.a.diffChangesHidden(vSpaces.state) || len(vSpaces.state.Hunks()) == 0 {
+		t.Fatal("whitespace-only revision diff did not restore hunks after toggling off")
+	}
+}
+
+func TestMarkdownPreviewIsolatedFromHexView(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"README.md": "# Hello Markdown\n\nBody paragraph.\n",
+	})
+	h := newHarness(t, root)
+	d := h.open("README.md")
+	g := h.a.focus
+
+	h.a.openMarkdownTab(g)
+	mdTab := markdownTab(d.path)
+	if g.active != mdTab {
+		t.Fatalf("active = %q, want %q", g.active, mdTab)
+	}
+
+	// Switch to source tab and enable Hex View.
+	h.a.activateIn(g, d.path)
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
+		t.Fatalf("click hex toggle on source tab: %v", err)
+	}
+	h.tt.Frame()
+	if !g.hexPreview[d.path] {
+		t.Fatal("source tab did not enable hexPreview")
+	}
+	if _, found := h.tt.Find(locales.MsgHEXVIEW()); !found {
+		t.Fatal("source tab did not render Hex View")
+	}
+
+	// Switch back to Markdown Preview tab: it must NOT inherit Hex View.
+	h.a.activateIn(g, mdTab)
+	h.tt.Frame()
+	if g.hexPreview[mdTab] {
+		t.Fatal("markdown preview tab inherited hexPreview state")
+	}
+	if _, found := h.tt.Find(locales.MsgHEXVIEW()); found {
+		t.Fatal("markdown preview tab rendered Hex View instead of Markdown")
+	}
+	if _, found := h.tt.Find("Hello Markdown"); !found {
+		t.Fatal("markdown preview tab did not render Markdown content")
+	}
+}
+
+func TestDocumentSaveResetsHexView(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"data.txt": "short\n",
+	})
+	h := newHarness(t, root)
+	d := h.open("data.txt")
+	g := h.a.focus
+
+	// Open Hex View and render once to pin a rangeio.Session and page cache.
+	if g.hexPreview == nil {
+		g.hexPreview = map[string]bool{}
+	}
+	g.hexPreview[d.path] = true
+	g.touch()
+	h.tt.Frame()
+	if d.hex == nil || d.hex.sess == nil {
+		t.Fatal("hex view did not initialize rangeio session")
+	}
+	if got := d.hex.sess.Size(); got != int64(len("short\n")) {
+		t.Fatalf("initial hex session size = %d, want %d", got, len("short\n"))
+	}
+
+	// Edit buffer to longer content and save.
+	updated := "much longer saved content\n"
+	d.buf.Set(updated)
+	if !h.a.saveDoc(d, false) {
+		t.Fatalf("saveDoc failed: %v", h.feedbackTexts())
+	}
+	if d.hex != nil {
+		t.Fatal("finishSaveDoc did not reset stale hex view state")
+	}
+	if d.size != int64(len(updated)) {
+		t.Fatalf("d.size after save = %d, want %d", d.size, len(updated))
+	}
+
+	// Next frame in Hex View must reopen with the new size and bytes.
+	h.tt.Frame()
+	if d.hex == nil || d.hex.sess == nil {
+		t.Fatal("hex view did not reopen session after save")
+	}
+	if got := d.hex.sess.Size(); got != int64(len(updated)) {
+		t.Fatalf("reopened hex session size = %d, want %d", got, len(updated))
+	}
+}
+
+func TestVideoPausesOnTabSwitchCloseAndHexToggle(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"other.txt": "hello\n",
+	})
+	clipPath := filepath.Join(root, "clip.mp4")
+	if err := os.WriteFile(clipPath, []byte("fake video bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, root)
+	other := h.open("other.txt")
+	vid := h.open("clip.mp4")
+	g := h.a.focus
+
+	p, _ := testVideoPlayer(t)
+	g.videos = map[string]*videoPreview{vid.path: {player: p}}
+	if !p.Playing() {
+		t.Fatal("expected test video player to start playing")
+	}
+
+	// Switching away from the video tab via activateIn pauses playback.
+	h.a.activateIn(g, other.path)
+	if p.Playing() {
+		t.Fatal("activateIn did not pause hidden video player")
+	}
+
+	// Returning to video tab, resuming, then toggling Hex View pauses playback.
+	h.a.activateIn(g, vid.path)
+	p.Play()
+	if !p.Playing() {
+		t.Fatal("failed to resume test video player")
+	}
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
+		t.Fatalf("click hex toggle on video tab: %v", err)
+	}
+	if p.Playing() {
+		t.Fatal("toggling Hex View on video tab did not pause playback")
+	}
+}
+
+func TestPullRequestReviewLoadCancelButtonAndTimeout(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	// 1. Cancel button aborts an in-flight load and returns to the picker.
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	release := make(chan struct{})
+	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*prreview.Review, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return &prreview.Review{Number: 99, URL: "https://example.test/o/r/pull/99", HeadSHA: "late"}, nil
+	}, nil, nil)
+
+	h.a.openPullRequestReview()
+	key := diffTabPrefix + "pr-review:" + h.a.root
+	v := h.a.focus.diffs[key].review
+	<-started
+	h.tt.Frame()
+
+	if err := h.tt.Click(locales.Cancel()); err != nil {
+		t.Fatalf("Cancel button not rendered while PR review is loading: %v", err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Cancel button did not cancel in-flight PR load context")
+	}
+	close(release)
+	h.tt.Frame()
+	if v.busy {
+		t.Fatal("PR review remained busy after Cancel")
+	}
+	if _, ok := h.tt.Find(prText("prOpen")); !ok {
+		t.Fatal("PR picker not shown after cancelling load")
+	}
+
+	// 2. Bounded timeout clears busy and surfaces a clear timeout error message.
+	origTimeout := prReviewLoadTimeout
+	prReviewLoadTimeout = 25 * time.Millisecond
+	t.Cleanup(func() { prReviewLoadTimeout = origTimeout })
+
+	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*prreview.Review, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, nil, nil)
+
+	v.numberText = "77"
+	h.a.loadPullRequestReview(v)
+	h.settle(func() bool { return !v.busy })
+	if !strings.Contains(strings.ToLower(v.msg), "timed out") {
+		t.Fatalf("timeout msg = %q, want timeout message", v.msg)
+	}
+
+	// 3. Active mutation blocks tab close and hides Cancel button.
+	v.busy = true
+	v.mutating = true
+	v.refreshView()
+	h.tt.Frame()
+	if _, ok := h.tt.Find(locales.Cancel()); ok {
+		t.Fatal("Cancel button should not render during active PR mutation")
+	}
+	h.a.closeTab(h.a.focus, key)
+	if !h.a.focus.has(key) {
+		t.Fatal("tab close guard failed to block closing PR tab during active mutation")
+	}
+	v.busy, v.mutating = false, false
+	_ = ui.KeyEscape
+}

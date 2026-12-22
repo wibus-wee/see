@@ -94,6 +94,7 @@ func (a *App) loadRevision(v *gitDiffTab, hash string) {
 			defer bumpGitView(r.viewRevision)
 			if err != nil || len(commits) == 0 {
 				v.state = nil
+				v.oldBuffer, v.newBuffer = nil, nil
 				return
 			}
 			index := 0
@@ -118,7 +119,7 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 	seq := r.seq
 	r.loading, r.err = true, nil
 	defer bumpGitView(r.viewRevision)
-	root, path, hash, current, post := r.root, r.path, r.commits[index].Hash, r.current, a.post.Post
+	root, path, hash, current, hideWhitespace, theme, post := r.root, r.path, r.commits[index].Hash, r.current, a.cfg.HideWhitespaceChanges, a.edTheme, a.post.Post
 	ctx := a.gitCtx()
 	if ctx == nil {
 		ctx = context.Background()
@@ -133,11 +134,14 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 			old, err = git.FileAtCommit(ctx, root, rel, hash)
 		}
 		var before, after *editor.Buffer
+		var d *editor.DiffState
 		if err == nil {
 			before, after = editor.NewBuffer(string(old)), editor.NewBuffer(current)
 			lang := languageFor(filepath.Base(path), string(old))
 			before.SetLanguage(lang)
 			after.SetLanguage(lang)
+			d = &editor.DiffState{Theme: theme, LineSelection: !hideWhitespace}
+			setBufferDiffWhitespace(d, before, after, hideWhitespace)
 		}
 		post(func() {
 			if r.seq != seq || !a.hasRevision(v) {
@@ -147,14 +151,19 @@ func (a *App) selectRevision(v *gitDiffTab, index int) {
 			defer bumpGitView(r.viewRevision)
 			if err != nil {
 				v.state = nil
+				v.oldBuffer, v.newBuffer = nil, nil
 				return
 			}
-			d := &editor.DiffState{Old: before, New: after, Theme: a.edTheme, LineSelection: true}
-			d.OnLineSelection = func(r editor.DiffLineRange) {
-				v.lineSel, v.lineSelOn = r, true
+			v.oldBuffer, v.newBuffer = before, after
+			if a.cfg.HideWhitespaceChanges != hideWhitespace {
+				d = a.newBufferDiffState(v, before, after, a.cfg.HideWhitespaceChanges)
+			} else {
+				d.OnLineSelection = func(r editor.DiffLineRange) {
+					v.lineSel, v.lineSelOn = r, true
+				}
+				a.applyDiffPrefs(d)
+				disableInlineForLargeDiff(d)
 			}
-			a.applyDiffPrefs(d)
-			disableInlineForLargeDiff(d)
 			v.lineSelOn = false
 			v.state = d
 		})
@@ -216,9 +225,13 @@ func (a *App) revisionDocument(g *group, v *gitDiffTab) {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(rightSidebarText("inspectorNoHistory")) })
 		default:
 			if v.state != nil {
-				a.activityRegion(ui.Column(), r.path, true).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-					editor.DiffView(v.state).Style(s.Grow(1), s.Width(s.Fill))
-				})
+				if a.diffChangesHidden(v.state) {
+					a.hiddenWhitespaceDiff()
+				} else {
+					a.activityRegion(ui.Column(), r.path, true).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+						editor.DiffView(v.state).Style(s.Grow(1), s.Width(s.Fill))
+					})
+				}
 			} else {
 				ui.Box().Style(s.Grow(1))
 			}
