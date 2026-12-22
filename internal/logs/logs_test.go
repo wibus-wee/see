@@ -311,6 +311,52 @@ func TestSharedFileSinkMultiWindowLifecycle(t *testing.T) {
 	}
 }
 
+func TestSharedFileSinkSymlinkedAncestorWithNestedMissingDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+	root := t.TempDir()
+	realBase := filepath.Join(root, "real")
+	if err := os.Mkdir(realBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkBase := filepath.Join(root, "link")
+	if err := os.Symlink(realBase, linkBase); err != nil {
+		t.Fatal(err)
+	}
+
+	// Both "cache" and "logs" do not exist yet, mirroring macOS /var/folders -> /private/var/folders
+	// when datadir.Root.LogsDir() points to <temp>/cache/logs on first acquisition.
+	nestedViaLink := filepath.Join(linkBase, "cache", "logs")
+	nestedViaReal := filepath.Join(realBase, "cache", "logs")
+
+	reg := NewSharedFileSinkRegistry()
+	h1, err := reg.Acquire(FileSinkOptions{Dir: nestedViaLink})
+	if err != nil {
+		t.Fatalf("Acquire 1 via symlink: %v", err)
+	}
+	defer h1.Close()
+
+	h2, err := reg.Acquire(FileSinkOptions{Dir: nestedViaLink})
+	if err != nil {
+		t.Fatalf("Acquire 2 via symlink: %v", err)
+	}
+	defer h2.Close()
+
+	h3, err := reg.Acquire(FileSinkOptions{Dir: nestedViaReal})
+	if err != nil {
+		t.Fatalf("Acquire 3 via real path: %v", err)
+	}
+	defer h3.Close()
+
+	if h1.Underlying() != h2.Underlying() {
+		t.Fatal("expected second acquire through symlink to share first FileSink")
+	}
+	if h1.Underlying() != h3.Underlying() {
+		t.Fatal("expected acquire through real path to share FileSink opened via symlink")
+	}
+}
+
 func TestSharedFileSinkConcurrentMultiWindowWritesAndRotation(t *testing.T) {
 	reg := NewSharedFileSinkRegistry()
 	dir := t.TempDir()

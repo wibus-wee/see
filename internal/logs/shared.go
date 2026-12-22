@@ -104,14 +104,36 @@ func sharedSinkKey(dir, filename string) string {
 	if abs, err := filepath.Abs(cleanDir); err == nil {
 		cleanDir = abs
 	}
-	if resolved, err := filepath.EvalSymlinks(cleanDir); err == nil && resolved != "" {
-		cleanDir = resolved
-	} else if parent := filepath.Dir(cleanDir); parent != cleanDir {
-		if resolvedParent, pErr := filepath.EvalSymlinks(parent); pErr == nil && resolvedParent != "" {
-			cleanDir = filepath.Join(resolvedParent, filepath.Base(cleanDir))
+	cleanDir = resolveExistingAncestor(cleanDir)
+	return filepath.Join(cleanDir, sanitizeFilename(filename))
+}
+
+// resolveExistingAncestor resolves symlinks on the deepest existing ancestor of
+// path and re-attaches any non-existent trailing path segments. This ensures
+// keys remain stable before and after os.MkdirAll creates nested directories
+// under symlinked roots (such as macOS /var/folders -> /private/var/folders).
+func resolveExistingAncestor(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != "" {
+		return resolved
+	}
+	var tail []string
+	cur := path
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return path
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil && resolved != "" {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Join(parts...)
 		}
 	}
-	return filepath.Join(cleanDir, sanitizeFilename(filename))
 }
 
 // SharedFileSink is a reference-counted handle to a shared *FileSink.
