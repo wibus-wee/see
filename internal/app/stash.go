@@ -188,7 +188,7 @@ func (a *App) dropStash(s git.Stash) {
 			}
 			a.deleteConfirm.Set(nil)
 			ctx, root := a.gitCtx(), a.git.root
-			a.stashJob(locales.MsgDroppedTheStash(), func() error { return git.StashDrop(ctx, root, s) }, nil)
+			a.runStashJob(locales.MsgDroppedTheStash(), false, func() error { return git.StashDrop(ctx, root, s) }, nil)
 		}},
 		{locales.Cancel(), func() {
 			if a.deleteConfirm.Get() == q {
@@ -199,13 +199,17 @@ func (a *App) dropStash(s git.Stash) {
 	a.deleteConfirm.Set(q)
 }
 
-// stashJob runs a stash command as a branch switch is run, once no file
-// has edits it would write over; ok runs when it succeeds.
+// stashJob runs a stash command as a branch switch is run, once no file in the
+// active checkout has edits it would write over; ok runs when it succeeds.
 func (a *App) stashJob(done string, job func() error, ok func()) {
-	if a.git.busy || a.git.root == "" {
+	a.runStashJob(done, true, job, ok)
+}
+
+func (a *App) runStashJob(done string, requireCleanCheckout bool, job func() error, ok func()) {
+	if a.git.root == "" || a.isGitCheckoutBusy(a.git.root) {
 		return
 	}
-	if len(a.dirtyDocs()) > 0 {
+	if requireCleanCheckout && len(a.dirtyDocsInCheckout(a.git.root)) > 0 {
 		a.fail(locales.MsgSaveOrRevertUnsavedEditsFirst())
 		return
 	}

@@ -335,6 +335,8 @@ type doc struct {
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
 	focusOnLoad       bool // the opener asked the keyboard once its editor exists
 	loading           bool
+	pendingReload     bool
+	forceReload       bool
 	loadingVisible    bool
 	loadingSeq        uint64
 	loadingTimer      stoppableTimer
@@ -1712,12 +1714,13 @@ func (a *App) showLoaded(g *group, d *doc) {
 
 // loadDoc reads a document's file in the background.
 func (a *App) loadDoc(d *doc) {
-	d.loading, d.err = true, nil
+	d.loading, d.pendingReload, d.err = true, false, nil
 	d.seq++
 	seq, gen := d.seq, a.gen
 	a.scheduleLoadingIndicator(d, seq, documentLoadingIndicatorDelay)
+	force := d.forceReload
 	lossy, needBuf, stamp, untitled := d.lossy, d.buf == nil, d.stamp, d.untitled
-	checkStamp := !needBuf || d.video
+	checkStamp := !force && (!needBuf || d.video)
 	path, root, name := d.path, a.root, d.name
 	fallbackPath := d.recoveryFallbackPath
 	langHint := ""
@@ -1728,6 +1731,7 @@ func (a *App) loadDoc(d *doc) {
 	if !needBuf {
 		snap = d.buf.Snapshot() // cheap: a version of the rope
 	}
+	readDoc := readDocumentFile
 	a.safeGo("app/app/loadDoc", func() {
 		if checkStamp {
 			// A reload: skip files whose size and time are as they were,
@@ -1738,12 +1742,13 @@ func (a *App) loadDoc(d *doc) {
 						a.finishDocLoading(d)
 						d.setDiskStatus(d.conflict, false)
 						d.err = nil
+						a.drainPendingReload(d)
 					}
 				})
 				return
 			}
 		}
-		f, err := readDocumentFile(path)
+		f, err := readDoc(path)
 		var recovery *recoveryRecord
 		var recoveryFrom string
 		if needBuf && !untitled {
@@ -1805,7 +1810,7 @@ func (a *App) loadDoc(d *doc) {
 			if recovery != nil {
 				a.applyRecoveredDoc(d, name, f, buf, decodedCharset, err, recovery, recoveryFrom)
 			} else {
-				if d.buf == nil || !d.buf.Modified() {
+				if d.buf == nil || !d.buf.Modified() || force {
 					d.charset = decodedCharset
 				}
 				a.loaded(d, f, buf, same, err)
@@ -1892,7 +1897,10 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	}
 	requested := d.activityOnLoad
 	d.activityOnLoad = false
+	force := d.forceReload
+	d.forceReload = false
 	a.finishDocLoading(d)
+	defer a.drainPendingReload(d)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && d.buf != nil {
 			d.setDiskStatus(d.conflict, true) // keep showing what it was
@@ -1903,12 +1911,15 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 		a.failPendingPreview(d)
 		return
 	}
-	if d.buf != nil && d.buf.Modified() {
+	if !force && d.buf != nil && d.buf.Modified() {
 		if f.Kind != workspace.Text || (d.diskTextOmitted && loadedDiskChanged(d, f)) || (!d.diskTextOmitted && (f.Text != d.diskText || f.BOM != d.bom)) {
-			d.setDiskStatus(true, d.gone)
+			d.setDiskStatus(true, false)
+		} else if d.gone {
+			d.setDiskStatus(d.conflict, false)
 		}
 		return
 	}
+	wasModified := d.buf != nil && d.buf.Modified()
 	d.err = nil
 	d.setDiskStatus(false, false)
 	d.bom, d.diskText, d.diskTextOmitted = f.BOM, f.Text, false
@@ -1917,12 +1928,15 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	d.video = isVideoPath(d.path) && f.Kind == workspace.Binary
 	d.stamp = fileStamp{f.Size, f.ModTime}
 	if f.Kind != workspace.Text {
+		if force && wasModified {
+			a.removeRecovery(d)
+		}
 		a.finishPendingPreview(d)
 		return
 	}
 	if d.buf == nil {
 		d.buf = buf
-	} else if !same {
+	} else if !same || wasModified {
 		// Changed on disk: show the new text, each editor keeping its
 		// place.
 		type place struct {
@@ -1936,9 +1950,13 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 			}
 		}
 		d.buf.Reset(f.Text)
+		d.lspVersion = d.buf.Version()
 		for st, p := range places {
 			st.GoTo(clampPos(d.buf, p.pos))
 			st.SetScrollY(p.y)
+		}
+		if force && wasModified {
+			a.removeRecovery(d)
 		}
 		if m := a.serverFor(d.path); m != nil {
 			m.Changed(d.uri, d.buf.Snapshot())
@@ -2013,11 +2031,39 @@ func readLossy(path string, f workspace.File) workspace.File {
 	return f
 }
 
-// reloadDoc reads an open document's file again.
+// reloadDoc reads an open document's file again, coalescing concurrent reload
+// requests while a load is already in flight into a single follow-up pass.
 func (a *App) reloadDoc(d *doc) {
-	if !d.loading {
-		a.loadDoc(d)
+	if d == nil {
+		return
 	}
+	if d.loading {
+		d.pendingReload = true
+		return
+	}
+	a.loadDoc(d)
+}
+
+// reloadDocFromDisk discards unsaved edits on a conflicted document and loads
+// the current on-disk contents.
+func (a *App) reloadDocFromDisk(d *doc) {
+	if d == nil {
+		return
+	}
+	d.forceReload = true
+	if d.loading {
+		d.pendingReload = true
+		return
+	}
+	a.loadDoc(d)
+}
+
+func (a *App) drainPendingReload(d *doc) {
+	if d == nil || !d.pendingReload || d.loading || a.docs[d.path] != d {
+		return
+	}
+	d.pendingReload = false
+	a.loadDoc(d)
 }
 
 func clampPos(b *editor.Buffer, p editor.Pos) editor.Pos {
