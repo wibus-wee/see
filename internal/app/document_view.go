@@ -28,6 +28,8 @@ func (a *App) documentNonTextMode(g *group, d *doc, st *editor.State) bool {
 		a.hexView(g, d)
 	case d.image != nil:
 		a.imagePreview(g, d)
+	case d.largeDoc != nil:
+		a.largeDocView(g, d)
 	case d.kind == workspace.TooLarge:
 		a.message(locales.TooLargeTitle(d.name),
 			locales.TooLargeDetail(size(d.size), size(workspace.MaxSize)), locales.MsgHEXVIEW(), func() {
@@ -83,13 +85,10 @@ func (a *App) documentBanners(g *group, d *doc, st *editor.State) {
 			ui.Text(status).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(6, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 		}
 	})
-	if d.plain || d.lossy {
-		msg := "Large file: syntax highlighting is off."
-		if d.lossy {
-			msg = "Non-UTF-8 or NUL bytes show as \uFFFD. This file is read-only to protect its contents."
-		}
+	if msg := documentBannerText(d); msg != "" {
 		ui.Text(msg).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Padding(3, 12), style.Width(style.Fill), style.Background(colors().TabBar))
 	}
+	a.inFileFindBar(g, d, st, false)
 }
 
 func (a *App) setupDocumentDecorations(g *group, d *doc, st *editor.State) {

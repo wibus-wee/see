@@ -363,6 +363,12 @@ func (a *App) shortcuts() {
 		on(ui.Ctrl, ui.KeyPageUp, notInTerminal(func() { a.cycleTab(1) }))
 	}
 	on(ui.Cmd, ui.KeyF, notInTerminal(func() {
+		if g := a.focus; g != nil {
+			if d := a.docs[tabPath(g.active)]; d != nil && (d.largeDoc != nil || (d.buf != nil && d.plain)) {
+				a.openInFileFind(g, d)
+				return
+			}
+		}
 		if st := a.activeEditor(); st != nil {
 			st.Run(editor.Find)
 		}
