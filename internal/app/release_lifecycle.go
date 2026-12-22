@@ -9,6 +9,7 @@ import (
 	"see/internal/datadir"
 	"see/internal/platform"
 	"see/internal/updater"
+	"see/locales"
 )
 
 type releaseLifecycleState struct {
@@ -104,8 +105,11 @@ func (a *App) diagnosticSummary(ctx updater.ChannelContext) string {
 			ctx.Executable = exe
 		}
 	}
+	var logsDir, latestCrash string
 	if dr, err := datadir.Resolve(); err == nil {
 		ctx.Portable = dr.Portable
+		logsDir = dr.LogsDir()
+		latestCrash = updater.LatestCrashLog(dr.Cache)
 	}
 	ch := updater.DetectChannel(ctx)
 	a.release.channel = ch
@@ -113,14 +117,24 @@ func (a *App) diagnosticSummary(ctx updater.ChannelContext) string {
 	if ver == "" {
 		ver = "dev"
 	}
-	return updater.CurrentDiagnosticInfo(ver, ch, ctx.Portable).FormatIssueSummary()
+	info := updater.CurrentDiagnosticInfo(ver, ch, ctx.Portable)
+	info.LogsDir = logsDir
+	info.LatestCrashPath = latestCrash
+	if sink := a.logs.Sink(); sink != nil {
+		if stats, ok := sink.(interface{ Dropped() uint64 }); ok {
+			info.DroppedLogCount = stats.Dropped()
+		}
+	}
+	return info.FormatIssueSummary()
 }
 
 func (a *App) copyDiagnosticSummary() string {
 	summary := a.diagnosticSummary(updater.ChannelContext{})
-	if a.ctx != nil {
-		a.copyText(summary)
+	if a.ctx == nil {
+		a.fail(locales.MsgClipboardUnavailable())
+		return summary
 	}
+	a.copyText(summary)
 	a.flash("Copied diagnostic info")
 	return summary
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -41,19 +40,10 @@ func NewCrashLogWriter(cacheDir string, maxFiles, maxBytes int) *CrashLogWriter 
 	return &CrashLogWriter{dir: dir, maxFiles: maxFiles, maxBytes: maxBytes}
 }
 
-var (
-	reCrashEnvSecret = regexp.MustCompile(`(?im)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|KEY|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*([^\s]+)`)
-	reCrashBearer    = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+`)
-	reCrashTokenLit  = regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]+\b`)
-)
-
 // ScrubCrashReport redacts environment secrets and token patterns and strips source code
 // snippets so crash reports retain only safe stack traces and diagnostic metadata.
 func ScrubCrashReport(raw string) string {
-	redacted := proc.RedactSecrets(raw, os.Environ())
-	redacted = reCrashEnvSecret.ReplaceAllString(redacted, "$1=<redacted>")
-	redacted = reCrashBearer.ReplaceAllString(redacted, "$1 <redacted>")
-	redacted = reCrashTokenLit.ReplaceAllString(redacted, "<redacted>")
+	redacted := proc.RedactText(raw, os.Environ())
 	lines := strings.Split(strings.ReplaceAll(redacted, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
 	inFence := false
@@ -122,4 +112,28 @@ func (w *CrashLogWriter) pruneOldLocked() {
 		_ = os.Remove(filepath.Join(w.dir, logs[0]))
 		logs = logs[1:]
 	}
+}
+
+// LatestCrashLog returns the path to the newest crash report file under
+// cacheDir/crashes, or "" when none exists.
+func LatestCrashLog(cacheDir string) string {
+	if strings.TrimSpace(cacheDir) == "" {
+		return ""
+	}
+	crashDir := filepath.Join(cacheDir, "crashes")
+	entries, err := os.ReadDir(crashDir)
+	if err != nil {
+		return ""
+	}
+	var logs []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), "crash-") && strings.HasSuffix(e.Name(), ".log") {
+			logs = append(logs, e.Name())
+		}
+	}
+	if len(logs) == 0 {
+		return ""
+	}
+	slices.Sort(logs)
+	return filepath.Join(crashDir, logs[len(logs)-1])
 }
