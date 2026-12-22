@@ -41,13 +41,14 @@ func (a *App) syncInlayHints(d *doc, st *editor.State) {
 		return
 	}
 	version := d.buf.Version()
+	epoch := a.serverEpochPeek(m)
 	first, last := st.VisibleLines()
 	if last < first {
 		last = first
 	}
 	first = max(first, 0)
 	last = min(last, d.buf.LineCount()-1)
-	key := inlayKey{first: first, last: last, version: version}
+	key := inlayKey{first: first, last: last, version: version, epoch: epoch}
 	if key == d.inlayKey {
 		return // covered: fetched, fetching, or already tried for this view and text
 	}
@@ -126,6 +127,7 @@ func (a *App) fetchInlayHints(ctx context.Context, d *doc, m *langserver.Server,
 type inlayKey struct {
 	first, last int
 	version     uint64
+	epoch       uint64
 }
 
 // toInlayLanes separates parameter hints from type and unknown hints.

@@ -37,8 +37,9 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 		return
 	}
 	version := d.buf.Version()
-	if version == d.foldVersion && d.foldSeq > 0 {
-		return // fetched, fetching, or already tried for this text
+	epoch := a.serverEpochPeek(m)
+	if version == d.foldVersion && epoch == d.foldEpoch && d.foldSeq > 0 {
+		return // fetched, fetching, or already tried for this text and server epoch
 	}
 	d.foldSeq++
 	if d.foldTimer != nil {
@@ -48,6 +49,7 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 		d.foldCancel()
 	}
 	d.foldVersion = version
+	d.foldEpoch = epoch
 	seq, gen := d.foldSeq, a.gen
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	d.foldCancel = cancel
@@ -99,6 +101,11 @@ func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Serv
 		d.foldRanges = foldLines(ranges, snap)
 		d.foldBufVer = snap.Version()
 		a.upgradeLanguage(d, m, c) // the gutter folds by them once wrapped
+		for _, g := range a.groups() {
+			if st := g.eds[d.path]; st != nil {
+				st.Refresh()
+			}
+		}
 	})
 }
 
@@ -139,11 +146,11 @@ func (a *App) clearFoldingRanges(d *doc) {
 		d.foldCancel()
 		d.foldCancel = nil
 	}
-	d.foldRanges, d.foldVersion, d.foldBufVer = nil, 0, 0
+	d.foldRanges, d.foldVersion, d.foldBufVer, d.foldEpoch = nil, 0, 0, 0
 	if d.wrappedLang != nil && d.buf != nil && d.buf.Language() == d.wrappedLang {
 		d.buf.SetLanguage(d.baseLang)
 	}
-	d.foldFolder, d.baseLang, d.wrappedLang, d.wrappedFold = nil, nil, nil, false
+	d.foldFolder, d.semantic, d.baseLang, d.wrappedLang, d.wrappedFold = nil, nil, nil, nil, false
 	d.wrappedInlays = false
 }
 

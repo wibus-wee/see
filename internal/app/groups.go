@@ -810,8 +810,7 @@ func (a *App) releaseIfUnused(path string) {
 		a.removeRecovery(d)
 	}
 	d.seq++ // drop a load on its way
-	a.clearDocumentLinks(d)
-	a.clearFoldingRanges(d)
+	a.clearDocAnnotations(d)
 	if a.outline.requested.doc == d && a.outline.cancel != nil {
 		a.outline.cancel()
 		a.outline.cancel = nil

@@ -3,7 +3,6 @@ package app
 import (
 	"path/filepath"
 	"runtime"
-	"see/internal/languages"
 	"see/locales"
 	"strings"
 
@@ -407,28 +406,34 @@ func projectLabel(recent []string, p string) string {
 // activeServer is the language server of the focused file: its state, the
 // error it failed with, its name, and how to retry it.
 func (a *App) activeServer() (state langserver.State, serverErr error, name string, retry func()) {
-	state, serverErr, name, retry = a.lspState, a.lspErr, "gopls", a.retryLSP
 	if a.focus == nil {
-		return
+		return langserver.Off, nil, "", nil
 	}
 	path := a.activePath()
-	switch {
-	case languages.TypeScriptLanguage(path) != "":
-		state, serverErr, name, retry = a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
-	case languages.ClangLanguage(path) != "":
-		state, serverErr, name, retry = a.clangState, a.clangErr, "clangd", a.retryClangd
-	case languages.SwiftLanguage(path) != "":
-		state, serverErr, name, retry = a.swiftState, a.swiftErr, "sourcekit-lsp", a.retrySwiftLSP
-	case languages.CMakeLanguage(path) != "":
-		state, serverErr, name, retry = a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
+	if path == "" {
+		return langserver.Off, nil, "", nil
 	}
-	if m := a.customServerFor(path); m != nil {
-		idx := a.customIndex(m)
+	m := a.serverFor(path)
+	if m == nil {
+		return langserver.Off, nil, "", nil
+	}
+	switch m {
+	case a.lsp:
+		return a.lspState, a.lspErr, "gopls", a.retryLSP
+	case a.tsLSP:
+		return a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
+	case a.clangLSP:
+		return a.clangState, a.clangErr, "clangd", a.retryClangd
+	case a.swiftLSP:
+		return a.swiftState, a.swiftErr, "sourcekit-lsp", a.retrySwiftLSP
+	case a.cmakeLSP:
+		return a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
+	}
+	if idx := a.customIndex(m); idx >= 0 {
 		st := a.customStates[idx]
-		state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
-		retry = func() { a.retryCustomLSP(idx) }
+		return st.state, st.err, a.customLSPSpecs[idx].Name, func() { a.retryCustomLSP(idx) }
 	}
-	return
+	return langserver.Off, nil, "", nil
 }
 
 // activityView is the pill in the middle of the toolbar, as Xcode's: what
