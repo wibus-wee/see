@@ -79,8 +79,8 @@ func (th *testDesktopHarness) pendingAsyncLoads() bool {
 				return true
 			}
 		}
-		if a.root != "" {
-			if dir := a.dirs[a.root]; dir != nil && !dir.loaded {
+		for _, dir := range a.dirs {
+			if dir != nil && dir.loading {
 				return true
 			}
 		}
@@ -323,6 +323,10 @@ func TestDesktopHostCloseChildWindow(t *testing.T) {
 	handleID := child.app.trackWaitWorkspace()
 	th.dh.waitCoord.RegisterSession("sess-child", []waitHandleID{handleID})
 
+	// Wait for initial async loadDir on child before closeWorkspace wipes child.dirs,
+	// so no background ReadDir still holds a handle during t.TempDir() cleanup on Windows.
+	th.settle(2 * time.Second)
+
 	menuCallsBefore := th.menuCalls
 	th.dh.closeChildWindow(child)
 
@@ -359,6 +363,7 @@ func TestDesktopHostClosePrimaryAndWelcomeWindow(t *testing.T) {
 		th.dh.app.openWorkspace(dirA)
 		child := th.dh.openProject(dirB)
 		th.dh.activate(th.dh.primary)
+		th.settle(2 * time.Second)
 
 		th.dh.closePrimaryWindow()
 		if th.dh.app.root != "" {
