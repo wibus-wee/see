@@ -15,6 +15,8 @@ import (
 
 	"see/internal/config"
 	"see/internal/datadir"
+	"see/internal/extensions"
+	"see/internal/langserver"
 	"see/locales"
 )
 
@@ -590,4 +592,450 @@ func TestConfigExportImportAndPortableHostImport(t *testing.T) {
 			t.Fatalf("expected SettingsConfigImported flash, got kind=%v ok=%v feedback=%+v", kind, ok, h.feedback)
 		}
 	})
+}
+
+type configReloadWindowHost struct {
+	destroyed     bool
+	vibrancyCalls int
+	lastVibrancy  mygo.Vibrancy
+	updates       int
+}
+
+func (f *configReloadWindowHost) Show()  {}
+func (f *configReloadWindowHost) Focus() {}
+func (f *configReloadWindowHost) Update(fn func()) {
+	f.updates++
+	if fn != nil {
+		fn()
+	}
+}
+func (f *configReloadWindowHost) IsDestroyed() bool           { return f.destroyed }
+func (f *configReloadWindowHost) SetVibrancy(v mygo.Vibrancy) { f.vibrancyCalls++; f.lastVibrancy = v }
+
+func TestSaveConfigSessionOnlySkipsConfigRewriteAndReload(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg := config.Load(cfgPath)
+	cfg.FontSize = 15
+	cfg.SetGitAutoFetch(false)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithConfig(t, "", cfg)
+	past := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	if err := os.Chtimes(cfgPath, past, past); err != nil {
+		t.Fatal(err)
+	}
+
+	h.a.settings.editorFeaturesDraft = "ss01"
+	h.a.settings.termFeaturesDraft = "zero"
+	h.a.settings.fontValuesSet = true
+	h.a.settings.termWheelRows = 4
+	h.a.settings.termTrackpadScale = 1.5
+	revBefore := h.a.editorSettingsRevision.Peek()
+
+	// Session-only change + saveConfig must write state.json and leave config.json untouched.
+	h.a.cfg.LastWorkspace = "/tmp/session-only"
+	h.a.saveConfig()
+
+	info, err := os.Stat(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(past) {
+		t.Fatalf("config.json rewritten on session-only saveConfig: got=%v want=%v", info.ModTime(), past)
+	}
+	st, err := config.LoadState(config.StatePath(cfgPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastWorkspace != "/tmp/session-only" {
+		t.Fatalf("state.json LastWorkspace = %q, want /tmp/session-only", st.LastWorkspace)
+	}
+
+	// Even if a watcher event arrives for the unchanged file, reloadConfigLive returns early.
+	h.a.reloadConfigLive(cfgPath)
+	if h.a.editorSettingsRevision.Peek() != revBefore {
+		t.Fatalf("reloadConfigLive unexpectedly bumped editorSettingsRevision on matching digest")
+	}
+	if h.a.settings.editorFeaturesDraft != "ss01" || h.a.settings.termFeaturesDraft != "zero" || !h.a.settings.fontValuesSet {
+		t.Fatalf("self-save/no-op reload wiped settings drafts: %+v", h.a.settings)
+	}
+
+	// A preference change saved by the app updates diskDigest, so the resulting
+	// watcher event must also be ignored as a self-write.
+	h.a.cfg.FontSize = 16
+	h.a.saveConfig()
+	h.a.reloadConfigLive(cfgPath)
+	if h.a.editorSettingsRevision.Peek() != revBefore {
+		t.Fatalf("self-write reload unexpectedly ran applyLoadedConfig")
+	}
+	if h.a.settings.editorFeaturesDraft != "ss01" {
+		t.Fatalf("self-write reload cleared untouched editorFeaturesDraft")
+	}
+}
+
+func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t *testing.T) {
+	dir := t.TempDir()
+	themesDir := filepath.Join(dir, "themes")
+	if err := os.MkdirAll(themesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themesDir, "ocean.json"), []byte(`{"name":"Ocean","type":"dark","colors":{"editor.background":"#102030"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14,"terminalFontFeatures":["liga"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Load(cfgPath)
+
+	h1 := newHarnessWithConfig(t, "", cfg)
+	h2 := newHarnessWithConfig(t, "", cfg)
+	hClosed := newHarnessWithConfig(t, "", cfg)
+	h1.a.themesDirOverride = themesDir
+	h2.a.themesDirOverride = themesDir
+
+	win1 := &configReloadWindowHost{}
+	win2 := &configReloadWindowHost{}
+	winClosed := &configReloadWindowHost{destroyed: true}
+	projects := []*projectWindow{
+		{app: h1.a, win: win1},
+		{app: h2.a, win: win2},
+		{app: hClosed.a, win: winClosed},
+	}
+
+	h1.a.configReloaded = func(diff configReloadDiff) { broadcastConfigReloadToProjects(projects, diff) }
+	h1.a.vibrancyChanged = func() { applyVibrancyToProjects(projects, cfg) }
+	wt := &wakaTimeIntegration{}
+	h1.a.wakaTime = wt
+	h2.a.wakaTime = wt
+
+	// Populate Settings drafts on both live windows.
+	for _, h := range []*harness{h1, h2} {
+		h.a.settings.editorFeaturesDraft = "ss01"
+		h.a.settings.termFeaturesDraft = "liga"
+		h.a.settings.fontValuesSet = true
+		h.a.settings.termWheelRows = 5
+		h.a.settings.termTrackpadScale = 2.0
+		untouched := "keep-me"
+		changed := "sidebar"
+		h.a.settings.betaDrafts = map[string]*string{
+			"other\x00key": &untouched,
+			config.BetaSidebarVibrancy + "\x00material": &changed,
+		}
+	}
+
+	// Write a WakaTime key alongside config.json and externally edit config.json.
+	if err := os.WriteFile(filepath.Join(dir, "wakatime.key"), []byte("waka_test_key_123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rev1Before := h1.a.editorSettingsRevision.Peek()
+	rev2Before := h2.a.editorSettingsRevision.Peek()
+	revClosedBefore := hClosed.a.editorSettingsRevision.Peek()
+
+	updatedJSON := `{
+  "editorFontSize": 17,
+  "colorTheme": "ocean",
+  "terminalFontFeatures": ["zero"],
+  "terminalScrollPrecision": 3.5,
+  "betaFeatures": {
+    "sidebar-vibrancy": {
+      "enabled": true,
+      "settings": { "material": "glass" }
+    }
+  }
+}`
+	if err := os.WriteFile(cfgPath, []byte(updatedJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h1.a.reloadConfigLive(cfgPath)
+	drainPosted(h1)
+	drainPosted(h2)
+	drainPosted(hClosed)
+
+	// Both live windows updated theme, editor revision, vibrancy, and selective drafts.
+	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Ocean" {
+		t.Fatalf("primary customTheme = %+v, want Ocean", h1.a.customTheme)
+	}
+	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Ocean" {
+		t.Fatalf("secondary customTheme = %+v, want Ocean", h2.a.customTheme)
+	}
+	if h1.a.editorSettingsRevision.Peek() <= rev1Before || h2.a.editorSettingsRevision.Peek() <= rev2Before {
+		t.Fatalf("expected editorSettingsRevision bump on both live windows")
+	}
+	if hClosed.a.editorSettingsRevision.Peek() != revClosedBefore {
+		t.Fatalf("destroyed window unexpectedly received config broadcast")
+	}
+	if win1.vibrancyCalls != 1 || win1.lastVibrancy != mygo.Vibrancy("glass") || win2.vibrancyCalls != 1 || win2.lastVibrancy != mygo.Vibrancy("glass") {
+		t.Fatalf("vibrancy not applied to live windows: win1=%+v win2=%+v", win1, win2)
+	}
+	if winClosed.vibrancyCalls != 0 {
+		t.Fatalf("destroyed window unexpectedly received SetVibrancy")
+	}
+	if wt.configuredKey != "waka_test_key_123" || wt.revision == 0 {
+		t.Fatalf("wakaTime not configured on key change: key=%q rev=%d", wt.configuredKey, wt.revision)
+	}
+
+	for i, h := range []*harness{h1, h2} {
+		if h.a.settings.editorFeaturesDraft != "ss01" {
+			t.Fatalf("window %d: untouched editorFeaturesDraft cleared: %q", i, h.a.settings.editorFeaturesDraft)
+		}
+		if h.a.settings.termFeaturesDraft != "" {
+			t.Fatalf("window %d: changed termFeaturesDraft not cleared: %q", i, h.a.settings.termFeaturesDraft)
+		}
+		if !h.a.settings.fontValuesSet {
+			t.Fatalf("window %d: untouched fontValuesSet cleared", i)
+		}
+		if h.a.settings.termWheelRows != 5 {
+			t.Fatalf("window %d: untouched termWheelRows cleared: %v", i, h.a.settings.termWheelRows)
+		}
+		if h.a.settings.termTrackpadScale != 0 {
+			t.Fatalf("window %d: changed termTrackpadScale not cleared: %v", i, h.a.settings.termTrackpadScale)
+		}
+		if _, ok := h.a.settings.betaDrafts["other\x00key"]; !ok {
+			t.Fatalf("window %d: untouched beta draft cleared", i)
+		}
+		if _, ok := h.a.settings.betaDrafts[config.BetaSidebarVibrancy+"\x00material"]; ok {
+			t.Fatalf("window %d: changed beta draft not cleared", i)
+		}
+	}
+
+	// Duplicate event for the exact same file bytes must not reload again.
+	rev1After := h1.a.editorSettingsRevision.Peek()
+	wtRevAfter := wt.revision
+	h1.a.reloadConfigLive(cfgPath)
+	drainPosted(h1)
+	drainPosted(h2)
+	if h1.a.editorSettingsRevision.Peek() != rev1After || wt.revision != wtRevAfter {
+		t.Fatalf("duplicate event triggered second reload")
+	}
+	wt.configure("")
+}
+
+func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
+	installControlledWatches(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14,"gitAutoFetch":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo := gitRepo(t, map[string]string{"a.txt": "hello\n"})
+	cfg := config.Load(cfgPath)
+	h := newHarnessWithConfig(t, repo, cfg)
+	h.a.trust()
+	h.a.extensionsDirOverride = t.TempDir()
+
+	// Install sentinels to detect any call to stopGitAutoFetch/startGit or reloadExtensions.
+	fetchStopped := false
+	h.a.gitFetchCancel = func() { fetchStopped = true }
+	sentinelExt := &extensions.Extension{}
+	h.a.extensionsLoaded = []*extensions.Extension{sentinelExt}
+
+	// External edit to a non-Git, non-Extensions preference.
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.a.reloadConfigLive(cfgPath)
+	drainPosted(h)
+
+	if fetchStopped {
+		t.Fatal("non-Git preference edit reset startGitAutoFetch / called startGit")
+	}
+	if len(h.a.extensionsLoaded) != 1 || h.a.extensionsLoaded[0] != sentinelExt {
+		t.Fatalf("non-Extensions preference edit called reloadExtensions: %+v", h.a.extensionsLoaded)
+	}
+
+	// Disabling git and extensions tears them down.
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":false,"extensions":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.a.reloadConfigLive(cfgPath)
+	drainPosted(h)
+
+	if !fetchStopped {
+		t.Fatal("disabling git module did not stop auto-fetch")
+	}
+	if h.a.extensionsLoaded != nil {
+		t.Fatalf("disabling extensions module did not clear extensionsLoaded")
+	}
+
+	// Re-enabling git transitions disabled->enabled and starts auto-fetch again.
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":true,"extensions":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.a.reloadConfigLive(cfgPath)
+	drainPosted(h)
+
+	if h.a.gitFetchCancel == nil {
+		t.Fatal("re-enabling git module did not restart git auto-fetch")
+	}
+	h.a.stopGitAutoFetch()
+}
+
+func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	initialJSON := `{
+  "lsp": [
+    {"name": "remove-lsp", "extensions": [".rem"], "command": ["rem-srv"]},
+    {"name": "keep-lsp", "extensions": [".keep"], "command": ["keep-srv"]},
+    {"name": "change-lsp", "extensions": [".chg"], "command": ["chg-v1"]}
+  ]
+}`
+	if err := os.WriteFile(cfgPath, []byte(initialJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Load(cfgPath)
+
+	root1 := writeTree(t, map[string]string{"a.keep": "k\n", "a.rem": "r\n", "a.chg": "c\n", "a.add": "a\n"})
+	root2 := writeTree(t, map[string]string{"b.keep": "k\n", "b.rem": "r\n", "b.chg": "c\n", "b.add": "a\n"})
+	rootUntrusted := writeTree(t, map[string]string{"u.add": "u\n"})
+
+	h1 := newHarnessWithConfig(t, root1, cfg)
+	h2 := newHarnessWithConfig(t, root2, cfg)
+	hUntrusted := newHarnessWithConfig(t, rootUntrusted, cfg)
+	h1.a.trust()
+	h2.a.trust()
+	// hUntrusted intentionally remains untrusted.
+
+	projects := []*projectWindow{
+		{app: h1.a, win: &configReloadWindowHost{}},
+		{app: h2.a, win: &configReloadWindowHost{}},
+		{app: hUntrusted.a, win: &configReloadWindowHost{}},
+	}
+	h1.a.configReloaded = func(diff configReloadDiff) { broadcastConfigReloadToProjects(projects, diff) }
+
+	keep1Before := h1.a.serverFor(filepath.Join(root1, "a.keep"))
+	keep2Before := h2.a.serverFor(filepath.Join(root2, "b.keep"))
+	chg1Before := h1.a.serverFor(filepath.Join(root1, "a.chg"))
+	chg2Before := h2.a.serverFor(filepath.Join(root2, "b.chg"))
+	if keep1Before == nil || keep2Before == nil || chg1Before == nil || chg2Before == nil {
+		t.Fatalf("expected initial custom servers to be registered")
+	}
+
+	// Externally edit cfg.LSP: remove remove-lsp, keep keep-lsp (shifted index!),
+	// modify change-lsp, and add add-lsp.
+	updatedJSON := `{
+  "lsp": [
+    {"name": "keep-lsp", "extensions": [".keep"], "command": ["keep-srv"]},
+    {"name": "change-lsp", "extensions": [".chg"], "command": ["chg-v2"]},
+    {"name": "add-lsp", "extensions": [".add"], "command": ["add-srv"]}
+  ]
+}`
+	if err := os.WriteFile(cfgPath, []byte(updatedJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h1.a.reloadConfigLive(cfgPath)
+	drainPosted(h1)
+	drainPosted(h2)
+	drainPosted(hUntrusted)
+
+	// Unchanged server kept exact instance on both windows.
+	if got := h1.a.serverFor(filepath.Join(root1, "a.keep")); got != keep1Before {
+		t.Fatalf("window 1: unchanged keep-lsp was recreated")
+	}
+	if got := h2.a.serverFor(filepath.Join(root2, "b.keep")); got != keep2Before {
+		t.Fatalf("window 2: unchanged keep-lsp was recreated")
+	}
+	// Removed server is gone on both windows.
+	if got := h1.a.serverFor(filepath.Join(root1, "a.rem")); got != nil {
+		t.Fatalf("window 1: removed server still registered: %p", got)
+	}
+	if got := h2.a.serverFor(filepath.Join(root2, "b.rem")); got != nil {
+		t.Fatalf("window 2: removed server still registered: %p", got)
+	}
+	// Modified server was replaced on both windows.
+	if got := h1.a.serverFor(filepath.Join(root1, "a.chg")); got == nil || got == chg1Before {
+		t.Fatalf("window 1: modified change-lsp was not replaced")
+	}
+	if got := h2.a.serverFor(filepath.Join(root2, "b.chg")); got == nil || got == chg2Before {
+		t.Fatalf("window 2: modified change-lsp was not replaced")
+	}
+	// Added server is registered on both trusted windows.
+	if got := h1.a.serverFor(filepath.Join(root1, "a.add")); got == nil {
+		t.Fatalf("window 1: added add-lsp not registered")
+	}
+	if got := h2.a.serverFor(filepath.Join(root2, "b.add")); got == nil {
+		t.Fatalf("window 2: added add-lsp not registered")
+	}
+	// Untrusted window must never start the added server.
+	if srv := hUntrusted.a.serverFor(filepath.Join(rootUntrusted, "u.add")); srv != nil {
+		if st, _ := srv.Status(); st != langserver.Off {
+			t.Fatalf("untrusted window started custom LSP: %v", st)
+		}
+	}
+}
+
+func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *testing.T) {
+	themesDir := t.TempDir()
+	themePath := filepath.Join(themesDir, "solar.json")
+	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v1","type":"dark","colors":{"editor.background":"#111111"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.Config{ColorTheme: "solar"}
+	h1 := newHarnessWithConfig(t, "", cfg)
+	h2 := newHarnessWithConfig(t, "", cfg)
+	h1.a.themesDirOverride = themesDir
+	h2.a.themesDirOverride = themesDir
+	t.Cleanup(func() {
+		if h1.a.themeWatchCancel != nil {
+			h1.a.themeWatchCancel()
+		}
+	})
+
+	projects := []*projectWindow{
+		{app: h1.a, win: &configReloadWindowHost{}},
+		{app: h2.a, win: &configReloadWindowHost{}},
+	}
+	h1.a.themeChanged = func() { reloadThemeInProjects(projects) }
+
+	w := &stepSignalWatch{
+		events:    make(chan []mygo.FileEvent, 4),
+		nextReady: make(chan struct{}, 4),
+		closed:    make(chan struct{}),
+	}
+	oldWatch := watchFiles
+	watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
+		return w, nil
+	}
+	t.Cleanup(func() { watchFiles = oldWatch })
+
+	// Only the primary window starts a theme watcher.
+	h1.a.startThemeWatch()
+	select {
+	case <-w.nextReady:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for theme watcher Next")
+	}
+
+	// Edit theme file to v2 and emit watch event.
+	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v2","type":"dark","colors":{"editor.background":"#222222"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
+	h1.settle(func() bool { return h1.a.customTheme != nil && h1.a.customTheme.Raw.Name == "Solar v2" })
+	h2.settle(func() bool { return h2.a.customTheme != nil && h2.a.customTheme.Raw.Name == "Solar v2" })
+
+	// Malformed theme JSON preserves Solar v2 on both windows and reports a diagnostic.
+	if err := os.WriteFile(themePath, []byte(`{malformed`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
+	h1.settle(func() bool {
+		_, ok := h1.feedbackError()
+		return ok
+	})
+	drainPosted(h2)
+	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Solar v2" {
+		t.Fatalf("primary lost valid theme on malformed JSON: %+v", h1.a.customTheme)
+	}
+	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Solar v2" {
+		t.Fatalf("secondary lost valid theme on malformed JSON: %+v", h2.a.customTheme)
+	}
 }

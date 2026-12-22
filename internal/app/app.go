@@ -62,6 +62,8 @@ type App struct {
 	editorPrefsChanged   func()
 	gitDiscoveryChanged  func()
 	vibrancyChanged      func()
+	configReloaded       func(configReloadDiff)
+	themeChanged         func()
 	host                 platform.Desktop // the window and the desktop around it
 	windowWidth          int
 	windowHeight         int
@@ -929,19 +931,7 @@ func (a *App) initLanguageServers() {
 	}{}
 	for i, spec := range a.customLSPSpecs {
 		a.customCovers[i] = languages.ConfiguredCovers(spec)
-		idx, name := i, spec.Name
-		a.customLSPs[i] = languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
-			a.post.Post(func() {
-				if a.gen == gen && a.serverEpoch == epoch {
-					a.customStates[idx] = struct {
-						state langserver.State
-						err   error
-					}{s, err}
-					a.serverStateLog(name, s, err)
-				}
-			})
-		}, a.diagnosticsHandler(gen), a.serverLog(name))
-		a.wireApplyEdit(a.customLSPs[i])
+		a.customLSPs[i] = a.newCustomLanguageServer(spec, root, folders, gen, epoch)
 	}
 }
 

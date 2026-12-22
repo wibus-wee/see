@@ -89,6 +89,14 @@ func (a *App) reloadActiveTheme() {
 	bumpGitView(a.themeRev)
 }
 
+func (a *App) reloadActiveThemeAcrossWindows() {
+	if a.themeChanged != nil {
+		a.themeChanged()
+		return
+	}
+	a.reloadActiveTheme()
+}
+
 func (a *App) startThemeWatch() {
 	watch := watchFiles
 	dir := a.themesDir()
@@ -131,7 +139,7 @@ func (a *App) startThemeWatch() {
 			}
 			for _, ev := range evs {
 				if strings.HasSuffix(strings.ToLower(ev.Path), ".json") {
-					a.post.Post(a.reloadActiveTheme)
+					a.post.Post(a.reloadActiveThemeAcrossWindows)
 					break
 				}
 			}
