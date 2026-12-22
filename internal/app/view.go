@@ -416,7 +416,7 @@ func (a *App) escape() {
 		a.closeJumpSymbolPicker(g, true)
 		return
 	}
-	if st := a.quickHelp; st != nil {
+	if st := a.quickHelp.editor; st != nil {
 		a.dismissQuickHelp(st)
 		return
 	}
@@ -430,7 +430,7 @@ func (a *App) escape() {
 			return
 		}
 	}
-	pendingScopeRequest := a.scopeCancel != nil
+	pendingScopeRequest := a.scopeEdit.cancel != nil
 	hasChoices := a.choices != nil
 	hasPeek := a.git.peek != nil
 	a.setCodeActions(nil)
@@ -448,7 +448,7 @@ func (a *App) escape() {
 		a.setGitPeek(nil)
 	}
 	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
-		if st := a.activeEditor(); st != nil && st == a.scopeModeState {
+		if st := a.activeEditor(); st != nil && st == a.scopeEdit.modeState {
 			st.Run(editor.Cancel)
 		}
 	}

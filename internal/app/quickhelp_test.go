@@ -164,7 +164,7 @@ func TestQuickHelpAltClickWhitespaceDoesNothing(t *testing.T) {
 	clickAtWith(h.tt, ui.Alt, ui.Point{X: (left.X + right.X) / 2, Y: left.Y + left.H/2})
 	drainHarnessPosts(h)
 	h.tt.Frame()
-	if h.a.quickHelp != nil || h.a.quickHelpRequest != nil || countCalls(h.fc.calls(), "hover") != before {
+	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Alt-click on whitespace requested Quick Help: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
 	}
 }
@@ -182,7 +182,7 @@ func TestQuickHelpCombinedAltCommandClickIsNotQuickHelp(t *testing.T) {
 	clickAtWith(h.tt, ui.Alt|ui.Cmd, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
 	drainHarnessPosts(h)
 	h.tt.Frame()
-	if h.a.quickHelp != nil || h.a.quickHelpRequest != nil || countCalls(h.fc.calls(), "hover") != before {
+	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Alt+Cmd-click was interpreted as Quick Help: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
 	}
 }
@@ -209,7 +209,7 @@ func TestQuickHelpMoveOutsideAllowsNormalHover(t *testing.T) {
 
 	h.tt.MoveTo(ui.Point{X: callCaret.X, Y: callCaret.Y + callCaret.H/2})
 	h.tt.Advance(350 * time.Millisecond)
-	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("Quick Help state remained after MyGo hid its hover")
 	}
 
@@ -217,7 +217,7 @@ func TestQuickHelpMoveOutsideAllowsNormalHover(t *testing.T) {
 	h.tt.MoveTo(ui.Point{X: callCaret.X, Y: callCaret.Y + callCaret.H/2})
 	h.tt.Advance(650 * time.Millisecond)
 	waitForText(t, h, "Returns the result.")
-	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("normal mouse hover was blocked after Quick Help closed")
 	}
 }
@@ -235,7 +235,7 @@ func TestQuickHelpScrollClearsState(t *testing.T) {
 	waitForQuickHelp(t, h, st, "Returns the result.")
 	h.tt.Scroll(ui.Point{X: caret.X, Y: caret.Y + caret.H/2}, 0, 1)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("Quick Help state remained after scrolling closed its hover")
 	}
 }
@@ -276,7 +276,7 @@ func TestQuickHelpCommandPaletteAndDismissal(t *testing.T) {
 	}
 	if _, ok := h.tt.Find("Quick Help"); ok {
 		active, noInputMethod := h.tt.TextInputActive()
-		t.Fatalf("editing did not dismiss Quick Help: marker=%p focused=%v textInput=%v/%v buffer=%q", h.a.quickHelp, st.Focused(), active, noInputMethod, d.buf.String())
+		t.Fatalf("editing did not dismiss Quick Help: marker=%p focused=%v textInput=%v/%v buffer=%q", h.a.quickHelp.editor, st.Focused(), active, noInputMethod, d.buf.String())
 	}
 }
 
@@ -312,7 +312,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp != nil {
+	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp.editor != nil {
 		t.Fatal("Escape did not dismiss palette-opened Quick Help at the popover edge")
 	}
 
@@ -336,7 +336,7 @@ func TestQuickHelpCommandPaletteMouseEscapeRestoresEditor(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp != nil {
+	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp.editor != nil {
 		t.Fatal("Escape did not dismiss shortcut-opened Quick Help")
 	}
 }
@@ -459,7 +459,7 @@ func TestQuickHelpSourceJumpScratchReturnDoesNotResurrect(t *testing.T) {
 	showQuickHelp()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp != nil {
+	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp.editor != nil {
 		t.Fatal("fresh Quick Help did not dismiss after returning to main.go")
 	}
 }
@@ -500,7 +500,7 @@ func TestQuickHelpTabHideReturnDoesNotResurrect(t *testing.T) {
 	showQuickHelp()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp != nil {
+	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp.editor != nil {
 		t.Fatal("fresh Quick Help did not dismiss after a tab hide/return")
 	}
 }
@@ -538,7 +538,7 @@ func TestQuickHelpNavigationToOpenDefinitionDoesNotResurrect(t *testing.T) {
 	showQuickHelp()
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp != nil {
+	if _, ok := h.tt.Find("Quick Help"); ok || h.a.quickHelp.editor != nil {
 		t.Fatal("fresh Quick Help did not dismiss after returning from the open definition")
 	}
 }
@@ -586,7 +586,7 @@ func TestQuickHelpWithoutHover(t *testing.T) {
 				t.Fatal("hover request did not finish")
 			}
 			h.tt.Frame()
-			if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+			if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 				t.Fatal("Quick Help appeared without hover documentation")
 			}
 		})
@@ -611,7 +611,7 @@ func TestQuickHelpRequiresWorkspaceTrust(t *testing.T) {
 	h.a.showQuickHelpAtCaret()
 	drainHarnessPosts(h)
 	h.tt.Frame()
-	if h.a.quickHelp != nil || h.a.quickHelpRequest != nil || countCalls(h.fc.calls(), "hover") != before {
+	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Quick Help queried an untrusted workspace: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
 	}
 }
@@ -626,7 +626,7 @@ func TestQuickHelpLateResultAfterEscapeIsIgnored(t *testing.T) {
 	waitForSignal(t, started, "hover request")
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if h.a.quickHelpRequest != nil {
+	if h.a.quickHelp.request != nil {
 		t.Fatal("Escape did not cancel the pending Quick Help request")
 	}
 	drainHarnessPosts(h)
@@ -636,7 +636,7 @@ func TestQuickHelpLateResultAfterEscapeIsIgnored(t *testing.T) {
 	waitForSignal(t, posted, "late hover result")
 	drainHarnessPosts(h)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("late hover result reopened Quick Help after Escape")
 	}
 }
@@ -662,7 +662,7 @@ func TestQuickHelpLateResultAfterFileSwitchIsIgnored(t *testing.T) {
 	close(release)
 	waitForQuickHelpRequestClear(t, h, posted)
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp != nil || ok {
+	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("late hover result opened Quick Help after switching files")
 	}
 }
@@ -770,7 +770,7 @@ func waitForQuickHelp(t *testing.T, h *harness, st *editor.State, text string) {
 	deadline := time.After(5 * time.Second)
 	for {
 		h.tt.Frame()
-		if h.a.quickHelp == st && h.tt.HasText(text) {
+		if h.a.quickHelp.editor == st && h.tt.HasText(text) {
 			return
 		}
 		select {
@@ -780,7 +780,7 @@ func waitForQuickHelp(t *testing.T, h *harness, st *editor.State, text string) {
 		case <-time.After(10 * time.Millisecond):
 		case <-deadline:
 			state, err := h.a.lsp.Status()
-			t.Fatalf("Quick Help did not show %q: calls=%v server=%v/%v trusted=%v active=%q marker=%p texts=%q", text, h.fc.calls(), state, err, h.a.cfg.IsTrusted(h.a.root), h.a.focus.active, h.a.quickHelp, h.tt.Texts())
+			t.Fatalf("Quick Help did not show %q: calls=%v server=%v/%v trusted=%v active=%q marker=%p texts=%q", text, h.fc.calls(), state, err, h.a.cfg.IsTrusted(h.a.root), h.a.focus.active, h.a.quickHelp.editor, h.tt.Texts())
 		}
 	}
 }
@@ -799,7 +799,7 @@ func waitForText(t *testing.T, h *harness, text string) {
 			h.ran++
 		case <-time.After(10 * time.Millisecond):
 		case <-deadline:
-			t.Fatalf("text %q did not appear: calls=%v quickHelp=%p texts=%q", text, h.fc.calls(), h.a.quickHelp, h.tt.Texts())
+			t.Fatalf("text %q did not appear: calls=%v quickHelp=%p texts=%q", text, h.fc.calls(), h.a.quickHelp.editor, h.tt.Texts())
 		}
 	}
 }
@@ -861,7 +861,7 @@ func waitForSignal(t *testing.T, signal <-chan struct{}, what string) {
 func waitForQuickHelpRequestClear(t *testing.T, h *harness, posted <-chan struct{}) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
-	for h.a.quickHelpRequest != nil {
+	for h.a.quickHelp.request != nil {
 		select {
 		case <-posted:
 			drainHarnessPosts(h)

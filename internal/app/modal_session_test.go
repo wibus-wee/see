@@ -309,16 +309,16 @@ func TestModalToggleOffAbortsMacroAndResetsSessions(t *testing.T) {
 
 	// Start macro recording and enter Insert mode.
 	sendModalText(st, "qai")
-	if h.a.modalStore.RecordingRegister() != 'a' || g.modalSessions[d.path].Mode() != modal.ModeInsert {
-		t.Fatalf("unexpected pre-toggle state: rec=%q mode=%v", h.a.modalStore.RecordingRegister(), g.modalSessions[d.path].Mode())
+	if h.a.modal.store.RecordingRegister() != 'a' || g.modalSessions[d.path].Mode() != modal.ModeInsert {
+		t.Fatalf("unexpected pre-toggle state: rec=%q mode=%v", h.a.modal.store.RecordingRegister(), g.modalSessions[d.path].Mode())
 	}
 
 	// Toggle modal mode off in settings.
 	h.a.cfg.ModalEnabled = false
 	h.a.applyEditorPrefsAll()
 
-	if h.a.modalStore.RecordingRegister() != 0 {
-		t.Fatalf("expected macro recording aborted on disable, got %q", h.a.modalStore.RecordingRegister())
+	if h.a.modal.store.RecordingRegister() != 0 {
+		t.Fatalf("expected macro recording aborted on disable, got %q", h.a.modal.store.RecordingRegister())
 	}
 	if g.modalSessions[d.path].Mode() != modal.ModeNormal {
 		t.Fatalf("expected session reset to ModeNormal on disable, got %v", g.modalSessions[d.path].Mode())
