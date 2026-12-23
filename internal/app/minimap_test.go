@@ -127,7 +127,7 @@ func TestMinimapMarksAndSetting(t *testing.T) {
 	line := 4
 	insertLine(d, line, "// added\n")
 	st.Refresh()
-	h.settle(func() bool { h.tt.Frame(); return d.gitChanges != nil && len(d.gitChanges.Hunks()) == 1 })
+	h.settleFrames(func() bool { return d.gitChanges != nil && len(d.gitChanges.Hunks()) == 1 })
 	m := minimapReady(h, g, d)
 
 	info, _ := h.tt.AccessNamed(locales.MinimapLabel())
