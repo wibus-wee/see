@@ -453,16 +453,19 @@ func (a *App) outlineResults(model outlineResultsModel) {
 		if view.scrollRow > 0 {
 			outline.ScrollTo(view.scrollRow, style.Start)
 		}
-		ui.OnFrame(func(ui.Frame) bool {
-			if first, last := outline.Visible(); first < last {
+		if follow >= 0 {
+			ui.OnFrame(func(ui.Frame) bool {
+				first, last := outline.Visible()
+				if first >= last {
+					return true
+				}
 				view.scrollRow = first
-				if follow >= 0 && (follow < first || follow >= last) {
+				if follow < first || follow >= last {
 					outline.ScrollTo(follow, style.Center)
 				}
-				follow = -1
-			}
-			return true
-		})
+				return false
+			})
+		}
 		ui.OnCleanup(func() {
 			if first, last := outline.Visible(); first < last {
 				view.scrollRow = first
