@@ -52,7 +52,7 @@ func TestCaretSymbolHighlights(t *testing.T) {
 	h.settle(func() bool { return len(s.backgrounds) == len(outer) })
 	st.GoTo(d.buf.Pos(0))
 	h.a.cfg.HideSymbolHighlights = true
-	st.Refresh()
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if s.target.editor != nil || s.timer != nil || len(s.backgrounds) != 0 {
 		t.Fatal("disabling the setting did not clear highlighting")
