@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"see/internal/atomicfile"
@@ -135,9 +136,9 @@ type Config struct {
 	// wires in code, given by hand in the configuration file.
 	LSP []LSPConfig `json:"lsp,omitempty"`
 
-	path        string   // where it is saved; "" saves nowhere, as in tests
-	onRecent    func()   // called when the recent folders change
-	recentHooks []func() // additional listeners, such as a window's welcome list
+	path        string       // where it is saved; "" saves nowhere, as in tests
+	onRecent    func()       // called when the recent folders change
+	recentHooks []recentHook // additional listeners, such as a window's welcome list
 
 	// extras holds what the in-memory state cannot represent: keys this
 	// build does not know, and values that do not fit their key's type.
@@ -938,11 +939,31 @@ func (c *Config) NotifyRecentChanged() { c.recentChanged() }
 // SetRecentHook sets what runs when the recent folders change.
 func (c *Config) SetRecentHook(fn func()) { c.onRecent = fn }
 
+type recentHook struct {
+	id uint64
+	fn func()
+}
+
+var nextRecentHookID atomic.Uint64
+
 // AddRecentHook adds a listener that runs whenever the recent folders
-// change, alongside the main recent hook.
-func (c *Config) AddRecentHook(fn func()) {
-	if fn != nil {
-		c.recentHooks = append(c.recentHooks, fn)
+// change, alongside the main recent hook, and returns an idempotent
+// unsubscribe function.
+func (c *Config) AddRecentHook(fn func()) func() {
+	if c == nil || fn == nil {
+		return func() {}
+	}
+	id := nextRecentHookID.Add(1)
+	c.recentHooks = append(c.recentHooks, recentHook{id: id, fn: fn})
+	removed := false
+	return func() {
+		if removed {
+			return
+		}
+		removed = true
+		c.recentHooks = slices.DeleteFunc(c.recentHooks, func(h recentHook) bool {
+			return h.id == id
+		})
 	}
 }
 
@@ -950,8 +971,8 @@ func (c *Config) recentChanged() {
 	if c.onRecent != nil {
 		c.onRecent()
 	}
-	for _, fn := range c.recentHooks {
-		fn()
+	for _, h := range slices.Clone(c.recentHooks) {
+		h.fn()
 	}
 }
 

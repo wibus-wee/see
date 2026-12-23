@@ -1044,3 +1044,52 @@ func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *te
 		t.Fatalf("secondary lost valid theme on malformed JSON: %+v", h2.a.customTheme)
 	}
 }
+
+func TestConfigWatchVibrancyReloadDoesNotRewriteConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Load(cfgPath)
+	h := newHarnessWithConfig(t, "", cfg)
+
+	vibrancyCalls := 0
+	h.a.vibrancyChanged = func() { vibrancyCalls++ }
+
+	// Write compact, non-canonical JSON externally so any ping-pong Save()
+	// would rewrite config.json with indented JSON and update its mtime.
+	external := []byte(`{"editorFontSize":14,"betaFeatures":{"sidebar-vibrancy":{"enabled":true,"settings":{"material":"glass"}}}}`)
+	if err := os.WriteFile(cfgPath, external, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixedMtime := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	if err := os.Chtimes(cfgPath, fixedMtime, fixedMtime); err != nil {
+		t.Fatal(err)
+	}
+
+	h.a.reloadConfigLive(cfgPath)
+	drainPosted(h)
+
+	if vibrancyCalls != 1 {
+		t.Fatalf("vibrancyChanged calls = %d, want 1", vibrancyCalls)
+	}
+	if !cfg.BetaEnabled(config.BetaSidebarVibrancy) || cfg.BetaString(config.BetaSidebarVibrancy, "material") != "glass" {
+		t.Fatalf("vibrancy setting did not apply: enabled=%v material=%q",
+			cfg.BetaEnabled(config.BetaSidebarVibrancy), cfg.BetaString(config.BetaSidebarVibrancy, "material"))
+	}
+	gotBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotBytes) != string(external) {
+		t.Fatalf("external vibrancy reload rewrote config.json:\ngot:  %s\nwant: %s", gotBytes, external)
+	}
+	info, err := os.Stat(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(fixedMtime) {
+		t.Fatalf("config.json mtime changed from %v to %v (ping-pong write occurred)", fixedMtime, info.ModTime())
+	}
+}

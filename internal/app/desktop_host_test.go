@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -778,5 +779,95 @@ func TestDesktopHostBroadcastsRevealAndLocale(t *testing.T) {
 	}
 	if th.dh.app.quick.ranked != "\x00" || child.app.quick.ranked != "\x00" {
 		t.Fatal("expected onLocaleChanged to invalidate quick.ranked across all projects")
+	}
+}
+
+func TestDesktopHostCloseChildWindowUnregistersRecentHook(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Load("")
+	th := newTestDesktopHost(t, cfg)
+
+	child := th.dh.openProject(dir)
+	th.settle(2 * time.Second)
+
+	primaryBefore := th.dh.app.recentRev.Peek()
+	childBefore := child.app.recentRev.Peek()
+	cfg.NotifyRecentChanged()
+	if th.dh.app.recentRev.Peek() != primaryBefore+1 {
+		t.Fatalf("primary recentRev = %d, want %d", th.dh.app.recentRev.Peek(), primaryBefore+1)
+	}
+	if child.app.recentRev.Peek() != childBefore+1 {
+		t.Fatalf("child recentRev = %d, want %d", child.app.recentRev.Peek(), childBefore+1)
+	}
+
+	th.dh.closeChildWindow(child)
+	if child.app.removeRecentHook != nil {
+		t.Fatal("expected child.removeRecentHook to be cleared on closeChildWindow")
+	}
+
+	primaryAfterClose := th.dh.app.recentRev.Peek()
+	childAfterClose := child.app.recentRev.Peek()
+	cfg.NotifyRecentChanged()
+	if th.dh.app.recentRev.Peek() != primaryAfterClose+1 {
+		t.Fatalf("primary recentRev after close = %d, want %d", th.dh.app.recentRev.Peek(), primaryAfterClose+1)
+	}
+	if child.app.recentRev.Peek() != childAfterClose {
+		t.Fatalf("closed child recentRev advanced from %d to %d; recentHook leaked", childAfterClose, child.app.recentRev.Peek())
+	}
+}
+
+func TestCloseWorkspaceStopsTimersAndCancelsAsyncSubsystems(t *testing.T) {
+	a := newApp(config.Load(""))
+	t.Cleanup(a.closeLogs)
+
+	var gitFired, symFired atomic.Int32
+	gitTimerA := time.AfterFunc(time.Hour, func() { gitFired.Add(1) })
+	gitTimerB := time.AfterFunc(time.Hour, func() { gitFired.Add(1) })
+	t.Cleanup(func() {
+		gitTimerA.Stop()
+		gitTimerB.Stop()
+	})
+	a.git.refreshTimers = map[string]*time.Timer{
+		"/repo-a": gitTimerA,
+		"/repo-b": gitTimerB,
+	}
+
+	symTimer := time.AfterFunc(time.Hour, func() { symFired.Add(1) })
+	t.Cleanup(func() { symTimer.Stop() })
+	symCtx, symCancel := context.WithCancel(context.Background())
+	t.Cleanup(symCancel)
+	a.symbolHighlights.timer = symTimer
+	a.symbolHighlights.cancel = symCancel
+
+	outlineCtx, outlineCancel := context.WithCancel(context.Background())
+	t.Cleanup(outlineCancel)
+	a.outline.cancel = outlineCancel
+	a.outline.loading = true
+
+	a.closeWorkspace()
+
+	if gitTimerA.Stop() || gitTimerB.Stop() {
+		t.Fatal("expected closeWorkspace to stop all pending git.refreshTimers")
+	}
+	if len(a.git.refreshTimers) != 0 {
+		t.Fatalf("a.git.refreshTimers = %v, want empty", a.git.refreshTimers)
+	}
+	if symTimer.Stop() {
+		t.Fatal("expected closeWorkspace to stop pending symbolHighlights.timer")
+	}
+	if a.symbolHighlights.timer != nil || a.symbolHighlights.cancel != nil {
+		t.Fatalf("expected symbolHighlights timer/cancel cleared, got timer=%v cancel=%v", a.symbolHighlights.timer != nil, a.symbolHighlights.cancel != nil)
+	}
+	if symCtx.Err() == nil {
+		t.Fatal("expected closeWorkspace to cancel symbolHighlights context")
+	}
+	if a.outline.cancel != nil || a.outline.loading {
+		t.Fatalf("expected outline cancel cleared and loading=false, got cancel=%v loading=%v", a.outline.cancel != nil, a.outline.loading)
+	}
+	if outlineCtx.Err() == nil {
+		t.Fatal("expected closeWorkspace to cancel outline context")
+	}
+	if gitFired.Load() != 0 || symFired.Load() != 0 {
+		t.Fatalf("unexpected timer callbacks fired: git=%d sym=%d", gitFired.Load(), symFired.Load())
 	}
 }

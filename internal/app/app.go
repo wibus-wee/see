@@ -70,6 +70,7 @@ type App struct {
 	startLSP            func(logf func(string, ...any)) langserver.Starter
 	loadingAfterFunc    func(time.Duration, func()) stoppableTimer
 	cfg                 *config.Config
+	removeRecentHook    func()
 	ipcServer           *ipc.Server
 	ipcEndpoint         string
 	waitCoord           *WaitCoordinator
@@ -525,7 +526,9 @@ func newApp(cfg *config.Config) *App {
 		standaloneSessionDocs:  make(map[string]struct{}),
 		discardedSessionDocs:   make(map[string]struct{}),
 	}
-	cfg.AddRecentHook(func() { a.recentRev.Set(a.recentRev.Peek() + 1) })
+	if cfg != nil {
+		a.removeRecentHook = cfg.AddRecentHook(func() { a.recentRev.Set(a.recentRev.Peek() + 1) })
+	}
 	if cfg.SidebarWidth >= 160 {
 		a.sidebarW.Set(cfg.SidebarWidth)
 	}
@@ -1047,6 +1050,7 @@ func (a *App) closeWorkspace() {
 	a.lspState, a.lspErr = langserver.Off, nil
 	a.watchers.clearWorkspace()
 	a.closeBranchPicker()
+	a.stopWorkspaceAsyncState()
 	pickerVisible := a.git.picker.visible
 	a.git = gitState{}
 	a.git.picker.visible = pickerVisible
@@ -1086,7 +1090,6 @@ func (a *App) saveConfig() {
 	// All windows share Config. Keep capture-and-save atomic so standalone
 	// windows can merge their recovery entries without losing one another's.
 	configSaveMu.Lock()
-	defer configSaveMu.Unlock()
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 		a.saveTimer = nil
@@ -1094,7 +1097,9 @@ func (a *App) saveConfig() {
 	if !a.restoringSession {
 		a.captureSession()
 	}
-	if err := a.cfg.Save(); err != nil {
+	err := a.cfg.Save()
+	configSaveMu.Unlock()
+	if err != nil {
 		a.logErrorf("saving settings: %v", err)
 		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}

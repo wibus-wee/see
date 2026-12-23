@@ -298,6 +298,10 @@ func (h *desktopHost) closeChildWindow(p *projectWindow) {
 		h.waitCoord.ReleaseApp(child)
 		child.closeLogs()
 		h.trustHub.unregister(child)
+		if child.removeRecentHook != nil {
+			child.removeRecentHook()
+			child.removeRecentHook = nil
+		}
 		h.projects = slices.DeleteFunc(h.projects, func(item *projectWindow) bool { return item == p })
 		child.host.CloseSettings()
 		if d, ok := p.win.(destroyableWindow); ok {
