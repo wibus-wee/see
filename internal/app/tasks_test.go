@@ -525,3 +525,23 @@ func TestDiscoveredTaskDisplayLabels(t *testing.T) {
 		t.Fatalf("notifyTaskDone for go test = %+v", notifySent)
 	}
 }
+
+func TestVerifyTaskTruncationIsVisible(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "hello"}))
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := &taskRun{kind: tasks.Build, output: &tasks.Output{}, cancel: cancel, status: "taskFailed"}
+	h.a.task = run
+	line := strings.Repeat("x", 79) + "\n"
+	if _, err := run.output.Write([]byte(strings.Repeat(line, tasks.MaxOutput/len(line)+1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, truncated := run.output.Snapshot(); !truncated {
+		t.Fatal("control failed: oversized output not flagged truncated")
+	}
+	h.a.showTasks()
+	h.tt.Frame()
+	if !h.tt.HasText("Earlier output was removed") {
+		t.Fatalf("truncation invisible in the task panel: %v", h.tt.Texts())
+	}
+}

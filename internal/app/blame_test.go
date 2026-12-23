@@ -249,3 +249,35 @@ func writeBlameHoverScreenshots(t *testing.T, h *harness) {
 	writeBlameHoverScreenshot(t, h, false, "blame-hover-light.png")
 	writeBlameHoverScreenshot(t, h, true, "blame-hover-dark.png")
 }
+
+func TestBlameZeroFlickerLineShift(t *testing.T) {
+	root := gitRepo(t, map[string]string{"file_00.go": "package p\nfunc F00() int { return 0 }\n"})
+	writeFile(t, root, "file_00.go", "package p\nfunc F00() int { return 0 }\n// changed\n")
+
+	h := newHarness(t, root)
+	h.readGit()
+	d := h.open("file_00.go")
+	h.a.wsCtx = context.Background()
+	d.blameKey = h.a.gitBaseKey(d)
+	d.blameVersion = d.buf.Version()
+	d.blameLineCount = d.buf.LineCount()
+	d.blameReady = true
+	d.blame = []git.BlameLine{
+		{Hash: "aaa", Short: "aaa", Author: "Alice", Date: time.Now(), Subject: "init"},
+		{Hash: "bbb", Short: "bbb", Author: "Bob", Date: time.Now(), Subject: "body"},
+		{Hash: "ccc", Short: "ccc", Author: "Carol", Date: time.Now(), Subject: "end"},
+	}
+	st := h.a.activeEditor()
+	st.GoTo(editor.Pos{Line: 1, Col: 0})
+	d.buf.Edit(editor.Edit{Start: d.buf.Offset(editor.Pos{Line: 1, Col: 0}), End: d.buf.Offset(editor.Pos{Line: 1, Col: 0}), Text: "// inserted\n"})
+	h.a.syncBlame(d)
+	if !d.blameProvisional || len(d.blame) != 4 || d.blame[0].Author != "Alice" || !d.blame[1].Uncommitted || d.blame[2].Author != "Bob" {
+		t.Fatalf("zero-flicker blame shift failed: provisional=%v lineCount=%d blame=%+v", d.blameProvisional, d.buf.LineCount(), d.blame)
+	}
+	if got, ok := h.a.lineBlameForGutter(d, 2); !ok || got.Author != "Bob" {
+		t.Fatalf("lineBlameForGutter(2) = %+v, %v", got, ok)
+	}
+	if marks := h.a.blameGutterMarks(d); len(marks) != 4 {
+		t.Fatalf("expected 4 non-flickering gutter marks, got %d", len(marks))
+	}
+}

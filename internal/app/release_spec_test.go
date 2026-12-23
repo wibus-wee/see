@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,8 +101,6 @@ func TestReleaseLifecycleChannelGuidanceDiagnosticsAndRelocation(t *testing.T) {
 	if !reloc.CanOfferRelocation() || filepath.ToSlash(reloc.TargetPath) != "/Applications/See.app" {
 		t.Fatalf("expected relocation guidance from DMG volume, got %+v", reloc)
 	}
-
-	_ = os.Getenv("HOME") // keep os import clean if extended later
 }
 
 type stubDroppedSink struct {

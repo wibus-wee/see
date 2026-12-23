@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -203,5 +204,33 @@ func applyPartialGit(t *testing.T, root, name string, staged bool, part gitDiffP
 	view := readPartialGitForTest(t, root, name, staged)
 	if err := applyCurrentGitDiffPart(context.Background(), root, name, staged, view.partial.digest, view.partial.preimageOID, part); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestApplyCurrentGitDiffPartRejectsConcurrentStage(t *testing.T) {
+	root := gitRepo(t, map[string]string{"demo.txt": "line1\nline2\nline3\n"})
+	writeFile(t, root, "demo.txt", "line1\nmodified line2\nline3\n")
+	gitOutput(t, root, "add", "demo.txt")
+	gitOutput(t, root, "commit", "-m", "second")
+
+	// Read partial patch preimage, then externally modify & stage a different version.
+	writeFile(t, root, "demo.txt", "line1\nmodified line2\nworking3\n")
+	ch := git.Change{Path: "demo.txt", Work: 'M'}
+	view, err := readGitChangeView(context.Background(), root, ch, false)
+	if err != nil || view.partial == nil || view.partial.preimageOID == "" {
+		t.Fatalf("readGitChangeView = %+v, err=%v", view, err)
+	}
+	writeFile(t, root, "demo.txt", "external_concurrent_content\n")
+	gitOutput(t, root, "add", "demo.txt")
+
+	var hunk editor.DiffHunk
+	if len(view.file.Hunks) > 0 {
+		h := view.file.Hunks[0]
+		hunk = editor.DiffHunk{OldStart: h.OldStart - 1, OldEnd: h.OldStart - 1 + h.OldLines, NewStart: h.NewStart - 1, NewEnd: h.NewStart - 1 + h.NewLines}
+	}
+	part := gitDiffPart{hunk: hunk}
+	err = applyCurrentGitDiffPart(context.Background(), root, "demo.txt", false, view.partial.digest, view.partial.preimageOID, part)
+	if !errors.Is(err, git.ErrPreimageMismatch) {
+		t.Fatalf("expected ErrPreimageMismatch after concurrent external git add, got %v", err)
 	}
 }

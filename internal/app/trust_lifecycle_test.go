@@ -374,11 +374,18 @@ func TestRevocationCleanupAndRetrustReactivation(t *testing.T) {
 	})
 
 	probRevBefore := h.a.problems.revision.Peek()
+	m := h.a.lsp
 
 	// Revoke trust.
 	h.a.removeTrust(root)
 	h.tt.Frame()
 
+	if m.Current() != nil || h.a.lsp == m || h.a.lsp.Current() != nil || h.a.tsLSP.Current() != nil || h.a.clangLSP.Current() != nil || h.a.cmakeLSP.Current() != nil {
+		t.Fatal("revoked workspace retained a running language server")
+	}
+	if h.a.lspState != langserver.Off || h.a.cfg.IsTrusted(root) || !h.a.trustAsk {
+		t.Fatal("revoked workspace retained running status or trust")
+	}
 	if h.a.problems.started {
 		t.Fatal("enforceTrust did not reset a.problems.started")
 	}
@@ -394,6 +401,9 @@ func TestRevocationCleanupAndRetrustReactivation(t *testing.T) {
 
 	// Re-trust: workspace diagnostics and wrapped semantic/folding layers must reactivate.
 	h.a.trust()
+	if h.a.lsp == nil || h.a.lsp == m {
+		t.Fatal("re-trusting did not create fresh servers")
+	}
 	h.settle(func() bool {
 		h.tt.Frame()
 		return h.a.problems.started && h.a.problems.starting == 0 &&

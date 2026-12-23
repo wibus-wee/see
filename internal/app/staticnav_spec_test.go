@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
@@ -158,6 +157,4 @@ func TestStaticNavSpecLSPFallbackDirtyOverlayFlipAndStaleDiscard(t *testing.T) {
 	if lang == nil || lang.Name != "CustomScript" {
 		t.Fatalf("expected CustomScript dynamic language, got %+v", lang)
 	}
-
-	_ = ui.KeyEscape
 }

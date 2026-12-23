@@ -212,3 +212,31 @@ func TestColorPreviewScreenshots(t *testing.T) {
 		t.Logf("wrote %s", path)
 	}
 }
+
+func TestViewSpecSingleUndoGroupColorPicker(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"colors.css": "/* comment #ff0000 ignored */\nbody { color: #112233; }\n",
+	})
+	h := newHarness(t, root)
+
+	// Viewport lex-filtered color scanning + 100-drag single-undo-group picker.
+	dCSS := h.open("colors.css")
+	lits := dCSS.colorLiterals()
+	if len(lits) != 1 || lits[0].Raw != "#112233" {
+		t.Fatalf("expected comment #ff0000 filtered out, leaving #112233, got %+v", lits)
+	}
+	picker := h.a.BeginColorPicker(h.a.focus, dCSS, lits[0])
+	for i := 0; i < 100; i++ {
+		picker.UpdateColor(dCSS, colorliteral.Color{R: uint8(10 + i), G: 100, B: 200, A: 255}, colorliteral.FormatRGB)
+	}
+	picker.Commit(dCSS)
+	if !strings.Contains(dCSS.buf.String(), "rgb(109 100 200)") {
+		t.Fatalf("after color picker Commit: %q", dCSS.buf.String())
+	}
+	if !dCSS.buf.Undo() {
+		t.Fatal("expected color picker commit to undo")
+	}
+	if !strings.Contains(dCSS.buf.String(), "#112233") || strings.Contains(dCSS.buf.String(), "rgb(") {
+		t.Fatalf("single Undo did not restore original literal #112233: %q", dCSS.buf.String())
+	}
+}
