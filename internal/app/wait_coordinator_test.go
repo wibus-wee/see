@@ -376,6 +376,8 @@ func TestIPCRoutingActiveWindowMultiTargetOrderAndCanonicalRoots(t *testing.T) {
 	cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
 	hPrimary := newHarnessWithConfig(t, rootA, cfg)
 	hChild := newHarnessWithConfig(t, rootB, cfg)
+	t.Cleanup(hPrimary.a.localHistoryWrites.Wait)
+	t.Cleanup(hChild.a.localHistoryWrites.Wait)
 	coord := NewWaitCoordinator(nil)
 	hPrimary.a.waitCoord = coord
 	hChild.a.waitCoord = coord
@@ -395,6 +397,7 @@ func TestIPCRoutingActiveWindowMultiTargetOrderAndCanonicalRoots(t *testing.T) {
 		openProject: func(path string, forceNew bool) *projectWindow {
 			openedProjects = append(openedProjects, path)
 			hNew := newHarnessWithConfig(t, path, cfg)
+			t.Cleanup(hNew.a.localHistoryWrites.Wait)
 			hNew.a.waitCoord = coord
 			pw := &projectWindow{app: hNew.a, win: &fakeProjectWindowHost{}}
 			projects = append(projects, pw)
