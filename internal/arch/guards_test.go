@@ -26,7 +26,6 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/diffview":          nil,
 	"see/internal/doccomment":        nil,
 	"see/internal/encoding":          nil,
-	"see/internal/filekind":          nil,
 	"see/internal/filenesting":       nil,
 	"see/internal/fileobs":           nil,
 	"see/internal/mdhtml":            {"see/internal/safego"},
@@ -88,10 +87,8 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/colorliteral",
 		"see/internal/config",
 		"see/internal/datadir",
-		"see/internal/diffview",
 		"see/internal/doccomment",
 		"see/internal/encoding",
-		"see/internal/filekind",
 		"see/internal/filenesting",
 		"see/internal/fileobs",
 		"see/internal/formatter",
@@ -245,15 +242,14 @@ func TestNoRawConfigOrStateWritesAndPrefixNormalization(t *testing.T) {
 }
 
 var legacyFileLineCaps = map[string]int{
-	"internal/app/app.go":         3160,
-	"internal/app/settings.go":    2590,
-	"internal/app/git.go":         2000,
-	"internal/modal/modal.go":     1860,
-	"internal/app/git_test.go":    1830,
-	"internal/app/find.go":        1560,
-	"internal/search/matcher.go":  1260,
-	"internal/app/editor_area.go": 1240,
-	"internal/lsp/client.go":      1230,
+	"internal/app/app.go":        3160,
+	"internal/app/settings.go":   2590,
+	"internal/app/git.go":        2000,
+	"internal/modal/modal.go":    1860,
+	"internal/app/git_test.go":   1830,
+	"internal/app/find.go":       1560,
+	"internal/search/matcher.go": 1260,
+	"internal/lsp/client.go":     1230,
 }
 
 func TestGoFileSizeBudget(t *testing.T) {
