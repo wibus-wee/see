@@ -1,33 +1,18 @@
 package app
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
-	"see/internal/datadir"
-	"see/internal/extensions"
 	"see/internal/langserver"
 	"see/internal/languages"
 	"see/internal/lsp"
 	"see/locales"
 )
-
-func (a *App) extensionsDir() string {
-	if a.extensionsDirOverride != "" {
-		return a.extensionsDirOverride
-	}
-	r, err := datadir.Resolve()
-	if err != nil {
-		return ""
-	}
-	return r.ExtensionsDir()
-}
 
 // applyModuleToggles enforces runtime subsystem switches immediately: disabling a
 // module tears down its background processes, watchers, tickers, and caches, and
@@ -35,11 +20,10 @@ func (a *App) extensionsDir() string {
 func (a *App) applyModuleToggles() {
 	disabled := false
 	a.applyModuleTogglesDiff(config.ModulesConfig{
-		Git:        &disabled,
-		Terminal:   &disabled,
-		Remote:     &disabled,
-		LSP:        &disabled,
-		Extensions: &disabled,
+		Git:      &disabled,
+		Terminal: &disabled,
+		Remote:   &disabled,
+		LSP:      &disabled,
 	})
 }
 
@@ -131,15 +115,6 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 			}
 		}
 		bumpGitView(a.gitViewRevision())
-	}
-
-	// Extensions module: unload extension registry if disabled, reload only
-	// when transitioning from disabled to enabled.
-	if !mods.ExtensionsEnabled() {
-		a.extensionsLoaded = nil
-		a.extensionsErrs = nil
-	} else if !prev.ExtensionsEnabled() {
-		a.reloadExtensions()
 	}
 
 	bumpGitView(a.rightNavigatorRevision())
@@ -257,17 +232,6 @@ func (a *App) stopGitAutoFetch() {
 	}
 }
 
-func (a *App) reloadExtensions() {
-	if a.cfg == nil || !a.cfg.Modules.ExtensionsEnabled() {
-		a.extensionsLoaded = nil
-		a.extensionsErrs = nil
-		return
-	}
-	exts, errs := extensions.LoadDir(a.extensionsDir())
-	a.extensionsLoaded = exts
-	a.extensionsErrs = errs
-}
-
 func (a *App) setModuleEnabled(name string, on bool) {
 	prev := a.cfg.Modules
 	val := on
@@ -280,8 +244,6 @@ func (a *App) setModuleEnabled(name string, on bool) {
 		a.cfg.Modules.Remote = &val
 	case "lsp":
 		a.cfg.Modules.LSP = &val
-	case "extensions":
-		a.cfg.Modules.Extensions = &val
 	}
 	a.applyModuleTogglesDiff(prev)
 	a.settingsChanged()
@@ -293,7 +255,6 @@ func (a *App) modulesPane() {
 		a.moduleSwitchRow(locales.ModuleTerminal(), locales.ModuleTerminalHint(), "terminal", a.cfg.Modules.TerminalEnabled()),
 		a.moduleSwitchRow(locales.ModuleRemote(), locales.ModuleRemoteHint(), "remote", a.cfg.Modules.RemoteEnabled()),
 		a.moduleSwitchRow(locales.ModuleLSP(), locales.ModuleLSPHint(), "lsp", a.cfg.Modules.LSPEnabled()),
-		a.moduleSwitchRow(locales.ModuleExtensions(), locales.ModuleExtensionsHint(), "extensions", a.cfg.Modules.ExtensionsEnabled()),
 	)
 }
 
@@ -305,67 +266,6 @@ func (a *App) moduleSwitchRow(label, hint, id string, current bool) func() {
 			a.setModuleEnabled(id, on.Get())
 		})
 	}
-}
-
-func (a *App) extensionsPane() {
-	a.reloadExtensions()
-	rev := ui.NewSignal(0)
-	ui.Dynamic(func() {
-		rev.Get()
-		if len(a.extensionsLoaded) == 0 {
-			card(func() {
-				ui.Text(locales.ExtensionsEmpty()).Style(style.FontSize(12), style.TextColor(mutedColor))
-			})
-			return
-		}
-		for _, ext := range a.extensionsLoaded {
-			ext := ext
-			heading(fmt.Sprintf("%s (%s)", ext.Manifest.Name, ext.Manifest.Version))
-			caps := ext.EffectiveCapabilities()
-			if len(caps) == 0 {
-				card(func() {
-					ui.Text(ext.Manifest.Description).Style(style.FontSize(12), style.TextColor(mutedColor))
-				})
-				continue
-			}
-			var rows []func()
-			for _, cap := range caps {
-				cap := cap
-				status := extensions.Check(a.cfg.State(), ext, cap)
-				rows = append(rows, func() {
-					statusLabel := string(cap)
-					if status == extensions.GrantPartiallySuspended {
-						statusLabel += " (suspended — review)"
-					}
-					labeled(statusLabel, ext.Manifest.ID)
-					if status == extensions.GrantAllowed {
-						ui.Button(locales.ExtensionsRevoke()).OnClick(func() {
-							if err := extensions.RevokeCapability(a.cfg.State(), ext.Manifest.ID, cap); err != nil {
-								a.fail(err.Error())
-								return
-							}
-							rev.Set(rev.Peek() + 1)
-						})
-					} else {
-						ui.Button(locales.ExtensionsApprove()).OnClick(func() {
-							granted := []extensions.Capability{cap}
-							for _, existing := range caps {
-								if extensions.Check(a.cfg.State(), ext, existing) == extensions.GrantAllowed {
-									granted = append(granted, existing)
-								}
-							}
-							if err := extensions.Approve(a.cfg.State(), ext, granted); err != nil {
-								a.fail(err.Error())
-								return
-							}
-							rev.Set(rev.Peek() + 1)
-						})
-					}
-				})
-			}
-			card(rows...)
-		}
-	})
 }
 
 func (a *App) hasTermEnvConsent(envPath, digest string) bool {

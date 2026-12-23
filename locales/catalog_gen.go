@@ -17410,30 +17410,6 @@ func (msgs Messages) ModuleLSPHint() string {
 	return Catalog.Format(msgs.locale, "moduleLSPHint", nil)
 }
 
-// ModuleExtensions says "Declarative Extensions"
-// in the language the app shows.
-func ModuleExtensions() string {
-	return i18n.Say(func(l string) string { return In(l).ModuleExtensions() })
-}
-
-// ModuleExtensions says "Declarative Extensions"
-// in the language of msgs.
-func (msgs Messages) ModuleExtensions() string {
-	return Catalog.Format(msgs.locale, "moduleExtensions", nil)
-}
-
-// ModuleExtensionsHint says "Manifest-based themes, grammars, commands, and capability grants"
-// in the language the app shows.
-func ModuleExtensionsHint() string {
-	return i18n.Say(func(l string) string { return In(l).ModuleExtensionsHint() })
-}
-
-// ModuleExtensionsHint says "Manifest-based themes, grammars, commands, and capability grants"
-// in the language of msgs.
-func (msgs Messages) ModuleExtensionsHint() string {
-	return Catalog.Format(msgs.locale, "moduleExtensionsHint", nil)
-}
-
 // TerminalAppearance says "Terminal Appearance"
 // in the language the app shows.
 func TerminalAppearance() string {
@@ -17516,54 +17492,6 @@ func TerminalRestart() string {
 // in the language of msgs.
 func (msgs Messages) TerminalRestart() string {
 	return Catalog.Format(msgs.locale, "terminalRestart", nil)
-}
-
-// SettingsExtensions says "Extensions"
-// in the language the app shows.
-func SettingsExtensions() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsExtensions() })
-}
-
-// SettingsExtensions says "Extensions"
-// in the language of msgs.
-func (msgs Messages) SettingsExtensions() string {
-	return Catalog.Format(msgs.locale, "settingsExtensions", nil)
-}
-
-// ExtensionsApprove says "Approve"
-// in the language the app shows.
-func ExtensionsApprove() string {
-	return i18n.Say(func(l string) string { return In(l).ExtensionsApprove() })
-}
-
-// ExtensionsApprove says "Approve"
-// in the language of msgs.
-func (msgs Messages) ExtensionsApprove() string {
-	return Catalog.Format(msgs.locale, "extensionsApprove", nil)
-}
-
-// ExtensionsRevoke says "Revoke"
-// in the language the app shows.
-func ExtensionsRevoke() string {
-	return i18n.Say(func(l string) string { return In(l).ExtensionsRevoke() })
-}
-
-// ExtensionsRevoke says "Revoke"
-// in the language of msgs.
-func (msgs Messages) ExtensionsRevoke() string {
-	return Catalog.Format(msgs.locale, "extensionsRevoke", nil)
-}
-
-// ExtensionsEmpty says "No declarative extensions found in extensions directory."
-// in the language the app shows.
-func ExtensionsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ExtensionsEmpty() })
-}
-
-// ExtensionsEmpty says "No declarative extensions found in extensions directory."
-// in the language of msgs.
-func (msgs Messages) ExtensionsEmpty() string {
-	return Catalog.Format(msgs.locale, "extensionsEmpty", nil)
 }
 
 // KeymapPreset says "Keymap Preset"

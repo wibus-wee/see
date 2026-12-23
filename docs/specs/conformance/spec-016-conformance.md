@@ -12,6 +12,6 @@
 | REQ-MOD-040 | implemented | Module enable/disable switches tear down and release background resources cleanly (`internal/app/main.go`, `wakatime`, `git`, `lsp`). | — |
 | REQ-MOD-050 | implemented | Terminal independent theme palette (light/dark/auto), bounded output ring / flow backpressure & user-consented `SEE_IPC_ENDPOINT`/env integration (`internal/app/terminal*.go`, `terminal_tabs_test.go`). | Interactive ConPTY/PTY throughput soak under full compositor is `partial` in headless tests. |
 | REQ-MOD-060 | removed | Custom JSON color theme settings, draft/import UI, and live theme watcher intentionally removed; app uses built-in Light/Dark palettes. | — |
-| REQ-MOD-070 | implemented | `internal/extensions/` declarative zero-VM extension manifest loading for themes, grammars, commands, and language configs (`extensions_test.go`). | — |
-| REQ-MOD-080 | implemented | `internal/extensions/grants.go` & `internal/secrets/secrets.go` per-(version, normalized digest) capability grants, version bump re-consent & encrypted/restricted secret store (`extensions_test.go`, `secrets_test.go`). | Native OS Keychain UI prompt tested via fallback/secret store harness; OS Keychain ACL modal `unverifiable` in headless test. |
+| REQ-MOD-070 | removed | Unwired declarative extension manifest loader and Settings UI intentionally removed. | — |
+| REQ-MOD-080 | removed | Extension capability grants and standalone secrets store intentionally removed alongside declarative extensions. | — |
 | REQ-MOD-090 | removed | Embedded first-run onboarding walkthrough intentionally removed; app launches directly into the standard welcome window. | — |

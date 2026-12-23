@@ -62,18 +62,17 @@ func (t *stateTombstones) unmarkTrustedRemoved(path string) {
 }
 
 type stateSnapshot struct {
-	LastWorkspace   string
-	Recent          []string
-	Pinned          []string
-	Trusted         []string
-	Workspaces      map[string]Workspace
-	ApprovedRuns    map[string]string
-	ApprovedLSP     map[string]string
-	ExtensionGrants map[string]ExtensionGrant
-	TermEnvConsent  map[string]string
-	ModalState      *ModalPersistedState
-	LastVersion     string
-	PDFPositions    map[string]PDFPosition
+	LastWorkspace  string
+	Recent         []string
+	Pinned         []string
+	Trusted        []string
+	Workspaces     map[string]Workspace
+	ApprovedRuns   map[string]string
+	ApprovedLSP    map[string]string
+	TermEnvConsent map[string]string
+	ModalState     *ModalPersistedState
+	LastVersion    string
+	PDFPositions   map[string]PDFPosition
 }
 
 func snapshotFromState(s *State) *stateSnapshot {
@@ -81,18 +80,17 @@ func snapshotFromState(s *State) *stateSnapshot {
 		return &stateSnapshot{}
 	}
 	return &stateSnapshot{
-		LastWorkspace:   s.LastWorkspace,
-		Recent:          slices.Clone(s.Recent),
-		Pinned:          slices.Clone(s.Pinned),
-		Trusted:         slices.Clone(s.Trusted),
-		Workspaces:      cloneWorkspaces(s.Workspaces),
-		ApprovedRuns:    cloneStringMap(s.ApprovedRuns),
-		ApprovedLSP:     cloneStringMap(s.ApprovedLSP),
-		ExtensionGrants: cloneExtensionGrants(s.ExtensionGrants),
-		TermEnvConsent:  cloneStringMap(s.TermEnvConsent),
-		ModalState:      cloneModalState(s.ModalState),
-		LastVersion:     s.LastVersion,
-		PDFPositions:    clonePDFPositions(s.PDFPositions),
+		LastWorkspace:  s.LastWorkspace,
+		Recent:         slices.Clone(s.Recent),
+		Pinned:         slices.Clone(s.Pinned),
+		Trusted:        slices.Clone(s.Trusted),
+		Workspaces:     cloneWorkspaces(s.Workspaces),
+		ApprovedRuns:   cloneStringMap(s.ApprovedRuns),
+		ApprovedLSP:    cloneStringMap(s.ApprovedLSP),
+		TermEnvConsent: cloneStringMap(s.TermEnvConsent),
+		ModalState:     cloneModalState(s.ModalState),
+		LastVersion:    s.LastVersion,
+		PDFPositions:   clonePDFPositions(s.PDFPositions),
 	}
 }
 
@@ -108,7 +106,6 @@ func (s *State) applySnapshot(snap *stateSnapshot) {
 	s.Workspaces = cloneWorkspaces(snap.Workspaces)
 	s.ApprovedRuns = cloneStringMap(snap.ApprovedRuns)
 	s.ApprovedLSP = cloneStringMap(snap.ApprovedLSP)
-	s.ExtensionGrants = cloneExtensionGrants(snap.ExtensionGrants)
 	s.TermEnvConsent = cloneStringMap(snap.TermEnvConsent)
 	s.ModalState = cloneModalState(snap.ModalState)
 	s.LastVersion = snap.LastVersion
@@ -126,18 +123,17 @@ func mergeSnapshots(base, local, disk *stateSnapshot, tombs stateTombstones) *st
 		disk = &stateSnapshot{}
 	}
 	out := &stateSnapshot{
-		LastWorkspace:   mergeScalar(base.LastWorkspace, local.LastWorkspace, disk.LastWorkspace),
-		LastVersion:     mergeScalar(base.LastVersion, local.LastVersion, disk.LastVersion),
-		Recent:          mergeRecent(base.Recent, local.Recent, disk.Recent, tombs.removedRecent, tombs.clearedRecent),
-		Pinned:          mergeOrderedSet(base.Pinned, local.Pinned, disk.Pinned, tombs.removedPinned),
-		Trusted:         mergeOrderedSet(base.Trusted, local.Trusted, disk.Trusted, tombs.removedTrusted),
-		Workspaces:      mergeWorkspaces(base.Workspaces, local.Workspaces, disk.Workspaces),
-		ApprovedRuns:    mergeMap(base.ApprovedRuns, local.ApprovedRuns, disk.ApprovedRuns),
-		ApprovedLSP:     mergeMap(base.ApprovedLSP, local.ApprovedLSP, disk.ApprovedLSP),
-		ExtensionGrants: mergeExtensionGrants(base.ExtensionGrants, local.ExtensionGrants, disk.ExtensionGrants),
-		TermEnvConsent:  mergeMap(base.TermEnvConsent, local.TermEnvConsent, disk.TermEnvConsent),
-		ModalState:      mergeModalState(base.ModalState, local.ModalState, disk.ModalState),
-		PDFPositions:    mergeMap(base.PDFPositions, local.PDFPositions, disk.PDFPositions),
+		LastWorkspace:  mergeScalar(base.LastWorkspace, local.LastWorkspace, disk.LastWorkspace),
+		LastVersion:    mergeScalar(base.LastVersion, local.LastVersion, disk.LastVersion),
+		Recent:         mergeRecent(base.Recent, local.Recent, disk.Recent, tombs.removedRecent, tombs.clearedRecent),
+		Pinned:         mergeOrderedSet(base.Pinned, local.Pinned, disk.Pinned, tombs.removedPinned),
+		Trusted:        mergeOrderedSet(base.Trusted, local.Trusted, disk.Trusted, tombs.removedTrusted),
+		Workspaces:     mergeWorkspaces(base.Workspaces, local.Workspaces, disk.Workspaces),
+		ApprovedRuns:   mergeMap(base.ApprovedRuns, local.ApprovedRuns, disk.ApprovedRuns),
+		ApprovedLSP:    mergeMap(base.ApprovedLSP, local.ApprovedLSP, disk.ApprovedLSP),
+		TermEnvConsent: mergeMap(base.TermEnvConsent, local.TermEnvConsent, disk.TermEnvConsent),
+		ModalState:     mergeModalState(base.ModalState, local.ModalState, disk.ModalState),
+		PDFPositions:   mergeMap(base.PDFPositions, local.PDFPositions, disk.PDFPositions),
 	}
 	return out
 }
@@ -166,31 +162,6 @@ func mergeMap[V comparable](base, local, disk map[string]V) map[string]V {
 				out = make(map[string]V, len(local))
 			}
 			out[k] = lv
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func mergeExtensionGrants(base, local, disk map[string]ExtensionGrant) map[string]ExtensionGrant {
-	if reflect.DeepEqual(local, base) {
-		return cloneExtensionGrants(disk)
-	}
-	out := cloneExtensionGrants(disk)
-	for k := range base {
-		if _, ok := local[k]; !ok {
-			delete(out, k)
-		}
-	}
-	for k, lv := range local {
-		bv, inBase := base[k]
-		if !inBase || !reflect.DeepEqual(lv, bv) {
-			if out == nil {
-				out = make(map[string]ExtensionGrant, len(local))
-			}
-			out[k] = cloneExtensionGrant(lv)
 		}
 	}
 	if len(out) == 0 {
@@ -428,22 +399,6 @@ func cloneComparableMap[V comparable](m map[string]V) map[string]V {
 
 func clonePDFPositions(m map[string]PDFPosition) map[string]PDFPosition {
 	return cloneComparableMap(m)
-}
-
-func cloneExtensionGrant(g ExtensionGrant) ExtensionGrant {
-	g.Capabilities = slices.Clone(g.Capabilities)
-	return g
-}
-
-func cloneExtensionGrants(m map[string]ExtensionGrant) map[string]ExtensionGrant {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]ExtensionGrant, len(m))
-	for k, v := range m {
-		out[k] = cloneExtensionGrant(v)
-	}
-	return out
 }
 
 func cloneModalState(m *ModalPersistedState) *ModalPersistedState {

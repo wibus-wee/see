@@ -15,7 +15,6 @@ import (
 
 	"see/internal/config"
 	"see/internal/datadir"
-	"see/internal/extensions"
 	"see/internal/langserver"
 	"see/locales"
 )
@@ -676,7 +675,7 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	wt.configure("")
 }
 
-func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
+func TestExternalNonGitEditDoesNotRestartGit(t *testing.T) {
 	installControlledWatches(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -688,16 +687,13 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 	h := newHarnessWithConfig(t, repo, cfg)
 	t.Cleanup(h.a.wsCancel)
 	h.a.trust()
-	h.a.extensionsDirOverride = t.TempDir()
 	h.settle(func() bool { return !h.a.git.loading })
 
-	// Install sentinels to detect any call to stopGitAutoFetch/startGit or reloadExtensions.
+	// Install sentinel to detect any call to stopGitAutoFetch/startGit.
 	fetchStopped := false
 	h.a.gitFetchCancel = func() { fetchStopped = true }
-	sentinelExt := &extensions.Extension{}
-	h.a.extensionsLoaded = []*extensions.Extension{sentinelExt}
 
-	// External edit to a non-Git, non-Extensions preference.
+	// External edit to a non-Git preference.
 	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -707,12 +703,9 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 	if fetchStopped {
 		t.Fatal("non-Git preference edit reset startGitAutoFetch / called startGit")
 	}
-	if len(h.a.extensionsLoaded) != 1 || h.a.extensionsLoaded[0] != sentinelExt {
-		t.Fatalf("non-Extensions preference edit called reloadExtensions: %+v", h.a.extensionsLoaded)
-	}
 
-	// Disabling git and extensions tears them down.
-	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":false,"extensions":false}}`), 0o600); err != nil {
+	// Disabling git tears it down.
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
@@ -721,12 +714,9 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 	if !fetchStopped {
 		t.Fatal("disabling git module did not stop auto-fetch")
 	}
-	if h.a.extensionsLoaded != nil {
-		t.Fatalf("disabling extensions module did not clear extensionsLoaded")
-	}
 
 	// Re-enabling git transitions disabled->enabled and starts auto-fetch again.
-	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":true,"extensions":true}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)

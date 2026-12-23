@@ -25,7 +25,6 @@ import (
 	"see/internal/approval"
 	"see/internal/config"
 	"see/internal/encoding"
-	"see/internal/extensions"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
 	"see/internal/formatter"
@@ -223,9 +222,6 @@ type App struct {
 	themeState
 	configWatchCancel       context.CancelFunc
 	gitFetchCancel          context.CancelFunc
-	extensionsLoaded        []*extensions.Extension
-	extensionsErrs          []error
-	extensionsDirOverride   string
 	portableImportAvailable bool
 	portableHostConfigDir   string
 	frameDiag               *uiguard.FrameDiag
