@@ -15,6 +15,7 @@ import (
 	"see/internal/git"
 	"see/internal/langserver"
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 // The threat model (SECURITY-THREAT-MODEL.md) promises three things these
@@ -180,9 +181,12 @@ func TestQuickOpenRetriesAfterAScanError(t *testing.T) {
 	if before == 0 {
 		t.Fatal("the scanner never ran")
 	}
-	for i := 0; i < 15; i++ {
+	for i := 0; i < 3; i++ {
 		h.tt.Frame()
-		time.Sleep(20 * time.Millisecond)
+		h.drain()
+	}
+	if h.a.quick.listing {
+		t.Fatal("a failed scan restarted listing on subsequent frames")
 	}
 	if after := scans(); after != before {
 		t.Fatalf("a failed scan re-scanned itself: %d scans became %d", before, after)
@@ -336,8 +340,6 @@ func TestQuickOpenScanCancellationLeavesNoPartialList(t *testing.T) {
 	if h.a.quick.files != nil {
 		t.Fatalf("a canceled scan left %d files behind", len(h.a.quick.files))
 	}
-	// Let the death of the scanner process settle, so a leak shows up.
-	time.Sleep(100 * time.Millisecond)
 }
 
 // An invalidation that lands while a scan is in flight must not let the
@@ -380,12 +382,7 @@ func TestQuickOpenInvalidationDuringScanRescans(t *testing.T) {
 
 	// The first scan is in flight, blocked on the gate.
 	h.a.openQuickly()
-	if !waitFor(10*time.Second, func() bool { return scans() == 1 }) {
-		data, _ := os.ReadFile(count)
-		rg, rgerr := findRipgrep(h.a.root)
-		t.Fatalf("scan never started: qerr=%v listing=%v files=%v rg=%q rgerr=%v scanlog=%q",
-			h.a.quick.err, h.a.quick.listing, h.a.quick.files, rg, rgerr, data)
-	}
+	testutil.Eventually(t, 10*time.Second, nil, func() bool { return scans() == 1 }, "scan never started")
 	if !h.a.quick.listing {
 		t.Fatal("the first scan is not in flight")
 	}
@@ -398,23 +395,10 @@ func TestQuickOpenInvalidationDuringScanRescans(t *testing.T) {
 	// Frames drive the re-rank that re-enters the scan: the discarded
 	// completion leaves files nil, and the open panel's next scan is what
 	// a user watching the panel would see settle.
-	deadline := time.Now().Add(15 * time.Second)
-	for len(h.a.quick.files) != 1 {
-		if time.Now().After(deadline) {
-			t.Fatalf("no list committed: scans=%d listing=%v err=%v", scans(), h.a.quick.listing, h.a.quick.err)
-		}
-		for {
-			select {
-			case fn := <-h.q:
-				fn()
-			default:
-				goto drained
-			}
-		}
-	drained:
+	h.eventually(15*time.Second, func() bool {
 		h.tt.Frame()
-		time.Sleep(30 * time.Millisecond)
-	}
+		return len(h.a.quick.files) == 1
+	}, "no list committed after invalidation rescan")
 
 	// The committed list must come from a scan that started after the
 	// invalidation — scan2.go — never the in-flight scan's scan1.go.
@@ -424,20 +408,6 @@ func TestQuickOpenInvalidationDuringScanRescans(t *testing.T) {
 	if h.a.quick.files[0] != "scan2.go" {
 		t.Fatalf("the committed list is %v — the stale in-flight scan won", h.a.quick.files)
 	}
-}
-
-// waitFor polls cond until it holds or the timeout expires, returning
-// whether it ever held. settle cannot be used here: nothing is posted
-// while the scan has not started.
-func waitFor(timeout time.Duration, cond func() bool) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
 }
 
 // An untrusted repository's .git/config (core.sshCommand, protocol.ext.allow,

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/locales"
 )
 
@@ -39,7 +41,7 @@ type watchEntry struct {
 	status     watchStatus
 	err        error
 	attempts   int
-	retryTimer *time.Timer
+	retryTimer stoppableTimer
 }
 
 var (
@@ -59,7 +61,22 @@ type watchSummary struct {
 // watchManager supervises per-root watcher health across workspace folders,
 // Git metadata directories, Git working trees, and user config files.
 type watchManager struct {
-	entries map[watchKey]*watchEntry
+	entries   map[watchKey]*watchEntry
+	afterFunc func(time.Duration, func()) stoppableTimer
+	rev       *ui.Signal[uint64]
+}
+
+func (m *watchManager) revisionSignal() *ui.Signal[uint64] {
+	if m.rev == nil {
+		m.rev = ui.NewSignal(uint64(0))
+	}
+	return m.rev
+}
+
+func (m *watchManager) bump() {
+	if m.rev != nil {
+		m.rev.Set(m.rev.Peek() + 1)
+	}
 }
 
 func watchCanonicalKey(kind watchKind, root string) watchKey {
@@ -97,6 +114,7 @@ func (m *watchManager) setStatus(kind watchKind, root string, status watchStatus
 			entry.retryTimer = nil
 		}
 	}
+	m.bump()
 }
 
 func (m *watchManager) statusOf(kind watchKind, root string) (watchStatus, error, bool) {
@@ -121,10 +139,12 @@ func (m *watchManager) remove(kind watchKind, root string) {
 			entry.retryTimer = nil
 		}
 		delete(m.entries, key)
+		m.bump()
 	}
 }
 
 func (m *watchManager) clearWorkspace() {
+	removed := false
 	for key, entry := range m.entries {
 		if key.kind == watchKindConfig {
 			continue
@@ -134,6 +154,10 @@ func (m *watchManager) clearWorkspace() {
 			entry.retryTimer = nil
 		}
 		delete(m.entries, key)
+		removed = true
+	}
+	if removed {
+		m.bump()
 	}
 }
 
@@ -179,6 +203,7 @@ func (m *watchManager) scheduleRetry(ctx context.Context, post func(func()), kin
 	if entry == nil {
 		entry = &watchEntry{kind: kind, root: root, status: watchFailed}
 		m.entries[key] = entry
+		m.bump()
 	}
 	if entry.attempts >= watchRetryMaxAttempts {
 		return false
@@ -188,8 +213,12 @@ func (m *watchManager) scheduleRetry(ctx context.Context, post func(func()), kin
 	if entry.retryTimer != nil {
 		entry.retryTimer.Stop()
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(delay, func() {
+	af := m.afterFunc
+	if af == nil {
+		af = func(d time.Duration, fn func()) stoppableTimer { return time.AfterFunc(d, fn) }
+	}
+	var timer stoppableTimer
+	timer = af(delay, func() {
 		if ctx.Err() != nil {
 			return
 		}

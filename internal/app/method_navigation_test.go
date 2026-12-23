@@ -42,8 +42,8 @@ func TestMethodNavigationBindings(t *testing.T) {
 func TestMethodNavigationShortcuts(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	st := h.a.activeEditor()

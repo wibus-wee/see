@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"see/internal/config"
+	"see/internal/testutil"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -23,7 +24,7 @@ func TestWatchManagerMultiRootDoesNotClobberAndShowsToolbarDegradedOrRetry(t *te
 
 	var mu sync.Mutex
 	alphaMode := "limit" // "limit" -> HintsOnly fallback, "fail" -> always fail, "ok" -> full watch
-	watches := map[string]*controlledWatch{}
+	watches := map[string]*fakeWatcher{}
 	starts := map[string]int{}
 	started := make(chan struct{}, 32)
 
@@ -50,7 +51,7 @@ func TestWatchManagerMultiRootDoesNotClobberAndShowsToolbarDegradedOrRetry(t *te
 				return nil, errors.New("watch limit exhausted")
 			}
 		}
-		w := &controlledWatch{
+		w := &fakeWatcher{
 			events: make(chan []mygo.FileEvent, 8),
 			errs:   make(chan error, 1),
 		}
@@ -133,7 +134,7 @@ func TestWatchManagerGitMetadataHintsOnlyAndRefreshAllRecovery(t *testing.T) {
 	failGitMeta := false
 	failConfig := true
 	gitMetaLimitOnce := true
-	watches := map[string]*controlledWatch{}
+	watches := map[string]*fakeWatcher{}
 	starts := map[string]int{}
 
 	oldWatch := watchFiles
@@ -159,7 +160,7 @@ func TestWatchManagerGitMetadataHintsOnlyAndRefreshAllRecovery(t *testing.T) {
 		if isCfgDir && failCfg {
 			return nil, errors.New("config dir unavailable")
 		}
-		w := &controlledWatch{
+		w := &fakeWatcher{
 			events: make(chan []mygo.FileEvent, 8),
 			errs:   make(chan error, 1),
 		}
@@ -236,18 +237,57 @@ func TestWatchManagerBoundedExponentialBackoffStopsOnCancel(t *testing.T) {
 			attempts.Add(1)
 			return nil, errors.New("transient watch failure")
 		}
-		return &controlledWatch{events: make(chan []mygo.FileEvent, 1), errs: make(chan error, 1)}, nil
+		return &fakeWatcher{events: make(chan []mygo.FileEvent, 1), errs: make(chan error, 1)}, nil
 	}
 	t.Cleanup(func() { watchFiles = oldWatch })
 
-	h := newHarness(t, root)
+	h := newHarness(t, "")
+	clock := testutil.NewFakeClock(time.Time{})
+	h.a.watchers.afterFunc = func(d time.Duration, fn func()) stoppableTimer {
+		return clock.AfterFunc(d, fn)
+	}
+	h.a.openWorkspace(root)
 	h.settle(func() bool {
-		return attempts.Load() >= 4 // 1 initial + 3 backoff retries
+		return attempts.Load() == 1 && clock.Pending() == 1
 	})
+	for i, delay := range []time.Duration{10 * time.Millisecond, 20 * time.Millisecond} {
+		want := int32(i + 2)
+		clock.Advance(delay)
+		h.settle(func() bool {
+			return attempts.Load() == want && clock.Pending() == 1
+		})
+	}
+	ranBeforeFinal := h.ran
+	clock.Advance(25 * time.Millisecond)
+	h.settle(func() bool {
+		return attempts.Load() == 4 && h.ran >= ranBeforeFinal+2
+	})
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("retries exceeded watchRetryMaxAttempts: pending=%d", got)
+	}
 	beforeCancel := attempts.Load()
 	h.a.wsCancel()
-	time.Sleep(40 * time.Millisecond)
+	clock.Advance(time.Minute)
+	h.drain()
 	if afterCancel := attempts.Load(); afterCancel != beforeCancel {
 		t.Fatalf("watcher retried after context cancel: before=%d after=%d", beforeCancel, afterCancel)
+	}
+
+	// Verify context cancellation also prevents a pending retry timer from retrying.
+	h2 := newHarness(t, "")
+	clock2 := testutil.NewFakeClock(time.Time{})
+	h2.a.watchers.afterFunc = func(d time.Duration, fn func()) stoppableTimer {
+		return clock2.AfterFunc(d, fn)
+	}
+	attempts.Store(0)
+	h2.a.openWorkspace(root)
+	h2.settle(func() bool {
+		return attempts.Load() == 1 && clock2.Pending() == 1
+	})
+	h2.a.wsCancel()
+	clock2.Advance(time.Minute)
+	h2.drain()
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("pending retry fired after context cancel: attempts=%d, want 1", got)
 	}
 }

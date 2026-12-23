@@ -62,7 +62,7 @@ func TestGoBuildTrustAndExecution(t *testing.T) {
 		t.Fatal("untrusted workspace executed task")
 	}
 	h.a.cfg.Trust(h.a.root)
-	h.a.trustAsk = false
+	h.a.setTrustAsk(false)
 	h.a.afterTrust = nil
 	h.a.runGoTask(tasks.Build)
 	first := h.a.task
@@ -510,7 +510,7 @@ func TestDiscoveredTaskDisplayLabels(t *testing.T) {
 
 	// notifyTaskDone renders discovered task name and built-in Go task command.
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.cfg.NotifyDone = true
 	h.a.cfg.NotifyFailed = true
 	discoveredDone := &taskRun{label: "Run Lint", output: &tasks.Output{}, status: "taskSucceeded"}
@@ -519,9 +519,29 @@ func TestDiscoveredTaskDisplayLabels(t *testing.T) {
 		t.Fatalf("notifyTaskDone for discovered task = %+v", notifySent)
 	}
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTaskDone(goTest)
 	if len(notifySent) != 1 || notifySent[0].body != "go test ./... — "+taskMessage("taskFailed") {
 		t.Fatalf("notifyTaskDone for go test = %+v", notifySent)
+	}
+}
+
+func TestVerifyTaskTruncationIsVisible(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "hello"}))
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := &taskRun{kind: tasks.Build, output: &tasks.Output{}, cancel: cancel, status: "taskFailed"}
+	h.a.task = run
+	line := strings.Repeat("x", 79) + "\n"
+	if _, err := run.output.Write([]byte(strings.Repeat(line, tasks.MaxOutput/len(line)+1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, truncated := run.output.Snapshot(); !truncated {
+		t.Fatal("control failed: oversized output not flagged truncated")
+	}
+	h.a.showTasks()
+	h.tt.Frame()
+	if !h.tt.HasText("Earlier output was removed") {
+		t.Fatalf("truncation invisible in the task panel: %v", h.tt.Texts())
 	}
 }

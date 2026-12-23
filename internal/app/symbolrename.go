@@ -132,14 +132,13 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 	seq, gen := a.renameSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.renameCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.RenamePreparing()
+	a.setFinding(true, locales.RenamePreparing())
 	a.safeGo("app/symbolrename/renameSymbolAt", func() {
 		defer cancel()
 		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
 			a.post.Post(func() {
 				if a.gen == gen && a.renameSeq == seq {
-					a.finding = false
+					a.setFinding(false, "")
 					a.renameCancel = nil
 					a.lspFailure(err)
 				}
@@ -153,7 +152,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 			if err != nil {
 				a.post.Post(func() {
 					if a.gen == gen && a.renameSeq == seq {
-						a.finding = false
+						a.setFinding(false, "")
 						a.renameCancel = nil
 						if errors.Is(err, lsp.ErrNoRename) {
 							a.note(locales.RenameNone())
@@ -167,7 +166,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 			if prep == nil || prep.Empty() {
 				a.post.Post(func() {
 					if a.gen == gen && a.renameSeq == seq {
-						a.finding = false
+						a.setFinding(false, "")
 						a.renameCancel = nil
 						a.note(locales.RenameNone())
 					}
@@ -192,7 +191,7 @@ func (a *App) renameSymbolAt(g *group, d *doc, st *editor.State) {
 			if a.gen != gen || a.renameSeq != seq || a.docs[d.path] != d || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.renameCancel = nil
 			a.rename = &renameState{
 				doc: d, group: g, st: st, server: m, client: r,

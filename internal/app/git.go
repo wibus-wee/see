@@ -924,6 +924,7 @@ func (a *App) showGitPeek(g *group, d *doc, st *editor.State, line int) {
 		end = d.buf.Offset(editor.Pos{Line: line + 1})
 	}
 	st.Select(start, end)
+	st.Refresh()
 }
 
 func gitHunkAtLine(diff *editor.DiffState, line int) int {

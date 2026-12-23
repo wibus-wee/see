@@ -43,12 +43,6 @@ func (m *mockTermEmulator) Send(b []byte)                            { m.sent = 
 func (m *mockTermEmulator) Paste(s string)                           { m.pasted = append(m.pasted, s) }
 func (m *mockTermEmulator) PasteData(d transfer.Data)                { m.pastedData = append(m.pastedData, d) }
 
-type closingMockTermEmulator struct {
-	mockTermEmulator
-}
-
-func (m *closingMockTermEmulator) Close() { m.closed = true }
-
 func TestLiveConfigReloadDiagnosticsSecretRedactionPreservesValid(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -142,7 +136,7 @@ func TestModuleToggleImmediateTeardownAndGate(t *testing.T) {
 	h.a.gitFetchCancel = cancel
 	h.a.git.decor = map[string]byte{filepath.Join(root, "main.go"): 'M'}
 	h.a.navigator.Set(navGit)
-	mockTerm := &closingMockTermEmulator{mockTermEmulator{dir: root}}
+	mockTerm := &mockTermEmulator{dir: root}
 	p := &termPane{id: 1, term: mockTerm, title: "zsh"}
 	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
 	h.a.term.tabs, h.a.term.active = []*termTab{tab}, tab
