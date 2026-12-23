@@ -11,11 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/atomicfile"
+	"see/internal/encoding"
+	"see/internal/fileobs"
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/operr"
@@ -482,8 +485,19 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 				return editRejected(operr.Unsupported)
 			}
 			path = workspace.DiskSpelling(a.docPath(path))
-			d := a.docs[path]
-			if d == nil || d.buf == nil || m == nil || !m.MatchesDocumentVersion(change.TextDocument.URI, *version, d.buf.Version()) {
+			openDocs := a.openBufDocsForDiskPath(path)
+			if len(openDocs) == 0 || m == nil {
+				return editRejected(operr.Conflict)
+			}
+			matched := false
+			for _, d := range openDocs {
+				if m.MatchesDocumentVersion(change.TextDocument.URI, *version, d.buf.Version()) ||
+					m.MatchesDocumentVersion(d.uri, *version, d.buf.Version()) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
 				return editRejected(operr.Conflict)
 			}
 		}
@@ -508,27 +522,81 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 			enc = c.Encoding()
 		}
 	}
+
+	type stagedBufferEdit struct {
+		doc   *doc
+		edits []editor.Edit
+	}
+	var stagedBuffers []stagedBufferEdit
+	var stagedFiles []*stagedFileEdit
+	stagedByDisk := map[string]*stagedFileEdit{}
+
 	for _, docURI := range uris {
 		path := paths[docURI]
 		edits := edit.EditsFor(docURI)
 		if len(edits) == 0 {
 			continue
 		}
-		d := a.docs[path]
-		if d == nil || d.buf == nil {
-			if err := applyEditsToFile(path, edits, enc); err != nil {
+		if openDocs := a.openBufDocsForDiskPath(path); len(openDocs) > 0 {
+			for _, d := range openDocs {
+				snap := d.buf.Snapshot()
+				bufEdits := lsp.ApplyTextEdits(snap, edits, enc)
+				if len(bufEdits) > 0 {
+					stagedBuffers = append(stagedBuffers, stagedBufferEdit{doc: d, edits: bufEdits})
+				}
+			}
+			continue
+		}
+		diskKey := canonicalDiskPath(path)
+		if prev := stagedByDisk[diskKey]; prev != nil {
+			if err := prev.applyMore(edits, enc); err != nil {
 				return err
 			}
 			continue
 		}
-		snap := d.buf.Snapshot()
-		bufEdits := lsp.ApplyTextEdits(snap, edits, enc)
-		if len(bufEdits) > 0 {
-			d.buf.EditRemote(bufEdits...)
-			m.Changed(d.uri, d.buf.Snapshot())
+		sf, err := stageEditsToFile(path, edits, enc)
+		if err != nil {
+			return err
+		}
+		stagedByDisk[diskKey] = sf
+		stagedFiles = append(stagedFiles, sf)
+	}
+
+	written := make([]*stagedFileEdit, 0, len(stagedFiles))
+	rollbackFiles := func() {
+		for i := len(written) - 1; i >= 0; i-- {
+			prev := written[i]
+			_ = atomicfile.WriteFile(prev.path, func(w io.Writer) error {
+				_, err := w.Write(prev.origBytes)
+				return err
+			})
+		}
+	}
+	for _, sf := range stagedFiles {
+		if err := a.applyEditsToFile(sf); err != nil {
+			rollbackFiles()
+			return err
+		}
+		written = append(written, sf)
+	}
+
+	for _, sb := range stagedBuffers {
+		sb.doc.buf.EditRemote(sb.edits...)
+		if m != nil {
+			m.Changed(sb.doc.uri, sb.doc.buf.Snapshot())
 		}
 	}
 	return nil
+}
+
+func (a *App) openBufDocsForDiskPath(path string) []*doc {
+	var out []*doc
+	for _, d := range a.docsForDiskPath(path) {
+		if d != nil && d.buf != nil {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func editRejected(kind operr.Kind) error {
@@ -538,37 +606,71 @@ func editRejected(kind operr.Kind) error {
 	return e
 }
 
-// applyEditsToFile edits a file that has no open buffer: the text read,
-// TextEdits applied against it in reverse order so earlier offsets stay
-// true, and written back with the BOM it had.
-func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
-	data, err := os.ReadFile(path)
+type stagedFileEdit struct {
+	path        string
+	origBytes   []byte
+	origText    string
+	spec        encoding.Spec
+	buf         *editor.Buffer
+	newBytes    []byte
+	expectation fileobs.Observation
+}
+
+func stageEditsToFile(path string, edits []lsp.TextEdit, enc string) (*stagedFileEdit, error) {
+	origBytes, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	text := string(data)
-	bom := strings.HasPrefix(text, "\xef\xbb\xbf")
-	if bom {
-		text = text[3:]
+	expectation := fileobs.ExpectContent(fileobs.SourceRead, path, origBytes)
+	decoded := encoding.DetectAndDecode(origBytes, i18n.Locale())
+	if decoded.Binary || decoded.Lossy || !decoded.Writable {
+		return nil, errors.New("cannot edit binary or lossy-encoded file")
 	}
-	snap := editor.NewBuffer(text).Snapshot()
-	// ApplyTextEdits needs a snapshot, but its offsets are byte offsets of
-	// the text itself: a fresh buffer of the same text has them.
+	sf := &stagedFileEdit{
+		path:        path,
+		origBytes:   origBytes,
+		origText:    decoded.Text,
+		spec:        decoded.Spec,
+		buf:         editor.NewBuffer(decoded.Text),
+		expectation: expectation,
+	}
+	if err := sf.applyMore(edits, enc); err != nil {
+		return nil, err
+	}
+	return sf, nil
+}
+
+func (sf *stagedFileEdit) applyMore(edits []lsp.TextEdit, enc string) error {
+	snap := sf.buf.Snapshot()
 	sortEdits := lsp.ApplyTextEdits(snap, edits, enc)
-	for i := len(sortEdits) - 1; i >= 0; i-- {
-		e := sortEdits[i]
-		if e.Start > len(text) || e.End > len(text) || e.Start > e.End {
+	n := snap.Len()
+	for _, e := range sortEdits {
+		if e.Start < 0 || e.End < 0 || e.Start > n || e.End > n || e.Start > e.End {
 			return errors.New("an edit falls outside the file's text")
 		}
-		text = text[:e.Start] + e.Text + text[e.End:]
+	}
+	if len(sortEdits) > 0 {
+		sf.buf.EditRemote(sortEdits...)
 	}
 	var out bytes.Buffer
-	if bom {
-		out.WriteString("\xef\xbb\xbf")
+	if err := writeBufferEncoded(sf.buf.Snapshot(), sf.spec.Charset, sf.spec.BOM, &out); err != nil {
+		return err
 	}
-	out.WriteString(text)
-	return atomicfile.WriteFile(path, func(w io.Writer) error {
-		_, err := w.Write(out.Bytes())
+	sf.newBytes = out.Bytes()
+	return nil
+}
+
+// applyEditsToFile commits a staged closed-file edit: it records a pre-edit
+// Local History snapshot and writes conditionally with writeFileIfUnchanged.
+func (a *App) applyEditsToFile(sf *stagedFileEdit) error {
+	if a.localHistoryStore != nil && localHistoryTextSupported(sf.origText) {
+		_, _, _ = a.localHistoryStore.Add(sf.path, sf.origText, time.Now())
+	}
+	if a.testBeforeWorkspaceWrite != nil {
+		a.testBeforeWorkspaceWrite(sf.path)
+	}
+	return writeFileIfUnchanged(sf.path, sf.expectation, false, func(w io.Writer) error {
+		_, err := w.Write(sf.newBytes)
 		return err
 	})
 }
