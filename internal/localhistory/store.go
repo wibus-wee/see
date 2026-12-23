@@ -400,6 +400,177 @@ func (s *Store) List(path string) ([]Snapshot, error) {
 	return out, nil
 }
 
+// Rename re-keys Local History records matching oldPath (exact file match or
+// directory-prefix match) to newPath under canonicalPath and updates the
+// in-memory index.
+func (s *Store) Rename(oldPath, newPath string) error {
+	oldCanonical, err := canonicalPath(oldPath)
+	if err != nil {
+		return err
+	}
+	newCanonical, err := canonicalPath(newPath)
+	if err != nil {
+		return err
+	}
+	if oldCanonical == newCanonical {
+		return nil
+	}
+	if err := s.ensureIndex(); err != nil {
+		return err
+	}
+
+	candidates, _, _ := s.snapshotIndex()
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	type renameTarget struct {
+		oldKey     string
+		newKey     string
+		oldRecPath string
+		newRecPath string
+	}
+	var targets []renameTarget
+	for _, cand := range candidates {
+		recPath, ok, err := s.recordPathForKey(cand.key)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		nextPath, matched := rebaseCanonicalPath(recPath, oldCanonical, newCanonical)
+		if !matched || nextPath == recPath {
+			continue
+		}
+		targets = append(targets, renameTarget{
+			oldKey:     cand.key,
+			newKey:     fileKey(nextPath),
+			oldRecPath: recPath,
+			newRecPath: nextPath,
+		})
+	}
+	for _, target := range targets {
+		if err := s.renameKey(target.oldKey, target.newKey, target.oldRecPath, target.newRecPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) lockTwoFiles(a, b string) func() {
+	if a == b {
+		return s.lockFile(a)
+	}
+	if a > b {
+		a, b = b, a
+	}
+	unlockA := s.lockFile(a)
+	unlockB := s.lockFile(b)
+	return func() {
+		unlockB()
+		unlockA()
+	}
+}
+
+func (s *Store) recordPathForKey(key string) (string, bool, error) {
+	unlock := s.lockFile(key)
+	defer unlock()
+
+	data, err := os.ReadFile(filepath.Join(s.dir, key))
+	if errors.Is(err, fs.ErrNotExist) {
+		s.indexDelete(key)
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	var hdr struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(data, &hdr); err != nil || hdr.Path == "" {
+		return "", false, nil
+	}
+	return hdr.Path, true, nil
+}
+
+func (s *Store) renameKey(oldKey, newKey, oldRecPath, newRecPath string) error {
+	if oldKey == newKey {
+		return nil
+	}
+	unlock := s.lockTwoFiles(oldKey, newKey)
+	defer unlock()
+
+	oldFull := filepath.Join(s.dir, oldKey)
+	oldRecord, err := readHistory(oldFull, oldRecPath)
+	if err != nil {
+		return err
+	}
+	if oldRecord == nil {
+		s.indexDelete(oldKey)
+		return nil
+	}
+
+	newFull := filepath.Join(s.dir, newKey)
+	newRecord, err := readHistory(newFull, newRecPath)
+	if err != nil {
+		return err
+	}
+
+	merged := &fileHistory{Path: newRecPath}
+	if newRecord != nil && len(newRecord.Snapshots) > 0 {
+		seenID := make(map[string]struct{}, len(newRecord.Snapshots)+len(oldRecord.Snapshots))
+		for _, snap := range newRecord.Snapshots {
+			seenID[snap.ID] = struct{}{}
+			merged.Snapshots = append(merged.Snapshots, snap)
+		}
+		for _, snap := range oldRecord.Snapshots {
+			if _, dup := seenID[snap.ID]; dup {
+				continue
+			}
+			seenID[snap.ID] = struct{}{}
+			merged.Snapshots = append(merged.Snapshots, snap)
+		}
+		merged.Snapshots = retainSnapshots(merged.Snapshots)
+	} else {
+		merged.Snapshots = slices.Clone(oldRecord.Snapshots)
+		sortSnapshots(merged.Snapshots)
+	}
+
+	if s.testBeforeWrite != nil {
+		s.testBeforeWrite(newKey)
+	}
+	size, err := writeHistory(newFull, merged)
+	if err != nil {
+		return err
+	}
+	s.indexSet(newKey, size, latestTimestamp(merged))
+	if err := os.Remove(oldFull); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.indexDelete(oldKey)
+	return nil
+}
+
+func rebaseCanonicalPath(path, oldRoot, newRoot string) (string, bool) {
+	if path == oldRoot {
+		return newRoot, true
+	}
+	sep := string(filepath.Separator)
+	prefix := oldRoot
+	if !strings.HasSuffix(prefix, sep) {
+		prefix += sep
+	}
+	if !strings.HasPrefix(path, prefix) {
+		return path, false
+	}
+	rel, err := filepath.Rel(oldRoot, path)
+	if err != nil {
+		return path, false
+	}
+	return filepath.Join(newRoot, rel), true
+}
+
 // corruptSnap reports whether a digest-bearing snapshot's text fails its
 // integrity check. An empty digest means the record predates digests and
 // is honestly unverifiable, not corrupt; a malformed digest fails closed

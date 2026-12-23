@@ -88,7 +88,6 @@ func newDesktopHost(a *App, cfg *config.Config, name string, waitCoord *WaitCoor
 	a.vibrancyChanged = h.refreshVibrancy
 	a.gitDiscoveryChanged = h.refreshGitDiscovery
 	a.configReloaded = h.refreshConfigReload
-	a.themeChanged = h.refreshTheme
 	return h
 }
 
@@ -110,10 +109,6 @@ func (h *desktopHost) refreshGitDiscovery() {
 
 func (h *desktopHost) refreshConfigReload(diff configReloadDiff) {
 	broadcastConfigReloadToProjects(h.projects, diff)
-}
-
-func (h *desktopHost) refreshTheme() {
-	reloadThemeInProjects(h.projects)
 }
 
 func (h *desktopHost) refreshTrust() {
@@ -214,7 +209,6 @@ func (h *desktopHost) openProject(path string) *projectWindow {
 	child.gitDiscoveryChanged = h.refreshGitDiscovery
 	child.vibrancyChanged = h.refreshVibrancy
 	child.configReloaded = h.refreshConfigReload
-	child.themeChanged = h.refreshTheme
 	child.ownsStandaloneSession = false
 	child.version = h.app.version
 	child.hasWelcome = true
@@ -298,6 +292,10 @@ func (h *desktopHost) closeChildWindow(p *projectWindow) {
 		h.waitCoord.ReleaseApp(child)
 		child.closeLogs()
 		h.trustHub.unregister(child)
+		if child.removeRecentHook != nil {
+			child.removeRecentHook()
+			child.removeRecentHook = nil
+		}
 		h.projects = slices.DeleteFunc(h.projects, func(item *projectWindow) bool { return item == p })
 		child.host.CloseSettings()
 		if d, ok := p.win.(destroyableWindow); ok {
@@ -625,9 +623,6 @@ func (h *desktopHost) handleWillQuit(*mygo.QuitEvent) {
 		if p.app.configWatchCancel != nil {
 			p.app.configWatchCancel()
 		}
-		if p.app.themeWatchCancel != nil {
-			p.app.themeWatchCancel()
-		}
 		if p.app.wsCancel != nil {
 			p.app.wsCancel()
 		}
@@ -792,7 +787,6 @@ func (h *desktopHost) onReady() {
 	h.setMenu()
 
 	a.startConfigWatch()
-	a.startThemeWatch()
 	if h.newInstance && os.Getenv(ipc.EnvEndpoint) == "" {
 		a.startIsolatedIPCServer(h.handleIPCOpen)
 	} else {

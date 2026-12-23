@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,12 +59,7 @@ func commitSetup(t *testing.T, files map[string]string) *harness {
 
 func gitLog(t *testing.T, root, format string) string {
 	t.Helper()
-	pinGitEnv(t)
-	out, err := git.Command(context.Background(), root, "-c", "user.name=See", "-c", "user.email=see@example.com", "log", "--format="+format, "-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSuffix(string(out), "\n")
+	return strings.TrimSuffix(gitOutput(t, root, "log", "--format="+format, "-1"), "\n")
 }
 
 func commitMessageField(h *harness) (ui.AccessInfo, bool) {

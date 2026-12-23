@@ -330,6 +330,7 @@ func TestParameterHintsDisappearWhenWorkspaceTrustIsRemoved(t *testing.T) {
 		t.Fatalf("parameter hints before trust removal: %+v", got)
 	}
 	h.a.cfg.Trusted = nil
+	h.a.enforceTrust()
 	if got := h.a.editorInlays(d, st); len(got) != 0 {
 		t.Fatalf("parameter hints exposed after trust removal: %+v", got)
 	}

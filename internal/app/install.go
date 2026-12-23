@@ -38,6 +38,7 @@ func (a *App) removeManagedTypeScript() {
 	a.tsEpoch++
 	a.tsLSP = nil
 	a.tsState, a.tsErr = langserver.Off, nil
+	a.bumpActivity()
 	gen := a.gen
 	dest := languages.ManagedTypeScriptDir()
 	a.safeGo("app/install/removeManagedTypeScript", func() {

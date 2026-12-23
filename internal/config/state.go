@@ -23,14 +23,6 @@ var stateLockTimeout = 2 * time.Second
 // CurrentStateVersion is the schema version of state.json.
 const CurrentStateVersion = 1
 
-// ExtensionGrant records the user's explicit capability grant for one extension
-// bound to a specific manifest version and normalized command/capability digest.
-type ExtensionGrant struct {
-	Version      string   `json:"version"`
-	Digest       string   `json:"digest"`
-	Capabilities []string `json:"capabilities,omitempty"`
-}
-
 // ModalPersistedState stores cross-window modal navigation state in state.json
 // rather than shareable human configuration.
 type ModalPersistedState struct {
@@ -54,23 +46,22 @@ type PDFPosition struct {
 }
 
 // State holds machine-local operational state, session geometry, workspace
-// trust, execution approvals, extension grants, and last launched product
-// version. It is persisted to state.json, physically isolated from shareable
-// human config.json.
+// trust, execution approvals, and last launched product version. It is
+// persisted to state.json, physically isolated from shareable human
+// config.json.
 type State struct {
-	Version         int                       `json:"version"`
-	LastWorkspace   string                    `json:"lastWorkspace,omitempty"`
-	Recent          []string                  `json:"recentWorkspaces,omitempty"`
-	Pinned          []string                  `json:"pinnedEntries,omitempty"`
-	Trusted         []string                  `json:"trustedWorkspaces,omitempty"`
-	Workspaces      map[string]Workspace      `json:"workspaceSessions,omitempty"`
-	ApprovedRuns    map[string]string         `json:"approvedRuns,omitempty"`
-	ApprovedLSP     map[string]string         `json:"approvedLSP,omitempty"`
-	ExtensionGrants map[string]ExtensionGrant `json:"extensionGrants,omitempty"`
-	TermEnvConsent  map[string]string         `json:"termEnvConsent,omitempty"`
-	ModalState      *ModalPersistedState      `json:"modalState,omitempty"`
-	LastVersion     string                    `json:"lastVersion,omitempty"`
-	PDFPositions    map[string]PDFPosition    `json:"pdfPositions,omitempty"`
+	Version        int                    `json:"version"`
+	LastWorkspace  string                 `json:"lastWorkspace,omitempty"`
+	Recent         []string               `json:"recentWorkspaces,omitempty"`
+	Pinned         []string               `json:"pinnedEntries,omitempty"`
+	Trusted        []string               `json:"trustedWorkspaces,omitempty"`
+	Workspaces     map[string]Workspace   `json:"workspaceSessions,omitempty"`
+	ApprovedRuns   map[string]string      `json:"approvedRuns,omitempty"`
+	ApprovedLSP    map[string]string      `json:"approvedLSP,omitempty"`
+	TermEnvConsent map[string]string      `json:"termEnvConsent,omitempty"`
+	ModalState     *ModalPersistedState   `json:"modalState,omitempty"`
+	LastVersion    string                 `json:"lastVersion,omitempty"`
+	PDFPositions   map[string]PDFPosition `json:"pdfPositions,omitempty"`
 
 	path       string
 	base       *stateSnapshot

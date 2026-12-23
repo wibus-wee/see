@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -10,15 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
+	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/preview"
 	"see/internal/prreview"
 	"see/internal/reviewstate"
+	"see/internal/tasks"
 	"see/locales"
 )
 
@@ -52,12 +56,13 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 		t.Fatalf("did not expect lightbulb while caret is on line without diagnostic")
 	}
 
-	// Move caret onto diagnostic line 5 -> lightbulb appears immediately.
+	// Move caret onto diagnostic line 5 -> the lightbulb follows without a poll.
 	st.GoTo(editor.Pos{Line: 5, Col: 1})
-	h.tt.Frame()
-	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
-		t.Fatalf("expected lightbulb to appear immediately when caret moves onto diagnostic line")
-	}
+	st.Refresh()
+	h.settleFrames(func() bool {
+		_, ok := h.tt.Find(commandLabel("codeAction.show"))
+		return ok
+	})
 
 	// Click the lightbulb -> codeActionMenu opens with grouped actions.
 	if err := h.tt.Click(commandLabel("codeAction.show")); err != nil {
@@ -75,9 +80,10 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 	if h.a.codeActions != nil {
 		t.Fatalf("expected escape to clear codeActions")
 	}
-	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
-		t.Fatalf("expected lightbulb to reappear after dismissing codeActionMenu")
-	}
+	h.settleFrames(func() bool {
+		_, ok := h.tt.Find(commandLabel("codeAction.show"))
+		return ok
+	})
 }
 
 func TestReactiveTrustBannerAndReferencesPrompt(t *testing.T) {
@@ -468,4 +474,179 @@ func TestReactiveImagePreviewZoom(t *testing.T) {
 	if w <= 120 || ht <= 80 || ox < 0 || ox > 1 || oy < 0 || oy > 1 {
 		t.Fatalf("unexpected high-zoom layout: w=%v h=%v obj=(%v,%v)", w, ht, ox, oy)
 	}
+}
+
+func TestToolbarActivityReactsWithoutOnFramePolling(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.open("main.go")
+	h.tt.Frame()
+
+	// 1. Watcher status transitions immediately update toolbar activity pill.
+	h.a.watchers.setStatus(watchKindWorkspace, root, watchFailed, errors.New("watch limit reached"))
+	h.tt.Frame()
+	wantWatch := locales.MsgWatchFailedRoot(filepath.Base(root))
+	if !h.tt.HasText(wantWatch) {
+		t.Fatalf("toolbar did not show watcher failure %q: %v", wantWatch, h.tt.Texts())
+	}
+	h.a.watchers.setStatus(watchKindWorkspace, root, watchActive, nil)
+	h.tt.Frame()
+	if h.tt.HasText(wantWatch) {
+		t.Fatalf("toolbar did not clear watcher failure %q after recovery: %v", wantWatch, h.tt.Texts())
+	}
+
+	// 2. Navigation finding status updates immediately via setFinding.
+	h.a.setFinding(true, "Finding references…")
+	h.tt.Frame()
+	if !h.tt.HasText("Finding references…") {
+		t.Fatalf("toolbar did not show finding label: %v", h.tt.Texts())
+	}
+	h.a.setFinding(false, "")
+	h.tt.Frame()
+	if h.tt.HasText("Finding references…") {
+		t.Fatalf("toolbar did not clear finding label: %v", h.tt.Texts())
+	}
+
+	// 3. Language server state transitions update immediately via onServerState.
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Degraded, errors.New("slow"), false)
+	h.tt.Frame()
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Degraded") {
+		t.Fatalf("toolbar did not show degraded server state: %v", h.tt.Texts())
+	}
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
+	h.tt.Frame()
+	if strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Degraded") {
+		t.Fatalf("toolbar did not clear degraded server state: %v", h.tt.Texts())
+	}
+
+	// 4. Task start/finish updates immediately via taskCoordinator.rev.
+	run := &taskRun{label: "Build Project", output: &tasks.Output{}, status: "taskRunning"}
+	h.a.taskCoordinator.startRun(run)
+	h.tt.Frame()
+	if !h.tt.HasText("Build Project") {
+		t.Fatalf("toolbar did not show running task: %v", h.tt.Texts())
+	}
+	run.status = "taskSucceeded"
+	h.a.taskCoordinator.bump()
+	h.tt.Frame()
+	if h.tt.HasText("Build Project") {
+		t.Fatalf("toolbar did not clear completed task: %v", h.tt.Texts())
+	}
+
+	// 5. Workspace search running state updates immediately via find.revision.
+	h.a.find.running = true
+	h.a.find.refreshView()
+	h.tt.Frame()
+	if !h.tt.HasText(locales.Searching()) {
+		t.Fatalf("toolbar did not show searching indicator: %v", h.tt.Texts())
+	}
+	h.a.find.running = false
+	h.a.find.refreshView()
+	h.tt.Frame()
+	if h.tt.HasText(locales.Searching()) {
+		t.Fatalf("toolbar did not clear searching indicator: %v", h.tt.Texts())
+	}
+
+	if static := h.tt.StaticEffects(); len(static) > 0 {
+		t.Fatalf("unexpected static effects in mounted workspace: %v", static)
+	}
+}
+
+func TestIdleWorkspaceStopsRequestingFrames(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"main.go": "package main\n\nfunc main() {}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.a.lsp = serverOf(root, h.fc)
+	defer h.a.lsp.StopWait(time.Second)
+	h.a.navigator.Set(navProblems)
+	h.drain()
+	// Let any initial mount transitions settle; workspaceView, toolbarActivity,
+	// problemsView, and outlineView must not keep requesting frames while idle.
+	h.tt.Advance(2 * time.Second)
+	for range 5 {
+		h.drain()
+		h.tt.Frame()
+	}
+	if h.tt.Animating() || h.tt.FrameRequested() {
+		t.Fatalf("idle workspace with Problems open still requested frames: animating=%v frameRequested=%v", h.tt.Animating(), h.tt.FrameRequested())
+	}
+	h.a.navigator.Set(navOutline)
+	h.tt.Advance(2 * time.Second)
+	for range 5 {
+		h.drain()
+		h.tt.Frame()
+	}
+	if h.tt.Animating() || h.tt.FrameRequested() {
+		t.Fatalf("idle workspace with Outline open still requested frames: animating=%v frameRequested=%v", h.tt.Animating(), h.tt.FrameRequested())
+	}
+
+	// Open a Go source file with minimap, sticky headers, and the right-sidebar
+	// Quick Help inspector all mounted: once initial renders and LSP startup
+	// settle, the window must stop requesting frames completely.
+	d := h.open("main.go")
+	h.a.setRightSidebarOpen(true)
+	minimapReady(h, h.a.focus, d)
+	h.settle(func() bool { return !h.a.outline.loading && !h.a.focus.pin.loading && !h.a.rightSidebar.loading })
+	h.tt.Advance(2 * time.Second)
+	for range 5 {
+		h.drain()
+		h.tt.Frame()
+	}
+	if h.tt.Animating() || h.tt.FrameRequested() {
+		t.Fatalf("idle open-editor workspace (with minimap, sticky headers, and inspector) still requested frames: animating=%v frameRequested=%v texts=%q", h.tt.Animating(), h.tt.FrameRequested(), h.tt.Texts())
+	}
+	if static := h.tt.StaticEffects(); len(static) > 0 {
+		t.Fatalf("unexpected static effects in mounted workspace: %v", static)
+	}
+}
+
+func TestDiffViewSideSwitchRefreshesOutline(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"sample.go": "package sample\n\nfunc newSym() {}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.HideMinimap = true
+	h.a.settingsChanged()
+	h.a.navigator.Set(navOutline)
+
+	oldBuf := editor.NewBuffer("package sample\n\nfunc oldSym() {}\n")
+	newBuf := editor.NewBuffer("package sample\n\nfunc newSym() {}\n")
+	ds := &editor.DiffState{
+		Old:    oldBuf,
+		New:    newBuf,
+		Layout: editor.DiffSplit,
+		Theme:  h.a.edTheme,
+	}
+	key := diffTabPrefix + "sample.go"
+	g := h.a.focus
+	if g.diffs == nil {
+		g.diffs = map[string]*gitDiffTab{}
+	}
+	g.diffs[key] = &gitDiffTab{
+		name:  "sample.go",
+		root:  root,
+		state: ds,
+	}
+	g.order = append(g.order, key)
+	g.active = key
+	g.touch()
+
+	h.settle(func() bool {
+		return len(h.a.outline.symbols) == 1 && h.a.outline.symbols[0].Name == "newSym"
+	})
+
+	// Click inside the left (Old) side of the split DiffView so MyGo updates
+	// DiffState.ActiveSide() and observeWorkspaceInput triggers refreshOutline.
+	h.tt.Press(ui.Point{X: 360, Y: 200}, 0)
+	h.tt.Release(ui.Point{X: 360, Y: 200})
+	h.settle(func() bool {
+		return ds.ActiveSide() == editor.DiffOld &&
+			len(h.a.outline.symbols) == 1 &&
+			h.a.outline.symbols[0].Name == "oldSym"
+	})
 }

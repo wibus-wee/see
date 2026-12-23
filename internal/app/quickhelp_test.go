@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
-	"see/internal/platform"
 	"see/internal/uri"
 )
 
@@ -162,7 +161,7 @@ func TestQuickHelpAltClickWhitespaceDoesNothing(t *testing.T) {
 	}
 	before := countCalls(h.fc.calls(), "hover")
 	clickAtWith(h.tt, ui.Alt, ui.Point{X: (left.X + right.X) / 2, Y: left.Y + left.H/2})
-	drainHarnessPosts(h)
+	h.drain()
 	h.tt.Frame()
 	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Alt-click on whitespace requested Quick Help: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
@@ -180,7 +179,7 @@ func TestQuickHelpCombinedAltCommandClickIsNotQuickHelp(t *testing.T) {
 	}
 	before := countCalls(h.fc.calls(), "hover")
 	clickAtWith(h.tt, ui.Alt|ui.Cmd, ui.Point{X: caret.X, Y: caret.Y + caret.H/2})
-	drainHarnessPosts(h)
+	h.drain()
 	h.tt.Frame()
 	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Alt+Cmd-click was interpreted as Quick Help: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
@@ -609,7 +608,7 @@ func TestQuickHelpRequiresWorkspaceTrust(t *testing.T) {
 	h.tt.Frame()
 	before := countCalls(h.fc.calls(), "hover")
 	h.a.showQuickHelpAtCaret()
-	drainHarnessPosts(h)
+	h.drain()
 	h.tt.Frame()
 	if h.a.quickHelp.editor != nil || h.a.quickHelp.request != nil || countCalls(h.fc.calls(), "hover") != before {
 		t.Fatalf("Quick Help queried an untrusted workspace: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
@@ -629,12 +628,12 @@ func TestQuickHelpLateResultAfterEscapeIsIgnored(t *testing.T) {
 	if h.a.quickHelp.request != nil {
 		t.Fatal("Escape did not cancel the pending Quick Help request")
 	}
-	drainHarnessPosts(h)
-	posted, restore := watchHarnessPosts(h)
+	h.drain()
+	posted, restore := h.watchPosts()
 	t.Cleanup(restore)
 	close(release)
 	waitForSignal(t, posted, "late hover result")
-	drainHarnessPosts(h)
+	h.drain()
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Quick Help"); h.a.quickHelp.editor != nil || ok {
 		t.Fatal("late hover result reopened Quick Help after Escape")
@@ -656,8 +655,8 @@ func TestQuickHelpLateResultAfterFileSwitchIsIgnored(t *testing.T) {
 	if h.a.activePath() != b.path {
 		t.Fatal("test did not switch to the other file")
 	}
-	drainHarnessPosts(h)
-	posted, restore := watchHarnessPosts(h)
+	h.drain()
+	posted, restore := h.watchPosts()
 	t.Cleanup(restore)
 	close(release)
 	waitForQuickHelpRequestClear(t, h, posted)
@@ -814,18 +813,6 @@ func countCalls(calls []string, name string) int {
 	return count
 }
 
-func drainHarnessPosts(h *harness) {
-	for {
-		select {
-		case fn := <-h.q:
-			fn()
-			h.ran++
-		default:
-			return
-		}
-	}
-}
-
 func holdQuickHelpHover(h *harness) (chan struct{}, chan struct{}) {
 	started, release := make(chan struct{}), make(chan struct{})
 	h.fc.hover = func(context.Context, string, lsp.Position) (string, *lsp.Range, error) {
@@ -834,19 +821,6 @@ func holdQuickHelpHover(h *harness) (chan struct{}, chan struct{}) {
 		return "```go\nfunc helper() int\n```\n\nReturns the result.", nil, nil
 	}
 	return started, release
-}
-
-func watchHarnessPosts(h *harness) (<-chan struct{}, func()) {
-	previous := h.a.post.load()
-	posted := make(chan struct{}, 16)
-	h.a.post.set(platform.SchedulerFunc(func(fn func()) {
-		previous.Post(fn)
-		select {
-		case posted <- struct{}{}:
-		default:
-		}
-	}))
-	return posted, func() { h.a.post.set(previous) }
 }
 
 func waitForSignal(t *testing.T, signal <-chan struct{}, what string) {
@@ -864,7 +838,7 @@ func waitForQuickHelpRequestClear(t *testing.T, h *harness, posted <-chan struct
 	for h.a.quickHelp.request != nil {
 		select {
 		case <-posted:
-			drainHarnessPosts(h)
+			h.drain()
 		case <-deadline:
 			t.Fatal("late response did not clear its pending Quick Help request")
 		}

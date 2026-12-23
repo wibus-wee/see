@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,58 +22,22 @@ import (
 
 const scopeEditFixture = "package demo\n\nfunc render() {\n\t名字 := \"🌿\"\n\tprintln(\"🎉\", 名字)\n\t{\n\t\t名字 := \"shadow\"\n\t\tprintln(名字)\n\t}\n\tprintln(\"🎉\", 名字)\n}\n"
 
-type scopeHighlightClient struct {
-	*fakeClient
-	supported  bool
-	answer     func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)
-	snapshotMu sync.Mutex
-	snapshot   string
-}
-
-func (c *scopeHighlightClient) HasDocumentHighlights() bool { return c.supported }
-
-func (c *scopeHighlightClient) DidOpen(uri, language string, version int, text string) error {
-	c.snapshotMu.Lock()
-	c.snapshot = text
-	c.snapshotMu.Unlock()
-	return c.fakeClient.DidOpen(uri, language, version, text)
-}
-
-func (c *scopeHighlightClient) DidChange(uri string, version int, text string) error {
-	c.snapshotMu.Lock()
-	c.snapshot = text
-	c.snapshotMu.Unlock()
-	return c.fakeClient.DidChange(uri, version, text)
-}
-
-func (c *scopeHighlightClient) synchronizedText() string {
-	c.snapshotMu.Lock()
-	defer c.snapshotMu.Unlock()
-	return c.snapshot
-}
-
-func (c *scopeHighlightClient) DocumentHighlights(ctx context.Context, uri string, pos lsp.Position) ([]lsp.DocumentHighlight, error) {
-	c.record("documentHighlight")
-	return c.answer(ctx, uri, pos)
-}
-
-func newScopeHarness(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarness(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)) (*harness, *doc, *fakeClient) {
 	return newScopeHarnessWithEncoding(t, answer, lsp.UTF16)
 }
 
-func newScopeHarnessWithEncoding(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarnessWithEncoding(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *fakeClient) {
 	return newScopeHarnessWithSource(t, scopeEditFixture, answer, encoding)
 }
 
-func newScopeHarnessWithSource(t *testing.T, source string, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarnessWithSource(t *testing.T, source string, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *fakeClient) {
 	t.Helper()
 	root := writeTree(t, map[string]string{"main.go": source, "other.go": "package demo\nfunc other() {}\n"})
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
-	client := &scopeHighlightClient{
-		fakeClient: &fakeClient{enc: encoding},
-		supported:  true,
-		answer:     answer,
+	client := &fakeClient{
+		enc:                encoding,
+		documentHighlights: answer,
 	}
 	manager := serverOf(root, client)
 	h.a.lsp = manager
@@ -281,7 +244,7 @@ func TestEditAllInScopeSynchronizesLatestSnapshot(t *testing.T) {
 	updated := scopeEditFixture + "\n// unsynchronized edit\n"
 	offsets := scopeOffsets(updated, "名字")
 	outer := []int{offsets[0], offsets[1], offsets[4]}
-	var client *scopeHighlightClient
+	var client *fakeClient
 	h, d, client := newScopeHarness(t, func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error) {
 		if got := client.synchronizedText(); got != updated {
 			t.Errorf("server snapshot = %q, want %q", got, updated)
@@ -386,7 +349,7 @@ func TestEditAllInScopeNoticesDoNotChangeSelections(t *testing.T) {
 				}
 			}
 			h, _, client := newScopeHarness(t, answer)
-			client.supported = tc.supported
+			client.noDocumentHighlights = !tc.supported
 			offset := scopeOffsets(scopeEditFixture, "名字")[1]
 			st := h.a.activeEditor()
 			st.Select(offset, offset+len("名字"))

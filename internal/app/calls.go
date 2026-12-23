@@ -156,8 +156,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 	cs.buffers = nil
 	cs.docVersion = 0
 	cs.dir = callDir(cs.sel.Peek())
-	a.finding = true
-	a.findingLabel = a.hierarchyText("Preparing")
+	a.setFinding(true, a.hierarchyText("Preparing"))
 	seq, gen := cs.seq, a.gen
 	a.safeGo("app/calls/showHierarchyAt", func() {
 		defer cancel()
@@ -183,7 +182,7 @@ func (a *App) showHierarchyAt(g *group, types bool) {
 				return
 			}
 			cs.docVersion = snap.Version()
-			a.finding = false
+			a.setFinding(false, "")
 			cs.cancel = nil
 			cs.anchor = anchor
 			if err != nil {
@@ -420,6 +419,7 @@ func (a *App) callsPanel() {
 		})
 		ui.Show(func() bool {
 			cs.revision.Get()
+			a.activitySignal().Get()
 			return a.finding && a.findingLabel != ""
 		}, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {

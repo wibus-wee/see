@@ -130,23 +130,17 @@ func TestSwiftServerRouting(t *testing.T) {
 	}
 }
 
-type symbolQueryClient struct {
-	*fakeClient
-	queried chan string
-}
-
-func (c *symbolQueryClient) WorkspaceSymbols(_ context.Context, query string) ([]lsp.WorkspaceSymbol, error) {
-	c.queried <- query
-	return nil, nil
-}
-
 func TestWorkspaceSymbolsQueryActiveCustomServerWithoutStartingSwift(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"readme.txt": ""}))
 	h.a.cfg.Trust(h.a.root)
 	h.a.lsp, h.a.clangLSP, h.a.cmakeLSP, h.a.tsLSP = nil, nil, nil, nil
-	client := &symbolQueryClient{h.fc, make(chan string, 1)}
+	queried := make(chan string, 1)
+	h.fc.workspaceSymbols = func(_ context.Context, query string) ([]lsp.WorkspaceSymbol, error) {
+		queried <- query
+		return nil, nil
+	}
 	m := langserver.New(langserver.Options{Root: h.a.root, Start: func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
-		return client, nil
+		return h.fc, nil
 	}})
 	h.a.customLSPs = map[int]*langserver.Server{0: m}
 	if _, err := m.Get(h.a.wsCtx); err != nil {
@@ -155,7 +149,7 @@ func TestWorkspaceSymbolsQueryActiveCustomServerWithoutStartingSwift(t *testing.
 	h.a.openQuickPanel("#needle")
 	h.settle(func() bool { return !h.a.quick.symbolLoading })
 	select {
-	case q := <-client.queried:
+	case q := <-queried:
 		if q != "needle" {
 			t.Fatal(q)
 		}

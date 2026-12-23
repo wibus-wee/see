@@ -207,7 +207,10 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 		anchors = append(anchors, anchor)
 		return true
 	}
-	o.OnLink = func(dest string) { h.a.openMarkdownLink(d, scroll, dest) }
+	o.OnLink = func(dest string) bool {
+		h.a.openMarkdownLink(d, scroll, dest)
+		return true
+	}
 
 	o.OnLink("docs/guide.md")
 	h.settle(func() bool {

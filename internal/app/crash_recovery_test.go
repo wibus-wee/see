@@ -79,9 +79,7 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 	}
 
 	var recorded []feedbackEntry
-	prevLog := feedbackLog
-	feedbackLog = &recorded
-	defer func() { feedbackLog = prevLog }()
+	a.feedback.onRecord = func(e feedbackEntry) { recorded = append(recorded, e) }
 
 	posted := make(chan func(), 1)
 	a.post.set(platform.SchedulerFunc(func(fn func()) {
@@ -100,7 +98,7 @@ func TestSafeGoWorkerPanicWritesScrubbedCrashLogAndPostsNotice(t *testing.T) {
 	// CrashLogWriter.Write, whereas notifyWorkerPanic posts the UI notice only
 	// after the crash log write completes. Execute the posted UI callback on the
 	// test goroutine (mirroring the main UI thread in production) so
-	// feedbackLog/recorded are never accessed concurrently.
+	// recorded is never accessed concurrently.
 	select {
 	case fn := <-posted:
 		fn()

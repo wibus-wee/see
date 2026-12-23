@@ -159,6 +159,10 @@ func RunBounded(ctx context.Context, spec RunSpec) (RunResult, error) {
 		_ = outW.Close()
 		return RunResult{}, err
 	}
+	defer func() {
+		_ = outR.Close()
+		_ = errR.Close()
+	}()
 
 	cmd := exec.Command(exe, spec.Args...)
 	cmd.Dir = spec.Dir
@@ -184,19 +188,17 @@ func RunBounded(ctx context.Context, spec RunSpec) (RunResult, error) {
 		limitHit    atomic.Bool
 		reapMu      sync.Mutex
 		reaped      atomic.Bool
-		killedOnce  sync.Once
+		killed      bool
 		overflowCh  = make(chan struct{})
 	)
 
 	killGroupSafe := func(forceAfterReap bool) {
-		killedOnce.Do(func() {
-			reapMu.Lock()
-			alreadyReaped := reaped.Load()
-			if !alreadyReaped || forceAfterReap {
-				_ = terminateIsolatedProcessTree(cmd)
-			}
-			reapMu.Unlock()
-		})
+		reapMu.Lock()
+		if !killed && (!reaped.Load() || forceAfterReap) {
+			killed = true
+			_ = terminateIsolatedProcessTree(cmd)
+		}
+		reapMu.Unlock()
 	}
 
 	outBuf := &boundedWriter{
@@ -267,6 +269,7 @@ func RunBounded(ctx context.Context, spec RunSpec) (RunResult, error) {
 	case <-pipesDone:
 	default:
 		if ctx.Err() != nil || limitHit.Load() {
+			killGroupSafe(true)
 			_ = outR.Close()
 			_ = errR.Close()
 			<-pipesDone

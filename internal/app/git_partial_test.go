@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ func TestGitPartButtonsMoveOnlyOneHunk(t *testing.T) {
 	work := strings.ReplaceAll(strings.ReplaceAll(index, "last", "LAST"), "first", "FIRST")
 	root := gitRepo(t, map[string]string{name: base})
 	writeFile(t, root, name, index)
-	mustPartialGit(t, root, "add", "--", name)
+	gitOutput(t, root, "add", "--", name)
 	writeFile(t, root, name, work)
 	h := newHarness(t, root)
 	h.readGit()
@@ -112,14 +113,14 @@ func TestGitPartStagesAndUnstagesExactLines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			const name = "résumé with space.txt"
 			root := gitRepo(t, map[string]string{"other": "base\n"})
-			mustPartialGit(t, root, "config", "core.autocrlf", "false")
+			gitOutput(t, root, "config", "core.autocrlf", "false")
 			if tt.name == "normalized untracked file" {
 				writeFile(t, root, ".gitattributes", "*.txt text eol=lf\n")
 			}
 			if tt.exists {
 				writeFile(t, root, name, tt.base)
-				mustPartialGit(t, root, "add", "--", name)
-				mustPartialGit(t, root, "commit", "-qm", "initial file")
+				gitOutput(t, root, "add", "--", name)
+				gitOutput(t, root, "commit", "-qm", "initial file")
 			}
 			if tt.work == "" {
 				if err := os.Remove(filepath.Join(root, name)); err != nil {
@@ -140,7 +141,7 @@ func TestGitPartStagesAndUnstagesExactLines(t *testing.T) {
 			applyPartialGit(t, root, name, true, gitDiffPart{hunk: state.Hunks()[0]})
 			if tt.exists {
 				checkPartialGit(t, root, name, tt.base, tt.work)
-			} else if got := mustPartialGit(t, root, "ls-files", "--", name); got != "" {
+			} else if got := gitOutput(t, root, "ls-files", "--", name); got != "" {
 				t.Fatalf("unstaged new file still in index: %q", got)
 			}
 		})
@@ -173,18 +174,9 @@ func clickPartialGit(t *testing.T, h *harness, label string) {
 	}
 }
 
-func mustPartialGit(t *testing.T, root string, args ...string) string {
-	t.Helper()
-	out, err := git.Command(context.Background(), root, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
-}
-
 func checkPartialGit(t *testing.T, root, name, index, work string) {
 	t.Helper()
-	if got := mustPartialGit(t, root, "show", ":"+name); got != index {
+	if got := gitOutput(t, root, "show", ":"+name); got != index {
 		t.Fatalf("index = %q, want %q", got, index)
 	}
 	got, err := os.ReadFile(filepath.Join(root, name))
@@ -212,5 +204,33 @@ func applyPartialGit(t *testing.T, root, name string, staged bool, part gitDiffP
 	view := readPartialGitForTest(t, root, name, staged)
 	if err := applyCurrentGitDiffPart(context.Background(), root, name, staged, view.partial.digest, view.partial.preimageOID, part); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestApplyCurrentGitDiffPartRejectsConcurrentStage(t *testing.T) {
+	root := gitRepo(t, map[string]string{"demo.txt": "line1\nline2\nline3\n"})
+	writeFile(t, root, "demo.txt", "line1\nmodified line2\nline3\n")
+	gitOutput(t, root, "add", "demo.txt")
+	gitOutput(t, root, "commit", "-m", "second")
+
+	// Read partial patch preimage, then externally modify & stage a different version.
+	writeFile(t, root, "demo.txt", "line1\nmodified line2\nworking3\n")
+	ch := git.Change{Path: "demo.txt", Work: 'M'}
+	view, err := readGitChangeView(context.Background(), root, ch, false)
+	if err != nil || view.partial == nil || view.partial.preimageOID == "" {
+		t.Fatalf("readGitChangeView = %+v, err=%v", view, err)
+	}
+	writeFile(t, root, "demo.txt", "external_concurrent_content\n")
+	gitOutput(t, root, "add", "demo.txt")
+
+	var hunk editor.DiffHunk
+	if len(view.file.Hunks) > 0 {
+		h := view.file.Hunks[0]
+		hunk = editor.DiffHunk{OldStart: h.OldStart - 1, OldEnd: h.OldStart - 1 + h.OldLines, NewStart: h.NewStart - 1, NewEnd: h.NewStart - 1 + h.NewLines}
+	}
+	part := gitDiffPart{hunk: hunk}
+	err = applyCurrentGitDiffPart(context.Background(), root, "demo.txt", false, view.partial.digest, view.partial.preimageOID, part)
+	if !errors.Is(err, git.ErrPreimageMismatch) {
+		t.Fatalf("expected ErrPreimageMismatch after concurrent external git add, got %v", err)
 	}
 }

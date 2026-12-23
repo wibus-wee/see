@@ -177,6 +177,7 @@ func (b editorModalAdapter) SetCursorOffset(off int) {
 	}
 	p := b.d.buf.Pos(off)
 	b.st.GoTo(p)
+	b.st.Refresh()
 }
 func (b editorModalAdapter) Selection() (int, int) {
 	if b.st == nil {
@@ -190,6 +191,7 @@ func (b editorModalAdapter) SetSelection(start, end int) {
 		return
 	}
 	b.st.Select(start, end)
+	b.st.Refresh()
 }
 func (b editorModalAdapter) ReplaceRange(start, end int, text string) {
 	if b.d == nil || b.d.buf == nil {

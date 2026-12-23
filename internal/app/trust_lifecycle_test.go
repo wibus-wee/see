@@ -253,7 +253,7 @@ func TestDeferredLSPContinuationsAbortSilentlyOnInvalidation(t *testing.T) {
 
 			tc.invalidate(h, d, st)
 			release()
-			drainHarnessPosts(h)
+			h.drain()
 			h.tt.Frame()
 
 			if h.a.codeActions != nil {
@@ -275,11 +275,8 @@ func TestFeatureCachesRefreshOnTrustGrant(t *testing.T) {
 	lspSymbols := []lsp.DocumentSymbol{
 		{Name: "LSPOnlySymbol", Kind: 12, Position: lsp.Position{Line: 7, Character: 5}, Range: lsp.Range{Start: lsp.Position{Line: 7}, End: lsp.Position{Line: 9}}},
 	}
-	client := &fileSymbolClient{
-		fakeClient: h.fc,
-		symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
-			return lspSymbols, nil
-		},
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+		return lspSymbols, nil
 	}
 	h.fc.hover = func(context.Context, string, lsp.Position) (string, *lsp.Range, error) {
 		return "```go\nfunc helper()\n```\n\nReturns the LSP hover doc.", nil, nil
@@ -295,7 +292,7 @@ func TestFeatureCachesRefreshOnTrustGrant(t *testing.T) {
 	}
 	h.a.startLSP = func(func(string, ...any)) langserver.Starter {
 		return func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
-			return client, nil
+			return h.fc, nil
 		}
 	}
 	h.a.stopLanguageServers()
@@ -377,11 +374,18 @@ func TestRevocationCleanupAndRetrustReactivation(t *testing.T) {
 	})
 
 	probRevBefore := h.a.problems.revision.Peek()
+	m := h.a.lsp
 
 	// Revoke trust.
 	h.a.removeTrust(root)
 	h.tt.Frame()
 
+	if m.Current() != nil || h.a.lsp == m || h.a.lsp.Current() != nil || h.a.tsLSP.Current() != nil || h.a.clangLSP.Current() != nil || h.a.cmakeLSP.Current() != nil {
+		t.Fatal("revoked workspace retained a running language server")
+	}
+	if h.a.lspState != langserver.Off || h.a.cfg.IsTrusted(root) || !h.a.trustAsk {
+		t.Fatal("revoked workspace retained running status or trust")
+	}
 	if h.a.problems.started {
 		t.Fatal("enforceTrust did not reset a.problems.started")
 	}
@@ -397,6 +401,9 @@ func TestRevocationCleanupAndRetrustReactivation(t *testing.T) {
 
 	// Re-trust: workspace diagnostics and wrapped semantic/folding layers must reactivate.
 	h.a.trust()
+	if h.a.lsp == nil || h.a.lsp == m {
+		t.Fatal("re-trusting did not create fresh servers")
+	}
 	h.settle(func() bool {
 		h.tt.Frame()
 		return h.a.problems.started && h.a.problems.starting == 0 &&
@@ -451,7 +458,7 @@ func TestMultiWindowTrustBroadcastSync(t *testing.T) {
 		return !h2.a.trustAsk && !h2.tt.HasText(h2.a.trustBannerLead()) &&
 			h2.a.lsp != nil && h2.a.lsp.Current() != nil && len(doc2.foldRanges) > 0
 	})
-	drainHarnessPosts(h3)
+	h3.drain()
 	if h3.a.trustGeneration() != h3GenBefore {
 		t.Fatal("granting trust for root1 disturbed unrelated already-trusted window on root2")
 	}
@@ -464,7 +471,7 @@ func TestMultiWindowTrustBroadcastSync(t *testing.T) {
 		return h2.a.trustAsk && h2.tt.HasText(h2.a.trustBannerLead()) &&
 			oldLSP2.Current() == nil && doc2.wrappedLang == nil
 	})
-	drainHarnessPosts(h3)
+	h3.drain()
 	if !h3.a.workspaceTrusted() || h3.a.trustAsk {
 		t.Fatal("revoking trust for root1 disturbed unrelated window on root2")
 	}

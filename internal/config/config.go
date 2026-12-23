@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"see/internal/atomicfile"
@@ -44,7 +45,6 @@ type Config struct {
 	ReopenLast           bool            `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
 	SidebarWidth         float32         `json:"sidebarWidth,omitempty"`
 	Appearance           string          `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
-	ColorTheme           string          `json:"colorTheme,omitempty"`         // user JSON theme ID/name, or "" for built-in
 	Language             string          `json:"language,omitempty"`           // "system", or a language tag
 	KeymapPreset         string          `json:"keymapPreset,omitempty"`       // "", "default", "vscode", "xcode", "sublime"
 	TermAppearance       string          `json:"terminalAppearance,omitempty"` // "", "follow", "light", "dark"
@@ -135,9 +135,9 @@ type Config struct {
 	// wires in code, given by hand in the configuration file.
 	LSP []LSPConfig `json:"lsp,omitempty"`
 
-	path        string   // where it is saved; "" saves nowhere, as in tests
-	onRecent    func()   // called when the recent folders change
-	recentHooks []func() // additional listeners, such as a window's welcome list
+	path        string       // where it is saved; "" saves nowhere, as in tests
+	onRecent    func()       // called when the recent folders change
+	recentHooks []recentHook // additional listeners, such as a window's welcome list
 
 	// extras holds what the in-memory state cannot represent: keys this
 	// build does not know, and values that do not fit their key's type.
@@ -226,18 +226,16 @@ type LSPConfig struct {
 // ModulesConfig enables or disables heavyweight optional subsystems at runtime.
 // Nil fields inherit the subsystem's default.
 type ModulesConfig struct {
-	Git        *bool `json:"git,omitempty"`
-	Terminal   *bool `json:"terminal,omitempty"`
-	Remote     *bool `json:"remote,omitempty"`
-	LSP        *bool `json:"lsp,omitempty"`
-	Extensions *bool `json:"extensions,omitempty"`
+	Git      *bool `json:"git,omitempty"`
+	Terminal *bool `json:"terminal,omitempty"`
+	Remote   *bool `json:"remote,omitempty"`
+	LSP      *bool `json:"lsp,omitempty"`
 }
 
-func (m ModulesConfig) GitEnabled() bool        { return m.Git == nil || *m.Git }
-func (m ModulesConfig) TerminalEnabled() bool   { return m.Terminal == nil || *m.Terminal }
-func (m ModulesConfig) RemoteEnabled() bool     { return m.Remote == nil || *m.Remote }
-func (m ModulesConfig) LSPEnabled() bool        { return m.LSP == nil || *m.LSP }
-func (m ModulesConfig) ExtensionsEnabled() bool { return m.Extensions == nil || *m.Extensions }
+func (m ModulesConfig) GitEnabled() bool      { return m.Git == nil || *m.Git }
+func (m ModulesConfig) TerminalEnabled() bool { return m.Terminal == nil || *m.Terminal }
+func (m ModulesConfig) RemoteEnabled() bool   { return m.Remote == nil || *m.Remote }
+func (m ModulesConfig) LSPEnabled() bool      { return m.LSP == nil || *m.LSP }
 
 // DefaultTermMinContrast is the default WCAG AA minimum contrast ratio for terminal text.
 const DefaultTermMinContrast = 4.5
@@ -938,11 +936,31 @@ func (c *Config) NotifyRecentChanged() { c.recentChanged() }
 // SetRecentHook sets what runs when the recent folders change.
 func (c *Config) SetRecentHook(fn func()) { c.onRecent = fn }
 
+type recentHook struct {
+	id uint64
+	fn func()
+}
+
+var nextRecentHookID atomic.Uint64
+
 // AddRecentHook adds a listener that runs whenever the recent folders
-// change, alongside the main recent hook.
-func (c *Config) AddRecentHook(fn func()) {
-	if fn != nil {
-		c.recentHooks = append(c.recentHooks, fn)
+// change, alongside the main recent hook, and returns an idempotent
+// unsubscribe function.
+func (c *Config) AddRecentHook(fn func()) func() {
+	if c == nil || fn == nil {
+		return func() {}
+	}
+	id := nextRecentHookID.Add(1)
+	c.recentHooks = append(c.recentHooks, recentHook{id: id, fn: fn})
+	removed := false
+	return func() {
+		if removed {
+			return
+		}
+		removed = true
+		c.recentHooks = slices.DeleteFunc(c.recentHooks, func(h recentHook) bool {
+			return h.id == id
+		})
 	}
 }
 
@@ -950,8 +968,8 @@ func (c *Config) recentChanged() {
 	if c.onRecent != nil {
 		c.onRecent()
 	}
-	for _, fn := range c.recentHooks {
-		fn()
+	for _, h := range slices.Clone(c.recentHooks) {
+		h.fn()
 	}
 }
 

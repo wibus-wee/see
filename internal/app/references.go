@@ -273,8 +273,7 @@ func (a *App) findUsagesPinned() {
 	a.showPanelView(panelReferences)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = "Finding references…"
+	a.setFinding(true, "Finding references…")
 	seq, gen := a.navSeq, a.gen
 	a.safeGo("app/references/findUsagesPinned", func() {
 		defer cancel()
@@ -301,8 +300,7 @@ func (a *App) findUsagesPinned() {
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			rl.loading = false
 			if d.buf.Version() != version {

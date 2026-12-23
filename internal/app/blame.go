@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
+	"weak"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,6 +15,100 @@ import (
 
 	"see/internal/git"
 )
+
+const (
+	blamePatchCacheLimit = 64
+	blamePatchTimeout    = 5 * time.Second
+)
+
+var blameCommitPatchSummary = git.CommitPatchSummary
+
+type blamePatchEntry struct {
+	sig      *ui.Signal[string]
+	fetched  bool
+	inFlight bool
+}
+
+type blamePatchCache struct {
+	entries map[string]*blamePatchEntry
+	order   []string
+}
+
+var (
+	blamePatchCachesMu sync.Mutex
+	blamePatchCaches   = make(map[weak.Pointer[App]]*blamePatchCache)
+)
+
+func (a *App) blamePatchCache() *blamePatchCache {
+	wp := weak.Make(a)
+	blamePatchCachesMu.Lock()
+	c, ok := blamePatchCaches[wp]
+	if !ok {
+		c = &blamePatchCache{entries: make(map[string]*blamePatchEntry)}
+		blamePatchCaches[wp] = c
+		runtime.AddCleanup(a, func(key weak.Pointer[App]) {
+			blamePatchCachesMu.Lock()
+			delete(blamePatchCaches, key)
+			blamePatchCachesMu.Unlock()
+		}, wp)
+	}
+	blamePatchCachesMu.Unlock()
+	return c
+}
+
+func blamePatchCacheKey(root, hash string, trusted bool) string {
+	if trusted {
+		return root + "\x00" + hash + "\x00t"
+	}
+	return root + "\x00" + hash + "\x00u"
+}
+
+func (c *blamePatchCache) getOrCreate(key string) *blamePatchEntry {
+	if e, ok := c.entries[key]; ok {
+		return e
+	}
+	for len(c.entries) >= blamePatchCacheLimit && len(c.order) > 0 {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, oldest)
+	}
+	e := &blamePatchEntry{sig: ui.NewSignal("")}
+	c.entries[key] = e
+	c.order = append(c.order, key)
+	return e
+}
+
+func (a *App) blamePatchSignal(root, hash string) *ui.Signal[string] {
+	cache := a.blamePatchCache()
+	key := blamePatchCacheKey(root, hash, a.workspaceTrusted())
+	entry := cache.getOrCreate(key)
+	if entry.fetched || entry.inFlight {
+		return entry.sig
+	}
+	baseCtx := a.gitCtx()
+	if baseCtx == nil {
+		return entry.sig
+	}
+	entry.inFlight = true
+	gen, scopeSeq := a.gen, a.git.scopeSeq
+	ctx, cancel := context.WithTimeout(baseCtx, blamePatchTimeout)
+	a.safeGo("app/blame-patch", func() {
+		defer cancel()
+		patch, err := blameCommitPatchSummary(ctx, root, hash, 12)
+		canceled := ctx.Err() != nil
+		a.post.Post(func() {
+			entry.inFlight = false
+			if a.gen != gen || a.git.scopeSeq != scopeSeq || a.git.root != root || canceled {
+				return
+			}
+			entry.fetched = true
+			if err == nil {
+				entry.sig.Set(patch)
+			}
+		})
+	})
+	return entry.sig
+}
 
 // ShiftBlameLines adjusts cached blame entries in memory immediately on line
 // insertions or deletions (`REQ-VIEW-050`), eliminating blank-column flicker
@@ -272,9 +368,12 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(textColor))
 		}
 		if root := a.git.root; root != "" && b.Hash != "" {
-			if patch, err := git.CommitPatchSummary(a.gitCtx(), root, b.Hash, 12); err == nil && patch != "" {
-				ui.Text(patch).Style(s.FontSize(10.5), s.TextColor(mutedColor))
-			}
+			sig := a.blamePatchSignal(root, b.Hash)
+			ui.Dynamic(func() {
+				if patch := sig.Get(); patch != "" {
+					ui.Text(patch).Style(s.FontSize(10.5), s.TextColor(mutedColor))
+				}
+			})
 		}
 	})
 }

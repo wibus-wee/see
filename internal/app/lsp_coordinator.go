@@ -87,6 +87,7 @@ func (a *App) onServerState(m *langserver.Server, name string, s langserver.Stat
 	if logState {
 		a.serverStateLog(name, s, err)
 	}
+	a.bumpActivity()
 	switch s {
 	case langserver.Failed:
 		a.invalidateHover()

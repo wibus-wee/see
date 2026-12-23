@@ -20,9 +20,6 @@ func TestConfigAndStatePhysicallySeparatedAndExportImportSafe(t *testing.T) {
 	c.LastWorkspace = "/trusted/local-repo"
 	c.State().LastVersion = "0.4.3"
 	c.State().ApprovedRuns = map[string]string{"test": "deadbeef"}
-	c.State().ExtensionGrants = map[string]ExtensionGrant{
-		"ext.demo": {Version: "1.0.0", Digest: "cafebabe", Capabilities: []string{"exec"}},
-	}
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +96,9 @@ func TestConfigAndStatePhysicallySeparatedAndExportImportSafe(t *testing.T) {
 	if imported.Appearance != "dark" || imported.FontSize != 17 {
 		t.Fatalf("valid preferences not imported: %+v", imported)
 	}
-	if imported.IsTrusted("/") || imported.IsTrusted("/trusted/local-repo") || len(imported.State().ApprovedRuns) != 0 || len(imported.State().ExtensionGrants) != 0 {
-		t.Fatalf("imported file forged trust or approvals: trusted=%v approved=%v grants=%v",
-			imported.Trusted, imported.State().ApprovedRuns, imported.State().ExtensionGrants)
+	if imported.IsTrusted("/") || imported.IsTrusted("/trusted/local-repo") || len(imported.State().ApprovedRuns) != 0 {
+		t.Fatalf("imported file forged trust or approvals: trusted=%v approved=%v",
+			imported.Trusted, imported.State().ApprovedRuns)
 	}
 
 	// Backup config.json.bak must exist with 0600 and hold Machine B's previous light config.

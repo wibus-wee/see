@@ -29,6 +29,20 @@ type readingPin struct {
 	loading   bool
 	symbols   []lsp.DocumentSymbol
 	enc       string
+	rev       *ui.Signal[uint64]
+}
+
+func (p *readingPin) revisionSignal() *ui.Signal[uint64] {
+	if p.rev == nil {
+		p.rev = ui.NewSignal(uint64(0))
+	}
+	return p.rev
+}
+
+func (p *readingPin) bump() {
+	if p.rev != nil {
+		p.rev.Set(p.rev.Peek() + 1)
+	}
 }
 
 func (g *group) pinHeightSignal() *ui.Signal[float32] {
@@ -150,9 +164,11 @@ func (a *App) refreshPin(g *group, d *doc) {
 			p.cancel, p.loading = nil, false
 			if err != nil {
 				p.symbols = nil
+				p.bump()
 				return
 			}
 			p.symbols, p.enc = symbols, enc
+			p.bump()
 		})
 	})
 }
@@ -165,20 +181,45 @@ func (p *readingPin) cancelRequest() {
 	}
 }
 
-func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State) {
+func (a *App) stickyScopeHeaders(g *group, d *doc, st *editor.State, viewRev *ui.Signal[uint64]) {
 	type pinFrame struct {
 		headers [maxStickyHeaders]lsp.Position
 		count   int
 		version uint64
 	}
+	type pinSnapshot struct {
+		frame  pinFrame
+		height float32
+	}
 	current := ui.NewSignal(pinFrame{})
 	shownHeight := g.pinHeightSignal()
-	ui.OnFrame(func(ui.Frame) bool {
+	pinRev := g.pin.revisionSignal()
+	outlineRev := a.outline.viewRevision()
+	trustRev := a.trustSignal()
+	trustGenRev := a.trustGenSignal()
+	activityRev := a.activitySignal()
+	ui.Watch(func() pinSnapshot {
+		if viewRev != nil {
+			viewRev.Get()
+		}
+		pinRev.Get()
+		outlineRev.Get()
+		trustRev.Get()
+		trustGenRev.Get()
+		activityRev.Get()
+		if a.editorSettingsRevision != nil {
+			a.editorSettingsRevision.Get()
+		}
+		st.Version()
 		headers := a.stickyHeaderPositions(g, d, st)
 		_, rowHeight := stickyFontAndHeight(st)
-		shownHeight.Set(float32(headers.count) * rowHeight)
-		current.Set(pinFrame{headers: headers.items, count: headers.count, version: d.buf.Version()})
-		return true
+		return pinSnapshot{
+			frame:  pinFrame{headers: headers.items, count: headers.count, version: d.buf.Version()},
+			height: float32(headers.count) * rowHeight,
+		}
+	}, func(next, _ pinSnapshot) {
+		shownHeight.Set(next.height)
+		current.Set(next.frame)
 	})
 	ui.DynamicOn(current.Get, func(frame pinFrame) {
 		if frame.count > 0 {

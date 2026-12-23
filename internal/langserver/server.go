@@ -84,20 +84,23 @@ type DiagnosticsHandler func(*Server, DiagnosticReport)
 type Server struct {
 	o Options
 
-	mu          sync.Mutex
-	state       State
-	err         error
-	client      Client
-	starting    chan struct{}
-	cancelStart context.CancelFunc
-	stopped     chan struct{}
-	sessionDone chan struct{}
-	docs        map[string]*document // by URI
-	failedDocs  map[string]error     // documents whose last open/change failed
-	closed      bool
-	attempt     int // counts starts, so a late exit of an old server is ignored
-	readySince  time.Time
-	retries     int // restarts since the last session that stayed up
+	mu           sync.Mutex
+	state        State
+	err          error
+	stateEvents  []stateEvent
+	notifying    bool
+	client       Client
+	starting     chan struct{}
+	cancelStart  context.CancelFunc
+	stopped      chan struct{}
+	sessionDone  chan struct{}
+	docs         map[string]*document // by URI
+	failedDocs   map[string]error     // documents whose last open/change failed
+	closed       bool
+	attempt      int // counts starts, so a late exit of an old server is ignored
+	readySince   time.Time
+	retries      int // restarts since the last session that stayed up
+	restartTimer *time.Timer
 
 	// out sends the documents' notifications, in order, on a goroutine
 	// of its own: a write that blocks on a busy server never holds mu.
@@ -105,6 +108,11 @@ type Server struct {
 
 	// afterFunc overrides time.AfterFunc for restart scheduling in tests.
 	afterFunc func(time.Duration, func())
+}
+
+type stateEvent struct {
+	state State
+	err   error
 }
 
 type document struct {
@@ -188,7 +196,46 @@ func (s *Server) MatchesDocumentVersion(uri string, protocolVersion int64, buffe
 func (s *Server) setState(st State, err error) {
 	s.state, s.err = st, err
 	if s.o.OnState != nil {
-		s.o.OnState(st, err)
+		s.stateEvents = append(s.stateEvents, stateEvent{state: st, err: err})
+	}
+}
+
+func (s *Server) flushState() {
+	if s.o.OnState == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.notifying {
+		s.mu.Unlock()
+		return
+	}
+	s.notifying = true
+	holding := true
+	defer func() {
+		if holding {
+			s.mu.Lock()
+			s.notifying = false
+			s.mu.Unlock()
+		}
+	}()
+	for len(s.stateEvents) > 0 {
+		ev := s.stateEvents[0]
+		s.stateEvents[0] = stateEvent{}
+		s.stateEvents = s.stateEvents[1:]
+		s.mu.Unlock()
+		s.o.OnState(ev.state, ev.err)
+		s.mu.Lock()
+	}
+	s.stateEvents = nil
+	s.notifying = false
+	holding = false
+	s.mu.Unlock()
+}
+
+func (s *Server) stopRestartTimer() {
+	if s.restartTimer != nil {
+		s.restartTimer.Stop()
+		s.restartTimer = nil
 	}
 }
 
@@ -204,6 +251,7 @@ func (s *Server) get(ctx context.Context, recover bool) (Client, error) {
 		s.mu.Unlock()
 		return nil, context.Canceled
 	}
+	changed := false
 	switch s.state {
 	case Ready, Degraded:
 		c := s.client
@@ -226,6 +274,7 @@ func (s *Server) get(ctx context.Context, recover bool) (Client, error) {
 		s.attempt++
 		s.readySince = time.Time{}
 		s.setState(Starting, nil)
+		changed = true
 		startCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		s.cancelStart = cancel
 		starting, attempt := s.starting, s.attempt
@@ -235,6 +284,9 @@ func (s *Server) get(ctx context.Context, recover bool) (Client, error) {
 	}
 	wait := s.starting
 	s.mu.Unlock()
+	if changed {
+		s.flushState()
+	}
 	select {
 	case <-wait:
 		return s.get(ctx, recover)
@@ -248,9 +300,15 @@ func (s *Server) get(ctx context.Context, recover bool) (Client, error) {
 // retryIf forgets the failure err, if it is still the server's.
 func (s *Server) retryIf(err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	changed := false
 	if s.state == Failed && s.err == err {
+		s.stopRestartTimer()
 		s.setState(Off, nil)
+		changed = true
+	}
+	s.mu.Unlock()
+	if changed {
+		s.flushState()
 	}
 }
 
@@ -262,6 +320,7 @@ func (s *Server) run(ctx context.Context, cancel context.CancelFunc, done chan s
 	s.mu.Lock()
 	defer func() {
 		s.mu.Unlock()
+		s.flushState()
 		if registerDiagnostics != nil {
 			registerDiagnostics()
 		}
@@ -327,14 +386,17 @@ var restartDelays = [maxRestarts]time.Duration{30 * time.Second, 2 * time.Minute
 
 func (s *Server) exited(attempt int, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed || attempt != s.attempt {
+		s.mu.Unlock()
 		return
 	}
 	if s.state != Starting && s.sessionDone == nil {
+		s.mu.Unlock()
 		return
 	}
 	s.failSession(fmt.Errorf("%s stopped: %w", s.o.Name, err))
+	s.mu.Unlock()
+	s.flushState()
 }
 
 func (s *Server) failSession(err error) {
@@ -368,25 +430,27 @@ func (s *Server) failSession(err error) {
 // afterRestart forgets the failure after delay and starts the server
 // again in the background; a Retry or a Stop in between wins.
 func (s *Server) afterRestart(delay time.Duration) {
+	s.stopRestartTimer()
 	attempt := s.attempt
-	afterFunc := s.afterFunc
-	if afterFunc == nil {
-		afterFunc = func(d time.Duration, fn func()) {
-			time.AfterFunc(d, fn)
-		}
-	}
-	afterFunc(delay, func() {
+	fire := func() {
 		s.mu.Lock()
 		if s.closed || s.state != Failed || s.attempt != attempt {
 			s.mu.Unlock()
 			return
 		}
+		s.restartTimer = nil
 		s.setState(Off, nil)
 		s.mu.Unlock()
+		s.flushState()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		s.get(ctx, false) // its failure only sets the state again
-	})
+	}
+	if s.afterFunc != nil {
+		s.afterFunc(delay, fire)
+		return
+	}
+	s.restartTimer = time.AfterFunc(delay, fire)
 }
 
 // Retry forgets a failure, so the next request starts the server again.
@@ -396,10 +460,16 @@ func (s *Server) afterRestart(delay time.Duration) {
 // fail a server after one fresh crash.
 func (s *Server) Retry() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	changed := false
 	if s.state == Failed {
+		s.stopRestartTimer()
 		s.retries = 0
 		s.setState(Off, nil)
+		changed = true
+	}
+	s.mu.Unlock()
+	if changed {
+		s.flushState()
 	}
 }
 
@@ -418,7 +488,11 @@ func (s *Server) Sync(ctx context.Context, c Client, docURI string, snap editor.
 	}
 	sessionDone := s.sessionDone
 	result := s.queueSync(c, docURI, snap)
+	failed := s.client != c
 	s.mu.Unlock()
+	if failed {
+		s.flushState()
+	}
 	select {
 	case <-result.done:
 		return result.err
@@ -434,12 +508,17 @@ func (s *Server) Sync(ctx context.Context, c Client, docURI string, snap editor.
 // Open queues the sync without waiting for the server's stdin.
 func (s *Server) Open(c Client, docURI string, snap editor.Snapshot) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if c == nil || c != s.client {
+		s.mu.Unlock()
 		return false
 	}
 	s.queueSync(c, docURI, snap)
-	return s.client == c
+	ok := s.client == c
+	s.mu.Unlock()
+	if !ok {
+		s.flushState()
+	}
+	return ok
 }
 
 // queueSync queues what brings the server's copy of a document up to
@@ -464,10 +543,6 @@ func (s *Server) queueSync(c Client, docURI string, snap editor.Snapshot) *syncR
 			}
 		}, len(text)) {
 			result.complete(errQueueFull)
-			if s.client != nil && !s.closed {
-				s.failedDocs[docURI] = errQueueFull
-				s.setState(Degraded, errQueueFull)
-			}
 			return result
 		}
 		s.docs[docURI] = d
@@ -493,10 +568,6 @@ func (s *Server) queueSync(c Client, docURI string, snap editor.Snapshot) *syncR
 			}
 		}, len(text)) {
 			result.complete(errQueueFull)
-			if s.client != nil && !s.closed {
-				s.failedDocs[docURI] = errQueueFull
-				s.setState(Degraded, errQueueFull)
-			}
 			return result
 		}
 		d.version = v
@@ -519,10 +590,12 @@ func (s *Server) completeSync(docURI string, d *document, result *syncResult, er
 			d.pending = nil
 		}
 	}
+	changed := false
 	if err != nil {
 		if s.client != nil && !s.closed {
 			s.failedDocs[docURI] = err
 			s.setState(Degraded, err)
+			changed = true
 		}
 	} else {
 		delete(s.failedDocs, docURI)
@@ -530,9 +603,13 @@ func (s *Server) completeSync(docURI string, d *document, result *syncResult, er
 		// delivery restored this document, and none are still unsynced.
 		if len(s.failedDocs) == 0 && s.state == Degraded && s.client != nil && !s.closed {
 			s.setState(Ready, nil)
+			changed = true
 		}
 	}
 	s.mu.Unlock()
+	if changed {
+		s.flushState()
+	}
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -591,48 +668,66 @@ func (s *Server) pull(c Client, docURI string, snap editor.Snapshot) {
 
 func (s *Server) WatchedFiles(changes []lsp.FileChange) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	flush := false
 	if c, ok := s.client.(interface{ DidChangeWatchedFiles([]lsp.FileChange) error }); ok {
 		cost := 0
 		for _, change := range changes {
 			cost += len(change.URI)
 		}
-		s.enqueue(func() {
+		if !s.enqueue(func() {
 			if err := c.DidChangeWatchedFiles(changes); err != nil {
 				s.logf("watched files: %v", err)
 			}
-		}, cost)
+		}, cost) {
+			flush = true
+		}
+	}
+	s.mu.Unlock()
+	if flush {
+		s.flushState()
 	}
 }
 
 // Changed sends a document's new text if the server has it open.
 func (s *Server) Changed(docURI string, snap editor.Snapshot) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	flush := false
 	if d := s.docs[docURI]; d != nil {
 		if s.client != nil {
-			s.queueSync(s.client, docURI, snap)
+			c := s.client
+			s.queueSync(c, docURI, snap)
+			flush = s.client != c
 		} else if snap.Version() >= d.bufVersion {
 			d.snap, d.bufVersion = snap, snap.Version()
 		}
+	}
+	s.mu.Unlock()
+	if flush {
+		s.flushState()
 	}
 }
 
 // Close tells the server a document is closed.
 func (s *Server) Close(docURI string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	flush := false
 	delete(s.failedDocs, docURI)
 	if len(s.failedDocs) == 0 && s.state == Degraded && s.client != nil && !s.closed {
 		s.setState(Ready, nil)
+		flush = true
 	}
 	if _, ok := s.docs[docURI]; ok {
 		delete(s.docs, docURI)
-		if s.client == nil {
-			return
+		if s.client != nil {
+			c := s.client
+			if !s.enqueue(func() { c.DidClose(docURI) }, len(docURI)) {
+				flush = true
+			}
 		}
-		c := s.client
-		s.enqueue(func() { c.DidClose(docURI) }, len(docURI))
+	}
+	s.mu.Unlock()
+	if flush {
+		s.flushState()
 	}
 }
 
@@ -650,11 +745,12 @@ func (s *Server) StopWait(timeout time.Duration) {
 
 func (s *Server) beginStop(timeout time.Duration) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return
 	}
 	s.closed = true
+	s.stopRestartTimer()
 	s.out.stop()
 	if s.cancelStart != nil {
 		s.cancelStart()
@@ -672,10 +768,13 @@ func (s *Server) beginStop(timeout time.Duration) {
 			c.Shutdown(timeout)
 		}
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		s.setState(Off, nil)
+		s.mu.Unlock()
+		s.flushState()
 		close(s.stopped)
 	})
+	s.mu.Unlock()
+	s.flushState()
 }
 
 // outbox runs functions one after the other on its goroutine, in the

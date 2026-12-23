@@ -168,7 +168,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 				})
 			})
 		}
-		ui.DynamicOn(a.toolbarActivity().Get, func(toolbarActivityState) { a.activityView() })
+		ui.DynamicOn(a.toolbarActivityState, func(toolbarActivityState) { a.activityView() })
 	})
 	if l.centerQuick {
 		ui.Box().Style(style.Grow(1))
@@ -470,27 +470,55 @@ type toolbarActivityState struct {
 	taskRunning   bool
 }
 
-func (a *App) toolbarActivity() *ui.Signal[toolbarActivityState] {
-	read := func() toolbarActivityState {
-		state, err, name, _ := a.activeServer()
-		ws := a.watchers.summary()
-		run := a.taskCoordinator.current()
-		result := toolbarActivityState{
-			server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
-			watchStatus: ws.status, watchHasEntry: ws.hasEntries, watchLabel: ws.toolbarLabel(), watchTooltip: ws.toolbarTooltip(),
-			task: run, taskRunning: a.taskCoordinator.isRunning(),
-		}
-		if err != nil {
-			result.serverError = shortErr(err)
-		}
-		return result
+func (a *App) activitySignal() *ui.Signal[uint64] {
+	if a.activityRev == nil {
+		a.activityRev = ui.NewSignal(uint64(0))
 	}
-	snapshot := ui.NewSignal(read())
-	ui.OnFrame(func(ui.Frame) bool {
-		snapshot.Set(read())
-		return true
-	})
-	return snapshot
+	return a.activityRev
+}
+
+func (a *App) bumpActivity() {
+	if a.activityRev != nil {
+		a.activityRev.Set(a.activityRev.Peek() + 1)
+	}
+}
+
+func (a *App) setFinding(active bool, label string) {
+	if a.finding == active && a.findingLabel == label {
+		return
+	}
+	a.finding = active
+	a.findingLabel = label
+	a.bumpActivity()
+}
+
+func (a *App) toolbarActivityState() toolbarActivityState {
+	a.workspace.Get()
+	a.focusSignal().Get()
+	if a.layout != nil {
+		a.layout.revisionSignal().Get()
+	}
+	if a.focus != nil {
+		a.focus.revisionSignal().Get()
+	}
+	a.activitySignal().Get()
+	a.watchers.revisionSignal().Get()
+	a.taskCoordinator.rev().Get()
+	if a.find.revision != nil {
+		a.find.revision.Get()
+	}
+	state, err, name, _ := a.activeServer()
+	ws := a.watchers.summary()
+	run := a.taskCoordinator.current()
+	result := toolbarActivityState{
+		server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
+		watchStatus: ws.status, watchHasEntry: ws.hasEntries, watchLabel: ws.toolbarLabel(), watchTooltip: ws.toolbarTooltip(),
+		task: run, taskRunning: a.taskCoordinator.isRunning(),
+	}
+	if err != nil {
+		result.serverError = shortErr(err)
+	}
+	return result
 }
 
 func (a *App) activityView() {

@@ -4,10 +4,12 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/regexplayground"
 	"see/locales"
@@ -517,6 +519,133 @@ func textCount(texts []string, want string) int {
 		}
 	}
 	return count
+}
+
+func TestRegexAtCaretExactOffsetsAndBoundedAllocations(t *testing.T) {
+	t.Run("JS line > 0 exact offsets", func(t *testing.T) {
+		source := strings.Join([]string{
+			"const ratio = a / b;",
+			"const untouched = 'hello';",
+			"const re = /https?:\\/\\/[^/]+/im;",
+			"const after = 1;",
+		}, "\n") + "\n"
+		buf := editor.NewBuffer(source)
+		st := &editor.State{Buffer: buf}
+		d := &doc{path: "sample.ts", buf: buf}
+		g := &group{}
+
+		wantStart := strings.Index(source, `/https?:\/\/[^/]+/im`)
+		wantEnd := wantStart + len(`/https?:\/\/[^/]+/im`)
+		st.GoTo(buf.Pos(wantStart + 4))
+
+		got, ok := g.regexAtCaret(d, st)
+		if !ok {
+			t.Fatal("regexAtCaret did not detect JS regex on line > 0")
+		}
+		if got.Pattern != `https?:\/\/[^/]+` || got.Flags != "im" || got.Start != wantStart || got.End != wantEnd {
+			t.Fatalf("regexAtCaret() = %+v, want Start=%d End=%d", got, wantStart, wantEnd)
+		}
+	})
+
+	t.Run("Go deep line inside function and multiline literal exact offsets", func(t *testing.T) {
+		var sb strings.Builder
+		sb.WriteString("package main\n\nimport \"regexp\"\n\nfunc work() {\n")
+		for range 40 {
+			sb.WriteString("\t_ = 1234567890\n")
+		}
+		sb.WriteString("\tre := regexp.MustCompile(`(?P<word>\\w+)`)\n")
+		sb.WriteString("\tmulti := regexp.MustCompile(`\n\t\tfoo\n\t\tbar\n\t`)\n")
+		sb.WriteString("\t_ = re\n\t_ = multi\n}\n")
+		source := sb.String()
+
+		buf := editor.NewBuffer(source)
+		st := &editor.State{Buffer: buf}
+		d := &doc{path: "sample.go", buf: buf}
+		g := &group{}
+
+		wantSingle := "`(?P<word>\\w+)`"
+		wantSingleStart := strings.Index(source, wantSingle)
+		wantSingleEnd := wantSingleStart + len(wantSingle)
+		st.GoTo(buf.Pos(wantSingleStart + 5))
+
+		got, ok := g.regexAtCaret(d, st)
+		if !ok {
+			t.Fatal("regexAtCaret did not detect Go regex inside function on deep line")
+		}
+		if got.Pattern != `(?P<word>\w+)` || got.Start != wantSingleStart || got.End != wantSingleEnd {
+			t.Fatalf("single-line Go regexAtCaret() = %+v, want Start=%d End=%d", got, wantSingleStart, wantSingleEnd)
+		}
+
+		wantMulti := "`\n\t\tfoo\n\t\tbar\n\t`"
+		wantMultiStart := strings.Index(source, wantMulti)
+		wantMultiEnd := wantMultiStart + len(wantMulti)
+		st.GoTo(buf.Pos(strings.Index(source, "bar") + 1))
+
+		gotMulti, ok := g.regexAtCaret(d, st)
+		if !ok {
+			t.Fatal("regexAtCaret did not detect multiline Go raw string regex")
+		}
+		if gotMulti.Pattern != "\n\t\tfoo\n\t\tbar\n\t" || gotMulti.Start != wantMultiStart || gotMulti.End != wantMultiEnd {
+			t.Fatalf("multiline Go regexAtCaret() = %+v, want Start=%d End=%d", gotMulti, wantMultiStart, wantMultiEnd)
+		}
+	})
+
+	t.Run("bounded allocations on multi-MB buffer", func(t *testing.T) {
+		const fillerLines = 40000
+		filler := "// " + strings.Repeat("abcdefghij", 8) + "\n" // 84 bytes * 40000 ≈ 3.36 MB
+		var sb strings.Builder
+		sb.Grow(len(filler)*fillerLines + 256)
+		sb.WriteString("package main\n\nimport \"regexp\"\n\nfunc big() {\n")
+		for i := range fillerLines {
+			if i == fillerLines/2 {
+				sb.WriteString("\tre := regexp.MustCompile(`(?P<id>[0-9]+)`)\n")
+				continue
+			}
+			sb.WriteString(filler)
+		}
+		sb.WriteString("}\n")
+		source := sb.String()
+		if len(source) < 3<<20 {
+			t.Fatalf("expected multi-MB buffer, got %d bytes", len(source))
+		}
+
+		buf := editor.NewBuffer(source)
+		st := &editor.State{Buffer: buf}
+		d := &doc{path: "big.go", buf: buf}
+		g := &group{}
+
+		target := "`(?P<id>[0-9]+)`"
+		wantStart := strings.Index(source, target)
+		wantEnd := wantStart + len(target)
+		midLine := buf.Pos(wantStart + 4).Line
+
+		// Warm once, then force cache misses by stepping across neighboring lines
+		// and measure total heap bytes allocated across calls.
+		st.GoTo(buf.Pos(wantStart + 4))
+		got, ok := g.regexAtCaret(d, st)
+		if !ok || got.Start != wantStart || got.End != wantEnd {
+			t.Fatalf("big Go regexAtCaret() = %+v, %v; want [%d,%d)", got, ok, wantStart, wantEnd)
+		}
+
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		for i := range 20 {
+			// Alternate between the regex line and a non-regex filler line so the cache misses each time.
+			if i%2 == 0 {
+				st.GoTo(editor.Pos{Line: midLine, Col: 28 + (i % 5)})
+			} else {
+				st.GoTo(editor.Pos{Line: midLine + 50 + i, Col: 5})
+			}
+			g.regexAtCaret(d, st)
+		}
+		runtime.ReadMemStats(&after)
+		allocated := after.TotalAlloc - before.TotalAlloc
+		// Copying the 3.36 MB buffer 20 times would allocate > 67 MB; bounded detection stays well under 1 MB.
+		if allocated >= uint64(len(source)) {
+			t.Fatalf("regexAtCaret allocated %d bytes across 20 cache misses (buffer size %d bytes)", allocated, len(source))
+		}
+	})
 }
 
 func saveRegexPlaygroundScreenshot(t *testing.T, h *harness, path string) {

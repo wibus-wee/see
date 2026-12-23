@@ -1,15 +1,21 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/encoding"
+	"see/internal/fileobs"
+	"see/internal/localhistory"
 	"see/internal/lsp"
 	"see/internal/uri"
 )
@@ -408,4 +414,227 @@ func TestCodeActionStaleVersionCancelled(t *testing.T) {
 	if h.a.codeActions != nil {
 		t.Fatalf("stale codeActions should have been ignored, got %+v", h.a.codeActions.list)
 	}
+}
+
+func TestApplyWorkspaceEditSymlinkAliasUsesOpenBuffer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+	root := writeTree(t, map[string]string{
+		"real.go": "package main\n\nvar alpha = 1\n",
+	})
+	realPath := filepath.Join(root, "real.go")
+	linkPath := filepath.Join(root, "alias.go")
+	if err := os.Symlink(realPath, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	d := h.open("alias.go")
+	origDisk, err := os.ReadFile(realPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Server sends edit using the real path URI while the file is open via the symlink path.
+	edit := &lsp.WorkspaceEdit{
+		Changes: map[string][]lsp.TextEdit{
+			uri.FromPath(realPath): {{
+				Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 9}},
+				NewText: "beta",
+			}},
+		},
+	}
+	if err := h.a.applyWorkspaceEdit(edit, h.a.lsp); err != nil {
+		t.Fatalf("applyWorkspaceEdit: %v", err)
+	}
+	if got := d.buf.Snapshot().Line(2); got != "var beta = 1" {
+		t.Fatalf("open symlink buffer line 2 = %q, want %q", got, "var beta = 1")
+	}
+	if gotDisk, err := os.ReadFile(realPath); err != nil || !bytes.Equal(gotDisk, origDisk) {
+		t.Fatalf("disk file was overwritten instead of editing open buffer: %q err=%v", gotDisk, err)
+	}
+}
+
+func TestApplyWorkspaceEditPreservesNonUTF8AndCapturesLocalHistory(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"main.go": "package main\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.a.localHistoryStore = localhistory.New(t.TempDir())
+	_ = h.open("main.go")
+
+	// Write a closed UTF-16LE (with BOM) file and a closed Windows-1252 file.
+	utf16Path := filepath.Join(h.a.root, "utf16.txt")
+	utf16OrigText := "café foo\n"
+	var utf16Buf bytes.Buffer
+	if err := encoding.EncodeStream(bytes.NewBufferString(utf16OrigText), &utf16Buf, encoding.Spec{Charset: encoding.CharsetUTF16LE, BOM: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(utf16Path, utf16Buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	win1252Path := filepath.Join(h.a.root, "win1252.txt")
+	win1252OrigText := "café bar\n"
+	var win1252Buf bytes.Buffer
+	if err := encoding.EncodeStream(bytes.NewBufferString(win1252OrigText), &win1252Buf, encoding.Spec{Charset: encoding.CharsetWin1252, BOM: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(win1252Path, win1252Buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	edit := &lsp.WorkspaceEdit{
+		Changes: map[string][]lsp.TextEdit{
+			uri.FromPath(utf16Path): {{
+				Range:   lsp.Range{Start: lsp.Position{Line: 0, Character: 5}, End: lsp.Position{Line: 0, Character: 8}},
+				NewText: "baz",
+			}},
+			uri.FromPath(win1252Path): {{
+				Range:   lsp.Range{Start: lsp.Position{Line: 0, Character: 5}, End: lsp.Position{Line: 0, Character: 8}},
+				NewText: "qux",
+			}},
+		},
+	}
+	if err := h.a.applyWorkspaceEdit(edit, h.a.lsp); err != nil {
+		t.Fatalf("applyWorkspaceEdit: %v", err)
+	}
+
+	// Verify closed files were NOT opened as tabs.
+	if h.a.docs[utf16Path] != nil || h.a.docs[win1252Path] != nil {
+		t.Fatal("closed files must not be opened as tabs during applyWorkspaceEdit")
+	}
+
+	// Verify UTF-16LE BOM and content.
+	gotUTF16Bytes, err := os.ReadFile(utf16Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decUTF16 := encoding.DetectAndDecode(gotUTF16Bytes, "en")
+	if decUTF16.Spec.Charset != encoding.CharsetUTF16LE || !decUTF16.Spec.BOM || decUTF16.Text != "café baz\n" {
+		t.Fatalf("utf16 decoded = %+v", decUTF16)
+	}
+
+	// Verify Windows-1252 encoding and content.
+	gotWinBytes, err := os.ReadFile(win1252Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decWin := encoding.DetectAndDecode(gotWinBytes, "en")
+	if decWin.Spec.Charset != encoding.CharsetWin1252 || decWin.Spec.BOM || decWin.Text != "café qux\n" {
+		t.Fatalf("win1252 decoded = %+v", decWin)
+	}
+
+	// Verify pre-edit Local History snapshots were recorded for both closed files.
+	if snaps, err := h.a.localHistoryStore.List(utf16Path); err != nil || len(snaps) != 1 || snaps[0].Text != utf16OrigText {
+		t.Fatalf("utf16 local history = %+v, err=%v", snaps, err)
+	}
+	if snaps, err := h.a.localHistoryStore.List(win1252Path); err != nil || len(snaps) != 1 || snaps[0].Text != win1252OrigText {
+		t.Fatalf("win1252 local history = %+v, err=%v", snaps, err)
+	}
+}
+
+func TestApplyWorkspaceEditRollbackOnFailure(t *testing.T) {
+	t.Run("fileobs precondition mismatch rolls back prior disk writes and preserves open buffer", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"open.go":   "package main\n\nvar x = 1\n",
+			"first.go":  "package main\n\nvar a = 1\n",
+			"second.go": "package main\n\nvar b = 1\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		d := h.open("open.go")
+		firstPath := filepath.Join(h.a.root, "first.go")
+		secondPath := filepath.Join(h.a.root, "second.go")
+
+		// Mutate second.go externally right before it is written, after first.go is committed.
+		externalContent := "package main\n\nvar b = 999 // external\n"
+		h.a.testBeforeWorkspaceWrite = func(path string) {
+			if path == secondPath {
+				_ = os.WriteFile(secondPath, []byte(externalContent), 0o600)
+			}
+		}
+
+		edit := &lsp.WorkspaceEdit{
+			Changes: map[string][]lsp.TextEdit{
+				d.uri: {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "x2",
+				}},
+				uri.FromPath(firstPath): {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "a2",
+				}},
+				uri.FromPath(secondPath): {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "b2",
+				}},
+			},
+		}
+
+		err := h.a.applyWorkspaceEdit(edit, h.a.lsp)
+		if !errors.Is(err, fileobs.ErrConditionMismatch) {
+			t.Fatalf("expected fileobs.ErrConditionMismatch, got %v", err)
+		}
+		if got, _ := readFileString(firstPath); got != "package main\n\nvar a = 1\n" {
+			t.Fatalf("first.go was not rolled back: %q", got)
+		}
+		if got, _ := readFileString(secondPath); got != externalContent {
+			t.Fatalf("second.go lost external modification: %q", got)
+		}
+		if got := d.buf.Snapshot().Line(2); got != "var x = 1" {
+			t.Fatalf("open.go buffer was mutated despite failure: %q", got)
+		}
+	})
+
+	t.Run("write error rolls back prior disk writes and preserves open buffer", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"open.go":   "package main\n\nvar x = 1\n",
+			"first.go":  "package main\n\nvar a = 1\n",
+			"second.go": "package main\n\nvar b = 1\n",
+		})
+		h := newHarness(t, root)
+		h.a.cfg.Trust(root)
+		d := h.open("open.go")
+		firstPath := filepath.Join(h.a.root, "first.go")
+		secondPath := filepath.Join(h.a.root, "second.go")
+
+		// Replace second.go with a directory right before its commit so atomic rename fails.
+		h.a.testBeforeWorkspaceWrite = func(path string) {
+			if path == secondPath {
+				_ = os.Remove(secondPath)
+				_ = os.Mkdir(secondPath, 0o755)
+			}
+		}
+
+		edit := &lsp.WorkspaceEdit{
+			Changes: map[string][]lsp.TextEdit{
+				d.uri: {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "x2",
+				}},
+				uri.FromPath(firstPath): {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "a2",
+				}},
+				uri.FromPath(secondPath): {{
+					Range:   lsp.Range{Start: lsp.Position{Line: 2, Character: 4}, End: lsp.Position{Line: 2, Character: 5}},
+					NewText: "b2",
+				}},
+			},
+		}
+
+		if err := h.a.applyWorkspaceEdit(edit, h.a.lsp); err == nil {
+			t.Fatal("expected write error when target became a directory")
+		}
+		if got, _ := readFileString(firstPath); got != "package main\n\nvar a = 1\n" {
+			t.Fatalf("first.go was not rolled back: %q", got)
+		}
+		if got := d.buf.Snapshot().Line(2); got != "var x = 1" {
+			t.Fatalf("open.go buffer was mutated despite failure: %q", got)
+		}
+	})
 }
