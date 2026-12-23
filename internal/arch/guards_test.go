@@ -70,7 +70,6 @@ var allowedInternalDeps = map[string][]string{
 
 	// Layer 3 domain orchestrators
 	"see/internal/cli":        {"see/internal/datadir", "see/internal/ipc", "see/internal/proc", "see/internal/safego"},
-	"see/internal/extensions": {"see/internal/config", "see/internal/proc", "see/internal/secrets", "see/internal/workspace"},
 	"see/internal/langserver": {"see/internal/lsp", "see/internal/operr", "see/internal/safego", "see/internal/uri"},
 	"see/internal/languages":  {"see/internal/config", "see/internal/datadir", "see/internal/langserver", "see/internal/lsp", "see/internal/proc", "see/internal/shellpath", "see/internal/uri"},
 	"see/internal/modal":      {"see/internal/config"},
@@ -90,7 +89,6 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/datadir",
 		"see/internal/doccomment",
 		"see/internal/encoding",
-		"see/internal/extensions",
 		"see/internal/filenesting",
 		"see/internal/fileobs",
 		"see/internal/formatter",
