@@ -82,10 +82,10 @@ func TestStaticNavSpecLSPFallbackDirtyOverlayFlipAndStaleDiscard(t *testing.T) {
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
 	// Broken/empty LSP simulates failed semantic provider -> triggers automatic static fallback
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
 		return nil, errors.New("lsp crashed")
-	}}
-	h.a.lsp = serverOf(root, client)
+	}
+	h.a.lsp = serverOf(root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 
 	// Edit call.go WITHOUT saving (dirty buffer references newly written declaration or existing fn)

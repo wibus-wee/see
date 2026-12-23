@@ -613,11 +613,7 @@ func pinGitEnv(t *testing.T) {
 // gitRun runs git in root as a test's committer.
 func gitRun(t *testing.T, root string, args ...string) {
 	t.Helper()
-	pinGitEnv(t)
-	args = append([]string{"-c", "user.name=See", "-c", "user.email=see@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false"}, args...)
-	if _, err := git.Command(context.Background(), root, args...); err != nil {
-		t.Fatal(err)
-	}
+	_ = gitOutput(t, root, args...)
 }
 
 // historyRepo has a branch merged into main, and a change not committed.
@@ -1644,14 +1640,6 @@ func TestDiffLayoutAndChanges(t *testing.T) {
 	}
 }
 
-type idleWatcher struct{}
-
-func (idleWatcher) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-func (idleWatcher) Close() error { return nil }
-
 // What git ignores stays out of the watch, folders whole, so that a big
 // project's build output does not exhaust it; the tree dims it.
 func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
@@ -1665,7 +1653,7 @@ func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
 	t.Cleanup(func() { watchFiles = old })
 	watchFiles = func(ctx context.Context, root string, o mygo.FileWatchOptions) (fileWatcher, error) {
 		opts <- o
-		return idleWatcher{}, nil
+		return &fakeWatcher{}, nil
 	}
 	h := newHarness(t, root)
 	o := <-opts

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,21 +24,6 @@ import (
 	"see/internal/workspace"
 	"see/locales"
 )
-
-type channelWatcher struct {
-	events chan []mygo.FileEvent
-}
-
-func (w channelWatcher) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w channelWatcher) Close() error { return nil }
 
 func codeWorkspaceFixture(t *testing.T) (string, string, string) {
 	t.Helper()
@@ -264,11 +248,7 @@ func TestWorkspaceSettingsControlIgnoreFilesAndExplorerGitIgnore(t *testing.T) {
 		}
 	}
 	writeWorkspace(`"explorer.excludeGitIgnore":true`)
-	init := exec.Command("git", "init")
-	init.Dir = root
-	if out, err := init.CombinedOutput(); err != nil {
-		t.Skipf("git init: %v: %s", err, out)
-	}
+	gitOutput(t, root, "init")
 	h := newMultiRootHarness(t, "")
 	h.a.openWorkspace(workspaceFile)
 	h.settle(func() bool { return h.a.dirs[root] != nil && h.a.dirs[root].loaded })
@@ -805,7 +785,7 @@ func TestReloadCodeWorkspaceAppliesExternalMembershipEdits(t *testing.T) {
 		if !opts.Recursive && root == filepath.Dir(workspaceFile) {
 			workspaceWatch <- events
 		}
-		return channelWatcher{events: events}, nil
+		return &fakeWatcher{events: events}, nil
 	}
 	h := newMultiRootHarness(t, "")
 	h.a.openWorkspace(workspaceFile)

@@ -88,8 +88,8 @@ func TestFolderlessJumpBarStartsAtFile(t *testing.T) {
 func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource, "notes.txt": "plain", "sub/b.go": "package sub\n"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -210,8 +210,8 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -278,8 +278,8 @@ func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
 func TestJumpBarImmediateFilterWithNilEditorThemeAndDiagnostics(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
@@ -307,8 +307,8 @@ func TestJumpBarImmediateFilterWithNilEditorThemeAndDiagnostics(t *testing.T) {
 func TestJumpBarOutsideDismissPreservesSearchFocus(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
@@ -353,8 +353,8 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
 	h.tt.Resize(800, 600)
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	st := h.a.activeEditor()
@@ -411,8 +411,8 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 func TestJumpBarEnterUsesHighlightedSymbolAfterTab(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
@@ -462,8 +462,8 @@ func TestJumpBarSymbolPickerRendersFilteredRows(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
 	h.tt.Resize(800, 600)
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -585,8 +585,8 @@ func TestJumpBarKeepsDeepCurrentSymbolReachableWhenNarrow(t *testing.T) {
 	parent := symbols[6].Name
 	h := newHarness(t, writeTree(t, map[string]string{"deep/branch/a.go": source}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("deep/branch/a.go")
 	h.a.sidebarOff.Set(true)
@@ -686,8 +686,8 @@ func TestJumpBarShowsWholeModerateCurrentSymbolWhenRoomRemains(t *testing.T) {
 	})
 	h := newHarness(t, writeTree(t, map[string]string{"deep/branch/a.go": source}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("deep/branch/a.go")
 	st := h.a.activeEditor()
@@ -1120,10 +1120,10 @@ func newSplitJumpBarHarnessWithSize(t *testing.T, windowWidth int, current strin
 	})
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
 		return symbols, nil
-	}}
-	h.a.lsp = serverOf(root, client)
+	}
+	h.a.lsp = serverOf(root, h.fc)
 	t.Cleanup(func() { h.a.lsp.StopWait(time.Second) })
 	h.a.splitActive(sideRight)
 	h.open(filePath)

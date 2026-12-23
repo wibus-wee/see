@@ -121,7 +121,7 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 		exited := make(chan struct{})
 		oldWatch := watchFiles
 		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return &cancelSignalWatch{exited: exited}, nil
+			return &fakeWatcher{closed: exited}, nil
 		}
 		t.Cleanup(func() { watchFiles = oldWatch })
 
@@ -132,7 +132,7 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("timed out waiting for config watcher exit")
 		}
-		drainPosted(h)
+		h.drain()
 
 		mu.Lock()
 		gotLogs := append([]string(nil), logs...)
@@ -248,7 +248,7 @@ func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 		exited := make(chan struct{})
 		oldWatch := watchFiles
 		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return &cancelSignalWatch{exited: exited}, nil
+			return &fakeWatcher{closed: exited}, nil
 		}
 		t.Cleanup(func() { watchFiles = oldWatch })
 
@@ -259,7 +259,7 @@ func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("timed out waiting for theme watcher exit")
 		}
-		drainPosted(h)
+		h.drain()
 
 		mu.Lock()
 		gotLogs := append([]string(nil), logs...)
@@ -271,57 +271,6 @@ func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 			t.Fatalf("expected no feedback on cancel, got %+v", h.feedback)
 		}
 	})
-}
-
-type cancelSignalWatch struct {
-	exited chan struct{}
-	once   sync.Once
-}
-
-func (w *cancelSignalWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func (w *cancelSignalWatch) Close() error {
-	w.once.Do(func() { close(w.exited) })
-	return nil
-}
-
-func drainPosted(h *harness) {
-	for {
-		select {
-		case fn := <-h.q:
-			fn()
-		default:
-			return
-		}
-	}
-}
-
-type stepSignalWatch struct {
-	events    chan []mygo.FileEvent
-	nextReady chan struct{}
-	closed    chan struct{}
-	once      sync.Once
-}
-
-func (w *stepSignalWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case w.nextReady <- struct{}{}:
-	default:
-	}
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w *stepSignalWatch) Close() error {
-	w.once.Do(func() { close(w.closed) })
-	return nil
 }
 
 func TestStartConfigWatchGuardsAndReload(t *testing.T) {
@@ -382,10 +331,10 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 			mu.Unlock()
 			if n == 1 {
 				close(firstStarted)
-				return &cancelSignalWatch{exited: firstExited}, nil
+				return &fakeWatcher{closed: firstExited}, nil
 			}
 			close(secondStarted)
-			return &cancelSignalWatch{exited: secondExited}, nil
+			return &fakeWatcher{closed: secondExited}, nil
 		}
 		t.Cleanup(func() { watchFiles = oldWatch })
 
@@ -423,7 +372,7 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 			}
 		})
 
-		w := &stepSignalWatch{
+		w := &fakeWatcher{
 			events:    make(chan []mygo.FileEvent, 8),
 			nextReady: make(chan struct{}, 8),
 			closed:    make(chan struct{}),
@@ -451,7 +400,7 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for watcher loop to advance past unrelated event")
 		}
-		drainPosted(h)
+		h.drain()
 		if h.a.cfg.FontSize != 14 {
 			t.Fatalf("unrelated event triggered reload: FontSize = %v, want 14", h.a.cfg.FontSize)
 		}
@@ -597,24 +546,6 @@ func TestConfigExportImportAndPortableHostImport(t *testing.T) {
 	})
 }
 
-type configReloadWindowHost struct {
-	destroyed     bool
-	vibrancyCalls int
-	lastVibrancy  mygo.Vibrancy
-	updates       int
-}
-
-func (f *configReloadWindowHost) Show()  {}
-func (f *configReloadWindowHost) Focus() {}
-func (f *configReloadWindowHost) Update(fn func()) {
-	f.updates++
-	if fn != nil {
-		fn()
-	}
-}
-func (f *configReloadWindowHost) IsDestroyed() bool           { return f.destroyed }
-func (f *configReloadWindowHost) SetVibrancy(v mygo.Vibrancy) { f.vibrancyCalls++; f.lastVibrancy = v }
-
 func TestSaveConfigSessionOnlySkipsConfigRewriteAndReload(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -700,9 +631,9 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	h2 := newHarnessWithConfig(t, "", cfg)
 	hClosed := newHarnessWithConfig(t, "", cfg)
 
-	win1 := &configReloadWindowHost{}
-	win2 := &configReloadWindowHost{}
-	winClosed := &configReloadWindowHost{destroyed: true}
+	win1 := &fakeProjectWindowHost{}
+	win2 := &fakeProjectWindowHost{}
+	winClosed := &fakeProjectWindowHost{destroyed: true}
 	projects := []*projectWindow{
 		{app: h1.a, win: win1},
 		{app: h2.a, win: win2},
@@ -755,9 +686,9 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	}
 
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
-	drainPosted(hClosed)
+	h1.drain()
+	h2.drain()
+	hClosed.drain()
 
 	// Both live windows updated theme, editor revision, vibrancy, and selective drafts.
 	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Ocean" {
@@ -810,8 +741,8 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	rev1After := h1.a.editorSettingsRevision.Peek()
 	wtRevAfter := wt.revision
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
+	h1.drain()
+	h2.drain()
 	if h1.a.editorSettingsRevision.Peek() != rev1After || wt.revision != wtRevAfter {
 		t.Fatalf("duplicate event triggered second reload")
 	}
@@ -844,7 +775,7 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if fetchStopped {
 		t.Fatal("non-Git preference edit reset startGitAutoFetch / called startGit")
@@ -858,7 +789,7 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if !fetchStopped {
 		t.Fatal("disabling git module did not stop auto-fetch")
@@ -872,7 +803,7 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if h.a.gitFetchCancel == nil {
 		t.Fatal("re-enabling git module did not restart git auto-fetch")
@@ -910,9 +841,9 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 	// hUntrusted intentionally remains untrusted.
 
 	projects := []*projectWindow{
-		{app: h1.a, win: &configReloadWindowHost{}},
-		{app: h2.a, win: &configReloadWindowHost{}},
-		{app: hUntrusted.a, win: &configReloadWindowHost{}},
+		{app: h1.a, win: &fakeProjectWindowHost{}},
+		{app: h2.a, win: &fakeProjectWindowHost{}},
+		{app: hUntrusted.a, win: &fakeProjectWindowHost{}},
 	}
 	h1.a.configReloaded = func(diff configReloadDiff) { broadcastConfigReloadToProjects(projects, diff) }
 
@@ -938,9 +869,9 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 	}
 
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
-	drainPosted(hUntrusted)
+	h1.drain()
+	h2.drain()
+	hUntrusted.drain()
 
 	// Unchanged server kept exact instance on both windows.
 	if got := h1.a.serverFor(filepath.Join(root1, "a.keep")); got != keep1Before {
@@ -1000,12 +931,12 @@ func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *te
 	})
 
 	projects := []*projectWindow{
-		{app: h1.a, win: &configReloadWindowHost{}},
-		{app: h2.a, win: &configReloadWindowHost{}},
+		{app: h1.a, win: &fakeProjectWindowHost{}},
+		{app: h2.a, win: &fakeProjectWindowHost{}},
 	}
 	h1.a.themeChanged = func() { reloadThemeInProjects(projects) }
 
-	w := &stepSignalWatch{
+	w := &fakeWatcher{
 		events:    make(chan []mygo.FileEvent, 4),
 		nextReady: make(chan struct{}, 4),
 		closed:    make(chan struct{}),
@@ -1041,7 +972,7 @@ func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *te
 		_, ok := h1.feedbackError()
 		return ok
 	})
-	drainPosted(h2)
+	h2.drain()
 	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Solar v2" {
 		t.Fatalf("primary lost valid theme on malformed JSON: %+v", h1.a.customTheme)
 	}

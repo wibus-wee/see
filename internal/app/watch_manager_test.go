@@ -23,7 +23,7 @@ func TestWatchManagerMultiRootDoesNotClobberAndShowsToolbarDegradedOrRetry(t *te
 
 	var mu sync.Mutex
 	alphaMode := "limit" // "limit" -> HintsOnly fallback, "fail" -> always fail, "ok" -> full watch
-	watches := map[string]*controlledWatch{}
+	watches := map[string]*fakeWatcher{}
 	starts := map[string]int{}
 	started := make(chan struct{}, 32)
 
@@ -50,7 +50,7 @@ func TestWatchManagerMultiRootDoesNotClobberAndShowsToolbarDegradedOrRetry(t *te
 				return nil, errors.New("watch limit exhausted")
 			}
 		}
-		w := &controlledWatch{
+		w := &fakeWatcher{
 			events: make(chan []mygo.FileEvent, 8),
 			errs:   make(chan error, 1),
 		}
@@ -133,7 +133,7 @@ func TestWatchManagerGitMetadataHintsOnlyAndRefreshAllRecovery(t *testing.T) {
 	failGitMeta := false
 	failConfig := true
 	gitMetaLimitOnce := true
-	watches := map[string]*controlledWatch{}
+	watches := map[string]*fakeWatcher{}
 	starts := map[string]int{}
 
 	oldWatch := watchFiles
@@ -159,7 +159,7 @@ func TestWatchManagerGitMetadataHintsOnlyAndRefreshAllRecovery(t *testing.T) {
 		if isCfgDir && failCfg {
 			return nil, errors.New("config dir unavailable")
 		}
-		w := &controlledWatch{
+		w := &fakeWatcher{
 			events: make(chan []mygo.FileEvent, 8),
 			errs:   make(chan error, 1),
 		}
@@ -236,7 +236,7 @@ func TestWatchManagerBoundedExponentialBackoffStopsOnCancel(t *testing.T) {
 			attempts.Add(1)
 			return nil, errors.New("transient watch failure")
 		}
-		return &controlledWatch{events: make(chan []mygo.FileEvent, 1), errs: make(chan error, 1)}, nil
+		return &fakeWatcher{events: make(chan []mygo.FileEvent, 1), errs: make(chan error, 1)}, nil
 	}
 	t.Cleanup(func() { watchFiles = oldWatch })
 

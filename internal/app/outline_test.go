@@ -99,8 +99,8 @@ func outlineNames(tree outlineTree, keys []string) []string {
 func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource, "notes.txt": "plain"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -265,8 +265,8 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	}
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.a.navigator.Set(navOutline)
@@ -343,8 +343,8 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	)
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source.String(), "notes.txt": "plain"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.a.navigator.Set(navOutline)
@@ -461,15 +461,15 @@ func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {
 	h.a.cfg.Trust(h.a.root)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var calls atomic.Int32
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
 		if calls.Add(1) == 1 {
 			entered <- struct{}{}
 			<-release
 			return []lsp.DocumentSymbol{{Name: "Old", Kind: 12}}, nil
 		}
 		return []lsp.DocumentSymbol{{Name: "New", Kind: 12, Position: lsp.Position{Line: 1, Character: 5}}}, nil
-	}}
-	h.a.lsp = serverOf(h.a.root, client)
+	}
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.a.navigator.Set(navOutline)

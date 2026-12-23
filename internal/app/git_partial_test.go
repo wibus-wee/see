@@ -21,7 +21,7 @@ func TestGitPartButtonsMoveOnlyOneHunk(t *testing.T) {
 	work := strings.ReplaceAll(strings.ReplaceAll(index, "last", "LAST"), "first", "FIRST")
 	root := gitRepo(t, map[string]string{name: base})
 	writeFile(t, root, name, index)
-	mustPartialGit(t, root, "add", "--", name)
+	gitOutput(t, root, "add", "--", name)
 	writeFile(t, root, name, work)
 	h := newHarness(t, root)
 	h.readGit()
@@ -112,14 +112,14 @@ func TestGitPartStagesAndUnstagesExactLines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			const name = "résumé with space.txt"
 			root := gitRepo(t, map[string]string{"other": "base\n"})
-			mustPartialGit(t, root, "config", "core.autocrlf", "false")
+			gitOutput(t, root, "config", "core.autocrlf", "false")
 			if tt.name == "normalized untracked file" {
 				writeFile(t, root, ".gitattributes", "*.txt text eol=lf\n")
 			}
 			if tt.exists {
 				writeFile(t, root, name, tt.base)
-				mustPartialGit(t, root, "add", "--", name)
-				mustPartialGit(t, root, "commit", "-qm", "initial file")
+				gitOutput(t, root, "add", "--", name)
+				gitOutput(t, root, "commit", "-qm", "initial file")
 			}
 			if tt.work == "" {
 				if err := os.Remove(filepath.Join(root, name)); err != nil {
@@ -140,7 +140,7 @@ func TestGitPartStagesAndUnstagesExactLines(t *testing.T) {
 			applyPartialGit(t, root, name, true, gitDiffPart{hunk: state.Hunks()[0]})
 			if tt.exists {
 				checkPartialGit(t, root, name, tt.base, tt.work)
-			} else if got := mustPartialGit(t, root, "ls-files", "--", name); got != "" {
+			} else if got := gitOutput(t, root, "ls-files", "--", name); got != "" {
 				t.Fatalf("unstaged new file still in index: %q", got)
 			}
 		})
@@ -173,18 +173,9 @@ func clickPartialGit(t *testing.T, h *harness, label string) {
 	}
 }
 
-func mustPartialGit(t *testing.T, root string, args ...string) string {
-	t.Helper()
-	out, err := git.Command(context.Background(), root, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
-}
-
 func checkPartialGit(t *testing.T, root, name, index, work string) {
 	t.Helper()
-	if got := mustPartialGit(t, root, "show", ":"+name); got != index {
+	if got := gitOutput(t, root, "show", ":"+name); got != index {
 		t.Fatalf("index = %q, want %q", got, index)
 	}
 	got, err := os.ReadFile(filepath.Join(root, name))

@@ -15,10 +15,6 @@ import (
 	"see/locales"
 )
 
-func drainPosts(h *harness) {
-	h.settle(func() bool { return len(h.q) == 0 })
-}
-
 func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -33,7 +29,7 @@ func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 			root := writeTree(t, map[string]string{"a.txt": "text"})
 			h := newHarnessWithConfig(t, root, cfg)
 			h.a.logs.Clear()
-			drainPosts(h)
+			h.drain()
 
 			h.a.term.setLayout(true, false, panelOutput)
 			h.tt.Frame()
@@ -72,7 +68,7 @@ func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 
 func TestLogBurstCoalescesUIPosts(t *testing.T) {
 	h := newHarness(t, "")
-	drainPosts(h)
+	h.drain()
 
 	const burst = 200
 	for range burst {
@@ -88,7 +84,7 @@ func TestLogBurstCoalescesUIPosts(t *testing.T) {
 	}
 
 	wantRev := h.a.logs.Revision()
-	drainPosts(h)
+	h.drain()
 	if got := h.a.logRev.Peek(); got != wantRev {
 		t.Fatalf("logRev = %d, want %d", got, wantRev)
 	}
@@ -104,7 +100,7 @@ func TestFailureToastsRecordToLogsAndDisk(t *testing.T) {
 	h.a.closeLogs()
 	h.a.logs.SetSink(sink)
 	h.a.logs.Clear()
-	drainPosts(h)
+	h.drain()
 
 	h.a.fail("save failed: permission denied")
 	h.a.failAction("push rejected", action{label: "Retry", fn: func() {}})
@@ -278,7 +274,7 @@ func TestOutputPanelCopyAndOpenLogsToolbar(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.txt": "text"})
 	h := newHarness(t, root)
 	h.a.logs.Clear()
-	drainPosts(h)
+	h.drain()
 	h.clearFeedback()
 
 	h.a.term.setLayout(true, false, panelOutput)

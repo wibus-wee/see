@@ -11,24 +11,6 @@ import (
 
 // Show File History scopes the log to the file's commits; the scope
 // chip shows its path and clearing it reads the repository's again.
-// settleFrames waits like settle, rendering between the tasks so a
-// load that the render itself asks for can start.
-func (h *harness) settleFrames(cond func() bool) {
-	h.t.Helper()
-	guard := time.After(time.Minute)
-	for !cond() {
-		h.tt.Frame()
-		select {
-		case fn := <-h.q:
-			fn()
-		case <-guard:
-			h.t.Fatal("condition never held")
-		case <-time.After(time.Millisecond):
-		}
-	}
-	h.tt.Frame()
-}
-
 func TestFileHistoryScopesTheLog(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
 	h.readGit()

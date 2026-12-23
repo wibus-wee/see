@@ -119,17 +119,17 @@ func pinSymbols() []lsp.DocumentSymbol {
 	}
 }
 
-func pinHarness(t *testing.T) (*harness, *fileSymbolClient) {
+func pinHarness(t *testing.T) (*harness, *fakeClient) {
 	t.Helper()
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": pinSource, "notes.txt": "plain"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return pinSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return pinSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	t.Cleanup(func() { h.a.lsp.StopWait(time.Second) })
 	h.open("a.go")
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.focus.pin.loading && len(h.a.focus.pin.symbols) > 0 })
-	return h, client
+	return h, h.fc
 }
 
 func (h *harness) scrollTo(st *editor.State, line int) {
@@ -167,13 +167,13 @@ export class ProjectIndexer {
 }
 `}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
 		return []lsp.DocumentSymbol{
 			pinSymbol("ProjectIndexer", 5, 0, 2, 24),
 			pinSymbol("rebuild", 6, 1, 6, 23),
 		}, nil
-	}}
-	h.a.tsLSP = serverOf(h.a.root, client)
+	}
+	h.a.tsLSP = serverOf(h.a.root, h.fc)
 	t.Cleanup(func() { h.a.tsLSP.StopWait(time.Second) })
 	h.open("indexer.ts")
 	h.tt.Frame()

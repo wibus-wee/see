@@ -253,7 +253,7 @@ func TestDeferredLSPContinuationsAbortSilentlyOnInvalidation(t *testing.T) {
 
 			tc.invalidate(h, d, st)
 			release()
-			drainHarnessPosts(h)
+			h.drain()
 			h.tt.Frame()
 
 			if h.a.codeActions != nil {
@@ -275,11 +275,8 @@ func TestFeatureCachesRefreshOnTrustGrant(t *testing.T) {
 	lspSymbols := []lsp.DocumentSymbol{
 		{Name: "LSPOnlySymbol", Kind: 12, Position: lsp.Position{Line: 7, Character: 5}, Range: lsp.Range{Start: lsp.Position{Line: 7}, End: lsp.Position{Line: 9}}},
 	}
-	client := &fileSymbolClient{
-		fakeClient: h.fc,
-		symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
-			return lspSymbols, nil
-		},
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+		return lspSymbols, nil
 	}
 	h.fc.hover = func(context.Context, string, lsp.Position) (string, *lsp.Range, error) {
 		return "```go\nfunc helper()\n```\n\nReturns the LSP hover doc.", nil, nil
@@ -295,7 +292,7 @@ func TestFeatureCachesRefreshOnTrustGrant(t *testing.T) {
 	}
 	h.a.startLSP = func(func(string, ...any)) langserver.Starter {
 		return func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
-			return client, nil
+			return h.fc, nil
 		}
 	}
 	h.a.stopLanguageServers()
@@ -451,7 +448,7 @@ func TestMultiWindowTrustBroadcastSync(t *testing.T) {
 		return !h2.a.trustAsk && !h2.tt.HasText(h2.a.trustBannerLead()) &&
 			h2.a.lsp != nil && h2.a.lsp.Current() != nil && len(doc2.foldRanges) > 0
 	})
-	drainHarnessPosts(h3)
+	h3.drain()
 	if h3.a.trustGeneration() != h3GenBefore {
 		t.Fatal("granting trust for root1 disturbed unrelated already-trusted window on root2")
 	}
@@ -464,7 +461,7 @@ func TestMultiWindowTrustBroadcastSync(t *testing.T) {
 		return h2.a.trustAsk && h2.tt.HasText(h2.a.trustBannerLead()) &&
 			oldLSP2.Current() == nil && doc2.wrappedLang == nil
 	})
-	drainHarnessPosts(h3)
+	h3.drain()
 	if !h3.a.workspaceTrusted() || h3.a.trustAsk {
 		t.Fatal("revoking trust for root1 disturbed unrelated window on root2")
 	}
