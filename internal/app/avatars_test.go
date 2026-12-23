@@ -1,8 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -13,6 +17,7 @@ import (
 
 	"see/internal/avatar"
 	"see/internal/config"
+	"see/internal/git"
 	"see/internal/platform"
 	"see/internal/testutil"
 )
@@ -224,5 +229,95 @@ func TestPosterBuffersUntilSchedulerIsBound(t *testing.T) {
 	}
 	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
 		t.Fatalf("buffered callbacks flushed in order %v, want [1 2]", order)
+	}
+}
+
+func solidPNG(t *testing.T, col color.RGBA) []byte {
+	t.Helper()
+	im := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			im.SetRGBA(x, y, col)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, im); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestCommitAvatarsCoAuthorInitialsCenteredInRing(t *testing.T) {
+	h := newHarness(t, gitRepo(t, map[string]string{"a.txt": "hi\n"}))
+	h.tt.SetScale(2)
+	h.tt.SetDark(false)
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.a.git.history.commits = []git.Commit{
+		{
+			Hash:      "1111111",
+			Subject:   "fix(app): add shared path",
+			Author:    "google-labs-stitch[bot]",
+			Email:     "315546542+google-labs-stitch[bot]@users.noreply.github.com",
+			Date:      time.Now(),
+			CoAuthors: []git.Person{{Name: "wibus-wee", Email: "62133302+wibus-wee@users.noreply.github.com"}},
+		},
+		{
+			Hash:      "2222222",
+			Subject:   "ci(verifyapp): raise timeout",
+			Author:    "Wibus Wu",
+			Email:     "wibus_wee@outlook.com",
+			Date:      time.Now(),
+			CoAuthors: []git.Person{{Name: "wibus-wee", Email: "hi@wibus.ren"}},
+		},
+	}
+	h.a.git.history.done = true
+	bumpGitView(h.a.git.viewRevision)
+	h.tt.Frame()
+	img := h.tt.Image()
+	v, ok := h.tt.AccessByRole(ui.RoleImage, "wibus-wee")
+	if !ok || v.Bounds.W == 0 {
+		t.Fatalf("co-author avatar missing")
+	}
+	b := ui.Rect{X: v.Bounds.X * 2, Y: v.Bounds.Y * 2, W: v.Bounds.W * 2, H: v.Bounds.H * 2}
+	cx, cy := int(b.X+b.W/2), int(b.Y+b.H/2)
+	p := img.RGBAAt(int(b.X+b.W-5), int(b.Y+b.H-5))
+	t.Logf("co-author bounds(1x)=%+v centerPx=(%d,%d) centerColor=%v brInteriorColor=%v", v.Bounds, cx, cy, img.RGBAAt(cx, cy), p)
+	if p.R > 220 && p.G > 220 && p.B > 220 {
+		t.Errorf("co-author monogram is shifted out of its ring; bottom-right interior is background/ring %v at bounds %+v", p, v.Bounds)
+	}
+}
+
+func TestAvatarFirstCallerSubscribesToAsyncFetch(t *testing.T) {
+	key := "62133302+wibus-wee@users.noreply.github.com"
+	green := color.RGBA{R: 0, G: 200, B: 0, A: 255}
+	imgBytes := solidPNG(t, green)
+	a, calls, q := avatarHarness(t, func(context.Context, *http.Client, string, []string) ([]byte, error) {
+		return imgBytes, nil
+	})
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(10), s.Gap(10), s.Background(s.RGB(0, 0, 0))).Children(func() {
+			ui.Box().Key("first").Children(func() { a.personAvatar("First", key, 22) })
+			ui.Box().Key("second").Children(func() { a.personAvatar("Second", key, 22) })
+		})
+	}, 100, 60)
+	defer tt.Close()
+	tt.Frame()
+	settleAvatar(t, a, q, key)
+	tt.Frame()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("fetches = %d, want 1", got)
+	}
+	img := tt.Image()
+	for _, name := range []string{"First", "Second"} {
+		v, ok := tt.AccessByRole(ui.RoleImage, name)
+		if !ok || v.Bounds.W == 0 {
+			t.Fatalf("avatar %q missing", name)
+		}
+		cx, cy := int(v.Bounds.X+v.Bounds.W/2), int(v.Bounds.Y+v.Bounds.H/2)
+		p := img.RGBAAt(cx, cy)
+		if p.G < 180 || p.R > 30 || p.B > 30 {
+			t.Errorf("avatar %q did not update to fetched green bitmap: center pixel = %v", name, p)
+		}
 	}
 }

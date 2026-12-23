@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -94,15 +96,15 @@ func (a *App) avatarOf(email string) *ui.Bitmap {
 		}
 		post.Post(func() {
 			e.loading = false
-			e.bitmap.Set(bmp)
 			if err != nil && !errors.Is(err, avatar.ErrNone) {
 				e.retry = avatarNow().Add(avatarRetryError)
 			} else {
 				e.retry = avatarNow().Add(avatarRetryAfter)
 			}
+			e.bitmap.Set(bmp)
 		})
 	})
-	return nil
+	return e.bitmap.Get()
 }
 
 // bitmapOf decodes the picture, or nothing for empty data, as a cached
@@ -114,20 +116,81 @@ func bitmapOf(data []byte) (*ui.Bitmap, error) {
 	return ui.DecodeBitmap(data)
 }
 
+// avatarInitials returns the first letters of the first and last words of name.
+func avatarInitials(name string) string {
+	var first, last rune
+	inWord := false
+	for _, r := range name {
+		letter := unicode.IsLetter(r) || unicode.IsDigit(r)
+		if letter && !inWord {
+			if first == 0 {
+				first = unicode.ToUpper(r)
+			} else {
+				last = unicode.ToUpper(r)
+			}
+		}
+		inWord = letter
+	}
+	switch {
+	case first == 0:
+		return ""
+	case last == 0:
+		return string(first)
+	}
+	return string([]rune{first, last})
+}
+
+// avatarHueColor returns a deterministic background color for name, matching
+// ui.Avatar's FNV-1a hue mapping.
+func avatarHueColor(name string) s.Color {
+	h := uint32(2166136261)
+	for i := 0; i < len(name); i++ {
+		h = (h ^ uint32(name[i])) * 16777619
+	}
+	hue := float64(h % 360)
+	const sat, light = 0.45, 0.55
+	c := (1 - math.Abs(2*light-1)) * sat
+	x := c * (1 - math.Abs(math.Mod(hue/60, 2)-1))
+	m := light - c/2
+	var r, g, b float64
+	switch {
+	case hue < 60:
+		r, g = c, x
+	case hue < 120:
+		r, g = x, c
+	case hue < 180:
+		g, b = c, x
+	case hue < 240:
+		g, b = x, c
+	case hue < 300:
+		r, b = x, c
+	default:
+		r, b = c, x
+	}
+	return s.RGB(uint8((r+m)*255+0.5), uint8((g+m)*255+0.5), uint8((b+m)*255+0.5))
+}
+
 // personAvatar is the picture of someone, size DIPs across, as Peek's:
-// the picture cut to a circle, else the initials Avatar draws for its
-// own size, scaled to this one.
+// the picture cut to a circle, else a circle of their initials sized directly
+// to size so theme spacing does not shift or shrink it.
 func (a *App) personAvatar(name, email string, size float32) ui.Element {
-	c := ui.Current()
-	own := func() float32 { return c.Theme().FontSize * 2.25 }
-	off := func() float32 { return (size - own()) / 2 }
-	return ui.Box().Key("avatar:"+email).Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleImage).Label(name).Children(func() {
+	key := "avatar:" + email
+	if email == "" {
+		key += ":" + name
+	}
+	return ui.Box().Key(key).Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleImage).Label(name).Children(func() {
 		ui.DynamicOn(func() *ui.Bitmap { return a.avatarOf(email) }, func(bm *ui.Bitmap) {
 			if bm != nil {
 				ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Overflow(s.Clip))
 				return
 			}
-			ui.Avatar(name, nil).Style(s.Position(s.Absolute), s.Left(off), s.Top(off), s.Scale(func() float32 { return size / own() }))
+			ui.Box().Style(
+				s.Width(size), s.Height(size), s.Radius(size/2), s.Overflow(s.Clip),
+				s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(avatarHueColor(name)), s.TextColor(s.RGB(255, 255, 255)),
+			).Children(func() {
+				ui.Text(avatarInitials(name)).Style(s.FontWeight(s.Semibold), s.FontSize(size*0.4), s.NoWrap(true))
+			})
 		})
 	})
 }
