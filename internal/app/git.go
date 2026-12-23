@@ -775,30 +775,13 @@ func gitBranchFingerprint(ctx context.Context, root, head, refs string, changes 
 	return b.String()
 }
 
-// editorDiffGutterWidth is the room editor reserves for change bars once
-// DiffBase is set. While Git is still reading that base, the same room is
-// reserved as padding instead, so the text does not move when it arrives.
-const editorDiffGutterWidth = 6
-
-func gutterPaddingForDiffBase(base *editor.Buffer) float32 {
-	if base == nil {
-		return editorDiffGutterWidth + 4 // 4 is the editor's default padding after a gutter
-	}
-	return 0
-}
-
-func setEditorDiffBase(st *editor.State, base *editor.Buffer) {
-	st.DiffBase = base
-	st.GutterPadding = gutterPaddingForDiffBase(base)
-}
-
 func (a *App) clearGitBase(d *doc) {
 	d.gitBaseSeq++
 	d.gitBaseKey = ""
 	d.gitBase, d.gitChanges = nil, nil
 	for _, g := range a.groups() {
 		if st := g.eds[d.path]; st != nil {
-			setEditorDiffBase(st, nil)
+			st.DiffBase = nil
 			st.Refresh()
 			g.touch()
 		}
@@ -873,7 +856,7 @@ func (a *App) loadGitBase(d *doc) {
 			}
 			for _, g := range a.groups() {
 				if st := g.eds[path]; st != nil {
-					setEditorDiffBase(st, d.gitBase)
+					st.DiffBase = d.gitBase
 					st.Refresh()
 					g.touch()
 				}
