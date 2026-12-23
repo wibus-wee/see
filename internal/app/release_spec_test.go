@@ -102,8 +102,6 @@ func TestReleaseLifecycleChannelGuidanceDiagnosticsAndRelocation(t *testing.T) {
 	if !reloc.CanOfferRelocation() || filepath.ToSlash(reloc.TargetPath) != "/Applications/See.app" {
 		t.Fatalf("expected relocation guidance from DMG volume, got %+v", reloc)
 	}
-
-	_ = os.Getenv("HOME") // keep os import clean if extended later
 }
 
 type stubDroppedSink struct {
@@ -131,11 +129,8 @@ func TestCopyDiagnosticSummaryNilCtxAndContext(t *testing.T) {
 	}
 
 	var fb []feedbackEntry
-	prevFB := feedbackLog
-	feedbackLog = &fb
-	t.Cleanup(func() { feedbackLog = prevFB })
-
 	a := newApp(config.Load(""))
+	a.feedback.onRecord = func(e feedbackEntry) { fb = append(fb, e) }
 	a.version = "0.5.0"
 	a.logs.SetSink(stubDroppedSink{dropped: 9})
 

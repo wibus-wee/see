@@ -509,3 +509,22 @@ func TestCloseSplitStdinDocumentCancelsOnlyOnFinalPane(t *testing.T) {
 		t.Fatalf("IPC stdin cancel signal was not sent when final pane closed")
 	}
 }
+
+func TestSplitPaletteCommands(t *testing.T) {
+	for _, name := range []string{"editorGroup.splitRight", "editorGroup.splitDown"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, "")
+			if h.a.commandEnabled(name) {
+				t.Fatal("split enabled without a tab")
+			}
+			h.a.newFile()
+			h.a.openPalette()
+			h.a.quick.query = ">" + name
+			h.a.rankQuick()
+			h.a.chooseQuick(0)
+			if len(h.a.groups()) != 2 {
+				t.Fatal("palette command did not split editor")
+			}
+		})
+	}
+}

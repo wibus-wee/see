@@ -167,7 +167,7 @@ func (a *App) watchDocumentColorReplacements(g *group, d *doc, st *editor.State)
 	return &previousReplacements
 }
 
-func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.State) ui.Element {
+func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.State) (ui.Element, *ui.Signal[uint64], func()) {
 	backgrounds := st.LineBackgrounds
 	st.LineBackgrounds = a.diagnosticLineBackgrounds(d, st)
 	st.LineBackgrounds = append(st.LineBackgrounds, bookmarkLineBackgrounds(a.bookmarkedLines(d.path), st.Theme)...)
@@ -175,6 +175,35 @@ func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.Stat
 	st.GutterMarks = append(slices.Clone(a.bookmarkGutterMarks(d.path)), a.blameGutterMarks(d)...)
 	st.OnGutterClick = func(line int) { a.bookmarks.Toggle(d.path, line); a.saveConfigSoon() }
 	var ed ui.Element
+	edViewRev := ui.NewSignal(uint64(0))
+	type editorViewKey struct {
+		scrollY   float64
+		viewportH float64
+		firstLine int
+		lastLine  int
+		lines     int
+		version   uint64
+		findQuery editor.FindQuery
+		bounds    ui.Rect
+	}
+	var lastEdView editorViewKey
+	syncEditorView := func() {
+		first, last := st.VisibleLines()
+		next := editorViewKey{
+			scrollY:   st.ScrollY(),
+			viewportH: st.ViewportHeight(),
+			firstLine: first,
+			lastLine:  last,
+			lines:     d.buf.LineCount(),
+			version:   d.buf.Version(),
+			findQuery: st.FindQuery(),
+			bounds:    ed.LayoutBounds(),
+		}
+		if next != lastEdView {
+			lastEdView = next
+			edViewRev.Set(edViewRev.Peek() + 1)
+		}
+	}
 	row := ui.Row().Style(style.Grow(1), style.Width(style.Fill)).OnHover(func(over bool) {
 		if !over {
 			g.pointerInEditor = false
@@ -197,7 +226,7 @@ func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.Stat
 		}
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Width(style.Fill))
-			a.stickyScopeHeaders(g, d, st)
+			a.stickyScopeHeaders(g, d, st, edViewRev)
 		})
 		if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
 			a.cancelCompletions(g, st)
@@ -207,7 +236,7 @@ func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.Stat
 			room := rowSize.Get().Width
 			return !mobileUI && !a.cfg.HideMinimap && (room == 0 || room >= minimapMinEditor+minimapWidth)
 		}, func() {
-			a.minimap(g, d, st)
+			a.minimap(g, d, st, edViewRev)
 		})
 	})
 	st.LineBackgrounds = backgrounds
@@ -226,7 +255,7 @@ func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.Stat
 			g.dismissColorPreview()
 		}
 	})
-	return ed
+	return ed, edViewRev, syncEditorView
 }
 
 func (a *App) documentInputHandler(c *ui.Context, g *group, d *doc, st *editor.State) func(editor.InputEvent) bool {
@@ -377,7 +406,7 @@ func documentEditorMetrics(c *ui.Context, d *doc, st *editor.State) (fontSize, l
 	return fontSize, lineHeight, charWidth, gutter
 }
 
-func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *editor.State, ed ui.Element, replacements *[]editor.Replacement) {
+func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *editor.State, ed ui.Element, replacements *[]editor.Replacement, edViewRev *ui.Signal[uint64], onDrawOver func()) {
 	bounds := ed.LayoutBounds()
 	pos := st.CursorPos()
 	fontSize, lineHeight, charWidth, gutter := documentEditorMetrics(c, d, st)
@@ -389,40 +418,59 @@ func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *edit
 	if a.signature.revision == nil {
 		a.signature.revision = ui.NewSignal(uint64(0))
 	}
-	type signatureLayout struct {
-		bounds ui.Rect
-		scroll float64
-	}
-	layout := ui.NewSignal(signatureLayout{})
+	sigRev := a.signature.revision
 	ed.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintReader(p, r, d, st, *replacements)
+		if cs := a.completionFor(g); cs.resolvePending && !a.completionResolveCurrent(g, cs, st) {
+			a.cancelCompletionResolve(cs)
+		}
+		if onDrawOver != nil {
+			onDrawOver()
+		}
+	})
+	focusRev := a.focusSignal()
+	groupRev := g.revisionSignal()
+	trustRev := a.trustSignal()
+	trustGenRev := a.trustGenSignal()
+	ui.Effect(func() {
+		edViewRev.Get()
+		trustRev.Get()
+		trustGenRev.Get()
+		st.Version()
+		a.serverEpochValue(a.serverFor(d.path))
 		a.syncInlayHints(d, st)
+	})
+	ui.Effect(func() {
+		edViewRev.Get()
+		focusRev.Get()
+		groupRev.Get()
+		st.Version()
+		st.Selections()
 		cs := a.completionFor(g)
 		refreshCompletionsAfterDeletion(st, cs)
 		if cs.resolvePending && !a.completionResolveCurrent(g, cs, st) {
 			a.cancelCompletionResolve(cs)
 		}
 		a.syncSignature(g, d, st)
-		layout.Set(signatureLayout{ed.LayoutBounds(), st.ScrollY()})
 	})
 	ui.Effect(func() {
 		a.editorSettingsRevision.Get()
 		ed.Repaint()
 	})
 	ui.Dynamic(func() {
-		a.signature.revision.Get()
-		b := layout.Get().bounds
-		a.signatureStrip(b, st, g, d, gutter)
+		sigRev.Get()
+		edViewRev.Get()
+		a.signatureStrip(ed.LayoutBounds(), st, g, d, gutter)
 	})
 	ui.Dynamic(func() {
-		l := layout.Get()
+		edViewRev.Get()
 		st.Version()
-		a.editorGitChangeBars(g, d, st, l.bounds, l.scroll, charWidth, fontSize*lineHeight)
+		a.editorGitChangeBars(g, d, st, ed.LayoutBounds(), st.ScrollY(), charWidth, fontSize*lineHeight)
 	})
 	a.renameStrip(bounds, st, d, gutter)
 	ui.Dynamic(func() {
-		l := layout.Get()
-		a.codeActionLightbulb(g, d, st, l.bounds, gutter, fontSize, lineHeight)
+		edViewRev.Get()
+		a.codeActionLightbulb(g, d, st, ed.LayoutBounds(), gutter, fontSize, lineHeight)
 	})
 	switch {
 	case a.focusEditor == st || a.focusGroupTarget == g:

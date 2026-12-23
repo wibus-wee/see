@@ -95,7 +95,7 @@ func TestCounterpartShortcutsAndPalette(t *testing.T) {
 	if err != nil || !strings.Contains(string(onDisk), "// saved\n") {
 		t.Fatalf("fixture did not save the file: %q err=%v", onDisk, err)
 	}
-	h.a.lspState = langserver.Failed
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Failed, nil, false)
 	h.tt.Frame()
 	_, hadRetry := h.tt.Find("Retry gopls")
 	if !hadRetry {

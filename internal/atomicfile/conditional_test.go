@@ -358,17 +358,19 @@ func TestCommitIfAbortRacingCondReturns(t *testing.T) {
 	if _, err := s.Write([]byte("new")); err != nil {
 		t.Fatal(err)
 	}
+	entered := make(chan struct{})
 	release := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
 		done <- s.CommitIf(func() error {
+			close(entered)
 			<-release
 			return nil
 		})
 	}()
-	// Give the commit a moment to enter cond, then abort: it must not
+	// Wait until CommitIf enters cond, then abort: it must not
 	// block behind the condition.
-	time.Sleep(50 * time.Millisecond)
+	<-entered
 	abortDone := make(chan error, 1)
 	go func() { abortDone <- s.Abort() }()
 	select {

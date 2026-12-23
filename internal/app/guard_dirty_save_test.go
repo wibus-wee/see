@@ -554,3 +554,42 @@ func TestApproveProjectQuitRecoversAfterFailedOrCancelledSave(t *testing.T) {
 		t.Fatalf("quit save did not persist file: %q err=%v", data, err)
 	}
 }
+
+func TestCloseWithoutConfirmationDiscards(t *testing.T) {
+	for _, untitled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "existing", true: "untitled"}[untitled], func(t *testing.T) {
+			h := newHarness(t, writeTree(t, map[string]string{"a.txt": "original"}))
+			d := h.open("a.txt")
+			if untitled {
+				h.a.newFile()
+				d = h.a.docs[h.a.activePath()]
+			}
+			d.buf.Set("unsaved")
+			h.a.cfg.ConfirmClose = false
+			h.host.confirm = func(string) (int, error) {
+				t.Error("unexpected confirmation")
+				return 2, nil
+			}
+			h.a.closeDoc(d.path)
+			h.tt.Frame()
+			if h.a.confirm.Get() != nil || h.a.docs[d.path] != nil {
+				t.Fatal("dirty document was not closed")
+			}
+			if untitled {
+				h.settleFrames(func() bool {
+					d.cache.mu.Lock()
+					defer d.cache.mu.Unlock()
+					return d.cache.removed
+				})
+			}
+			content, err := os.ReadFile(d.path)
+			if untitled {
+				if !os.IsNotExist(err) {
+					t.Fatalf("discarded draft remains: %v", err)
+				}
+			} else if err != nil || string(content) != "original" {
+				t.Fatalf("disk content changed: %q, %v", content, err)
+			}
+		})
+	}
+}

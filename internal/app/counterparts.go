@@ -79,7 +79,7 @@ func (a *App) switchCounterpart(step int) {
 	names := a.counterpartNames(g)
 	if len(names) == 0 {
 		if path := a.activePath(); path != "" {
-			a.counterpartMiss = counterpartFeedback{path: path, pending: true}
+			a.setCounterpartMiss(path)
 		}
 		return
 	}
@@ -95,7 +95,7 @@ func (a *App) switchCounterpart(step int) {
 			if i := slices.Index(paths, path); len(paths) > 1 && i >= 0 {
 				a.jumpToCounterpart(g, paths[(i+step+len(paths))%len(paths)])
 			} else {
-				a.counterpartMiss = counterpartFeedback{path: path, pending: true}
+				a.setCounterpartMiss(path)
 			}
 		})
 	})
@@ -109,6 +109,19 @@ func (a *App) jumpToCounterpart(g *group, path string) {
 type counterpartFeedback struct {
 	path    string
 	pending bool
+}
+
+func (a *App) counterpartSignal() *ui.Signal[uint64] {
+	if a.counterpartRev == nil {
+		a.counterpartRev = ui.NewSignal(uint64(0))
+	}
+	return a.counterpartRev
+}
+
+func (a *App) setCounterpartMiss(path string) {
+	a.counterpartMiss = counterpartFeedback{path: path, pending: true}
+	sig := a.counterpartSignal()
+	sig.Set(sig.Peek() + 1)
 }
 
 func (a *App) showCounterpartFeedback() {

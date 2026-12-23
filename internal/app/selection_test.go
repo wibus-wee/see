@@ -16,21 +16,6 @@ import (
 
 const selectionFixture = "package main\n\nfunc main() {\n\tprintln(\"hello\")\n}\n"
 
-// selectionFakeClient answers textDocument/selectionRange from a test
-// script, as scopeHighlightClient answers documentHighlight.
-type selectionFakeClient struct {
-	*fakeClient
-	supported bool
-	answer    func(ctx context.Context, uri string, positions []lsp.Position) ([]*lsp.SelectionRange, error)
-}
-
-func (c *selectionFakeClient) HasSelectionRanges() bool { return c.supported }
-
-func (c *selectionFakeClient) SelectionRanges(ctx context.Context, uri string, positions []lsp.Position) ([]*lsp.SelectionRange, error) {
-	c.record("selectionRange")
-	return c.answer(ctx, uri, positions)
-}
-
 // selectionChain builds a SelectionRange chain of the byte ranges of
 // text, innermost first, as a server's answer nests them.
 func selectionChain(text string, encoding string, byteRanges ...[2]int) *lsp.SelectionRange {
@@ -47,12 +32,12 @@ func selectionChain(text string, encoding string, byteRanges ...[2]int) *lsp.Sel
 	return head
 }
 
-func newSelectionHarness(t *testing.T, answer func(context.Context, string, []lsp.Position) ([]*lsp.SelectionRange, error)) (*harness, *doc, *selectionFakeClient) {
+func newSelectionHarness(t *testing.T, answer func(context.Context, string, []lsp.Position) ([]*lsp.SelectionRange, error)) (*harness, *doc, *fakeClient) {
 	t.Helper()
 	root := writeTree(t, map[string]string{"main.go": selectionFixture})
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
-	client := &selectionFakeClient{fakeClient: &fakeClient{enc: lsp.UTF16}, supported: true, answer: answer}
+	client := &fakeClient{enc: lsp.UTF16, selectionRanges: answer}
 	manager := serverOf(root, client)
 	h.a.lsp = manager
 	t.Cleanup(func() { manager.StopWait(5 * time.Second) })
@@ -128,7 +113,7 @@ func TestExpandSelectionRangesChainAndShrink(t *testing.T) {
 // ranges: the word, then the line, as the fallback does.
 func TestExpandSelectionFallsBackWithoutProvider(t *testing.T) {
 	h, d, client := newSelectionHarness(t, nil)
-	client.supported = false
+	client.noSelectionRanges = true
 	st := h.a.activeEditor()
 	caret := strings.Index(selectionFixture, "hell")
 	st.GoTo(d.buf.Pos(caret))

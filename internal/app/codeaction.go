@@ -144,14 +144,13 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.CodeActionFinding()
+	a.setFinding(true, locales.CodeActionFinding())
 	a.safeGo("app/codeaction/codeActionAtPoint", func() {
 		defer cancel()
 		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
 			a.post.Post(func() {
 				if a.gen == gen && a.navSeq == seq {
-					a.finding = false
+					a.setFinding(false, "")
 					a.lspFailure(err)
 				}
 			})
@@ -164,7 +163,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)
@@ -395,8 +394,7 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.CodeActionResolving()
+	a.setFinding(true, locales.CodeActionResolving())
 	a.safeGo("app/codeaction/resolveCodeAction", func() {
 		defer cancel()
 		resolved, err := cs.client.ResolveCodeAction(ctx, action)
@@ -404,7 +402,7 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)

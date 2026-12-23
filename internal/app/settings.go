@@ -460,6 +460,7 @@ func (a *App) goToChange(dir int) {
 		i = j
 	}
 	st.GoTo(editor.Pos{Line: min(hunks[nextHunk(i, inside, len(hunks), dir)].NewStart, d.buf.LineCount()-1)})
+	st.Refresh()
 	a.recordSourceOpen(d)
 }
 

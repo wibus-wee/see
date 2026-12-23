@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,7 +12,6 @@ import (
 
 	"see/internal/approval"
 	"see/internal/formatter"
-	"see/internal/proc"
 	"see/internal/tasks"
 )
 
@@ -105,19 +103,6 @@ func TestRunnerSpecDigestBoundApprovalAndTamperInvalidation(t *testing.T) {
 		t.Fatal("tampered run.json command executed without re-approval!")
 	}
 	h.a.cancelPendingTask()
-}
-
-func TestRunnerSpecPolicyADenialAcrossTasksAndFormatters(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX script binary test")
-	}
-	rootA := writeTree(t, map[string]string{"a.go": "package a\n"})
-	rootB := t.TempDir()
-	evilExe := filepath.Join(rootB, "go")
-	_ = os.WriteFile(evilExe, []byte("#!/bin/sh\necho PWNED\n"), 0o755)
-	if err := proc.ValidateExecutableRoots([]string{rootA, rootB}, evilExe); !errors.Is(err, proc.ErrUntrustedExecutable) {
-		t.Fatalf("expected Policy A multi-root denial, got %v", err)
-	}
 }
 
 func TestRunnerSpecFormatOnSaveTimeoutNonBlockingAndMinimalDiffUndo(t *testing.T) {

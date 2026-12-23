@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/proc"
 )
 
@@ -292,5 +294,23 @@ func TestNearestExistingDir(t *testing.T) {
 	rootMissing := filepath.Join(string(filepath.Separator), "see-definitely-nonexistent-dir-12345", "sub")
 	if got := nearestExistingDir(rootMissing); got != "" {
 		t.Fatalf("nearestExistingDir(under filesystem root) = %q, want empty", got)
+	}
+}
+
+func TestCloneCompletionRedrawsWelcome(t *testing.T) {
+	a, _, _, _ := newTestWindows(t)
+	a.showWelcome.Set(true)
+	a.clone.show()
+	a.clone.cloning.Set(true)
+	tt := ui.NewTester(a.welcomeView, harnessWidth, harnessHeight)
+	tt.Frame()
+	if tt.HasText("clone failed") {
+		t.Fatal("a pending clone showed an error")
+	}
+	a.clone.cloning.Set(false)
+	a.clone.err.Set("clone failed")
+	tt.Frame()
+	if !tt.HasText("clone failed") {
+		t.Fatal("background completion did not redraw welcome")
 	}
 }

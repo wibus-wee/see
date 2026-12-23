@@ -105,18 +105,10 @@ func TestSignatureCaretRefreshDropsSameCallStaleReply(t *testing.T) {
 	if secondPos.Character == firstPos.Character {
 		t.Fatal("caret movement did not change the signature request position")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if h.a.signature.help != nil && h.a.signature.help.ActiveParameter != nil && *h.a.signature.help.ActiveParameter == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("new caret's signature was not shown: calls=%v state=%+v", h.fc.calls(), h.a.signature)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return h.a.signature.help != nil && h.a.signature.help.ActiveParameter != nil && *h.a.signature.help.ActiveParameter == 1
+	}, "new caret's signature was not shown")
 	if h.a.signature.offset != pos2 {
 		t.Fatalf("signature offset = %d, want %d", h.a.signature.offset, pos2)
 	}
@@ -130,19 +122,20 @@ func signatureHelpActive(parameter int) *lsp.SignatureHelp {
 
 func waitSignatureChannel(t *testing.T, h *harness, ch <-chan lsp.Position) lsp.Position {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	posted, stop := h.watchPosts()
+	defer stop()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for {
+		h.tt.Frame()
+		h.drain()
 		select {
 		case pos := <-ch:
 			return pos
-		default:
-		}
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
+		case <-posted:
+		case <-timer.C:
 			t.Fatal("signature request did not arrive")
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -150,37 +143,27 @@ func TestSignatureEscapePersistsAcrossEditsAndManualReopens(t *testing.T) {
 	h, d := signatureHarness(t, signatureHelpResult())
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
-	waitForSignature(t, h, "greet(n int, s string) int")
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("greet(n int, s string) int")
+	}, "signature did not appear")
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 	at := strings.Index(d.buf.String(), "2)")
 	d.buf.Edit(editor.Edit{Start: at, End: at, Text: " "})
 	st.GoTo(d.buf.Pos(at + 2))
-	for range 20 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(20 * time.Millisecond)
-	}
-	if countCalls(h.fc.calls(), "signatureHelp") != 1 || h.tt.HasText("greet(n int, s string) int") {
-		t.Fatalf("dismissal did not survive same-call edit: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
+	h.tt.Frame()
+	h.drain()
+	if h.a.signature.cancel != nil || countCalls(h.fc.calls(), "signatureHelp") != 1 || h.tt.HasText("greet(n int, s string) int") {
+		t.Fatalf("dismissal did not survive same-call edit: cancel=%v calls=%v texts=%q", h.a.signature.cancel != nil, h.fc.calls(), h.tt.Texts())
 	}
 	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeySpace)
-	waitForSignature(t, h, "greet(n int, s string) int")
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("greet(n int, s string) int")
+	}, "manual trigger did not reopen signature")
 	if countCalls(h.fc.calls(), "signatureHelp") != 2 {
 		t.Fatalf("manual trigger did not reopen help: %v", h.fc.calls())
-	}
-}
-
-func waitForSignature(t *testing.T, h *harness, text string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText(text) {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("signature %q did not appear: %q", text, h.tt.Texts())
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -199,19 +182,17 @@ func TestSignatureManualTriggerSurvivesDocumentSwitch(t *testing.T) {
 	st1 := h.a.activeEditor()
 	st1.GoTo(d1.buf.Pos(strings.Index(d1.buf.String(), "1, 2") + 1))
 	h.a.showSignatureAtCaret()
-	waitForSignature(t, h, "greet(n int, s string) int")
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("greet(n int, s string) int")
+	}, "initial signature did not appear")
 	d2 := h.open("b.go")
 	st2 := h.a.activeEditor()
 	st2.GoTo(d2.buf.Pos(strings.Index(d2.buf.String(), "3, 4") + 1))
 	h.a.showSignatureAtCaret()
-	deadline := time.Now().Add(5 * time.Second)
-	for h.a.signature.doc != d2 || h.a.signature.help == nil || countCalls(h.fc.calls(), "signatureHelp") < 2 {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("manual trigger was lost on document switch: calls=%v state=%+v", h.fc.calls(), h.a.signature)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return h.a.signature.doc == d2 && h.a.signature.help != nil && countCalls(h.fc.calls(), "signatureHelp") >= 2
+	}, "manual trigger was lost on document switch")
 	t.Cleanup(func() { h.a.lsp.StopWait(5 * time.Second) })
 }

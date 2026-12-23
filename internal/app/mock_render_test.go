@@ -56,7 +56,7 @@ func TestMockRenderUntrusted(t *testing.T) {
 	h := newHarness(t, root)
 	d := h.open("a.go")
 	h.settle(func() bool { return !d.loading })
-	h.a.trustAsk = true // as the LSP's first request sets it
+	h.a.setTrustAsk(true) // as the LSP's first request sets it
 	h.a.setRightSidebarOpen(true)
 	h.tt.Frame()
 	mockSave(t, h, "untrusted.png")

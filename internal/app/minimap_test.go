@@ -39,13 +39,31 @@ func absDiff(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 
 func minimapReady(h *harness, g *group, d *doc) *minimap {
 	h.t.Helper()
-	var m *minimap
-	h.settle(func() bool {
+	guard := time.After(time.Minute)
+	for {
+		// A document edited through its buffer directly only signals the
+		// minimap's reactive effect once an editor is mounted and synced.
+		if st := g.eds[d.path]; st != nil {
+			st.Refresh()
+		}
 		h.tt.Frame()
-		m = g.minimaps[d.path]
-		return m != nil && m.bmp != nil && !m.busy && m.version == d.buf.Version() && m.language == d.buf.Language()
-	})
-	return m
+		m := g.minimaps[d.path]
+		if m != nil && m.bmp != nil && !m.busy && m.version == d.buf.Version() && m.language == d.buf.Language() {
+			return m
+		}
+		select {
+		case fn := <-h.q:
+			fn()
+			h.ran++
+		case <-time.After(time.Millisecond):
+		case <-guard:
+			if m == nil {
+				h.t.Fatal("minimap was never created")
+			}
+			h.t.Fatalf("minimap not ready: bmp=%v busy=%v version=%d want=%d language=%v want=%v",
+				m.bmp != nil, m.busy, m.version, d.buf.Version(), m.language, d.buf.Language())
+		}
+	}
 }
 
 func TestMinimapRendersAfterLanguageChanges(t *testing.T) {
@@ -126,7 +144,8 @@ func TestMinimapMarksAndSetting(t *testing.T) {
 	h.settle(func() bool { return d.gitChanges != nil })
 	line := 4
 	insertLine(d, line, "// added\n")
-	h.settle(func() bool { h.tt.Frame(); return d.gitChanges != nil && len(d.gitChanges.Hunks()) == 1 })
+	st.Refresh()
+	h.settleFrames(func() bool { return d.gitChanges != nil && len(d.gitChanges.Hunks()) == 1 })
 	m := minimapReady(h, g, d)
 
 	info, _ := h.tt.AccessNamed(locales.MinimapLabel())
