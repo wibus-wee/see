@@ -196,7 +196,7 @@ func TestModalExSaveAndSaveQuitUntitledAndCancel(t *testing.T) {
 	}
 	sendModalText(st1, ":w\n")
 	h.settle(func() bool { return !draft1.saving && !draft1.untitled })
-	h.settle(func() bool {
+	h.settleFrames(func() bool {
 		draftCache1.mu.Lock()
 		defer draftCache1.mu.Unlock()
 		return draftCache1.removed
