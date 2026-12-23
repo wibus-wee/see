@@ -41,6 +41,11 @@ func minimapReady(h *harness, g *group, d *doc) *minimap {
 	h.t.Helper()
 	guard := time.After(time.Minute)
 	for {
+		// A document edited through its buffer directly only signals the
+		// minimap's reactive effect once an editor is mounted and synced.
+		if st := g.eds[d.path]; st != nil {
+			st.Refresh()
+		}
 		h.tt.Frame()
 		m := g.minimaps[d.path]
 		if m != nil && m.bmp != nil && !m.busy && m.version == d.buf.Version() && m.language == d.buf.Language() {
