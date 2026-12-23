@@ -39,6 +39,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/syntaxhl":          nil,
 	"see/internal/testutil":          nil,
 	"see/internal/testutil/randhist": nil,
+	"see/internal/theme":             nil,
 	"see/internal/uiguard":           nil,
 	"see/internal/uri":               nil,
 
@@ -50,7 +51,6 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/workspace":  {"see/internal/uri"},
 	"see/internal/datadir":    {"see/internal/atomicfile", "see/internal/workspace"},
 	"see/internal/treefilter": {"see/internal/workspace"},
-	"see/internal/theme":      {"see/internal/atomicfile", "see/internal/workspace"},
 
 	// Layer 2 storage, IPC, search, VCS & formatters
 	"see/internal/approval":     {"see/internal/atomicfile", "see/internal/datadir"},
@@ -66,13 +66,11 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/prreview":     {"see/internal/proc", "see/internal/safego"},
 	"see/internal/reviewstate":  {"see/internal/atomicfile", "see/internal/datadir"},
 	"see/internal/search":       {"see/internal/encoding", "see/internal/proc", "see/internal/safego", "see/internal/workspace"},
-	"see/internal/secrets":      {"see/internal/atomicfile", "see/internal/datadir"},
 	"see/internal/shellpath":    {"see/internal/proc", "see/internal/safego"},
 	"see/internal/wakatime":     {"see/internal/datadir", "see/internal/proc", "see/internal/safego"},
 
 	// Layer 3 domain orchestrators
 	"see/internal/cli":        {"see/internal/datadir", "see/internal/ipc", "see/internal/proc", "see/internal/safego"},
-	"see/internal/extensions": {"see/internal/config", "see/internal/proc", "see/internal/secrets", "see/internal/workspace"},
 	"see/internal/langserver": {"see/internal/lsp", "see/internal/operr", "see/internal/safego", "see/internal/uri"},
 	"see/internal/languages":  {"see/internal/config", "see/internal/datadir", "see/internal/langserver", "see/internal/lsp", "see/internal/proc", "see/internal/shellpath", "see/internal/uri"},
 	"see/internal/modal":      {"see/internal/config"},
@@ -93,7 +91,6 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/diffview",
 		"see/internal/doccomment",
 		"see/internal/encoding",
-		"see/internal/extensions",
 		"see/internal/filekind",
 		"see/internal/filenesting",
 		"see/internal/fileobs",
@@ -121,7 +118,6 @@ var allowedInternalDeps = map[string][]string{
 		"see/internal/reviewstate",
 		"see/internal/safego",
 		"see/internal/search",
-		"see/internal/secrets",
 		"see/internal/shellpath",
 		"see/internal/staticnav",
 		"see/internal/syntaxhl",

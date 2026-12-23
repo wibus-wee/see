@@ -44,7 +44,6 @@ type Config struct {
 	ReopenLast           bool            `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
 	SidebarWidth         float32         `json:"sidebarWidth,omitempty"`
 	Appearance           string          `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
-	ColorTheme           string          `json:"colorTheme,omitempty"`         // user JSON theme ID/name, or "" for built-in
 	Language             string          `json:"language,omitempty"`           // "system", or a language tag
 	KeymapPreset         string          `json:"keymapPreset,omitempty"`       // "", "default", "vscode", "xcode", "sublime"
 	TermAppearance       string          `json:"terminalAppearance,omitempty"` // "", "follow", "light", "dark"
@@ -226,18 +225,16 @@ type LSPConfig struct {
 // ModulesConfig enables or disables heavyweight optional subsystems at runtime.
 // Nil fields inherit the subsystem's default.
 type ModulesConfig struct {
-	Git        *bool `json:"git,omitempty"`
-	Terminal   *bool `json:"terminal,omitempty"`
-	Remote     *bool `json:"remote,omitempty"`
-	LSP        *bool `json:"lsp,omitempty"`
-	Extensions *bool `json:"extensions,omitempty"`
+	Git      *bool `json:"git,omitempty"`
+	Terminal *bool `json:"terminal,omitempty"`
+	Remote   *bool `json:"remote,omitempty"`
+	LSP      *bool `json:"lsp,omitempty"`
 }
 
-func (m ModulesConfig) GitEnabled() bool        { return m.Git == nil || *m.Git }
-func (m ModulesConfig) TerminalEnabled() bool   { return m.Terminal == nil || *m.Terminal }
-func (m ModulesConfig) RemoteEnabled() bool     { return m.Remote == nil || *m.Remote }
-func (m ModulesConfig) LSPEnabled() bool        { return m.LSP == nil || *m.LSP }
-func (m ModulesConfig) ExtensionsEnabled() bool { return m.Extensions == nil || *m.Extensions }
+func (m ModulesConfig) GitEnabled() bool      { return m.Git == nil || *m.Git }
+func (m ModulesConfig) TerminalEnabled() bool { return m.Terminal == nil || *m.Terminal }
+func (m ModulesConfig) RemoteEnabled() bool   { return m.Remote == nil || *m.Remote }
+func (m ModulesConfig) LSPEnabled() bool      { return m.LSP == nil || *m.LSP }
 
 // DefaultTermMinContrast is the default WCAG AA minimum contrast ratio for terminal text.
 const DefaultTermMinContrast = 4.5

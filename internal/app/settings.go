@@ -75,11 +75,10 @@ func settingsSections() []settingsSection {
 		}},
 		{locales.SettingsIntegrations, []settingsPane{
 			{"wakatime", func() string { return "WakaTime" }, icons.Clock, style.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
-			{"extensions", locales.SettingsExtensions, icons.Braces, style.RGB(0x5e, 0x5c, 0xe6), "extensions manifests capabilities grants 扩展 清单 权限"},
 		}},
 		{locales.SettingsMaintenance, []settingsPane{
 			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
-			{"modules", locales.SettingsModules, icons.Grid, style.RGB(0x34, 0xc7, 0x59), "modules subsystems git terminal remote lsp extensions 模块 子系统"},
+			{"modules", locales.SettingsModules, icons.Grid, style.RGB(0x34, 0xc7, 0x59), "modules subsystems git terminal remote lsp 模块 子系统"},
 			{"advanced", locales.Advanced, icons.Gear, style.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
 			{"about", locales.About, nil, style.Transparent, "see version about"},
 		}},
@@ -667,8 +666,6 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 				switch s.pane {
 				case "wakatime":
 					a.wakaTimePane()
-				case "extensions":
-					a.extensionsPane()
 				case "general":
 					a.generalPane()
 				case "appearance":
@@ -2147,7 +2144,6 @@ func (a *App) advancedPane() {
 				a.settings.languageChoiceSet = false
 				a.settings.termWheelRows, a.settings.termTrackpadScale = 0, 0
 				a.settings.termFeaturesDraft, a.settings.editorFeaturesDraft = "", ""
-				a.reloadActiveThemeAcrossWindows()
 				a.applyTerminalPrefs()
 				a.applyModuleTogglesDiff(prevModules)
 				refreshIconThemes(a.cfg, runtime.GOOS)
