@@ -20,6 +20,7 @@ import (
 	"see/internal/languages"
 	"see/internal/lsp"
 	"see/internal/search"
+	"see/internal/testutil"
 	"see/internal/uri"
 	"see/internal/workspace"
 	"see/locales"
@@ -778,9 +779,14 @@ func TestReloadCodeWorkspaceAppliesExternalMembershipEdits(t *testing.T) {
 	oldWatchFiles := watchFiles
 	t.Cleanup(func() { watchFiles = oldWatchFiles })
 	workspaceWatch := make(chan chan []mygo.FileEvent, 1)
+	started := make(chan struct{}, 16)
 	var watchCalls atomic.Int64
 	watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
 		watchCalls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
 		events := make(chan []mygo.FileEvent, 1)
 		if !opts.Recursive && root == filepath.Dir(workspaceFile) {
 			workspaceWatch <- events
@@ -798,12 +804,9 @@ func TestReloadCodeWorkspaceAppliesExternalMembershipEdits(t *testing.T) {
 	}
 	waitForWatchCalls := func(n int64) {
 		t.Helper()
-		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-			if watchCalls.Load() >= n {
-				return
-			}
-		}
-		t.Fatalf("only %d watchers started", watchCalls.Load())
+		testutil.Eventually(t, 2*time.Second, started, func() bool {
+			return watchCalls.Load() >= n
+		}, "watchers did not start")
 	}
 	waitForWatchCalls(3) // the workspace file plus its two initial roots
 
@@ -1086,7 +1089,9 @@ func TestWatchedFileEventsReachTheirLanguageServer(t *testing.T) {
 	if _, err := h.a.lsp.Get(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	tsClient := &fakeClient{enc: lsp.UTF16}
+	watchedCh := make(chan struct{}, 4)
+	h.fc.watchedCh = watchedCh
+	tsClient := &fakeClient{enc: lsp.UTF16, watchedCh: watchedCh}
 	h.a.tsLSP = langserver.New(langserver.Options{
 		Name: "tsrs", Root: root,
 		Start: func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
@@ -1102,10 +1107,9 @@ func TestWatchedFileEventsReachTheirLanguageServer(t *testing.T) {
 		{Path: "main.ts", Op: mygo.FileWrite},
 		{Path: "notes.txt", Op: mygo.FileWrite},
 	})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && (len(h.fc.watchedFiles()) == 0 || len(tsClient.watchedFiles()) == 0) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Eventually(t, 2*time.Second, watchedCh, func() bool {
+		return len(h.fc.watchedFiles()) > 0 && len(tsClient.watchedFiles()) > 0
+	}, "watched file events did not reach language servers")
 	goWatched, tsWatched := h.fc.watchedFiles(), tsClient.watchedFiles()
 	if len(goWatched) != 1 || !strings.HasSuffix(goWatched[0].URI, "go.mod") {
 		t.Fatalf("go watched changes: %+v", goWatched)

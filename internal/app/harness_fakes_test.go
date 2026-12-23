@@ -138,6 +138,7 @@ type fakeClient struct {
 	noRename             bool // server without renameProvider
 	format               formatFake
 	watched              []lsp.FileChange
+	watchedCh            chan struct{}
 	syncText             string
 	log                  []string
 	shutdown             bool
@@ -188,7 +189,14 @@ type callFake struct {
 func (f *fakeClient) DidChangeWatchedFiles(changes []lsp.FileChange) error {
 	f.mu.Lock()
 	f.watched = append(f.watched, changes...)
+	ch := f.watchedCh
 	f.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 	return nil
 }
 

@@ -217,25 +217,14 @@ func TestOfflineSyncFlushesQueueOnFailure(t *testing.T) {
 	tr := New("example", "")
 	defer tr.Close()
 	tr.Record("/a", false, true)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	testutil.Eventually(t, 5*time.Second, nil, func() bool {
 		b, _ := os.ReadFile(filepath.Join(dir, "calls"))
-		if !strings.Contains(string(b), "--sync-offline-activity") {
-			time.Sleep(5 * time.Millisecond)
-			continue
-		}
-		// The fixture logs its invocation before exiting, so the tracker's
-		// clearing of the failure lands after the line appears.
-		if tr.Failure() == nil {
-			if !strings.Contains(string(b), "--offline-queue-file") {
-				t.Fatalf("heartbeat invocations missing offline queue: %q", b)
-			}
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return strings.Contains(string(b), "--sync-offline-activity") && tr.Failure() == nil
+	}, "queue never synced or failure stuck")
 	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	t.Fatalf("queue never synced or failure stuck: %q, failure %v", b, tr.Failure())
+	if !strings.Contains(string(b), "--offline-queue-file") {
+		t.Fatalf("heartbeat invocations missing offline queue: %q", b)
+	}
 }
 
 // TestTrackerEndToEnd drives the real tracker against the real pinned CLI

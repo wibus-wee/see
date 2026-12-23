@@ -39,7 +39,7 @@ type watchEntry struct {
 	status     watchStatus
 	err        error
 	attempts   int
-	retryTimer *time.Timer
+	retryTimer stoppableTimer
 }
 
 var (
@@ -59,7 +59,8 @@ type watchSummary struct {
 // watchManager supervises per-root watcher health across workspace folders,
 // Git metadata directories, Git working trees, and user config files.
 type watchManager struct {
-	entries map[watchKey]*watchEntry
+	entries   map[watchKey]*watchEntry
+	afterFunc func(time.Duration, func()) stoppableTimer
 }
 
 func watchCanonicalKey(kind watchKind, root string) watchKey {
@@ -188,8 +189,12 @@ func (m *watchManager) scheduleRetry(ctx context.Context, post func(func()), kin
 	if entry.retryTimer != nil {
 		entry.retryTimer.Stop()
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(delay, func() {
+	af := m.afterFunc
+	if af == nil {
+		af = func(d time.Duration, fn func()) stoppableTimer { return time.AfterFunc(d, fn) }
+	}
+	var timer stoppableTimer
+	timer = af(delay, func() {
 		if ctx.Err() != nil {
 			return
 		}

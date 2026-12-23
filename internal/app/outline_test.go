@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
+	"see/internal/testutil"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -543,6 +544,10 @@ func TestOutlineStaticRefreshDebouncesAndDropsStaleEdits(t *testing.T) {
 	if h.a.workspaceTrusted() {
 		t.Fatal("expected harness workspace to start untrusted")
 	}
+	clock := testutil.NewFakeClock(time.Time{})
+	h.a.outline.afterFunc = func(d time.Duration, fn func()) stoppableTimer {
+		return clock.AfterFunc(d, fn)
+	}
 	d := h.open("a.go")
 	h.a.navigator.Set(navOutline)
 	h.a.sidebarOff.Set(false)
@@ -563,7 +568,8 @@ func TestOutlineStaticRefreshDebouncesAndDropsStaleEdits(t *testing.T) {
 	}
 
 	// Well before outlineDebounce (350ms), Edit 1 must not have committed yet.
-	time.Sleep(50 * time.Millisecond)
+	clock.Advance(outlineDebounce - time.Millisecond)
+	h.drain()
 	h.tt.Frame()
 	if !h.a.outline.loading || len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
 		t.Fatalf("debounced static refresh committed too early: loading=%v syms=%+v", h.a.outline.loading, h.a.outline.symbols)
@@ -574,10 +580,14 @@ func TestOutlineStaticRefreshDebouncesAndDropsStaleEdits(t *testing.T) {
 	h.tt.Frame()
 	d.buf.Set("package a\nfunc FinalSymbol() {}\n")
 	h.tt.Frame()
+	if got := clock.Pending(); got != 1 {
+		t.Fatalf("pending debounce timers = %d, want 1", got)
+	}
 	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
 		t.Fatalf("expected previous symbols to remain intact until final debounce settles, syms=%+v", h.a.outline.symbols)
 	}
 
+	clock.Advance(outlineDebounce)
 	h.settle(func() bool { return !h.a.outline.loading && h.a.outline.shown.version == d.buf.Version() })
 	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "FinalSymbol" || h.a.outline.enc != "utf-8" || h.a.outline.err != nil {
 		t.Fatalf("unexpected final debounced static outline: syms=%+v enc=%q err=%v", h.a.outline.symbols, h.a.outline.enc, h.a.outline.err)

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 func TestCompletionIncompleteResultsRefreshAfterTyping(t *testing.T) {
@@ -34,15 +35,10 @@ func TestCompletionIncompleteResultsRefreshAfterTyping(t *testing.T) {
 	}
 	before := calls.Load()
 	h.tt.Type("i")
-	deadline := time.Now().Add(5 * time.Second)
-	for calls.Load() == before || !h.tt.HasText("abiVersion") {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("typing did not refresh incomplete results: calls=%d texts=%q", calls.Load(), h.tt.Texts())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return calls.Load() != before && h.tt.HasText("abiVersion")
+	}, "typing did not refresh incomplete results")
 }
 
 func TestCompletionBackspaceRefreshesShorterPrefix(t *testing.T) {
@@ -122,26 +118,10 @@ func TestCompletionIMECommitRefreshesCurrentPrefix(t *testing.T) {
 		t.Fatalf("composition did not leave the original completion menu open: %q", h.tt.Texts())
 	}
 	h.tt.Type("b")
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.tt.HasText("abFreshCandidate") {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			cs := h.a.completionFor(h.a.focus)
-			var gotRequests []editor.CompletionRequest
-			for {
-				select {
-				case req := <-requests:
-					gotRequests = append(gotRequests, req)
-				default:
-					t.Fatalf("IME suggestions did not refresh: clientCalls=%d requests=%+v calls=%v buffer=%q cursor=%d version=%d resultSeq=%d resultVersion=%d resultOffset=%d visible=%v items=%v texts=%q",
-						calls.Load(), gotRequests, h.fc.calls(), d.buf.String(), st.Cursor(), d.buf.Version(), cs.resultSeq,
-						cs.resultVersion, cs.resultOffset, cs.visible, cs.originals, h.tt.Texts())
-				}
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return h.tt.HasText("abFreshCandidate")
+	}, "IME suggestions did not refresh")
 	if calls.Load() != 2 || !h.a.completionFor(h.a.focus).visible {
 		t.Fatalf("IME commit did not leave fresh suggestions visible: calls=%d texts=%q", calls.Load(), h.tt.Texts())
 	}
@@ -182,13 +162,16 @@ func TestCompletionMoveRebindsAndReleasesGroupState(t *testing.T) {
 	if old.cancel != nil || old.doc != nil || old.editor != nil {
 		t.Fatal("moving the tab retained its completion request references")
 	}
+	ran := h.ran
+	posted, stop := h.watchPosts()
 	close(release)
 	<-returned
-	for range 10 {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
+		h.drain()
+		return h.ran > ran
+	}, "cancelled completion reply did not post")
+	stop()
+	h.tt.Frame()
 	if from.eds[d.path] != nil || to.eds[d.path] != st || h.a.focus != to {
 		t.Fatal("move did not reuse the editor in the destination group")
 	}
@@ -204,15 +187,10 @@ func TestCompletionMoveRebindsAndReleasesGroupState(t *testing.T) {
 		t.Fatal("moved editor kept its original group's completion callback")
 	}
 	cs := h.a.completionFor(to)
-	deadline := time.Now().Add(5 * time.Second)
-	for cs.cancel != nil {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatal("moved completion result did not finish")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return cs.cancel == nil
+	}, "moved completion result did not finish")
 	var bootstrap string
 	for _, path := range from.order {
 		if path != d.path {
@@ -244,7 +222,10 @@ func TestHiddenSignatureDoesNotConsumeArrowKeys(t *testing.T) {
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
 	h.a.showSignatureAtCaret()
-	waitForSignature(t, h, "greet(n int, s string) int")
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("greet(n int, s string) int")
+	}, "signature strip did not appear")
 	if !h.a.signature.visible {
 		t.Fatal("signature strip was not drawn before scrolling")
 	}
