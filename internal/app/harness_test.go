@@ -304,39 +304,40 @@ func (h *harness) open(rel string) *doc {
 }
 
 type fakeClient struct {
-	mu                sync.Mutex
-	enc               string
-	startErr          error
-	def               func(ctx context.Context, uri string, pos lsp.Position) ([]lsp.Location, error)
-	implementation    func(context.Context, string, lsp.Position) ([]lsp.Location, error)
-	typeDefinition    func(context.Context, string, lsp.Position) ([]lsp.Location, error)
-	references        func(context.Context, string, lsp.Position) ([]lsp.Location, error)
-	noNavigation      bool
-	hover             func(ctx context.Context, uri string, pos lsp.Position) (string, *lsp.Range, error)
-	inlayHints        func(ctx context.Context, uri string, r lsp.Range) ([]lsp.InlayHint, error)
-	documentLinks     func(ctx context.Context, uri string) ([]lsp.DocumentLink, error)
-	foldingRanges     func(ctx context.Context, uri string) ([]lsp.FoldingRange, error)
-	signature         func(ctx context.Context, uri string, pos lsp.Position) (*lsp.SignatureHelp, error) // nil: no signature help
-	completion        func(ctx context.Context, uri string, pos lsp.Position) (*lsp.CompletionResult, error)
-	completionResolve func(context.Context, lsp.CompletionItem) (*lsp.CompletionItem, error)
-	semanticTokens    func(ctx context.Context, uri string, first, last int) (*lsp.SemanticTokensData, error)
-	semanticTypes     []string // the legend fake answers, when semanticTokens is set
-	callHier          callFake
-	noCalls           bool
-	codeActions       []lsp.CodeAction
-	codeActionsErr    error
-	codeActionsFn     func(context.Context, string, lsp.Range, []lsp.Diagnostic) ([]lsp.CodeAction, error)
-	resolveCodeAction func(context.Context, lsp.CodeAction) (*lsp.CodeAction, error)
-	applyEditHandler  func(*lsp.WorkspaceEdit) error
-	noCommands        bool
-	lastCommand       lsp.Command
-	rename            func(ctx context.Context, uri string, pos lsp.Position, newName string) (*lsp.WorkspaceEdit, error)
-	prepareRename     func(ctx context.Context, uri string, pos lsp.Position) (*lsp.PrepareRenameResult, error)
-	noRename          bool // server without renameProvider
-	format            formatFake
-	watched           []lsp.FileChange
-	log               []string
-	shutdown          bool
+	mu                  sync.Mutex
+	enc                 string
+	startErr            error
+	def                 func(ctx context.Context, uri string, pos lsp.Position) ([]lsp.Location, error)
+	implementation      func(context.Context, string, lsp.Position) ([]lsp.Location, error)
+	typeDefinition      func(context.Context, string, lsp.Position) ([]lsp.Location, error)
+	references          func(context.Context, string, lsp.Position) ([]lsp.Location, error)
+	noNavigation        bool
+	hover               func(ctx context.Context, uri string, pos lsp.Position) (string, *lsp.Range, error)
+	inlayHints          func(ctx context.Context, uri string, r lsp.Range) ([]lsp.InlayHint, error)
+	documentLinks       func(ctx context.Context, uri string) ([]lsp.DocumentLink, error)
+	documentLinkResolve func(ctx context.Context, link *lsp.DocumentLink) (*lsp.DocumentLink, error)
+	foldingRanges       func(ctx context.Context, uri string) ([]lsp.FoldingRange, error)
+	signature           func(ctx context.Context, uri string, pos lsp.Position) (*lsp.SignatureHelp, error) // nil: no signature help
+	completion          func(ctx context.Context, uri string, pos lsp.Position) (*lsp.CompletionResult, error)
+	completionResolve   func(context.Context, lsp.CompletionItem) (*lsp.CompletionItem, error)
+	semanticTokens      func(ctx context.Context, uri string, first, last int) (*lsp.SemanticTokensData, error)
+	semanticTypes       []string // the legend fake answers, when semanticTokens is set
+	callHier            callFake
+	noCalls             bool
+	codeActions         []lsp.CodeAction
+	codeActionsErr      error
+	codeActionsFn       func(context.Context, string, lsp.Range, []lsp.Diagnostic) ([]lsp.CodeAction, error)
+	resolveCodeAction   func(context.Context, lsp.CodeAction) (*lsp.CodeAction, error)
+	applyEditHandler    func(*lsp.WorkspaceEdit) error
+	noCommands          bool
+	lastCommand         lsp.Command
+	rename              func(ctx context.Context, uri string, pos lsp.Position, newName string) (*lsp.WorkspaceEdit, error)
+	prepareRename       func(ctx context.Context, uri string, pos lsp.Position) (*lsp.PrepareRenameResult, error)
+	noRename            bool // server without renameProvider
+	format              formatFake
+	watched             []lsp.FileChange
+	log                 []string
+	shutdown            bool
 }
 
 // formatFake answers the formatting requests tests give it: a nil
@@ -474,7 +475,7 @@ func (f *fakeClient) SemanticTokens(ctx context.Context, uri string, first, last
 func (f *fakeClient) SemanticTokenTypes() []string { return f.semanticTypes }
 
 func (f *fakeClient) HasDocumentLinks() bool           { return f.documentLinks != nil }
-func (f *fakeClient) DocumentLinkResolveSupport() bool { return false }
+func (f *fakeClient) DocumentLinkResolveSupport() bool { return f.documentLinkResolve != nil }
 func (f *fakeClient) DocumentLinks(ctx context.Context, uri string) ([]lsp.DocumentLink, error) {
 	f.record("documentLink")
 	if f.documentLinks == nil {
@@ -484,6 +485,9 @@ func (f *fakeClient) DocumentLinks(ctx context.Context, uri string) ([]lsp.Docum
 }
 func (f *fakeClient) DocumentLinkResolve(ctx context.Context, link *lsp.DocumentLink) (*lsp.DocumentLink, error) {
 	f.record("documentLink/resolve")
+	if f.documentLinkResolve != nil {
+		return f.documentLinkResolve(ctx, link)
+	}
 	return link, nil
 }
 func (f *fakeClient) HasFoldingRange() bool { return f.foldingRanges != nil }

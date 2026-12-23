@@ -23,7 +23,7 @@ func TestInlineBlameAndStatus(t *testing.T) {
 	d := h.open("a.txt")
 	h.settle(func() bool { return d.blameReady })
 	st := h.a.activeEditor()
-	d.languageInlays = []editor.Inlay{{Offset: 0, Text: "type hint"}}
+	d.ensurePaneInlays(st).languageInlays = []editor.Inlay{{Offset: 0, Text: "type hint"}}
 	inlays := h.a.editorInlays(d, st)
 	if len(inlays) != 2 || inlays[0].Text != "type hint" || !strings.Contains(inlays[1].Text, "See,") || !strings.Contains(inlays[1].Text, " • first") || inlays[1].Offset != 3 || !inlays[1].Trailing {
 		t.Fatalf("inlays: %+v", inlays)

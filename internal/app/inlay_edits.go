@@ -40,29 +40,31 @@ func trackInlayEdits(base editor.Highlighter, d *doc) editor.Highlighter {
 func (h *inlayHighlighter) Edit(old, next editor.Snapshot, changes []editor.Change) {
 	h.Highlighter.Edit(old, next, changes)
 	d := h.doc
-	if d.inlayVersion != old.Version() {
-		return // The cache may already contain a reply for a newer snapshot.
-	}
-	for _, lane := range [][]editor.Inlay{d.languageInlays, d.parameterInlays} {
-		for i := range lane {
-			at := lane[i].Offset
-			// Changes share the old coordinate space; use the last one before at.
-			for j := len(changes) - 1; j >= 0; j-- {
-				c := changes[j]
-				if at < c.OldStart {
-					continue
-				}
-				if at >= c.OldEnd {
-					at += c.NewEnd - c.OldEnd
-				} else {
-					at = c.NewEnd
-				}
-				break
-			}
-			lane[i].Offset = at
+	for _, p := range d.inlayPanes {
+		if p == nil || p.version != old.Version() {
+			continue // The cache may already contain a reply for a newer snapshot.
 		}
+		for _, lane := range [][]editor.Inlay{p.languageInlays, p.parameterInlays} {
+			for i := range lane {
+				at := lane[i].Offset
+				// Changes share the old coordinate space; use the last one before at.
+				for j := len(changes) - 1; j >= 0; j-- {
+					c := changes[j]
+					if at < c.OldStart {
+						continue
+					}
+					if at >= c.OldEnd {
+						at += c.NewEnd - c.OldEnd
+					} else {
+						at = c.NewEnd
+					}
+					break
+				}
+				lane[i].Offset = at
+			}
+		}
+		p.version = next.Version()
 	}
-	d.inlayVersion = next.Version()
 }
 
 func (h *inlayHighlighter) Enclosing(start, end int) (editor.Range, bool) {

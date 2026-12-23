@@ -41,6 +41,7 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 	if version == d.foldVersion && epoch == d.foldEpoch && d.foldSeq > 0 {
 		return // fetched, fetching, or already tried for this text and server epoch
 	}
+	d.foldRetry.reset()
 	d.foldSeq++
 	if d.foldTimer != nil {
 		d.foldTimer.Stop()
@@ -56,11 +57,11 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 	snap, docURI := d.buf.Snapshot(), d.uri
 	d.foldTimer = time.AfterFunc(foldSettle, func() {
 		a.post.Post(func() {
-			if ctx.Err() != nil || a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq || d.buf.Version() != version {
+			if ctx.Err() != nil || a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq || d.buf == nil || d.buf.Version() != version {
 				return
 			}
 			a.safeGo("app/folding-ranges", func() {
-				a.fetchFoldingRanges(ctx, d, m, snap, docURI, seq, gen)
+				a.fetchFoldingRanges(ctx, d, m, snap, docURI, epoch, seq, gen)
 			})
 		})
 	})
@@ -68,7 +69,7 @@ func (a *App) syncFoldingRanges(d *doc, st *editor.State) {
 
 // fetchFoldingRanges requests the ranges and posts them, all guards
 // holding: same workspace generation, document, request and text.
-func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Server, snap editor.Snapshot, docURI string, seq, gen int) {
+func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Server, snap editor.Snapshot, docURI string, epoch uint64, seq, gen int) {
 	defer func() {
 		a.post.Post(func() {
 			if a.docs[d.path] == d && d.foldSeq == seq {
@@ -79,6 +80,9 @@ func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Serv
 	c, err := m.Get(ctx)
 	if err != nil {
 		a.logLSPWorkerError(m, "folding-ranges", err)
+		if shouldRetryLSPAnnotation(ctx, err) {
+			a.scheduleFoldingRetry(d, m, snap, docURI, epoch, seq, gen)
+		}
 		return
 	}
 	foldClient, ok := c.(foldingRangeClient)
@@ -87,17 +91,24 @@ func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Serv
 	}
 	if err := m.Sync(ctx, c, docURI, snap); err != nil {
 		a.logLSPWorkerError(m, "folding-ranges", err)
+		if shouldRetryLSPAnnotation(ctx, err) {
+			a.scheduleFoldingRetry(d, m, snap, docURI, epoch, seq, gen)
+		}
 		return
 	}
 	ranges, err := foldClient.FoldingRanges(ctx, docURI)
 	if err != nil {
 		a.logLSPWorkerError(m, "folding-ranges", err)
+		if shouldRetryLSPAnnotation(ctx, err) {
+			a.scheduleFoldingRetry(d, m, snap, docURI, epoch, seq, gen)
+		}
 		return // a failed range is invisible, not an error the reader asked for
 	}
 	a.post.Post(func() {
 		if a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq || d.buf == nil || d.buf.Version() != snap.Version() {
 			return // the text the ranges describe is gone
 		}
+		d.foldRetry.reset()
 		d.foldRanges = foldLines(ranges, snap)
 		d.foldBufVer = snap.Version()
 		a.upgradeLanguage(d, m, c) // the gutter folds by them once wrapped
@@ -106,6 +117,30 @@ func (a *App) fetchFoldingRanges(ctx context.Context, d *doc, m *langserver.Serv
 				st.Refresh()
 			}
 		}
+	})
+}
+
+func (a *App) scheduleFoldingRetry(d *doc, m *langserver.Server, snap editor.Snapshot, docURI string, epoch uint64, seq, gen int) {
+	a.post.Post(func() {
+		if a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq ||
+			d.buf == nil || d.buf.Version() != snap.Version() || a.serverEpochPeek(m) != epoch ||
+			!a.workspaceTrusted() || a.wsCtx == nil {
+			return
+		}
+		d.foldRetry.schedule(a.post, func() {
+			if a.gen != gen || a.docs[d.path] != d || d.foldSeq != seq ||
+				d.buf == nil || d.buf.Version() != snap.Version() || a.serverEpochPeek(m) != epoch ||
+				!a.workspaceTrusted() || a.wsCtx == nil {
+				return
+			}
+			d.foldSeq++
+			nextSeq := d.foldSeq
+			ctx, cancel := context.WithCancel(a.wsCtx)
+			d.foldCancel = cancel
+			a.safeGo("app/folding-ranges", func() {
+				a.fetchFoldingRanges(ctx, d, m, snap, docURI, epoch, nextSeq, gen)
+			})
+		})
 	})
 }
 
@@ -138,6 +173,7 @@ func foldLines(ranges []lsp.FoldingRange, snap editor.Snapshot) map[int]int {
 // the server was taking over.
 func (a *App) clearFoldingRanges(d *doc) {
 	d.foldSeq = 0
+	d.foldRetry.reset()
 	if d.foldTimer != nil {
 		d.foldTimer.Stop()
 		d.foldTimer = nil
@@ -145,6 +181,9 @@ func (a *App) clearFoldingRanges(d *doc) {
 	if d.foldCancel != nil {
 		d.foldCancel()
 		d.foldCancel = nil
+	}
+	if d.semantic != nil {
+		d.semantic.retry.reset()
 	}
 	d.foldRanges, d.foldVersion, d.foldBufVer, d.foldEpoch = nil, 0, 0, 0
 	if d.wrappedLang != nil && d.buf != nil && d.buf.Language() == d.wrappedLang {

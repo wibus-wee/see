@@ -407,19 +407,13 @@ type docBlameState struct {
 }
 
 type docInlayState struct {
-	languageInlays    []editor.Inlay
+	inlayPanes        map[*editor.State]*paneInlayState
 	readerCache       *readerCache
 	readerSeq         uint64
 	readerTimer       *time.Timer
 	readerCancel      context.CancelFunc
 	readerPendingVer  uint64
 	readerPendingLang string
-	parameterInlays   []editor.Inlay
-	inlayVersion      uint64 // version of the cached hint offsets
-	inlayKey          inlayKey
-	inlaySeq          int
-	inlayTimer        *time.Timer
-	inlayCancel       context.CancelFunc
 }
 
 type docLinksState struct {
@@ -432,6 +426,7 @@ type docLinksState struct {
 	linkSeq      int
 	linkTimer    *time.Timer
 	linkCancel   context.CancelFunc
+	linkRetry    lspRetryState
 }
 
 type docFoldState struct {
@@ -442,6 +437,7 @@ type docFoldState struct {
 	foldSeq     int
 	foldTimer   *time.Timer
 	foldCancel  context.CancelFunc
+	foldRetry   lspRetryState
 	foldFolder  *foldFolder          // the language's Folder, once wrapped
 	semantic    *semanticHighlighter // stable semantic highlighter reused across re-wraps
 }
@@ -2878,8 +2874,10 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = d.foldFolder
 		}
 		if inlays {
-			if d.inlayVersion != text.Version() {
-				a.clearInlayHints(d)
+			for st, p := range d.inlayPanes {
+				if p != nil && p.version != text.Version() {
+					a.clearPaneInlayHints(d, st)
+				}
 			}
 			base = trackInlayEdits(base, d)
 		}

@@ -89,8 +89,14 @@ func (a *App) onServerState(m *langserver.Server, name string, s langserver.Stat
 	}
 	switch s {
 	case langserver.Failed:
+		a.invalidateHover()
 		a.clearServerDiagnostics(m)
 	case langserver.Ready:
+		if a.hover.cancel == nil && a.quickHelp.request == nil {
+			a.invalidateHover()
+		} else {
+			a.hover.cache = nil
+		}
 		a.bumpServerEpoch(m)
 		a.refreshServerAnnotations(m)
 	}
@@ -155,17 +161,20 @@ func (a *App) refreshServerAnnotations(m *langserver.Server) {
 		if d.semantic != nil {
 			d.semantic.refresh(d.buf.Snapshot())
 		}
-		var st *editor.State
+		var firstEd *editor.State
 		for _, g := range a.groups() {
 			if ed := g.eds[d.path]; ed != nil {
-				st = ed
-				break
+				if firstEd == nil {
+					firstEd = ed
+				}
+				if g.active == d.path && !g.hexPreview[d.path] && !g.markdownPreview[d.path] {
+					a.syncInlayHints(d, ed)
+				}
 			}
 		}
-		if st != nil {
-			a.syncFoldingRanges(d, st)
-			a.syncDocumentLinks(d, st)
-			a.syncInlayHints(d, st)
+		if firstEd != nil {
+			a.syncFoldingRanges(d, firstEd)
+			a.syncDocumentLinks(d, firstEd)
 		}
 	}
 }

@@ -13,7 +13,7 @@ func TestInlineDiagnostics(t *testing.T) {
 	d := h.open("a.txt")
 	h.settle(func() bool { return d.blameReady })
 	st := h.a.activeEditor()
-	d.languageInlays = []editor.Inlay{{Offset: 0, Text: "type hint"}}
+	d.ensurePaneInlays(st).languageInlays = []editor.Inlay{{Offset: 0, Text: "type hint"}}
 	d.diagnosticVersion = d.buf.Version()
 	d.diagnostics = []editor.Diagnostic{
 		{Start: 1, Severity: editor.SeverityWarning, Message: "warning"},

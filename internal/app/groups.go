@@ -406,6 +406,11 @@ func (a *App) removeGroup(g *group) {
 	for path := range g.videos {
 		g.closeVideo(path)
 	}
+	for path, st := range g.eds {
+		if d := a.docs[path]; d != nil {
+			a.clearPaneInlayHints(d, st)
+		}
+	}
 	p := leaf.parent
 	sib := p.a
 	if sib == leaf {
@@ -783,6 +788,11 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 			g.pin = readingPin{seq: g.pin.seq + 1}
 		}
 		g.closeVideo(docPath)
+		if st := g.eds[docPath]; st != nil {
+			if d := a.docs[docPath]; d != nil {
+				a.clearPaneInlayHints(d, st)
+			}
+		}
 		delete(g.eds, docPath)
 		delete(g.modalSessions, docPath)
 		delete(g.minimaps, docPath)
