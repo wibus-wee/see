@@ -7,14 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
-
-	"github.com/egoist/mygo/ui"
+	"see/internal/uiguard"
 )
 
 func TestInlineBlameAndStatus(t *testing.T) {
@@ -220,6 +221,143 @@ func TestBlameHoverUncommitted(t *testing.T) {
 	h.tt.Frame()
 	if !h.tt.HasText(logText("blameUncommitted")) {
 		t.Fatalf("uncommitted blame hover missing: %q", h.tt.Texts())
+	}
+}
+
+func TestBlameHoverPatchLoadsAsyncAndCaches(t *testing.T) {
+	h := newHarness(t, gitRepo(t, map[string]string{"a.txt": "one\ntwo\n"}))
+	h.readGit()
+	d := h.open("a.txt")
+	h.settle(func() bool { return d.blameReady })
+
+	st := h.a.activeEditor()
+	st.GoTo(editor.Pos{Line: 0, Col: 3})
+	h.tt.Frame()
+	caret, ok := h.tt.TextCaret()
+	if !ok {
+		t.Fatal("line end caret is not available")
+	}
+
+	var calls atomic.Int32
+	var calledOnUIThread atomic.Bool
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	origSummary := blameCommitPatchSummary
+	blameCommitPatchSummary = func(ctx context.Context, root, hash string, maxLines int) (string, error) {
+		calls.Add(1)
+		if uiguard.IsUIThread() {
+			calledOnUIThread.Store(true)
+		}
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return origSummary(ctx, root, hash, maxLines)
+	}
+	t.Cleanup(func() {
+		blameCommitPatchSummary = origSummary
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+
+	uiguard.ClearUIThreadForTest()
+	prevMode := uiguard.SetMode(uiguard.ModeStrict)
+	unreg := uiguard.RegisterUIThread()
+	t.Cleanup(func() {
+		unreg()
+		uiguard.SetMode(prevMode)
+		uiguard.ClearUIThreadForTest()
+	})
+
+	// Trigger hover while patch fetch is blocked on release: UI thread must not block.
+	h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
+	h.tt.Advance(1500 * time.Millisecond)
+	h.tt.Frame()
+
+	if !h.tt.HasText("first") || !h.tt.HasText(d.blame[0].Short) {
+		t.Fatalf("blame hover missing immediate metadata: %q", h.tt.Texts())
+	}
+	if _, total := uiguard.Violations(); total != 0 {
+		t.Fatalf("uiguard recorded %d UI-thread blocking violation(s) on blame hover", total)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for async blame patch fetch to start")
+	}
+	if calledOnUIThread.Load() {
+		t.Fatal("blameCommitPatchSummary ran on the registered UI thread")
+	}
+
+	// Unblock git show and settle until the async result posts back and renders.
+	close(release)
+	key := blamePatchCacheKey(h.a.git.root, d.blame[0].Hash, h.a.workspaceTrusted())
+	h.settle(func() bool {
+		e := h.a.blamePatchCache().entries[key]
+		return e != nil && e.fetched && e.sig.Peek() != ""
+	})
+	hasPatch := func() bool {
+		for _, text := range h.tt.Texts() {
+			if strings.Contains(text, "a.txt") && strings.Contains(text, "diff --git") {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasPatch() {
+		t.Fatalf("blame hover missing async patch summary after settle: %q", h.tt.Texts())
+	}
+
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 CommitPatchSummary call, got %d", calls.Load())
+	}
+	if _, total := uiguard.Violations(); total != 0 {
+		t.Fatalf("uiguard recorded %d UI-thread blocking violation(s) after async patch load", total)
+	}
+
+	// Dismiss and hover the same line again: cached patch should render immediately without refetching.
+	h.tt.MoveTo(ui.Point{X: caret.X - caret.H, Y: caret.Y + caret.H/2})
+	h.tt.Advance(1500 * time.Millisecond)
+	h.tt.Frame()
+	if h.tt.HasText("first") {
+		t.Fatalf("blame hover did not dismiss: %q", h.tt.Texts())
+	}
+
+	h.tt.MoveTo(ui.Point{X: caret.X + caret.H, Y: caret.Y + caret.H/2})
+	h.tt.Advance(1500 * time.Millisecond)
+	h.tt.Frame()
+	if !hasPatch() {
+		t.Fatalf("cached blame patch summary did not render immediately on repeat hover: %q", h.tt.Texts())
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("repeat hover triggered refetch: calls=%d, want 1", calls.Load())
+	}
+	if _, total := uiguard.Violations(); total != 0 {
+		t.Fatalf("uiguard recorded %d UI-thread blocking violation(s) on repeat hover", total)
+	}
+}
+
+func TestBlamePatchCacheBoundedEviction(t *testing.T) {
+	c := &blamePatchCache{entries: make(map[string]*blamePatchEntry)}
+	for i := range blamePatchCacheLimit + 10 {
+		key := fmt.Sprintf("/repo\x00%040d\x00t", i)
+		c.getOrCreate(key)
+	}
+	if len(c.entries) != blamePatchCacheLimit {
+		t.Fatalf("cache size = %d, want %d", len(c.entries), blamePatchCacheLimit)
+	}
+	oldestKey := fmt.Sprintf("/repo\x00%040d\x00t", 0)
+	if _, exists := c.entries[oldestKey]; exists {
+		t.Fatalf("oldest entry %q was not evicted", oldestKey)
+	}
+	newestKey := fmt.Sprintf("/repo\x00%040d\x00t", blamePatchCacheLimit+9)
+	if _, exists := c.entries[newestKey]; !exists {
+		t.Fatalf("newest entry %q missing from cache", newestKey)
 	}
 }
 
