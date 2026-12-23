@@ -148,8 +148,9 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 
 func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 	t.Run("startup error logs and emits degraded note", func(t *testing.T) {
+		cfgDir := t.TempDir()
+		t.Cleanup(datadir.SetForTest(&datadir.Root{Config: cfgDir}))
 		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
 		t.Cleanup(func() {
 			if h.a.themeWatchCancel != nil {
 				h.a.themeWatchCancel()
@@ -190,9 +191,10 @@ func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 	})
 
 	t.Run("runtime Next error logs and emits degraded note", func(t *testing.T) {
+		cfgDir := t.TempDir()
+		themesDir := filepath.Join(cfgDir, "themes")
+		t.Cleanup(datadir.SetForTest(&datadir.Root{Config: cfgDir}))
 		h := newHarness(t, "")
-		themesDir := t.TempDir()
-		h.a.themesDirOverride = themesDir
 		t.Cleanup(func() {
 			if h.a.themeWatchCancel != nil {
 				h.a.themeWatchCancel()
@@ -231,8 +233,9 @@ func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
 	})
 
 	t.Run("ignores context.Canceled", func(t *testing.T) {
+		cfgDir := t.TempDir()
+		t.Cleanup(datadir.SetForTest(&datadir.Root{Config: cfgDir}))
 		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
 
 		var mu sync.Mutex
 		var logs []string
@@ -692,11 +695,10 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	}
 	cfg := config.Load(cfgPath)
 
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Config: dir}))
 	h1 := newHarnessWithConfig(t, "", cfg)
 	h2 := newHarnessWithConfig(t, "", cfg)
 	hClosed := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
 
 	win1 := &configReloadWindowHost{}
 	win2 := &configReloadWindowHost{}
@@ -977,7 +979,12 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 }
 
 func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *testing.T) {
-	themesDir := t.TempDir()
+	cfgDir := t.TempDir()
+	themesDir := filepath.Join(cfgDir, "themes")
+	if err := os.MkdirAll(themesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Config: cfgDir}))
 	themePath := filepath.Join(themesDir, "solar.json")
 	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v1","type":"dark","colors":{"editor.background":"#111111"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -986,8 +993,6 @@ func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *te
 	cfg := &config.Config{ColorTheme: "solar"}
 	h1 := newHarnessWithConfig(t, "", cfg)
 	h2 := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
 	t.Cleanup(func() {
 		if h1.a.themeWatchCancel != nil {
 			h1.a.themeWatchCancel()

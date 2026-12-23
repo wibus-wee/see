@@ -283,7 +283,6 @@ type themeState struct {
 	customTheme        *theme.CustomTheme
 	previewTheme       *theme.CustomTheme
 	themeCustomApplied *theme.CustomTheme
-	themesDirOverride  string
 	themeWatchCancel   context.CancelFunc
 	themeRev           *ui.Signal[uint64]
 }

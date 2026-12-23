@@ -42,9 +42,6 @@ func (a *App) colors() *theme.Palette {
 }
 
 func (a *App) themesDir() string {
-	if a.themesDirOverride != "" {
-		return a.themesDirOverride
-	}
 	r, err := datadir.Resolve()
 	if err != nil {
 		return ""

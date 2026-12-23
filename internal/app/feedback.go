@@ -22,8 +22,9 @@ import (
 // only record, and drainFeedback converts the events to toasts in the
 // view pass, the pattern counterpartFeedback uses.
 type feedbackState struct {
-	events  []feedbackEvent
-	windows []*ui.Context
+	events   []feedbackEvent
+	windows  []*ui.Context
+	onRecord func(feedbackEntry)
 }
 
 // feedbackKind is what an event reports: an outcome that went well, a
@@ -47,16 +48,11 @@ type feedbackEvent struct {
 	action *action
 }
 
-// feedbackEntry is one piece of feedback as reported, for feedbackLog.
+// feedbackEntry is one piece of feedback as reported, for feedbackState.onRecord.
 type feedbackEntry struct {
 	msg  string
 	kind feedbackKind
 }
-
-// feedbackLog records everything flash, note and fail report, for tests:
-// the events drain away into toasts, after which nothing observes what the
-// user saw. Production leaves it nil.
-var feedbackLog *[]feedbackEntry
 
 // feedbackActionTime is how long a failure with a recovery action shows,
 // time enough for the user to reach the button.
@@ -103,8 +99,8 @@ func (a *App) record(e feedbackEvent) {
 		e.id = e.msg
 	}
 	a.feedback.events = append(a.feedback.events, e)
-	if feedbackLog != nil {
-		*feedbackLog = append(*feedbackLog, feedbackEntry{msg: e.msg, kind: e.kind})
+	if a.feedback.onRecord != nil {
+		a.feedback.onRecord(feedbackEntry{msg: e.msg, kind: e.kind})
 	}
 	if c := a.feedbackWindow(); c != nil && len(a.feedback.events) == 1 {
 		c.Post(func() { a.drainFeedback(c) })

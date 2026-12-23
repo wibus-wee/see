@@ -131,11 +131,8 @@ func TestCopyDiagnosticSummaryNilCtxAndContext(t *testing.T) {
 	}
 
 	var fb []feedbackEntry
-	prevFB := feedbackLog
-	feedbackLog = &fb
-	t.Cleanup(func() { feedbackLog = prevFB })
-
 	a := newApp(config.Load(""))
+	a.feedback.onRecord = func(e feedbackEntry) { fb = append(fb, e) }
 	a.version = "0.5.0"
 	a.logs.SetSink(stubDroppedSink{dropped: 9})
 

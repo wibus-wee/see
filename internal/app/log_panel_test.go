@@ -279,11 +279,7 @@ func TestOutputPanelCopyAndOpenLogsToolbar(t *testing.T) {
 	h := newHarness(t, root)
 	h.a.logs.Clear()
 	drainPosts(h)
-
-	var fb []feedbackEntry
-	prevFB := feedbackLog
-	feedbackLog = &fb
-	t.Cleanup(func() { feedbackLog = prevFB })
+	h.clearFeedback()
 
 	h.a.term.setLayout(true, false, panelOutput)
 	h.a.logs.Add(slog.LevelWarn, "lsp", "API_KEY=super_secret_panel_key Authorization: Bearer secret_bearer_tok")
@@ -312,14 +308,15 @@ func TestOutputPanelCopyAndOpenLogsToolbar(t *testing.T) {
 	if len(snap) == 0 || !strings.Contains(snap[0].Message, "super_secret_panel_key") {
 		t.Fatalf("in-memory structured log entry should remain unaltered: %+v", snap)
 	}
-	if len(fb) == 0 || fb[len(fb)-1].kind != feedbackSuccess || fb[len(fb)-1].msg != locales.MsgCopiedOutput() {
-		t.Fatalf("expected success feedback %q, got %+v", locales.MsgCopiedOutput(), fb)
+	if len(h.feedback) == 0 || h.feedback[len(h.feedback)-1].kind != feedbackSuccess || h.feedback[len(h.feedback)-1].msg != locales.MsgCopiedOutput() {
+		t.Fatalf("expected success feedback %q, got %+v", locales.MsgCopiedOutput(), h.feedback)
 	}
 
 	// Verify nil-ctx copyOutputLogs reports a failure notice instead of panicking or claiming success.
 	noCtxApp := newApp(&config.Config{})
 	noCtxApp.logs.Add(slog.LevelInfo, "app", "hello")
-	fb = nil
+	var fb []feedbackEntry
+	noCtxApp.feedback.onRecord = func(e feedbackEntry) { fb = append(fb, e) }
 	noCtxApp.copyOutputLogs()
 	if len(fb) == 0 || fb[len(fb)-1].kind != feedbackFailure || fb[len(fb)-1].msg != locales.MsgClipboardUnavailable() {
 		t.Fatalf("expected clipboard unavailable failure, got %+v", fb)

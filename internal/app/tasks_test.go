@@ -510,7 +510,7 @@ func TestDiscoveredTaskDisplayLabels(t *testing.T) {
 
 	// notifyTaskDone renders discovered task name and built-in Go task command.
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.cfg.NotifyDone = true
 	h.a.cfg.NotifyFailed = true
 	discoveredDone := &taskRun{label: "Run Lint", output: &tasks.Output{}, status: "taskSucceeded"}
@@ -519,7 +519,7 @@ func TestDiscoveredTaskDisplayLabels(t *testing.T) {
 		t.Fatalf("notifyTaskDone for discovered task = %+v", notifySent)
 	}
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTaskDone(goTest)
 	if len(notifySent) != 1 || notifySent[0].body != "go test ./... — "+taskMessage("taskFailed") {
 		t.Fatalf("notifyTaskDone for go test = %+v", notifySent)

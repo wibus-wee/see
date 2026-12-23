@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
+	"see/internal/datadir"
 	"see/locales"
 )
 
@@ -246,7 +247,12 @@ func TestTerminalThemeContrastCrashExitAndEnvConsent(t *testing.T) {
 }
 
 func TestCustomJSONThemeHotReloadAndMalformedPreservation(t *testing.T) {
-	themesDir := t.TempDir()
+	cfgDir := t.TempDir()
+	themesDir := filepath.Join(cfgDir, "themes")
+	if err := os.MkdirAll(themesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Config: cfgDir}))
 	themePath := filepath.Join(themesDir, "ocean.json")
 	writeTheme := func(name, bg string) {
 		data, err := json.Marshal(map[string]any{
@@ -266,7 +272,6 @@ func TestCustomJSONThemeHotReloadAndMalformedPreservation(t *testing.T) {
 	cfg := config.Load(filepath.Join(t.TempDir(), "config.json"))
 	cfg.ColorTheme = "ocean"
 	h := newHarnessWithConfig(t, "", cfg)
-	h.a.themesDirOverride = themesDir
 	h.a.reloadActiveTheme()
 	h.tt.Frame()
 	if h.a.customTheme == nil || h.a.customPalette == nil {

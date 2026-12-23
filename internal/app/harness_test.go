@@ -28,14 +28,13 @@ func init() {
 	avatarFetch = func(context.Context, *http.Client, string, []string) ([]byte, error) { return nil, avatar.ErrNone }
 	// Notifications need the running app; tests record what would fire
 	// through notifySent, notifyBadges and notifyBounces instead, and
-	// play the window's focus with notifyFocusedOn.
+	// play each window's focus through h.host.focused.
 	notifySend = func(title, body string, silent bool) {
 		notifySent = append(notifySent, sentNotification{title, body, silent})
 	}
 	notifyDockBadge = func(text string) { notifyBadges = append(notifyBadges, text) }
 	notifyDockBounce = func() { notifyBounces++ }
 	notifyBeep = func() { notifyBeeps++ }
-	notifyFocused = func(*App) bool { return notifyFocusedOn }
 }
 
 // sentNotification is what notifySend would have shown.
@@ -44,20 +43,18 @@ type sentNotification struct {
 	silent      bool
 }
 
-// The notifications tests' fakes recorded. Tests set notifyFocusedOn to
-// give the window focus, and the prefs to switch notifications on.
+// The notifications tests' fakes recorded. Tests set h.host.focused to
+// give a window focus, and the prefs to switch notifications on.
 var (
-	notifySent      []sentNotification
-	notifyBadges    []string
-	notifyBounces   int
-	notifyBeeps     int
-	notifyFocusedOn bool
+	notifySent    []sentNotification
+	notifyBadges  []string
+	notifyBounces int
+	notifyBeeps   int
 )
 
-// resetNotify clears the fakes and focuses the window; newHarness calls
-// it for every test.
+// resetNotify clears the fakes; newHarness calls it for every test.
 func resetNotify() {
-	notifySent, notifyBadges, notifyBounces, notifyBeeps, notifyFocusedOn = nil, nil, 0, 0, true
+	notifySent, notifyBadges, notifyBounces, notifyBeeps = nil, nil, 0, 0
 }
 
 func TestMain(m *testing.M) {
@@ -133,7 +130,7 @@ func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, heigh
 	if cfg.GitAutoFetch == nil {
 		cfg.SetGitAutoFetch(false)
 	}
-	h := &harness{t: t, q: make(chan func(), 1024), fc: &fakeClient{enc: lsp.UTF16}, host: &fakeHost{}}
+	h := &harness{t: t, q: make(chan func(), 1024), fc: &fakeClient{enc: lsp.UTF16}, host: &fakeHost{focused: true}}
 	h.a = newApp(cfg)
 	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
 	t.Cleanup(func() {
@@ -186,10 +183,11 @@ func testLogf(t *testing.T) func(string, ...any) {
 // newHarness records the feedback the app reports in h.feedback: flash
 // events drain into toasts on the first frame after they land, after
 // which nothing observes them, so tests read the recording rather than
-// the state. Production leaves feedbackLog nil.
+// the state. Production leaves onRecord nil.
 func (h *harness) installFeedbackLog() {
-	feedbackLog = &h.feedback
-	h.t.Cleanup(func() { feedbackLog = nil })
+	h.a.feedback.onRecord = func(e feedbackEntry) {
+		h.feedback = append(h.feedback, e)
+	}
 }
 
 // feedbackTexts is the feedback the test's app reported, errors as the
@@ -707,5 +705,24 @@ func (f *fakeHost) SetAppearance(appearance string) {
 func (f *fakeHost) OpenFontPopover(anchor ui.Rect, terminal bool) {
 	if f.fontPopover != nil {
 		f.fontPopover(anchor, terminal)
+	}
+}
+
+func TestFeedbackIsolationAcrossWindows(t *testing.T) {
+	h1 := newHarness(t, "")
+	h2 := newHarness(t, "")
+
+	h1.a.flash("window-one-ok")
+	h2.a.fail("window-two-err")
+	h1.a.note("window-one-note")
+
+	if got := h1.feedbackTexts(); !slices.Equal(got, []string{"window-one-ok", "window-one-note"}) {
+		t.Fatalf("h1.feedback = %v, want [window-one-ok window-one-note]", got)
+	}
+	if got := h2.feedbackTexts(); !slices.Equal(got, []string{"window-two-err"}) {
+		t.Fatalf("h2.feedback = %v, want [window-two-err]", got)
+	}
+	if kind, ok := h2.feedbackKind("window-two-err"); !ok || kind != feedbackFailure {
+		t.Fatalf("h2 feedback kind = (%v, %v), want (feedbackFailure, true)", kind, ok)
 	}
 }
