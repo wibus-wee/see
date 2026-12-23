@@ -11,28 +11,22 @@ import (
 // FixtureScale scales deterministic corpus sizes for quick smoke vs full CI budget runs.
 type FixtureScale struct {
 	Name          string
-	RegularCount  int
 	HundredKLines int
 	LogBytes      int
-	LongLineBytes int
 	MarkdownSecs  int
 }
 
 var (
 	ScaleQuick = FixtureScale{
 		Name:          "quick",
-		RegularCount:  24,
 		HundredKLines: 20_000,
 		LogBytes:      2 << 20,
-		LongLineBytes: 512 << 10,
 		MarkdownSecs:  120,
 	}
 	ScaleFull = FixtureScale{
 		Name:          "full",
-		RegularCount:  64,
 		HundredKLines: 100_000,
 		LogBytes:      16 << 20,
-		LongLineBytes: 2 << 20,
 		MarkdownSecs:  400,
 	}
 )
@@ -42,10 +36,8 @@ type FixtureSet struct {
 	Root          string
 	ConfigHome    string
 	DataHome      string
-	RegularGo     string
 	HundredKFile  string
 	HugeLogFile   string
-	LongLineFile  string
 	ComplexMDFile string
 }
 
@@ -55,7 +47,7 @@ func BuildDeterministicFixtures(baseDir string, scale FixtureScale) (FixtureSet,
 	root := filepath.Join(baseDir, "workspace")
 	cfgHome := filepath.Join(baseDir, "isolated-config")
 	dataHome := filepath.Join(baseDir, "isolated-data")
-	for _, dir := range []string{root, cfgHome, dataHome, filepath.Join(root, "pkg")} {
+	for _, dir := range []string{root, cfgHome, dataHome} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return FixtureSet{}, err
 		}
@@ -65,26 +57,12 @@ func BuildDeterministicFixtures(baseDir string, scale FixtureScale) (FixtureSet,
 		Root:          root,
 		ConfigHome:    cfgHome,
 		DataHome:      dataHome,
-		RegularGo:     filepath.Join(root, "pkg", "mod00.go"),
 		HundredKFile:  filepath.Join(root, "hundred_k.go"),
 		HugeLogFile:   filepath.Join(root, "huge.log"),
-		LongLineFile:  filepath.Join(root, "minified.json"),
 		ComplexMDFile: filepath.Join(root, "COMPLEX.md"),
 	}
 
 	tokens := []string{"alpha", "beta", "gamma", "delta", "resolveSymbol", "computeBudget", "handleEvent"}
-	for i := 0; i < scale.RegularCount; i++ {
-		p := filepath.Join(root, "pkg", fmt.Sprintf("mod%02d.go", i))
-		var sb strings.Builder
-		sb.WriteString("package pkg\n\n")
-		for fn := 0; fn < 40; fn++ {
-			tok := tokens[rng.Intn(len(tokens))]
-			fmt.Fprintf(&sb, "func fn_%02d_%02d() string { return %q }\n", i, fn, tok)
-		}
-		if err := os.WriteFile(p, []byte(sb.String()), 0o644); err != nil {
-			return FixtureSet{}, err
-		}
-	}
 
 	var hk strings.Builder
 	hk.Grow(scale.HundredKLines * 44)
@@ -108,25 +86,15 @@ func BuildDeterministicFixtures(baseDir string, scale FixtureScale) (FixtureSet,
 		return FixtureSet{}, err
 	}
 
-	var ll strings.Builder
-	ll.Grow(scale.LongLineBytes + 64)
-	ll.WriteString(`{"items":[`)
-	for ll.Len() < scale.LongLineBytes {
-		if ll.Len() > 10 {
-			ll.WriteByte(',')
-		}
-		fmt.Fprintf(&ll, `{"id":%d,"tag":%q}`, rng.Intn(10000), tokens[rng.Intn(len(tokens))])
-	}
-	ll.WriteString("]}")
-	if err := os.WriteFile(fs.LongLineFile, []byte(ll.String()), 0o644); err != nil {
-		return FixtureSet{}, err
-	}
-
 	var md strings.Builder
+	md.WriteString("<div align=\"center\">\n\n# Benchmark Document\n\n</div>\n\n")
 	for s := 0; s < scale.MarkdownSecs; s++ {
 		fmt.Fprintf(&md, "## Section %d (%s)\n\n", s, tokens[rng.Intn(len(tokens))])
 		md.WriteString("- Bullet item with `inlineCode()` and **bold** text.\n")
 		md.WriteString("```go\nfunc demo() int { return 42 }\n```\n\n")
+		if s%10 == 0 {
+			fmt.Fprintf(&md, "<details>\n<summary><strong>Details %d</strong></summary>\n\nExpanded note for `%s`.\n\n</details>\n\n", s, tokens[rng.Intn(len(tokens))])
+		}
 	}
 	if err := os.WriteFile(fs.ComplexMDFile, []byte(md.String()), 0o644); err != nil {
 		return FixtureSet{}, err
