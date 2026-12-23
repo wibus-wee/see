@@ -226,6 +226,7 @@ func (a *App) reconcileCustomLanguageServers() {
 		}
 	}
 	a.customLSPSpecs, a.customLSPs, a.customCovers, a.customStates = nextSpecs, nextLSPs, nextCovers, nextStates
+	a.bumpActivity()
 	if len(stoppedCovers) > 0 {
 		a.invalidateHover()
 		for _, d := range a.docs {

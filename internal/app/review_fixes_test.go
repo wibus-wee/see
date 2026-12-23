@@ -86,7 +86,7 @@ func TestToolbarRendersServerFailureAndDegraded(t *testing.T) {
 	h.a.cfg.Trust(root)
 	h.open("a.go")
 	failure := operr.New(operr.Unexpected, operr.Persistent, errors.New("stopped"))
-	h.a.lspState, h.a.lspErr = langserver.Failed, failure
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Failed, failure, false)
 	h.tt.Frame()
 	texts := strings.Join(h.tt.Texts(), "\n")
 	if !strings.Contains(texts, "gopls") {
@@ -99,13 +99,13 @@ func TestToolbarRendersServerFailureAndDegraded(t *testing.T) {
 		t.Fatalf("toolbar failure unexplained: %q", texts)
 	}
 	// Degraded is its own state, visibly distinct from Ready.
-	h.a.lspState, h.a.lspErr = langserver.Degraded, errors.New("hiccup")
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Degraded, errors.New("hiccup"), false)
 	h.tt.Frame()
 	texts = strings.Join(h.tt.Texts(), "\n")
 	if !strings.Contains(texts, "Degraded") {
 		t.Fatalf("degraded server rendered as ready: %q", texts)
 	}
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 	if strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Degraded") {
 		t.Fatal("degraded state stuck after recovery")
@@ -145,7 +145,7 @@ func TestReadyServerStaysSilent(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	h.open("a.go")
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 
 	want := locales.MsgReady2() + "gopls"
@@ -163,10 +163,10 @@ func TestEmptyActivityPillDoesNotShiftTheTitle(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	h.open("a.go")
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 	ready := toolbarTitleBounds(t, h.tt)
-	h.a.lspState = langserver.Starting
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Starting, nil, false)
 	h.tt.Frame()
 	starting := toolbarTitleBounds(t, h.tt)
 

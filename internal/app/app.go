@@ -123,6 +123,7 @@ type App struct {
 	dropActions           []func()
 	recents               []string // the files activated lately, across groups, most recent last
 	focus                 *group
+	focusRev              *ui.Signal[uint64]
 	focusGroupTarget      *group
 	nextGroup             int
 	focusEditor           *editor.State // an editor to give the keyboard to
@@ -144,11 +145,13 @@ type App struct {
 	grammarReg        *grammar.Registry
 	finding           bool // a navigation request is on its way
 	findingLabel      string
+	activityRev       *ui.Signal[uint64]
 	scopeEdit         scopeEditState
 	selCancel         context.CancelFunc // a selection range request on its way
 	selStack          []editor.Selection // the selections Expand Selection grew, for Shrink Selection
 	choices           *defChoices        // several definitions to choose from
 	counterpartMiss   counterpartFeedback
+	counterpartRev    *ui.Signal[uint64]
 	peek              *peekState         // a definition peeked at from an editor
 	overlayRev        *ui.Signal[uint64] // remakes the editor's peeks as choices or peek change
 	regexPlayground   *regexPlayground
@@ -906,6 +909,7 @@ func (a *App) openWorkspace(dir string) {
 }
 
 func (a *App) initLanguageServers() {
+	defer a.bumpActivity()
 	if mobileUI || (a.cfg != nil && !a.cfg.Modules.LSPEnabled()) {
 		a.lsp = nil
 		a.lspState, a.lspErr = langserver.Off, nil
@@ -2240,8 +2244,7 @@ func (a *App) cancelNav() {
 		a.navCancel()
 		a.navCancel = nil
 	}
-	a.finding = false
-	a.findingLabel = ""
+	a.setFinding(false, "")
 	a.setChoices(nil)
 	a.setPeek(nil)
 }
@@ -2504,11 +2507,11 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 	flipToUsages := kind == "definition" && isStaticDeclaration(d.path, snap, pos)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = "Finding definition…"
+	label := "Finding definition…"
 	if kind != "definition" && kind != "peek" {
-		a.findingLabel = navigationText(kind, "Finding")
+		label = navigationText(kind, "Finding")
 	}
+	a.setFinding(true, label)
 	a.safeGo("app/app/goToLocation", func() {
 		defer cancel()
 		var locs []lsp.Location
@@ -2543,8 +2546,7 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 			if a.gen != gen || a.navSeq != seq {
 				return // the user has moved on
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
 				return // discard stale navigation result after edits
@@ -2956,11 +2958,11 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 	a.cancelNav()
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = "Finding references…"
+	label := "Finding references…"
 	if callers {
-		a.findingLabel = "Finding callers…"
+		label = "Finding callers…"
 	}
+	a.setFinding(true, label)
 	seq, gen := a.navSeq, a.gen
 	a.safeGo("app/app/findUsagesAt", func() {
 		defer cancel()
@@ -2996,8 +2998,7 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
 				return
