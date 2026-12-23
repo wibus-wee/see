@@ -365,7 +365,7 @@ func TestJumpBarOutsidePointerFocusesFileTreeSearch(t *testing.T) {
 	current := symbols[fillerCount]
 	at := st.Buffer.Offset(editor.Pos{Line: current.Position.Line, Col: 0})
 	st.Select(at, at)
-	h.tt.Frame()
+	h.settleFrames(func() bool { r, ok := h.tt.Find(current.Name); return ok && r.W > 0 && r.H > 0 })
 	if err := h.tt.Click(current.Name); err != nil {
 		t.Fatalf("open picker from current symbol crumb: %v", err)
 	}

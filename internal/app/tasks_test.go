@@ -62,7 +62,7 @@ func TestGoBuildTrustAndExecution(t *testing.T) {
 		t.Fatal("untrusted workspace executed task")
 	}
 	h.a.cfg.Trust(h.a.root)
-	h.a.trustAsk = false
+	h.a.setTrustAsk(false)
 	h.a.afterTrust = nil
 	h.a.runGoTask(tasks.Build)
 	first := h.a.task
