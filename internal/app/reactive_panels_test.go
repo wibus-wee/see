@@ -58,6 +58,7 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 
 	// Move caret onto diagnostic line 5 -> lightbulb appears immediately.
 	st.GoTo(editor.Pos{Line: 5, Col: 1})
+	st.Refresh()
 	h.tt.Frame()
 	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
 		t.Fatalf("expected lightbulb to appear immediately when caret moves onto diagnostic line")
@@ -559,6 +560,8 @@ func TestIdleWorkspaceStopsRequestingFrames(t *testing.T) {
 	})
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
+	h.a.lsp = serverOf(root, h.fc)
+	defer h.a.lsp.StopWait(time.Second)
 	h.a.navigator.Set(navProblems)
 	h.drain()
 	// Let any initial mount transitions settle; workspaceView, toolbarActivity,
@@ -579,6 +582,22 @@ func TestIdleWorkspaceStopsRequestingFrames(t *testing.T) {
 	}
 	if h.tt.Animating() || h.tt.FrameRequested() {
 		t.Fatalf("idle workspace with Outline open still requested frames: animating=%v frameRequested=%v", h.tt.Animating(), h.tt.FrameRequested())
+	}
+
+	// Open a Go source file with minimap, sticky headers, and the right-sidebar
+	// Quick Help inspector all mounted: once initial renders and LSP startup
+	// settle, the window must stop requesting frames completely.
+	d := h.open("main.go")
+	h.a.setRightSidebarOpen(true)
+	minimapReady(h, h.a.focus, d)
+	h.settle(func() bool { return !h.a.outline.loading && !h.a.focus.pin.loading && !h.a.rightSidebar.loading })
+	h.tt.Advance(2 * time.Second)
+	for range 5 {
+		h.drain()
+		h.tt.Frame()
+	}
+	if h.tt.Animating() || h.tt.FrameRequested() {
+		t.Fatalf("idle open-editor workspace (with minimap, sticky headers, and inspector) still requested frames: animating=%v frameRequested=%v texts=%q", h.tt.Animating(), h.tt.FrameRequested(), h.tt.Texts())
 	}
 	if static := h.tt.StaticEffects(); len(static) > 0 {
 		t.Fatalf("unexpected static effects in mounted workspace: %v", static)

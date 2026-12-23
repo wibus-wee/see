@@ -265,6 +265,7 @@ func (a *App) previewProblem(p problemLocation) bool {
 	}
 	a.cancelNav()
 	st.GoTo(clampPos(d.buf, p.pos))
+	st.Refresh()
 	d.previewOpened = true
 	a.activateIn(g, path)
 	a.focusPreview = ""

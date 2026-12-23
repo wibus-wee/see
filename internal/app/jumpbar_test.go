@@ -96,6 +96,7 @@ func TestJumpBarFollowsCursorAndJumps(t *testing.T) {
 	moveTo := func(line, col int) {
 		at := st.Buffer.Offset(editor.Pos{Line: line, Col: col})
 		st.Select(at, at)
+		st.Refresh()
 		h.tt.Frame()
 	}
 	moveTo(3, 3)
@@ -218,6 +219,7 @@ func TestJumpBarSymbolPickerFiltersNavigatesAndDismisses(t *testing.T) {
 	moveTo := func(line, col int) {
 		at := st.Buffer.Offset(editor.Pos{Line: line, Col: col})
 		st.Select(at, at)
+		st.Refresh()
 		h.tt.Frame()
 	}
 	moveTo(3, 3)

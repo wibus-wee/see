@@ -210,6 +210,7 @@ func TestBlameHoverUncommitted(t *testing.T) {
 	h.settle(func() bool { return d.blameReady })
 	st := h.a.activeEditor()
 	st.GoTo(editor.Pos{Line: 1, Col: len("changed")})
+	st.Refresh()
 	h.tt.Frame()
 	caret, ok := h.tt.TextCaret()
 	if !ok {

@@ -499,10 +499,10 @@ func (a *App) document(g *group, d *doc) {
 	}
 	a.setupDocumentDecorations(g, d, st)
 	replacements := a.watchDocumentColorReplacements(g, d, st)
-	ed := a.documentEditorRow(c, g, d, st)
+	ed, edViewRev, syncView := a.documentEditorRow(c, g, d, st)
 	st.OnInput = a.documentInputHandler(c, g, d, st)
 	a.documentPeekOverlays(g, d, st, ed)
-	a.documentDrawOverAndFocus(c, g, d, st, ed, replacements)
+	a.documentDrawOverAndFocus(c, g, d, st, ed, replacements, edViewRev, syncView)
 }
 
 func diffHunkOffset(st *editor.State, d *editor.DiffState, index int) float32 {

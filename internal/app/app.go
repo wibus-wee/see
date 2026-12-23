@@ -1752,6 +1752,7 @@ func (a *App) showLoaded(g *group, d *doc) {
 		off := d.buf.Offset(p)
 		st.Select(off, min(off+to.selLen, d.buf.Len()))
 	}
+	st.Refresh()
 	if g == a.focus {
 		a.focusEditor = st
 	}

@@ -309,11 +309,13 @@ func TestStickyHeadersOffAndNoServer(t *testing.T) {
 	}
 	// The setting turns the row off and back on.
 	h.a.cfg.HideReadingPin = true
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if h.tt.HasText(startDeclaration) {
 		t.Fatal("the pin stayed with the setting off")
 	}
 	h.a.cfg.HideReadingPin = false
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if !h.tt.HasText(startDeclaration) {
 		t.Fatal("the pin did not come back with the setting on")

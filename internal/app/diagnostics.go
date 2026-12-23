@@ -159,5 +159,6 @@ func (a *App) goToProblem(dir int) {
 	}
 	a.cancelNav()
 	st.GoTo(d.buf.Pos(next))
+	st.Refresh()
 	a.focusEditor = st
 }
