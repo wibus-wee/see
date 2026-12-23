@@ -19,6 +19,7 @@ const (
 	largeDocPageLines     = int64(256)
 	largeDocCachePages    = 16
 	largeDocWindowMaxRows = int64(65536)
+	largeDocWindowMargin  = int64(4096)
 	largeDocRowHeight     = float32(20)
 )
 
@@ -29,15 +30,18 @@ type largeDocPage struct {
 }
 
 type largeDocControl struct {
-	version     int
-	pages       map[int64]*largeDocPage
-	pending     map[int64]bool
-	clock       uint64
-	activeLine  int64
-	err         error
-	list        *ui.ListElement[int64, int64]
-	windowStart *ui.Signal[int64]
-	revision    *ui.Signal[uint64]
+	version             int
+	pages               map[int64]*largeDocPage
+	pending             map[int64]bool
+	clock               uint64
+	activeLine          int64
+	err                 error
+	list                *ui.ListElement[int64, int64]
+	windowStart         *ui.Signal[int64]
+	renderedWindowStart int64
+	hasPendingScroll    bool
+	pendingScrollLine   int64
+	revision            *ui.Signal[uint64]
 }
 
 func (c *largeDocControl) ensureWindow() *ui.Signal[int64] {
@@ -45,6 +49,36 @@ func (c *largeDocControl) ensureWindow() *ui.Signal[int64] {
 		c.windowStart = ui.NewSignal(int64(0))
 	}
 	return c.windowStart
+}
+
+func (c *largeDocControl) rebaseWindowForVisible(first, last int, totalLines int64) bool {
+	if totalLines <= largeDocWindowMaxRows || last <= first {
+		return false
+	}
+	ws := c.ensureWindow()
+	start := ws.Peek()
+	maxStart := max(int64(0), totalLines-largeDocWindowMaxRows)
+	winRows := min(largeDocWindowMaxRows, max(int64(0), totalLines-start))
+	nearBottom := start < maxStart && int64(last) >= winRows-largeDocWindowMargin
+	nearTop := start > 0 && int64(first) <= largeDocWindowMargin
+	if !nearBottom && !nearTop {
+		return false
+	}
+	anchorLine := start + int64(first)
+	nextStart := max(int64(0), anchorLine-largeDocWindowMaxRows/2)
+	if nextStart > maxStart {
+		nextStart = maxStart
+	}
+	if nextStart == start {
+		return false
+	}
+	ws.Set(nextStart)
+	c.hasPendingScroll = true
+	c.pendingScrollLine = anchorLine
+	if c.list != nil {
+		c.list.ScrollTo(int(anchorLine-nextStart), style.Start)
+	}
+	return true
 }
 
 func (c *largeDocControl) scrollToLine(line, totalLines int64) {
@@ -58,6 +92,7 @@ func (c *largeDocControl) scrollToLine(line, totalLines int64) {
 		line = totalLines - 1
 	}
 	c.activeLine = line
+	c.hasPendingScroll = false
 	ws := c.ensureWindow()
 	start := ws.Peek()
 	if line < start || line >= start+largeDocWindowMaxRows {
@@ -95,6 +130,8 @@ func (a *App) largeDocControlFor(g *group, d *doc) *largeDocControl {
 		ctrl.pending = map[int64]bool{}
 		ctrl.activeLine = -1
 		ctrl.err = nil
+		ctrl.renderedWindowStart = 0
+		ctrl.hasPendingScroll = false
 		if ctrl.windowStart != nil {
 			ctrl.windowStart.Set(0)
 		}
@@ -177,6 +214,7 @@ func openLargeTextDoc(path, langHint string) (*largedoc.Document, encoding.Chars
 
 func (a *App) applyLargeDocLoaded(d *doc, ld *largedoc.Document, charset encoding.Charset, f workspace.File) {
 	if d.largeDoc != nil && d.largeDoc != ld {
+		a.cancelInFileFindsForPath(d.path)
 		_ = d.largeDoc.Close()
 	}
 	d.largeDoc = ld
@@ -202,11 +240,37 @@ func (a *App) closeDocResources(d *doc) {
 	if d == nil {
 		return
 	}
+	a.cancelInFileFindsForPath(d.path)
 	if d.largeDoc != nil {
 		_ = d.largeDoc.Close()
 		d.largeDoc = nil
 	}
 	a.cancelReaderParse(d)
+}
+
+// activeLargeDoc returns the focused group and document when the active tab is
+// a disk-backed large text document (not currently switched to hex preview).
+func (a *App) activeLargeDoc() (*group, *doc) {
+	if a.focus == nil || isMarkdownTab(a.focus.active) {
+		return nil, nil
+	}
+	p := a.activePath()
+	if p == "" || a.focus.hexPreview[p] {
+		return nil, nil
+	}
+	d := a.docs[p]
+	if d == nil || d.largeDoc == nil {
+		return nil, nil
+	}
+	return a.focus, d
+}
+
+func (a *App) canGoToLine() bool {
+	if a.activeEditor() != nil {
+		return true
+	}
+	_, d := a.activeLargeDoc()
+	return d != nil
 }
 
 func largeFileDocSize(d *doc) int64 {
@@ -316,6 +380,7 @@ func (a *App) largeDocView(g *group, d *doc) {
 			}
 			list := ui.List(func() []int64 {
 				start := windowStart.Get()
+				ctrl.renderedWindowStart = start
 				winRows := min(largeDocWindowMaxRows, max(int64(0), totalLines-start))
 				rows := make([]int64, winRows)
 				for i := range rows {
@@ -356,6 +421,27 @@ func (a *App) largeDocView(g *group, d *doc) {
 			}).RowHeight(largeDocRowHeight).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgLargeDocReadOnly())
 			list.Key(d.path + "\x00largedoc")
 			ctrl.list = list
+			ui.OnFrame(func(ui.Frame) bool {
+				if ctrl.list != list {
+					return false
+				}
+				start := windowStart.Peek()
+				if ctrl.renderedWindowStart != start {
+					return true
+				}
+				if ctrl.hasPendingScroll {
+					targetRow := int(ctrl.pendingScrollLine - start)
+					first, last := list.Visible()
+					ctrl.hasPendingScroll = false
+					if last <= first || first != targetRow {
+						list.ScrollTo(targetRow, style.Start)
+					}
+					return true
+				}
+				first, last := list.Visible()
+				ctrl.rebaseWindowForVisible(first, last, totalLines)
+				return true
+			})
 			if a.focusGroupTarget == g {
 				list.Focus()
 			}

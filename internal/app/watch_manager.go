@@ -15,6 +15,7 @@ type watchKind int
 
 const (
 	watchKindWorkspace watchKind = iota
+	watchKindWorkspaceFile
 	watchKindGitMetadata
 	watchKindGitWorkingTree
 	watchKindConfig
@@ -40,12 +41,15 @@ type watchEntry struct {
 	err        error
 	attempts   int
 	retryTimer *time.Timer
+	polling    bool
+	pollTimer  *time.Timer
 }
 
 var (
 	watchRetryBase        = 1 * time.Second
 	watchRetryMax         = 30 * time.Second
 	watchRetryMaxAttempts = 5
+	watchPollInterval     = 5 * time.Second
 )
 
 type watchSummary struct {
@@ -96,6 +100,11 @@ func (m *watchManager) setStatus(kind watchKind, root string, status watchStatus
 			entry.retryTimer.Stop()
 			entry.retryTimer = nil
 		}
+		if entry.pollTimer != nil {
+			entry.pollTimer.Stop()
+			entry.pollTimer = nil
+		}
+		entry.polling = false
 	}
 }
 
@@ -120,6 +129,11 @@ func (m *watchManager) remove(kind watchKind, root string) {
 			entry.retryTimer.Stop()
 			entry.retryTimer = nil
 		}
+		if entry.pollTimer != nil {
+			entry.pollTimer.Stop()
+			entry.pollTimer = nil
+		}
+		entry.polling = false
 		delete(m.entries, key)
 	}
 }
@@ -133,6 +147,11 @@ func (m *watchManager) clearWorkspace() {
 			entry.retryTimer.Stop()
 			entry.retryTimer = nil
 		}
+		if entry.pollTimer != nil {
+			entry.pollTimer.Stop()
+			entry.pollTimer = nil
+		}
+		entry.polling = false
 		delete(m.entries, key)
 	}
 }
@@ -141,10 +160,77 @@ func (m *watchManager) stopRetry(kind watchKind, root string) {
 	if m.entries == nil || root == "" {
 		return
 	}
-	if entry := m.entries[watchCanonicalKey(kind, root)]; entry != nil && entry.retryTimer != nil {
+	if entry := m.entries[watchCanonicalKey(kind, root)]; entry != nil {
+		if entry.retryTimer != nil {
+			entry.retryTimer.Stop()
+			entry.retryTimer = nil
+		}
+		if entry.pollTimer != nil {
+			entry.pollTimer.Stop()
+			entry.pollTimer = nil
+		}
+		entry.polling = false
+	}
+}
+
+func (m *watchManager) isPolling(kind watchKind, root string) bool {
+	if m.entries == nil || root == "" {
+		return false
+	}
+	entry := m.entries[watchCanonicalKey(kind, root)]
+	return entry != nil && entry.polling
+}
+
+func (m *watchManager) startPolling(ctx context.Context, post func(func()), kind watchKind, root string, poll func()) bool {
+	if ctx == nil || ctx.Err() != nil || post == nil || poll == nil || root == "" {
+		return false
+	}
+	m.ensure()
+	key := watchCanonicalKey(kind, root)
+	entry := m.entries[key]
+	if entry == nil {
+		entry = &watchEntry{kind: kind, root: root, status: watchFailed}
+		m.entries[key] = entry
+	}
+	if entry.retryTimer != nil {
 		entry.retryTimer.Stop()
 		entry.retryTimer = nil
 	}
+	if entry.pollTimer != nil {
+		entry.pollTimer.Stop()
+		entry.pollTimer = nil
+	}
+	interval := watchPollInterval
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	entry.polling = true
+	var scheduleNext func()
+	scheduleNext = func() {
+		var timer *time.Timer
+		timer = time.AfterFunc(interval, func() {
+			if ctx.Err() != nil {
+				return
+			}
+			post(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				cur := m.entries[key]
+				if cur == nil || cur.pollTimer != timer || !cur.polling || cur.status != watchFailed {
+					return
+				}
+				cur.pollTimer = nil
+				poll()
+				if cur == m.entries[key] && cur.polling && cur.status == watchFailed && ctx.Err() == nil {
+					scheduleNext()
+				}
+			})
+		})
+		entry.pollTimer = timer
+	}
+	scheduleNext()
+	return true
 }
 
 func watchBackoffDelay(attempt int) time.Duration {
@@ -335,10 +421,16 @@ func (a *App) retryFailedWatchers() {
 			entry.retryTimer.Stop()
 			entry.retryTimer = nil
 		}
+		if entry.pollTimer != nil {
+			entry.pollTimer.Stop()
+			entry.pollTimer = nil
+		}
+		entry.polling = false
 		entry.attempts = 0
 		failed = append(failed, *entry)
 	}
 	restartedWorkspace := map[string]bool{}
+	restartWorkspaceFile := false
 	restartGitMetadata := false
 	restartGitWorkingTree := false
 	restartConfig := false
@@ -348,6 +440,12 @@ func (a *App) retryFailedWatchers() {
 			if a.isWorkspaceFolder(entry.root) {
 				restartedWorkspace[canonicalDiskPath(entry.root)] = true
 				a.startWatchFolder(entry.root)
+			} else {
+				a.watchers.remove(entry.kind, entry.root)
+			}
+		case watchKindWorkspaceFile:
+			if a.isCodeWorkspace() && canonicalDiskPath(entry.root) == canonicalDiskPath(a.workspaceID) {
+				restartWorkspaceFile = true
 			} else {
 				a.watchers.remove(entry.kind, entry.root)
 			}
@@ -367,6 +465,11 @@ func (a *App) retryFailedWatchers() {
 		}
 		if status, _, ok := a.watchers.statusOf(watchKindWorkspace, folder.Path); !ok || status == watchFailed {
 			a.startWatchFolder(folder.Path)
+		}
+	}
+	if a.isCodeWorkspace() {
+		if status, _, ok := a.watchers.statusOf(watchKindWorkspaceFile, a.workspaceID); restartWorkspaceFile || !ok || status == watchFailed {
+			a.startWorkspaceFileWatch()
 		}
 	}
 	if restartGitMetadata {

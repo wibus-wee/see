@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/egoist/mygo/style"
@@ -68,12 +69,39 @@ func (a *App) closeInFileFind(g *group, d *doc) {
 	g.touch()
 }
 
-func (a *App) lineSourceForDoc(d *doc) LineSource {
+func (a *App) clearInFileFindForPath(g *group, path string) {
+	if g == nil || path == "" || g.inFileFinds == nil {
+		return
+	}
+	ctrl := g.inFileFinds[path]
+	if ctrl == nil {
+		return
+	}
+	ctrl.open = false
+	ctrl.seq++
+	ctrl.running = false
+	if ctrl.finder != nil {
+		ctrl.finder.Cancel()
+		ctrl.finder = nil
+	}
+	delete(g.inFileFinds, path)
+}
+
+func (a *App) cancelInFileFindsForPath(path string) {
+	if path == "" {
+		return
+	}
+	for _, g := range a.groups() {
+		a.clearInFileFindForPath(g, path)
+	}
+}
+
+func (a *App) lineSourceForDoc(ctx context.Context, d *doc) LineSource {
 	if d == nil {
 		return nil
 	}
 	if d.largeDoc != nil {
-		return NewLargeDocLineSource(d.largeDoc, uint64(d.seq))
+		return NewLargeDocLineSourceWithContext(ctx, d.largeDoc, uint64(d.seq))
 	}
 	if d.buf != nil {
 		return SnapshotLineSource{Snap: d.buf.Snapshot()}
@@ -107,12 +135,16 @@ func (a *App) startInFileFind(g *group, d *doc, query string, opts search.Option
 		bumpGitView(ctrl.revision)
 		return ctrl
 	}
-	src := a.lineSourceForDoc(d)
+	parentCtx := a.wsCtx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	src := a.lineSourceForDoc(parentCtx, d)
 	if src == nil {
 		bumpGitView(ctrl.revision)
 		return ctrl
 	}
-	finder, err := NewInFileFinder(src, opts)
+	finder, err := NewInFileFinderWithContext(parentCtx, src, opts)
 	if err != nil {
 		ctrl.err = err
 		bumpGitView(ctrl.revision)

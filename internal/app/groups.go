@@ -793,6 +793,8 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 			v.cancel()
 		}
 		delete(g.hexControls, docPath)
+		a.clearInFileFindForPath(g, docPath)
+		delete(g.largeControls, docPath)
 	}
 	a.releaseIfUnused(docPath)
 	if closedDiff != nil && !a.hasDiffTab(closedDiff) {
@@ -845,11 +847,7 @@ func (a *App) releaseIfUnused(path string) {
 	}
 	d.seq++ // drop a load on its way
 	a.clearDocAnnotations(d)
-	a.cancelReaderParse(d)
-	if d.largeDoc != nil {
-		_ = d.largeDoc.Close()
-		d.largeDoc = nil
-	}
+	a.closeDocResources(d)
 	if a.outline.requested.doc == d && a.outline.cancel != nil {
 		a.outline.cancel()
 		a.outline.cancel = nil

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -250,4 +251,248 @@ func TestWatchManagerBoundedExponentialBackoffStopsOnCancel(t *testing.T) {
 	if afterCancel := attempts.Load(); afterCancel != beforeCancel {
 		t.Fatalf("watcher retried after context cancel: before=%d after=%d", beforeCancel, afterCancel)
 	}
+}
+
+func TestWatchManagerCodeWorkspaceSupervisionBackoffAndRetry(t *testing.T) {
+	oldBase, oldMax, oldAttempts, oldPoll := watchRetryBase, watchRetryMax, watchRetryMaxAttempts, watchPollInterval
+	watchRetryBase = 10 * time.Millisecond
+	watchRetryMax = 25 * time.Millisecond
+	watchRetryMaxAttempts = 5
+	watchPollInterval = 25 * time.Millisecond
+	t.Cleanup(func() {
+		watchRetryBase = oldBase
+		watchRetryMax = oldMax
+		watchRetryMaxAttempts = oldAttempts
+		watchPollInterval = oldPoll
+	})
+
+	base := t.TempDir()
+	alpha := writeTree(t, map[string]string{"a.txt": "alpha\n"})
+	wsDir := filepath.Join(base, "ws")
+	if err := os.MkdirAll(wsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wsPath := filepath.Join(wsDir, "demo.code-workspace")
+	wsJSON := `{"folders":[{"path":"` + filepath.ToSlash(alpha) + `"}]}`
+	if err := os.WriteFile(wsPath, []byte(wsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	failWS := true
+	wsStarts := 0
+	var wsWatch *controlledWatch
+
+	oldWatch := watchFiles
+	watchFiles = func(ctx context.Context, dir string, opts mygo.FileWatchOptions) (fileWatcher, error) {
+		key := canonicalDiskPath(dir)
+		if key == canonicalDiskPath(wsDir) {
+			mu.Lock()
+			wsStarts++
+			fail := failWS
+			mu.Unlock()
+			if fail {
+				return nil, errors.New("workspace file watch failed")
+			}
+			w := &controlledWatch{
+				events: make(chan []mygo.FileEvent, 8),
+				errs:   make(chan error, 1),
+			}
+			mu.Lock()
+			wsWatch = w
+			mu.Unlock()
+			return w, nil
+		}
+		return &controlledWatch{events: make(chan []mygo.FileEvent, 8), errs: make(chan error, 1)}, nil
+	}
+	t.Cleanup(func() { watchFiles = oldWatch })
+
+	h := newMultiRootHarness(t, alpha)
+	t.Cleanup(h.a.wsCancel)
+	h.a.openProject(wsPath)
+
+	// Startup error must be reported to watchManager, retry with backoff, and show Retry in toolbar.
+	h.settleFrames(func() bool {
+		st, _, ok := h.a.watchers.statusOf(watchKindWorkspaceFile, wsPath)
+		mu.Lock()
+		starts := wsStarts
+		mu.Unlock()
+		return ok && st == watchFailed && starts >= 2
+	})
+	h.tt.Frame()
+	if !h.tt.HasText(locales.Retry()) {
+		t.Fatalf("toolbar missing Retry button for failed .code-workspace watch: %v", h.tt.Texts())
+	}
+
+	// Recover via toolbar Retry.
+	mu.Lock()
+	failWS = false
+	mu.Unlock()
+	if err := h.tt.Click(locales.Retry()); err != nil {
+		t.Fatalf("clicking toolbar Retry failed: %v", err)
+	}
+	h.settleFrames(func() bool {
+		st, _, ok := h.a.watchers.statusOf(watchKindWorkspaceFile, wsPath)
+		return ok && st == watchActive
+	})
+
+	// Mid-stream w.Next error must also report to watchManager and recover on Retry.
+	mu.Lock()
+	failWS = true
+	w := wsWatch
+	mu.Unlock()
+	w.errs <- errors.New("workspace watch stream interrupted")
+	h.settleFrames(func() bool {
+		st, _, ok := h.a.watchers.statusOf(watchKindWorkspaceFile, wsPath)
+		return ok && st == watchFailed
+	})
+	mu.Lock()
+	failWS = false
+	mu.Unlock()
+	if err := h.tt.Click(locales.Retry()); err != nil {
+		t.Fatalf("clicking toolbar Retry after stream error failed: %v", err)
+	}
+	h.settleFrames(func() bool {
+		st, _, ok := h.a.watchers.statusOf(watchKindWorkspaceFile, wsPath)
+		return ok && st == watchActive
+	})
+}
+
+func TestWatchManagerPollingFallbackAfterFiveRetriesAndRecoveryOnRetry(t *testing.T) {
+	oldBase, oldMax, oldAttempts, oldPoll := watchRetryBase, watchRetryMax, watchRetryMaxAttempts, watchPollInterval
+	watchRetryBase = 5 * time.Millisecond
+	watchRetryMax = 10 * time.Millisecond
+	watchRetryMaxAttempts = 5
+	watchPollInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		watchRetryBase = oldBase
+		watchRetryMax = oldMax
+		watchRetryMaxAttempts = oldAttempts
+		watchPollInterval = oldPoll
+	})
+
+	base := t.TempDir()
+	alpha := writeTree(t, map[string]string{"a.txt": "initial\n"})
+	beta := writeTree(t, map[string]string{"b.txt": "beta\n"})
+	wsDir := filepath.Join(base, "ws")
+	if err := os.MkdirAll(wsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wsPath := filepath.Join(wsDir, "poll.code-workspace")
+	wsJSON1 := `{"folders":[{"path":"` + filepath.ToSlash(alpha) + `"}]}`
+	if err := os.WriteFile(wsPath, []byte(wsJSON1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	failAll := true
+	folderAttempts := 0
+	wsAttempts := 0
+
+	oldWatch := watchFiles
+	watchFiles = func(ctx context.Context, dir string, opts mygo.FileWatchOptions) (fileWatcher, error) {
+		key := canonicalDiskPath(dir)
+		mu.Lock()
+		fail := failAll
+		if key == canonicalDiskPath(alpha) {
+			folderAttempts++
+		}
+		if key == canonicalDiskPath(wsDir) {
+			wsAttempts++
+		}
+		mu.Unlock()
+		if fail && (key == canonicalDiskPath(alpha) || key == canonicalDiskPath(wsDir)) {
+			return nil, errors.New("watch limit exhausted permanently")
+		}
+		return &controlledWatch{events: make(chan []mygo.FileEvent, 8), errs: make(chan error, 1)}, nil
+	}
+	t.Cleanup(func() { watchFiles = oldWatch })
+
+	h := newMultiRootHarness(t, alpha)
+	t.Cleanup(h.a.wsCancel)
+	mu.Lock()
+	folderAttempts = 0
+	wsAttempts = 0
+	mu.Unlock()
+	h.a.openProject(wsPath)
+
+	// Open a.txt and wait for alpha dir to load.
+	d := h.open("a.txt")
+	h.settle(func() bool {
+		ds := h.a.dirs[alpha]
+		return ds != nil && ds.loaded
+	})
+
+	// Wait until both folder and .code-workspace watchers exhaust 5 retries and enter polling fallback.
+	h.settleFrames(func() bool {
+		return h.a.watchers.isPolling(watchKindWorkspace, alpha) &&
+			h.a.watchers.isPolling(watchKindWorkspaceFile, wsPath)
+	})
+	mu.Lock()
+	gotFolderAttempts := folderAttempts
+	gotWSAttempts := wsAttempts
+	mu.Unlock()
+	if gotFolderAttempts != 6 {
+		t.Fatalf("folder watch attempts = %d, want 6 (1 initial + 5 retries)", gotFolderAttempts)
+	}
+	if gotWSAttempts != 6 {
+		t.Fatalf("workspace file watch attempts = %d, want 6 (1 initial + 5 retries)", gotWSAttempts)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText(locales.Retry()) {
+		t.Fatalf("toolbar missing manual Retry button while in polling fallback: %v", h.tt.Texts())
+	}
+
+	// 1. External edit to open document a.txt must be detected by polling fallback.
+	aPath := filepath.Join(alpha, "a.txt")
+	if err := os.WriteFile(aPath, []byte("updated-via-poll\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(aPath, future, future)
+	h.settle(func() bool {
+		return d.buf != nil && d.buf.String() == "updated-via-poll\n"
+	})
+
+	// 2. External file creation in loaded directory alpha must refresh dir entries via polling.
+	if err := os.WriteFile(filepath.Join(alpha, "added.txt"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(alpha, future, future)
+	h.settle(func() bool {
+		ds := h.a.dirs[alpha]
+		if ds == nil {
+			return false
+		}
+		for _, e := range ds.entries {
+			if e.Name == "added.txt" {
+				return true
+			}
+		}
+		return false
+	})
+
+	// 3. External edit to .code-workspace file must reload workspace membership via polling.
+	wsJSON2 := `{"folders":[{"path":"` + filepath.ToSlash(alpha) + `"},{"path":"` + filepath.ToSlash(beta) + `"}]}`
+	if err := os.WriteFile(wsPath, []byte(wsJSON2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(wsPath, future, future)
+	h.settle(func() bool {
+		return h.a.isWorkspaceFolder(beta)
+	})
+
+	// 4. Manual toolbar Retry must stop polling and return to native watching cleanly.
+	mu.Lock()
+	failAll = false
+	mu.Unlock()
+	if err := h.tt.Click(locales.Retry()); err != nil {
+		t.Fatalf("clicking toolbar Retry failed: %v", err)
+	}
+	h.settleFrames(func() bool {
+		stF, _, okF := h.a.watchers.statusOf(watchKindWorkspace, alpha)
+		stW, _, okW := h.a.watchers.statusOf(watchKindWorkspaceFile, wsPath)
+		return okF && stF == watchActive && !h.a.watchers.isPolling(watchKindWorkspace, alpha) &&
+			okW && stW == watchActive && !h.a.watchers.isPolling(watchKindWorkspaceFile, wsPath)
+	})
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 
 	"see/internal/config"
 	"see/internal/search"
@@ -280,5 +282,164 @@ func TestLargeFileTieredLocalizedBanners(t *testing.T) {
 	}
 	if fmt.Sprintf("%d", d.size) == "0" {
 		t.Fatal("unexpected zero doc size")
+	}
+}
+
+func TestLargeDocSlidingWindowAndQuickOpenGoToLine(t *testing.T) {
+	root := t.TempDir()
+	const targetSize = int64(60 << 20) // 60 MiB (~980k lines > 100k lines)
+	_, _, _, _ = writeLargeUTF8TextFile(t, root, "huge.log", targetSize)
+
+	h := newHarness(t, root)
+	h.tt.Resize(1200, 800)
+	d := h.open("huge.log")
+	if d.largeDoc == nil {
+		t.Fatalf("expected largeDoc for 60 MiB file, got kind=%v err=%v", d.kind, d.err)
+	}
+	totalLines := d.largeDoc.LineCount()
+	if totalLines < 260_000 {
+		t.Fatalf("expected > 260k lines, got %d", totalLines)
+	}
+
+	h.tt.Frame()
+	ctrl := h.a.focus.largeControls[d.path]
+	if ctrl == nil || ctrl.list == nil {
+		t.Fatal("expected largeDocControl with mounted ui.List")
+	}
+	if got := ctrl.ensureWindow().Peek(); got != 0 {
+		t.Fatalf("initial windowStart = %d, want 0", got)
+	}
+
+	// 1. Scroll near the bottom of the 65,536-row window and verify windowStart advances.
+	nearBottomRow := int(largeDocWindowMaxRows - largeDocWindowMargin/2)
+	ctrl.list.ScrollTo(nearBottomRow, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	firstShift := ctrl.ensureWindow().Peek()
+	if firstShift <= 0 {
+		t.Fatalf("expected windowStart to advance when scrolling near bottom boundary, got %d", firstShift)
+	}
+	h.tt.Frame()
+	firstVis, lastVis := ctrl.list.Visible()
+	if lastVis <= firstVis {
+		t.Fatalf("expected non-empty visible range after shift, got [%d, %d)", firstVis, lastVis)
+	}
+	anchorAfterShift := firstShift + int64(firstVis)
+	if anchorAfterShift < int64(nearBottomRow)-64 || anchorAfterShift > int64(nearBottomRow)+64 {
+		t.Fatalf("viewport anchor drifted after window shift: got line %d, want near %d", anchorAfterShift, nearBottomRow)
+	}
+
+	// Continue scrolling past row 65,536 in the shifted window.
+	ctrl.list.ScrollTo(nearBottomRow, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	secondShift := ctrl.ensureWindow().Peek()
+	if secondShift <= firstShift {
+		t.Fatalf("expected windowStart to advance further past 65,536: first=%d second=%d", firstShift, secondShift)
+	}
+	if secondShift+int64(firstVis) <= largeDocWindowMaxRows {
+		t.Fatalf("expected rendered lines past %d, got windowStart=%d", largeDocWindowMaxRows, secondShift)
+	}
+
+	// Verify scrolling back near the top boundary retreats windowStart cleanly without oscillating.
+	ctrl.list.ScrollTo(100, style.Start)
+	h.tt.Frame()
+	h.tt.Frame()
+	retreated := ctrl.ensureWindow().Peek()
+	if retreated >= secondShift {
+		t.Fatalf("expected windowStart to retreat near top boundary: before=%d after=%d", secondShift, retreated)
+	}
+	// Extra frames must remain steady (no infinite re-render / oscillation).
+	h.tt.Frame()
+	h.tt.Frame()
+	if steady := ctrl.ensureWindow().Peek(); steady != retreated {
+		t.Fatalf("windowStart oscillated after settling: %d -> %d", retreated, steady)
+	}
+
+	// 2. Quick Open Go-to-Line (:250000) must recognize the active large-document tab.
+	if h.a.activeEditor() != nil {
+		t.Fatal("expected activeEditor() == nil for large-document tab")
+	}
+	if !h.a.commandEnabled("line.goto") {
+		t.Fatal("expected line.goto command to be enabled for large-document tab")
+	}
+	const targetLine = int64(249_999) // 1-based line 250,000
+	h.a.openQuickPanel(":250000")
+	h.a.rankQuick()
+	if len(h.a.quick.results) != 1 {
+		t.Fatalf("Quick Open :250000 results = %d, want 1", len(h.a.quick.results))
+	}
+	if h.a.quick.line != 250_000 {
+		t.Fatalf("Quick Open parsed line = %d, want 250000", h.a.quick.line)
+	}
+	h.a.chooseQuick(0)
+	if h.a.quick.open.Peek() {
+		t.Fatal("expected Quick Open to close after choosing Go-to-Line")
+	}
+	if ctrl.activeLine != targetLine {
+		t.Fatalf("activeLine = %d, want %d", ctrl.activeLine, targetLine)
+	}
+	ws := ctrl.ensureWindow().Peek()
+	if targetLine < ws || targetLine >= ws+largeDocWindowMaxRows {
+		t.Fatalf("window [%d, %d) does not contain targetLine %d", ws, ws+largeDocWindowMaxRows, targetLine)
+	}
+	targetPage := (targetLine / largeDocPageLines) * largeDocPageLines
+	h.settleFrames(func() bool { return ctrl.pages[targetPage] != nil })
+}
+
+func TestLargeDocCloseTabCancelsActiveInFileFindWithoutRace(t *testing.T) {
+	root := t.TempDir()
+	const targetSize = int64(52 << 20) // 52 MiB > workspace.MaxSize
+	_, _, _, _ = writeLargeUTF8TextFile(t, root, "race.log", targetSize)
+
+	h := newHarness(t, root)
+	h.tt.Resize(1200, 800)
+
+	// Verify canceled context stops LargeDocLineSource and InFileFinder immediately.
+	d0 := h.open("race.log")
+	if d0.largeDoc == nil {
+		t.Fatal("expected disk-backed largeDoc")
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	src := NewLargeDocLineSourceWithContext(canceledCtx, d0.largeDoc, uint64(d0.seq))
+	if got := src.Line(0); got != "" {
+		t.Fatalf("expected empty line for canceled context, got %q", got)
+	}
+	finder, err := NewInFileFinderWithContext(canceledCtx, src, search.Options{Query: "INFO"})
+	if err != nil {
+		t.Fatalf("NewInFileFinderWithContext: %v", err)
+	}
+	if !finder.Done() {
+		t.Fatal("expected finder with canceled context to be Done immediately")
+	}
+	h.a.closeTab(h.a.focus, d0.path)
+
+	// Repeatedly start a full-file scan and close the tab immediately while scanning.
+	for i := 0; i < 4; i++ {
+		d := h.open("race.log")
+		if d.largeDoc == nil {
+			t.Fatalf("iter %d: expected largeDoc", i)
+		}
+		findCtrl := h.a.startInFileFind(h.a.focus, d, "PATTERN_THAT_DOES_NOT_EXIST_XYZ", search.Options{
+			Query:         "PATTERN_THAT_DOES_NOT_EXIST_XYZ",
+			CaseSensitive: true,
+		})
+		if findCtrl == nil {
+			t.Fatalf("iter %d: expected findCtrl", i)
+		}
+		activeFinder := findCtrl.finder
+		// Close tab immediately while background finder goroutine is scanning.
+		h.a.closeTab(h.a.focus, d.path)
+		if d.largeDoc != nil {
+			t.Fatalf("iter %d: expected d.largeDoc to be closed and nil", i)
+		}
+		if h.a.focus.inFileFinds[d.path] != nil {
+			t.Fatalf("iter %d: expected g.inFileFinds[%q] to be cleared", i, d.path)
+		}
+		if activeFinder != nil && !activeFinder.Done() {
+			t.Fatalf("iter %d: expected active finder to be canceled and Done", i)
+		}
+		h.tt.Frame()
 	}
 }

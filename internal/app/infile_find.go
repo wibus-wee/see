@@ -51,23 +51,49 @@ type largeDocLineCache struct {
 type LargeDocLineSource struct {
 	Doc   *largedoc.Document
 	Ver   uint64
+	ctx   context.Context
 	cache *largeDocLineCache
 }
 
 // NewLargeDocLineSource creates a LargeDocLineSource with a bounded sequential
 // read-ahead cache so scanning millions of lines avoids per-line disk reads.
 func NewLargeDocLineSource(doc *largedoc.Document, ver uint64) LargeDocLineSource {
+	return NewLargeDocLineSourceWithContext(context.Background(), doc, ver)
+}
+
+// NewLargeDocLineSourceWithContext creates a LargeDocLineSource whose Viewport
+// reads honor ctx cancellation.
+func NewLargeDocLineSourceWithContext(ctx context.Context, doc *largedoc.Document, ver uint64) LargeDocLineSource {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	return LargeDocLineSource{
 		Doc:   doc,
 		Ver:   ver,
+		ctx:   ctx,
 		cache: &largeDocLineCache{start: -1},
 	}
+}
+
+func (s LargeDocLineSource) withContext(ctx context.Context) LineSource {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.ctx = ctx
+	return s
 }
 
 func (s LargeDocLineSource) LineCount() int  { return int(s.Doc.LineCount()) }
 func (s LargeDocLineSource) Version() uint64 { return s.Ver }
 func (s LargeDocLineSource) Line(i int) string {
 	if i < 0 || s.Doc == nil {
+		return ""
+	}
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
 		return ""
 	}
 	if s.cache != nil {
@@ -78,7 +104,7 @@ func (s LargeDocLineSource) Line(i int) string {
 			return line
 		}
 		s.cache.mu.Unlock()
-		lines, err := s.Doc.Viewport(context.Background(), int64(i), largeDocLineBatch)
+		lines, err := s.Doc.Viewport(ctx, int64(i), largeDocLineBatch)
 		if err != nil || len(lines) == 0 {
 			return ""
 		}
@@ -88,7 +114,7 @@ func (s LargeDocLineSource) Line(i int) string {
 		s.cache.mu.Unlock()
 		return lines[0]
 	}
-	lines, err := s.Doc.Viewport(context.Background(), int64(i), 1)
+	lines, err := s.Doc.Viewport(ctx, int64(i), 1)
 	if err != nil || len(lines) == 0 {
 		return ""
 	}
@@ -108,10 +134,16 @@ type InFileMatch struct {
 	Match       search.Match
 }
 
+type contextLineSource interface {
+	withContext(ctx context.Context) LineSource
+}
+
 // InFileFinder performs time-sliced, memory-bounded in-file searches with
 // sparse refill checkpoints for navigation across millions of matches.
 type InFileFinder struct {
 	mu          sync.Mutex
+	ctx         context.Context
+	cancel      context.CancelFunc
 	src         LineSource
 	version     uint64
 	opts        search.Options
@@ -130,32 +162,56 @@ type InFileFinder struct {
 
 // NewInFileFinder starts a bounded search session against src.
 func NewInFileFinder(src LineSource, opts search.Options) (*InFileFinder, error) {
+	return NewInFileFinderWithContext(context.Background(), src, opts)
+}
+
+// NewInFileFinderWithContext starts a bounded search session against src bound
+// to a cancellable context derived from parentCtx.
+func NewInFileFinderWithContext(parentCtx context.Context, src LineSource, opts search.Options) (*InFileFinder, error) {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
 	if src == nil {
-		return &InFileFinder{done: true, cursor: -1}, nil
+		cancel()
+		return &InFileFinder{ctx: ctx, cancel: cancel, done: true, cursor: -1}, nil
 	}
 	var m *search.Matcher
 	var err error
 	if opts.Query != "" {
 		m, err = search.CompileMatcher(opts)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 	}
+	if cs, ok := src.(contextLineSource); ok {
+		src = cs.withContext(ctx)
+	}
 	f := &InFileFinder{
+		ctx:        ctx,
+		cancel:     cancel,
 		src:        src,
 		version:    src.Version(),
 		opts:       opts,
 		matcher:    m,
 		totalLines: src.LineCount(),
 		cursor:     -1,
-		done:       opts.Query == "",
+		done:       opts.Query == "" || ctx.Err() != nil,
 	}
 	return f, nil
 }
 
-// Cancel aborts ongoing incremental work cleanly.
+// Cancel aborts ongoing incremental work cleanly, cancels any in-flight line
+// source context, and waits for any active Step/JumpTo call to finish.
 func (f *InFileFinder) Cancel() {
+	if f == nil {
+		return
+	}
 	f.seq.Add(1)
+	if f.cancel != nil {
+		f.cancel()
+	}
 	f.mu.Lock()
 	f.done = true
 	f.mu.Unlock()
@@ -220,8 +276,12 @@ func (f *InFileFinder) Step(budget time.Duration) (added int, finished bool) {
 	return f.stepLocked(budget)
 }
 
+func (f *InFileFinder) canceled() bool {
+	return f.ctx != nil && f.ctx.Err() != nil
+}
+
 func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished bool) {
-	if f.done || f.matcher == nil || f.IsStale() {
+	if f.done || f.matcher == nil || f.IsStale() || f.canceled() {
 		f.done = true
 		return 0, true
 	}
@@ -231,7 +291,7 @@ func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished boo
 	seq := f.seq.Load()
 	deadline := time.Now().Add(budget)
 	for f.nextLine < f.totalLines {
-		if f.seq.Load() != seq || f.IsStale() {
+		if f.seq.Load() != seq || f.IsStale() || f.canceled() {
 			f.done = true
 			return added, true
 		}
@@ -288,13 +348,13 @@ func (f *InFileFinder) JumpTo(globalIdx int) (InFileMatch, bool) {
 }
 
 func (f *InFileFinder) jumpToLocked(globalIdx int) (InFileMatch, bool) {
-	if f.matcher == nil || f.src == nil || f.IsStale() {
+	if f.matcher == nil || f.src == nil || f.IsStale() || f.canceled() {
 		return InFileMatch{}, false
 	}
 	for !f.done && globalIdx >= f.totalFound {
 		f.stepLocked(InFileContinuationBudget)
 	}
-	if globalIdx < 0 || globalIdx >= f.totalFound {
+	if globalIdx < 0 || globalIdx >= f.totalFound || f.canceled() {
 		return InFileMatch{}, false
 	}
 	if globalIdx >= f.windowStart && globalIdx < f.windowStart+len(f.matches) {
@@ -313,6 +373,9 @@ func (f *InFileFinder) jumpToLocked(globalIdx int) (InFileMatch, bool) {
 	var win []InFileMatch
 	gIdx := cp.GlobalStartIndex
 	for lineIdx := cp.Line; lineIdx < f.totalLines && len(win) < InFileMaxWindowMatches; lineIdx++ {
+		if f.canceled() {
+			return InFileMatch{}, false
+		}
 		found, _ := f.matcher.SearchLine(lineIdx, f.src.Line(lineIdx), -1)
 		for _, m := range found {
 			if gIdx >= winStart {
