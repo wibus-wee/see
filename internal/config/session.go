@@ -30,6 +30,98 @@ type Workspace struct {
 	// Bookmarks are the waypoints the workspace keeps, in the order the
 	// user marked them.
 	Bookmarks []Bookmark `json:"bookmarks,omitempty"`
+	// Windows stores per-window session slots keyed by window session ID so
+	// duplicate windows on the same workspaceID preserve distinct layouts.
+	// Top-level fields remain populated for backward compatibility with
+	// CurrentStateVersion = 1 readers.
+	Windows map[string]WindowSession `json:"windows,omitempty"`
+}
+
+// WindowSession stores one window's navigation and presentation state within a
+// workspace so multiple windows open on the same workspaceID do not overwrite
+// each other's layout.
+type WindowSession struct {
+	Layout          *Layout                `json:"layout,omitempty"`
+	SidebarHidden   bool                   `json:"sidebarHidden,omitempty"`
+	Navigator       int                    `json:"navigator,omitempty"`
+	RightNavigator  *int                   `json:"rightNavigator,omitempty"`
+	RightSidebar    *WorkspaceRightSidebar `json:"inspector,omitempty"`
+	ChangesClosed   bool                   `json:"changesClosed,omitempty"`
+	StashesClosed   bool                   `json:"stashesClosed,omitempty"`
+	HistoryClosed   bool                   `json:"historyClosed,omitempty"`
+	GitSplit        float32                `json:"gitSplit,omitempty"`
+	GitLogSplit     float32                `json:"gitLogSplit,omitempty"`
+	WindowWidth     int                    `json:"windowWidth,omitempty"`
+	WindowHeight    int                    `json:"windowHeight,omitempty"`
+	RegexToolX      float32                `json:"regexToolX,omitempty"`
+	RegexToolY      float32                `json:"regexToolY,omitempty"`
+	RegexToolWidth  float32                `json:"regexToolWidth,omitempty"`
+	RegexToolHeight float32                `json:"regexToolHeight,omitempty"`
+	Terminals       []TermTab              `json:"terminals,omitempty"`
+	PanelOpen       bool                   `json:"panelOpen,omitempty"`
+	ActiveTerminal  int                    `json:"activeTerminal,omitempty"`
+	Bookmarks       []Bookmark             `json:"bookmarks,omitempty"`
+}
+
+// ToWindowSession extracts the top-level presentation fields of w into a
+// WindowSession snapshot.
+func (w Workspace) ToWindowSession() WindowSession {
+	return WindowSession{
+		Layout:          w.Layout,
+		SidebarHidden:   w.SidebarHidden,
+		Navigator:       w.Navigator,
+		RightNavigator:  w.RightNavigator,
+		RightSidebar:    w.RightSidebar,
+		ChangesClosed:   w.ChangesClosed,
+		StashesClosed:   w.StashesClosed,
+		HistoryClosed:   w.HistoryClosed,
+		GitSplit:        w.GitSplit,
+		GitLogSplit:     w.GitLogSplit,
+		WindowWidth:     w.WindowWidth,
+		WindowHeight:    w.WindowHeight,
+		RegexToolX:      w.RegexToolX,
+		RegexToolY:      w.RegexToolY,
+		RegexToolWidth:  w.RegexToolWidth,
+		RegexToolHeight: w.RegexToolHeight,
+		Terminals:       w.Terminals,
+		PanelOpen:       w.PanelOpen,
+		ActiveTerminal:  w.ActiveTerminal,
+		Bookmarks:       w.Bookmarks,
+	}
+}
+
+// ApplyWindowSession copies ws into the top-level presentation fields of w
+// while preserving Folders and Windows.
+func (w *Workspace) ApplyWindowSession(ws WindowSession) {
+	w.Layout = ws.Layout
+	w.SidebarHidden = ws.SidebarHidden
+	w.Navigator = ws.Navigator
+	w.RightNavigator = ws.RightNavigator
+	w.RightSidebar = ws.RightSidebar
+	w.ChangesClosed = ws.ChangesClosed
+	w.StashesClosed = ws.StashesClosed
+	w.HistoryClosed = ws.HistoryClosed
+	w.GitSplit = ws.GitSplit
+	w.GitLogSplit = ws.GitLogSplit
+	w.WindowWidth = ws.WindowWidth
+	w.WindowHeight = ws.WindowHeight
+	w.RegexToolX = ws.RegexToolX
+	w.RegexToolY = ws.RegexToolY
+	w.RegexToolWidth = ws.RegexToolWidth
+	w.RegexToolHeight = ws.RegexToolHeight
+	w.Terminals = ws.Terminals
+	w.PanelOpen = ws.PanelOpen
+	w.ActiveTerminal = ws.ActiveTerminal
+	w.Bookmarks = ws.Bookmarks
+}
+
+// WindowSessionSize returns the remembered window dimensions for ws, or the
+// default size when unset or out of bounds.
+func WindowSessionSize(ws WindowSession) (int, int) {
+	if ws.WindowWidth < 480 || ws.WindowHeight < 320 || ws.WindowWidth > 10000 || ws.WindowHeight > 10000 {
+		return DefaultWindowWidth, DefaultWindowHeight
+	}
+	return ws.WindowWidth, ws.WindowHeight
 }
 
 type WorkspaceRightSidebar struct {

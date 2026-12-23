@@ -69,8 +69,9 @@ func (a *App) syncDocumentLinks(d *doc, st *editor.State) {
 		return
 	}
 	version := d.buf.Version()
-	if version == d.linkVersion && d.linkSeq > 0 {
-		return // fetched, fetching, or already tried for this text
+	epoch := a.serverEpochPeek(m)
+	if version == d.linkVersion && epoch == d.linkEpoch && d.linkSeq > 0 {
+		return // fetched, fetching, or already tried for this text and server epoch
 	}
 	d.linkSeq++
 	if d.linkTimer != nil {
@@ -80,6 +81,7 @@ func (a *App) syncDocumentLinks(d *doc, st *editor.State) {
 		d.linkCancel()
 	}
 	d.linkVersion = version
+	d.linkEpoch = epoch
 	seq, gen := d.linkSeq, a.gen
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	d.linkCancel = cancel
@@ -434,6 +436,6 @@ func (a *App) clearDocumentLinks(d *doc) {
 		d.linkCancel()
 		d.linkCancel = nil
 	}
-	d.docLinks, d.linkVersion, d.linkBufVer, d.linkLocal = nil, 0, 0, false
+	d.docLinks, d.linkVersion, d.linkBufVer, d.linkEpoch, d.linkLocal = nil, 0, 0, 0, false
 	bumpGitView(d.linkRevision)
 }

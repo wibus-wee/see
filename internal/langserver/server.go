@@ -93,6 +93,7 @@ type Server struct {
 	stopped     chan struct{}
 	sessionDone chan struct{}
 	docs        map[string]*document // by URI
+	failedDocs  map[string]error     // documents whose last open/change failed
 	closed      bool
 	attempt     int // counts starts, so a late exit of an old server is ignored
 	readySince  time.Time
@@ -138,7 +139,13 @@ func New(o Options) *Server {
 	if o.Language == nil {
 		o.Language = func(string) string { return "go" }
 	}
-	s := &Server{o: o, docs: map[string]*document{}, out: newOutbox(), stopped: make(chan struct{})}
+	s := &Server{
+		o:          o,
+		docs:       map[string]*document{},
+		failedDocs: map[string]error{},
+		out:        newOutbox(),
+		stopped:    make(chan struct{}),
+	}
 	safego.Go("langserver/outbox", s.out.loop)
 	return s
 }
@@ -300,6 +307,7 @@ func (s *Server) run(ctx context.Context, cancel context.CancelFunc, done chan s
 	}
 	previous := s.docs
 	s.docs = map[string]*document{}
+	s.failedDocs = map[string]error{}
 	s.setState(Ready, nil)
 	for uri, d := range previous {
 		s.queueSync(c, uri, d.snap)
@@ -335,6 +343,7 @@ func (s *Server) failSession(err error) {
 		s.sessionDone = nil
 	}
 	s.client = nil
+	s.failedDocs = map[string]error{}
 	if s.readySince.IsZero() {
 		s.setState(Failed, err)
 		return
@@ -442,13 +451,12 @@ func (s *Server) queueSync(c Client, docURI string, snap editor.Snapshot) *syncR
 	case d == nil:
 		result := newSyncResult()
 		d = &document{version: 1, bufVersion: snap.Version(), snap: snap, pending: result}
-		s.docs[docURI] = d
 		path, _ := uri.ToPath(docURI)
 		language := s.o.Language(path)
 		text := snap.String()
 		if !s.enqueue(func() {
 			err := c.DidOpen(docURI, language, 1, text)
-			s.completeSync(docURI, d, result, err)
+			s.completeSync(docURI, d, result, err, true)
 			if err == nil {
 				s.pull(c, docURI, snap)
 			} else {
@@ -456,26 +464,28 @@ func (s *Server) queueSync(c Client, docURI string, snap editor.Snapshot) *syncR
 			}
 		}, len(text)) {
 			result.complete(errQueueFull)
+			if s.client != nil && !s.closed {
+				s.failedDocs[docURI] = errQueueFull
+				s.setState(Degraded, errQueueFull)
+			}
+			return result
 		}
+		s.docs[docURI] = d
 		return result
 	case d.bufVersion > snap.Version():
 		return completedSyncResult(errors.New("obsolete document snapshot"))
-	case d.bufVersion == snap.Version():
+	case d.bufVersion == snap.Version() && s.failedDocs[docURI] == nil:
 		if d.pending != nil {
 			return d.pending
 		}
 		return completedSyncResult(nil)
 	default:
 		result := newSyncResult()
-		d.version++
-		d.bufVersion = snap.Version()
-		d.snap = snap
-		d.pending = result
-		v := d.version
+		v := d.version + 1
 		text := snap.String()
 		if !s.enqueue(func() {
 			err := c.DidChange(docURI, v, text)
-			s.completeSync(docURI, d, result, err)
+			s.completeSync(docURI, d, result, err, false)
 			if err == nil {
 				s.pull(c, docURI, snap)
 			} else {
@@ -483,26 +493,44 @@ func (s *Server) queueSync(c Client, docURI string, snap editor.Snapshot) *syncR
 			}
 		}, len(text)) {
 			result.complete(errQueueFull)
+			if s.client != nil && !s.closed {
+				s.failedDocs[docURI] = errQueueFull
+				s.setState(Degraded, errQueueFull)
+			}
+			return result
 		}
+		d.version = v
+		d.bufVersion = snap.Version()
+		d.snap = snap
+		d.pending = result
 		return result
 	}
 }
 
-func (s *Server) completeSync(docURI string, d *document, result *syncResult, err error) {
+func (s *Server) completeSync(docURI string, d *document, result *syncResult, err error, isOpen bool) {
 	result.complete(err)
 	s.mu.Lock()
 	if s.docs[docURI] == d && d.pending == result {
 		if err == nil {
 			d.pending = nil
-		} else if s.client != nil && !s.closed {
-			s.setState(Degraded, err)
+		} else if isOpen {
+			delete(s.docs, docURI)
+		} else {
+			d.pending = nil
 		}
 	}
-	// A successful delivery after a failure clears Degraded: changes are
-	// full-text, so whatever the failure cost, the server now holds this
-	// document at the buffer's own version again.
-	if err == nil && s.state == Degraded && s.client != nil && !s.closed {
-		s.setState(Ready, nil)
+	if err != nil {
+		if s.client != nil && !s.closed {
+			s.failedDocs[docURI] = err
+			s.setState(Degraded, err)
+		}
+	} else {
+		delete(s.failedDocs, docURI)
+		// Clear Degraded only when no documents remain failed: full-text
+		// delivery restored this document, and none are still unsynced.
+		if len(s.failedDocs) == 0 && s.state == Degraded && s.client != nil && !s.closed {
+			s.setState(Ready, nil)
+		}
 	}
 	s.mu.Unlock()
 }
@@ -594,6 +622,10 @@ func (s *Server) Changed(docURI string, snap editor.Snapshot) {
 func (s *Server) Close(docURI string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.failedDocs, docURI)
+	if len(s.failedDocs) == 0 && s.state == Degraded && s.client != nil && !s.closed {
+		s.setState(Ready, nil)
+	}
 	if _, ok := s.docs[docURI]; ok {
 		delete(s.docs, docURI)
 		if s.client == nil {
@@ -630,6 +662,7 @@ func (s *Server) beginStop(timeout time.Duration) {
 	c, starting := s.client, s.starting
 	s.client = nil
 	s.docs = nil
+	s.failedDocs = nil
 	s.setState(Stopping, nil)
 	safego.Go("langserver/stop", func() {
 		if starting != nil {

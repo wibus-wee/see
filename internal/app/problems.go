@@ -121,7 +121,7 @@ func (a *App) problemLocations() []problemLocation {
 		return query == "" || strings.Contains(strings.ToLower(a.workspacePath(path)+" "+message+" "+source), query)
 	}
 	for path, d := range a.docs {
-		if !currentProblemBuffer(d) || !a.withinWorkspace(path) {
+		if !a.currentProblemBuffer(d) || !a.withinWorkspace(path) {
 			continue
 		}
 		for i, diagnostic := range d.diagnostics {
@@ -187,8 +187,23 @@ func problemGroupsByFile(locations []problemLocation) problemGroups {
 	return files
 }
 
-func currentProblemBuffer(d *doc) bool {
-	return d != nil && d.buf != nil && !d.gone && d.diagnostics != nil && d.diagnosticVersion == d.buf.Version()
+func (a *App) currentProblemBuffer(d *doc) bool {
+	if d == nil || d.buf == nil || d.gone || d.diagnostics == nil || d.diagnosticVersion != d.buf.Version() {
+		return false
+	}
+	if d.diagnosticServer != nil {
+		if a.diagnosticsServerFor(d.path) != d.diagnosticServer || d.diagnosticServer.Current() != d.diagnosticClient {
+			return false
+		}
+		state, _ := d.diagnosticServer.Status()
+		return state != langserver.Failed && state != langserver.Stopping
+	}
+	if m := a.diagnosticsServerFor(d.path); m != nil {
+		if state, _ := m.Status(); state == langserver.Failed || state == langserver.Stopping {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *App) currentDiskProblems(path string, report *diskProblems) bool {
@@ -196,7 +211,7 @@ func (a *App) currentDiskProblems(path string, report *diskProblems) bool {
 		return false
 	}
 	d := a.docs[path]
-	return d == nil || (!d.gone && !currentProblemBuffer(d) && (d.buf == nil || !d.buf.Modified()))
+	return d == nil || (!d.gone && !a.currentProblemBuffer(d) && (d.buf == nil || !d.buf.Modified()))
 }
 
 func (a *App) openProblem(p problemLocation) {
@@ -205,7 +220,7 @@ func (a *App) openProblem(p problemLocation) {
 		if a.problems.disk[p.path] != p.disk || !a.currentDiskProblems(p.path, p.disk) {
 			return
 		}
-	} else if !currentProblemBuffer(d) || d.diagnosticVersion != p.version || !slices.Contains(d.diagnostics, p.diagnostic) {
+	} else if !a.currentProblemBuffer(d) || d.diagnosticVersion != p.version || !slices.Contains(d.diagnostics, p.diagnostic) {
 		return
 	}
 	if here, ok := a.here(); ok {

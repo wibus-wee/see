@@ -1,17 +1,24 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"see/internal/atomicfile"
 )
+
+// stateLockTimeout bounds how long State.Save waits to acquire the cross-process
+// state.json lock file so a stalled peer never freezes the UI thread.
+var stateLockTimeout = 2 * time.Second
 
 // CurrentStateVersion is the schema version of state.json.
 const CurrentStateVersion = 1
@@ -65,7 +72,10 @@ type State struct {
 	LastVersion     string                    `json:"lastVersion,omitempty"`
 	PDFPositions    map[string]PDFPosition    `json:"pdfPositions,omitempty"`
 
-	path string
+	path       string
+	base       *stateSnapshot
+	tombstones stateTombstones
+	onMerged   func()
 }
 
 // StatePath returns the machine state file path alongside configPath, or "".
@@ -76,9 +86,17 @@ func StatePath(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "state.json")
 }
 
+// StateLockPath returns the cross-process lock file paired with statePath, or "".
+func StateLockPath(statePath string) string {
+	if statePath == "" {
+		return ""
+	}
+	return statePath + ".lock"
+}
+
 // LoadState reads state.json from p. A missing file returns an empty State.
 func LoadState(p string) (*State, error) {
-	s := &State{Version: CurrentStateVersion, path: p}
+	s := &State{Version: CurrentStateVersion, path: p, base: &stateSnapshot{}}
 	if p == "" {
 		return s, nil
 	}
@@ -90,36 +108,143 @@ func LoadState(p string) (*State, error) {
 		return s, err
 	}
 	if err := json.Unmarshal(data, s); err != nil {
-		return &State{Version: CurrentStateVersion, path: p}, err
+		return &State{Version: CurrentStateVersion, path: p, base: &stateSnapshot{}}, err
 	}
 	if s.Version == 0 {
 		s.Version = CurrentStateVersion
 	}
 	s.path = p
+	s.base = snapshotFromState(s)
 	return s, nil
 }
 
-// Save writes state.json atomically with 0600 permissions.
+// Save acquires an exclusive cross-process file lock, reads the latest
+// state.json from disk, merges local deltas and deletion tombstones, and writes
+// state.json atomically with 0600 permissions.
 func (s *State) Save() error {
 	if s == nil || s.path == "" {
 		return nil
 	}
-	s.Version = CurrentStateVersion
-	data, err := json.MarshalIndent(s, "", "  ")
+	ctx, cancel := context.WithTimeout(context.Background(), stateLockTimeout)
+	defer cancel()
+	lock, err := acquireStateLock(ctx, StateLockPath(s.path))
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock()
+
+	disk, err := loadStateDisk(s.path)
+	if err != nil {
+		return err
+	}
+	local := snapshotFromState(s)
+	merged := mergeSnapshots(s.base, local, snapshotFromState(disk), s.tombstones)
+
+	out := &State{Version: CurrentStateVersion}
+	out.applySnapshot(merged)
+	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return atomicfile.WriteFilePerm(s.path, 0o600, func(w io.Writer) error {
+	if err := atomicfile.WriteFilePerm(s.path, 0o600, func(w io.Writer) error {
 		_, err := w.Write(data)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	s.applySnapshot(merged)
+	s.base = snapshotFromState(s)
+	s.tombstones.reset()
+	if s.onMerged != nil {
+		s.onMerged()
+	}
+	return nil
+}
+
+// loadStateDisk reads state.json while the state lock is held. A missing file
+// or malformed JSON falls back to an empty State so Save can heal it; OS read
+// errors other than ENOENT are returned.
+func loadStateDisk(p string) (*State, error) {
+	disk := &State{Version: CurrentStateVersion, path: p}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return disk, nil
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(data, disk); err != nil {
+		return &State{Version: CurrentStateVersion, path: p}, nil
+	}
+	if disk.Version == 0 {
+		disk.Version = CurrentStateVersion
+	}
+	return disk, nil
+}
+
+// MergeExternal reloads state.json from path (or s.path when empty) and merges
+// non-conflicting external updates into s while preserving unsaved local deltas
+// for the next Save().
+func (s *State) MergeExternal(path string) (StateMergeResult, error) {
+	if s == nil {
+		return StateMergeResult{}, nil
+	}
+	if path == "" {
+		path = s.path
+	}
+	if path == "" {
+		return StateMergeResult{}, nil
+	}
+	disk, err := LoadState(path)
+	if err != nil {
+		return StateMergeResult{}, err
+	}
+	diskSnap := snapshotFromState(disk)
+	if s.base != nil && reflect.DeepEqual(diskSnap, s.base) {
+		return StateMergeResult{}, nil
+	}
+	prevSnap := snapshotFromState(s)
+	merged := mergeSnapshots(s.base, prevSnap, diskSnap, s.tombstones)
+	s.applySnapshot(merged)
+	s.base = diskSnap
+	res := StateMergeResult{
+		Changed:        !reflect.DeepEqual(prevSnap, merged),
+		TrustedChanged: !slices.Equal(prevSnap.Trusted, merged.Trusted),
+		RecentChanged:  !slices.Equal(prevSnap.Recent, merged.Recent),
+		ModalChanged:   !reflect.DeepEqual(prevSnap.ModalState, merged.ModalState),
+	}
+	if s.onMerged != nil {
+		s.onMerged()
+	}
+	return res, nil
+}
+
+// ReloadStateExternal merges external state.json updates into c's attached
+// machine state and synchronizes Config's mirror fields.
+func (c *Config) ReloadStateExternal(path string) (StateMergeResult, error) {
+	if c == nil {
+		return StateMergeResult{}, nil
+	}
+	st := c.ensureState()
+	if path == "" {
+		path = st.path
+	}
+	res, err := st.MergeExternal(path)
+	if err != nil {
+		return StateMergeResult{}, err
+	}
+	c.syncFromState()
+	return res, nil
 }
 
 func (s *State) SetPath(p string) {
 	if s != nil {
+		if s.path != p {
+			s.base = &stateSnapshot{}
+		}
 		s.path = p
 	}
 }
@@ -138,8 +263,10 @@ func (c *Config) ensureState() *State {
 		c.state = &State{
 			Version: CurrentStateVersion,
 			path:    StatePath(c.path),
+			base:    &stateSnapshot{},
 		}
 	}
+	c.state.onMerged = c.syncFromState
 	c.syncToState()
 	return c.state
 }
@@ -271,6 +398,7 @@ func (c *Config) ImportConfig(srcPath string) (imported *Config, stripped []stri
 	next := &Config{path: target, HiddenNames: ".DS_Store", onRecent: c.onRecent}
 	betaChanged := next.decode(clean)
 	next.state = curState
+	next.state.onMerged = next.syncFromState
 	next.syncFromState()
 	if migrated := next.migrateBeta(); migrated || betaChanged {
 		if err := next.Save(); err != nil {
@@ -298,6 +426,7 @@ func (c *Config) ReplacePreferences(next *Config) {
 	c.onRecent = hook
 	c.recentHooks = hooks
 	c.state = st
+	c.state.onMerged = c.syncFromState
 	if len(c.SavedFindQueries) == 0 && len(savedQueries) > 0 {
 		c.SavedFindQueries = savedQueries
 	}
