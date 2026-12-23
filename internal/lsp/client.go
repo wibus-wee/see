@@ -837,14 +837,15 @@ func (c *Client) CompletionItemResolve(ctx context.Context, item CompletionItem)
 // SetDiagnosticsHandler receives published diagnostics from the server.
 func (c *Client) SetDiagnosticsHandler(fn func(string, *int, []Diagnostic)) {
 	c.diagMu.Lock()
-	defer c.diagMu.Unlock()
 	c.onDiagnostics = fn
+	early := c.earlyDiagnostics
+	c.earlyDiagnostics = nil
+	c.diagMu.Unlock()
 	if fn != nil {
-		for _, p := range c.earlyDiagnostics {
+		for _, p := range early {
 			fn(p.URI, p.Version, p.Diagnostics)
 		}
 	}
-	c.earlyDiagnostics = nil
 }
 
 type publishedDiagnostics struct {

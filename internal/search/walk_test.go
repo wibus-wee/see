@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -95,8 +96,15 @@ func TestMatchFilterSplitCSVGlobsMatchAnyGlobAndWalkExcludes(t *testing.T) {
 		{[]string{"b.go"}, "a/b.go", true},
 		{[]string{"*.go"}, "a/b.go", true},
 		{[]string{"a/*.go"}, "a/b.go", true},
+		{[]string{"vendor/**"}, "vendor", true},
 		{[]string{"vendor/**"}, "vendor/pkg/x.go", true},
 		{[]string{"vendor/**"}, "src/vendor/x.go", false},
+		{[]string{"/dist"}, "dist", true},
+		{[]string{"/dist"}, "dist/a.go", true},
+		{[]string{"/dist"}, "sub/dist", false},
+		{[]string{"/dist"}, "sub/dist/b.go", false},
+		{[]string{"/dist"}, "./dist/a.go", true},
+		{[]string{"**/build"}, "a/build/x.go", true},
 		{[]string{"*.rs"}, "a/b.go", false},
 	}
 	for _, tc := range globCases {
@@ -134,6 +142,11 @@ func TestMatchFilterSplitCSVGlobsMatchAnyGlobAndWalkExcludes(t *testing.T) {
 	if !skip("dist") || !skip("web/app.min.js") || skip("src/app.go") {
 		t.Error("walkExcludes did not match expected negated globs")
 	}
+	rawSkip := walkExcludes([]string{"/dist/", "gen/**", "ignored_dir", "  "})
+	if !rawSkip("dist") || !rawSkip("dist/a.go") || rawSkip("sub/dist") || rawSkip("sub/dist/b.go") ||
+		!rawSkip("gen") || !rawSkip("gen/deep/d.go") || !rawSkip("ignored_dir") || !rawSkip("sub/ignored_dir") || rawSkip("keep.go") {
+		t.Error("walkExcludes did not match expected raw globs")
+	}
 }
 
 func TestRunWalkFiltersBinaryNonUTF8AndErrors(t *testing.T) {
@@ -161,19 +174,21 @@ func TestRunWalkFiltersBinaryNonUTF8AndErrors(t *testing.T) {
 		t.Fatal("RunWalk(invalid regex) expected error")
 	}
 
-	// Include *.go, exclude ign/** via extraExcludes, skip binary, decode GB18030.
-	var files []File
-	st, err := RunWalk(context.Background(), root, Options{
-		Query:   "target",
-		Include: "*.go",
-	}, []string{"-g", "!ign/"}, func(f File) {
-		files = append(files, f)
-	})
-	if err != nil {
-		t.Fatalf("RunWalk filtered error: %v", err)
-	}
-	if st.Files != 2 || st.Matches != 2 || len(files) != 2 {
-		t.Fatalf("RunWalk filtered = (st=%+v, files=%+v), want 2 files / 2 matches", st, files)
+	// Include *.go, exclude ign/ via both legacy "-g !ign/" and raw "ign/" extraExcludes, skip binary, decode GB18030.
+	for _, excludes := range [][]string{{"-g", "!ign/"}, {"ign/"}} {
+		var files []File
+		st, err := RunWalk(context.Background(), root, Options{
+			Query:   "target",
+			Include: "*.go",
+		}, excludes, func(f File) {
+			files = append(files, f)
+		})
+		if err != nil {
+			t.Fatalf("RunWalk filtered (%v) error: %v", excludes, err)
+		}
+		if st.Files != 2 || st.Matches != 2 || len(files) != 2 {
+			t.Fatalf("RunWalk filtered (%v) = (st=%+v, files=%+v), want 2 files / 2 matches", excludes, st, files)
+		}
 	}
 
 	// Cancelled context returns context.Canceled.
@@ -181,5 +196,38 @@ func TestRunWalkFiltersBinaryNonUTF8AndErrors(t *testing.T) {
 	cancel()
 	if _, err := RunWalk(ctx, root, Options{Query: "target"}, nil, func(File) {}); err != context.Canceled {
 		t.Fatalf("RunWalk(canceled) err = %v, want context.Canceled", err)
+	}
+}
+
+func TestRunWalkRawAndAnchoredExcludes(t *testing.T) {
+	// Use "out" rather than "dist" because "dist" is unconditionally skipped
+	// by workspace.IgnoredNames() at any depth.
+	root := walkFilesAt(t, map[string]string{
+		"keep.go":          "target\n",
+		"out/a.go":         "target\n",
+		"sub/out/b.go":     "target\n",
+		"nested/c.go":      "target\n",
+		"gen/deep/d.go":    "target\n",
+		"ignored_dir/e.go": "target\n",
+	})
+	var got []string
+	st, err := RunWalk(context.Background(), root, Options{
+		Query:      "target",
+		MaxMatches: 2,
+	}, []string{"/out", "/nested", "gen/**", "ignored_dir"}, func(f File) {
+		rel, err := filepath.Rel(root, f.Path)
+		if err != nil {
+			t.Errorf("filepath.Rel(%q, %q): %v", root, f.Path, err)
+			return
+		}
+		got = append(got, filepath.ToSlash(rel))
+	})
+	if err != nil {
+		t.Fatalf("RunWalk error: %v", err)
+	}
+	slices.Sort(got)
+	want := []string{"keep.go", "sub/out/b.go"}
+	if st.Files != 2 || st.Matches != 2 || st.Truncated || !reflect.DeepEqual(got, want) {
+		t.Fatalf("RunWalk = (st=%+v, files=%v), want Files=2 Matches=2 Truncated=false files=%v", st, got, want)
 	}
 }
