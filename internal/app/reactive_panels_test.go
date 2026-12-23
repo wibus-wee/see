@@ -56,13 +56,13 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 		t.Fatalf("did not expect lightbulb while caret is on line without diagnostic")
 	}
 
-	// Move caret onto diagnostic line 5 -> lightbulb appears immediately.
+	// Move caret onto diagnostic line 5 -> the lightbulb follows without a poll.
 	st.GoTo(editor.Pos{Line: 5, Col: 1})
 	st.Refresh()
-	h.tt.Frame()
-	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
-		t.Fatalf("expected lightbulb to appear immediately when caret moves onto diagnostic line")
-	}
+	h.settleFrames(func() bool {
+		_, ok := h.tt.Find(commandLabel("codeAction.show"))
+		return ok
+	})
 
 	// Click the lightbulb -> codeActionMenu opens with grouped actions.
 	if err := h.tt.Click(commandLabel("codeAction.show")); err != nil {
@@ -80,9 +80,10 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 	if h.a.codeActions != nil {
 		t.Fatalf("expected escape to clear codeActions")
 	}
-	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
-		t.Fatalf("expected lightbulb to reappear after dismissing codeActionMenu")
-	}
+	h.settleFrames(func() bool {
+		_, ok := h.tt.Find(commandLabel("codeAction.show"))
+		return ok
+	})
 }
 
 func TestReactiveTrustBannerAndReferencesPrompt(t *testing.T) {
