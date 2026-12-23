@@ -31,6 +31,7 @@ const (
 	defaultMarkdownImageCacheMaxEntry  = 64
 	defaultMarkdownImageCacheMaxBytes  = 64 << 20 // 64 MiB
 	markdownImageErrorOverheadBytes    = 256
+	defaultMarkdownImageErrorTTL       = 5 * time.Second
 )
 
 var (
@@ -190,14 +191,16 @@ var markdownHTTPClient = newSSRFMarkdownHTTPClient(nil, nil)
 // a workspace), or trust-gated public HTTPS images, bounded in size, decode
 // budgets, concurrency, and LRU memory.
 type markdownImageLoader struct {
-	docDir     string
-	rootDir    string
 	httpClient *http.Client
 	sem        chan struct{}
 	maxEntries int
 	maxBytes   int64
+	errorTTL   time.Duration
+	now        func() time.Time
 
 	mu          sync.Mutex
+	docDir      string
+	rootDir     string
 	allowRemote bool
 	gen         uint64
 	inflight    map[string]*markdownImageLoad
@@ -212,6 +215,12 @@ type markdownImageLoad struct {
 	err  error
 }
 
+type localImageMeta struct {
+	path    string
+	modTime time.Time
+	size    int64
+}
+
 type markdownImageCacheEntry struct {
 	key           string
 	src           ui.ImageSource
@@ -219,6 +228,10 @@ type markdownImageCacheEntry struct {
 	bytes         int64
 	isRemote      bool
 	blockedRemote bool
+	localPath     string
+	modTime       time.Time
+	fileSize      int64
+	expiresAt     time.Time
 }
 
 type markdownImageLoaderConfig struct {
@@ -229,6 +242,8 @@ type markdownImageLoaderConfig struct {
 	maxConcurrent int
 	maxEntries    int
 	maxBytes      int64
+	errorTTL      time.Duration
+	now           func() time.Time
 }
 
 func newMarkdownImageLoader(dir string) *markdownImageLoader {
@@ -262,6 +277,10 @@ func newMarkdownImageLoaderWithConfig(cfg markdownImageLoaderConfig) *markdownIm
 	if maxBytes <= 0 {
 		maxBytes = defaultMarkdownImageCacheMaxBytes
 	}
+	errorTTL := cfg.errorTTL
+	if errorTTL <= 0 {
+		errorTTL = defaultMarkdownImageErrorTTL
+	}
 	return &markdownImageLoader{
 		docDir:      docDir,
 		rootDir:     rootDir,
@@ -269,11 +288,59 @@ func newMarkdownImageLoaderWithConfig(cfg markdownImageLoaderConfig) *markdownIm
 		sem:         make(chan struct{}, maxConcurrent),
 		maxEntries:  maxEntries,
 		maxBytes:    maxBytes,
+		errorTTL:    errorTTL,
+		now:         cfg.now,
 		allowRemote: cfg.allowRemote,
 		inflight:    map[string]*markdownImageLoad{},
 		entries:     map[string]*list.Element{},
 		lru:         list.New(),
 	}
+}
+
+func (l *markdownImageLoader) nowTime() time.Time {
+	if l != nil && l.now != nil {
+		return l.now()
+	}
+	return time.Now()
+}
+
+func isRetryableMarkdownImageError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return !errors.Is(err, errRemoteMarkdownImagesBlocked) &&
+		!errors.Is(err, errMarkdownImageScheme) &&
+		!errors.Is(err, errMarkdownImageUserinfo) &&
+		!errors.Is(err, errMarkdownImageUnsafePath)
+}
+
+// SetDirs updates the document and workspace root directories under l.mu and
+// clears cached entries so subsequent relative image loads resolve from the
+// new location.
+func (l *markdownImageLoader) SetDirs(docDir, rootDir string) int {
+	if l == nil {
+		return 0
+	}
+	docDir = filepath.Clean(docDir)
+	if rootDir == "" {
+		rootDir = docDir
+	} else {
+		rootDir = filepath.Clean(rootDir)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.docDir = docDir
+	l.rootDir = rootDir
+	return l.clearLocked()
+}
+
+func (l *markdownImageLoader) dirs() (docDir, rootDir string) {
+	if l == nil {
+		return "", ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.docDir, l.rootDir
 }
 
 func releaseImageSource(src ui.ImageSource) int {
@@ -324,6 +391,10 @@ func (l *markdownImageLoader) Clear() int {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.clearLocked()
+}
+
+func (l *markdownImageLoader) clearLocked() int {
 	l.gen++
 	released := 0
 	for elem := l.lru.Back(); elem != nil; elem = elem.Prev() {
@@ -347,11 +418,38 @@ func (l *markdownImageLoader) stats() (entries int, totalBytes int64) {
 func (l *markdownImageLoader) Load(src string) (ui.ImageSource, error) {
 	l.mu.Lock()
 	if elem := l.entries[src]; elem != nil {
-		l.lru.MoveToFront(elem)
 		e := elem.Value.(*markdownImageCacheEntry)
-		img, err := e.src, e.err
-		l.mu.Unlock()
-		return img, err
+		if e.err != nil {
+			if !e.expiresAt.IsZero() && !l.nowTime().Before(e.expiresAt) {
+				l.removeElemLocked(elem)
+			} else {
+				l.lru.MoveToFront(elem)
+				img, err := e.src, e.err
+				l.mu.Unlock()
+				return img, err
+			}
+		} else if !e.isRemote && e.localPath != "" {
+			gen := l.gen
+			localPath, modTime, fileSize := e.localPath, e.modTime, e.fileSize
+			l.mu.Unlock()
+			fi, statErr := os.Stat(localPath)
+			unchanged := statErr == nil && fi.Mode().IsRegular() && fi.Size() == fileSize && fi.ModTime().Equal(modTime)
+			l.mu.Lock()
+			if cur := l.entries[src]; cur != nil && cur.Value == e {
+				if unchanged && l.gen == gen {
+					l.lru.MoveToFront(cur)
+					img := e.src
+					l.mu.Unlock()
+					return img, nil
+				}
+				l.removeElemLocked(cur)
+			}
+		} else {
+			l.lru.MoveToFront(elem)
+			img, err := e.src, e.err
+			l.mu.Unlock()
+			return img, err
+		}
 	}
 	if in := l.inflight[src]; in != nil {
 		l.mu.Unlock()
@@ -359,13 +457,14 @@ func (l *markdownImageLoader) Load(src string) (ui.ImageSource, error) {
 		return in.src, in.err
 	}
 	if isHTTPOrHTTPS(src) && !l.allowRemote {
-		l.putLocked(src, nil, errRemoteMarkdownImagesBlocked, markdownImageErrorOverheadBytes, true, true)
+		l.putLocked(src, nil, errRemoteMarkdownImagesBlocked, markdownImageErrorOverheadBytes, true, true, localImageMeta{}, time.Time{})
 		l.mu.Unlock()
 		return nil, errRemoteMarkdownImagesBlocked
 	}
 	in := &markdownImageLoad{done: make(chan struct{})}
 	l.inflight[src] = in
 	gen := l.gen
+	docDir, rootDir := l.docDir, l.rootDir
 	allowRemote := l.allowRemote
 	client := l.httpClient
 	l.mu.Unlock()
@@ -373,10 +472,15 @@ func (l *markdownImageLoader) Load(src string) (ui.ImageSource, error) {
 	defer close(in.done)
 
 	l.sem <- struct{}{}
-	img, sizeBytes, isRemote, blockedRemote, err := loadMarkdownImage(l.docDir, l.rootDir, src, allowRemote, client)
+	img, sizeBytes, isRemote, blockedRemote, meta, err := loadMarkdownImage(docDir, rootDir, src, allowRemote, client)
 	<-l.sem
 
 	in.src, in.err = img, err
+
+	var expiresAt time.Time
+	if isRetryableMarkdownImageError(err) {
+		expiresAt = l.nowTime().Add(l.errorTTL)
+	}
 
 	l.mu.Lock()
 	if l.inflight[src] == in {
@@ -386,14 +490,25 @@ func (l *markdownImageLoader) Load(src string) (ui.ImageSource, error) {
 		if err != nil && sizeBytes <= 0 {
 			sizeBytes = markdownImageErrorOverheadBytes
 		}
-		l.putLocked(src, img, err, sizeBytes, isRemote, blockedRemote)
+		l.putLocked(src, img, err, sizeBytes, isRemote, blockedRemote, meta, expiresAt)
 	}
 	l.mu.Unlock()
 
 	return img, err
 }
 
-func (l *markdownImageLoader) putLocked(key string, img ui.ImageSource, err error, sizeBytes int64, isRemote, blockedRemote bool) {
+func (l *markdownImageLoader) removeElemLocked(elem *list.Element) {
+	e := elem.Value.(*markdownImageCacheEntry)
+	l.lru.Remove(elem)
+	delete(l.entries, e.key)
+	l.totalBytes -= e.bytes
+	if l.totalBytes < 0 {
+		l.totalBytes = 0
+	}
+	releaseImageSource(e.src)
+}
+
+func (l *markdownImageLoader) putLocked(key string, img ui.ImageSource, err error, sizeBytes int64, isRemote, blockedRemote bool, meta localImageMeta, expiresAt time.Time) {
 	if elem := l.entries[key]; elem != nil {
 		old := elem.Value.(*markdownImageCacheEntry)
 		l.lru.Remove(elem)
@@ -415,6 +530,10 @@ func (l *markdownImageLoader) putLocked(key string, img ui.ImageSource, err erro
 		bytes:         sizeBytes,
 		isRemote:      isRemote,
 		blockedRemote: blockedRemote,
+		localPath:     meta.path,
+		modTime:       meta.modTime,
+		fileSize:      meta.size,
+		expiresAt:     expiresAt,
 	}
 	elem := l.lru.PushFront(e)
 	l.entries[key] = elem
@@ -445,26 +564,26 @@ func isHTTPOrHTTPS(raw string) bool {
 
 // loadMarkdownImage reads and decodes one image: a confined relative file under
 // rootDir, or a trust-gated public HTTPS URL.
-func loadMarkdownImage(docDir, rootDir, src string, allowRemote bool, client *http.Client) (ui.ImageSource, int64, bool, bool, error) {
+func loadMarkdownImage(docDir, rootDir, src string, allowRemote bool, client *http.Client) (ui.ImageSource, int64, bool, bool, localImageMeta, error) {
 	if src == "" || strings.ContainsRune(src, '\x00') {
-		return nil, 0, false, false, errMarkdownImageUnsafePath
+		return nil, 0, false, false, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	u, err := url.Parse(src)
 	if err != nil {
-		return nil, 0, false, false, err
+		return nil, 0, false, false, localImageMeta{}, err
 	}
 	if strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https") {
 		if !allowRemote {
-			return nil, 0, true, true, errRemoteMarkdownImagesBlocked
+			return nil, 0, true, true, localImageMeta{}, errRemoteMarkdownImagesBlocked
 		}
 		img, sizeBytes, err := loadRemoteMarkdownImage(u, client)
-		return img, sizeBytes, true, false, err
+		return img, sizeBytes, true, false, localImageMeta{}, err
 	}
 	if u.Scheme != "" {
-		return nil, 0, false, false, fmt.Errorf("%w: unsupported scheme %q", errMarkdownImageUnsafePath, u.Scheme)
+		return nil, 0, false, false, localImageMeta{}, fmt.Errorf("%w: unsupported scheme %q", errMarkdownImageUnsafePath, u.Scheme)
 	}
-	img, sizeBytes, err := loadLocalMarkdownImage(docDir, rootDir, src, u)
-	return img, sizeBytes, false, false, err
+	img, sizeBytes, meta, err := loadLocalMarkdownImage(docDir, rootDir, src, u)
+	return img, sizeBytes, false, false, meta, err
 }
 
 func loadRemoteMarkdownImage(u *url.URL, client *http.Client) (ui.ImageSource, int64, error) {
@@ -499,24 +618,24 @@ func loadRemoteMarkdownImage(u *url.URL, client *http.Client) (ui.ImageSource, i
 	return decodeMarkdownImage(data, u.Path, resp.Header.Get("Content-Type"))
 }
 
-func loadLocalMarkdownImage(docDir, rootDir, rawSrc string, u *url.URL) (ui.ImageSource, int64, error) {
+func loadLocalMarkdownImage(docDir, rootDir, rawSrc string, u *url.URL) (ui.ImageSource, int64, localImageMeta, error) {
 	if strings.ContainsAny(rawSrc, "\x00\\") || strings.HasPrefix(rawSrc, "//") {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	if u.Host != "" || u.Opaque != "" {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	relPath := u.Path
 	if relPath == "" || strings.ContainsAny(relPath, "\x00\\") || strings.HasPrefix(relPath, "/") {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	nativeRel := filepath.FromSlash(relPath)
 	if filepath.IsAbs(nativeRel) || filepath.VolumeName(nativeRel) != "" {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	// Reject Windows drive-letter prefixes (e.g. "C:foo" or "C:/foo") on all OSes.
 	if len(relPath) >= 2 && ((relPath[0] >= 'A' && relPath[0] <= 'Z') || (relPath[0] >= 'a' && relPath[0] <= 'z')) && relPath[1] == ':' {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 
 	if rootDir == "" {
@@ -536,53 +655,61 @@ func loadLocalMarkdownImage(docDir, rootDir, rawSrc string, u *url.URL) (ui.Imag
 	}
 	joined, err := workspace.JoinRel(rootDir, combinedRel)
 	if err != nil || joined == rootDir {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 	relFromRoot, err := filepath.Rel(rootDir, joined)
 	if err != nil || relFromRoot == "." || relFromRoot == "" || relFromRoot == ".." || strings.HasPrefix(relFromRoot, ".."+string(filepath.Separator)) || filepath.IsAbs(relFromRoot) {
-		return nil, 0, errMarkdownImageUnsafePath
+		return nil, 0, localImageMeta{}, errMarkdownImageUnsafePath
 	}
 
 	root, err := os.OpenRoot(rootDir)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, localImageMeta{}, err
 	}
 	defer root.Close()
 
 	// Stat before Open so a FIFO/named pipe cannot block open(O_RDONLY)
 	// waiting for a writer; re-stat the opened handle below to guard TOCTOU.
 	if preInfo, err := root.Stat(relFromRoot); err != nil {
-		return nil, 0, err
+		return nil, 0, localImageMeta{}, err
 	} else if !preInfo.Mode().IsRegular() {
-		return nil, 0, errMarkdownImageNotRegular
+		return nil, 0, localImageMeta{}, errMarkdownImageNotRegular
 	} else if preInfo.Size() > maxMarkdownImageBytes {
-		return nil, 0, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
+		return nil, 0, localImageMeta{}, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
 	}
 
 	f, err := root.Open(relFromRoot)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, localImageMeta{}, err
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, localImageMeta{}, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, 0, errMarkdownImageNotRegular
+		return nil, 0, localImageMeta{}, errMarkdownImageNotRegular
 	}
 	if fi.Size() > maxMarkdownImageBytes {
-		return nil, 0, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
+		return nil, 0, localImageMeta{}, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxMarkdownImageBytes+1))
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, localImageMeta{}, err
 	}
 	if len(data) > maxMarkdownImageBytes {
-		return nil, 0, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
+		return nil, 0, localImageMeta{}, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
 	}
-	return decodeMarkdownImage(data, relFromRoot, "")
+	img, sizeBytes, err := decodeMarkdownImage(data, relFromRoot, "")
+	if err != nil {
+		return nil, 0, localImageMeta{}, err
+	}
+	return img, sizeBytes, localImageMeta{
+		path:    joined,
+		modTime: fi.ModTime(),
+		size:    fi.Size(),
+	}, nil
 }
 
 func isSVGPayload(data []byte, extPath, contentType string) bool {

@@ -141,7 +141,7 @@ func (a *App) renamed(old, dst string) {
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
 		d.setDiskStatus(d.conflict, false)
 		d.markdownOptions = nil
-		d.releaseMarkdownImages()
+		a.updateMarkdownPreviewPaths(d)
 		a.resetHexView(d)
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
@@ -151,32 +151,41 @@ func (a *App) renamed(old, dst string) {
 			d.stamp = fileStamp{}
 		}
 		for _, g := range a.groups() {
+			touched := false
 			for i, p := range g.order {
 				if p == path {
 					g.order[i] = next
+					touched = true
 				} else if p == markdownTab(path) {
 					g.order[i] = markdownTab(next)
+					touched = true
 				}
 			}
 			for i, p := range g.mru {
 				if p == path {
 					g.mru[i] = next
+					touched = true
 				} else if p == markdownTab(path) {
 					g.mru[i] = markdownTab(next)
+					touched = true
 				}
 			}
 			if g.active == path {
 				g.active = next
+				touched = true
 			} else if g.active == markdownTab(path) {
 				g.active = markdownTab(next)
+				touched = true
 			}
 			if g.preview == path {
 				g.preview = next
+				touched = true
 			}
 			if st := g.eds[path]; st != nil {
 				delete(g.eds, path)
 				g.eds[next] = st
 				st.Label = d.name
+				touched = true
 			}
 			if sess := g.modalSessions[path]; sess != nil {
 				delete(g.modalSessions, path)
@@ -207,6 +216,10 @@ func (a *App) renamed(old, dst string) {
 			if v, ok := g.markdownPreview[path]; ok {
 				delete(g.markdownPreview, path)
 				g.markdownPreview[next] = v
+				touched = true
+			}
+			if touched {
+				g.touch()
 			}
 		}
 		if pendingTarget {

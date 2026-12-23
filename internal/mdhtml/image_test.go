@@ -166,3 +166,85 @@ func TestRendererImageLRUEvictionAndClear(t *testing.T) {
 		t.Fatalf("Clear left state behind: count=%d bytes=%d", afterClearCount, afterClearBytes)
 	}
 }
+
+func TestRendererFailedImageExpiresAfterTTL(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		now      = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		calls    atomic.Int32
+		loadedCh = make(chan int32, 4)
+	)
+	r := &Renderer{
+		MaxConcurrentImages: 1,
+		FailedImageTTL:      5 * time.Second,
+		now: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+		LoadImage: func(src string) (ui.ImageSource, error) {
+			n := calls.Add(1)
+			defer func() { loadedCh <- n }()
+			if n == 1 {
+				return nil, fmt.Errorf("transient failure")
+			}
+			return testBitmap(8, 8), nil
+		},
+	}
+
+	request := func(waitLoad bool) ui.ImageSource {
+		t.Helper()
+		var sig ui.Reader[ui.ImageSource]
+		tt := ui.NewTester(func() {
+			sig = r.image("flaky.png")
+		}, 400, 300)
+		defer tt.Close()
+		tt.Frame()
+		if waitLoad {
+			<-loadedCh
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				tt.Frame()
+				r.mu.Lock()
+				elem := r.images["flaky.png"]
+				done := elem != nil && elem.Value.(*imageEntry).done
+				r.mu.Unlock()
+				if done {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			tt.Frame()
+		}
+		return sig.Peek()
+	}
+
+	if img := request(true); img != nil {
+		t.Fatalf("first attempt should fail, got %v", img)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+
+	// Before TTL expires, failure stays cached without invoking LoadImage.
+	mu.Lock()
+	now = now.Add(2 * time.Second)
+	mu.Unlock()
+	if img := request(false); img != nil {
+		t.Fatalf("cached failure should still be nil before TTL, got %v", img)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls before TTL = %d, want 1", calls.Load())
+	}
+
+	// After TTL expires, next render retries and loads the bitmap.
+	mu.Lock()
+	now = now.Add(4 * time.Second)
+	mu.Unlock()
+	if img := request(true); img == nil {
+		t.Fatal("expected retry after TTL to load bitmap")
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls after TTL = %d, want 2", calls.Load())
+	}
+}

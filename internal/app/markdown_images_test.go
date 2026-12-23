@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -596,4 +597,114 @@ func TestReclaimIdleMemoryClearsMarkdownPreviewBitmaps(t *testing.T) {
 		}
 	}
 	var _ ui.ImageSource
+}
+
+func TestMarkdownImageLoaderNegativeCacheTTLAndLocalReload(t *testing.T) {
+	var (
+		clockMu sync.Mutex
+		now     = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		hits    atomic.Int32
+	)
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			http.Error(w, "temporary outage", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write([]byte(testSVG))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	loader := newMarkdownImageLoaderWithConfig(markdownImageLoaderConfig{
+		docDir:      dir,
+		rootDir:     dir,
+		allowRemote: true,
+		httpClient:  newTestHTTPSClient(srv),
+		errorTTL:    5 * time.Second,
+		now: func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return now
+		},
+	})
+
+	// 1. Transient HTTP error expires after TTL.
+	if img, err := loader.Load("https://images.example/flaky.svg"); err == nil || img != nil {
+		t.Fatalf("first remote load = (%v, %v), want error", img, err)
+	}
+	advance(2 * time.Second)
+	if _, err := loader.Load("https://images.example/flaky.svg"); err == nil {
+		t.Fatal("expected cached remote error before TTL")
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("hits before TTL = %d, want 1", got)
+	}
+	advance(4 * time.Second)
+	if img, err := loader.Load("https://images.example/flaky.svg"); err != nil || img == nil {
+		t.Fatalf("remote load after TTL = (%v, %v), want success", img, err)
+	}
+	if got := hits.Load(); got != 2 {
+		t.Fatalf("hits after TTL = %d, want 2", got)
+	}
+
+	// 2. Missing local file expires after TTL and loads once created.
+	if img, err := loader.Load("appearing.png"); err == nil || img != nil {
+		t.Fatalf("missing local load = (%v, %v), want error", img, err)
+	}
+	appearingPath := filepath.Join(dir, "appearing.png")
+	if err := os.WriteFile(appearingPath, makeTestPNG(t, 12, 10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	advance(2 * time.Second)
+	if _, err := loader.Load("appearing.png"); err == nil {
+		t.Fatal("expected missing local error to stay cached before TTL")
+	}
+	advance(4 * time.Second)
+	img1, err := loader.Load("appearing.png")
+	if err != nil || img1 == nil {
+		t.Fatalf("local load after TTL = (%v, %v), want bitmap", img1, err)
+	}
+	bmp1, ok := img1.(*ui.Bitmap)
+	if !ok {
+		t.Fatalf("expected *ui.Bitmap, got %T", img1)
+	}
+	if w, h := bmp1.Size(); w != 12 || h != 10 {
+		t.Fatalf("initial bitmap size = %dx%d, want 12x10", w, h)
+	}
+
+	// 3. Modified local file reloads immediately on size change.
+	if err := os.WriteFile(appearingPath, makeTestPNG(t, 28, 16), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	img2, err := loader.Load("appearing.png")
+	if err != nil || img2 == nil {
+		t.Fatalf("reloaded local image = (%v, %v), want updated bitmap", img2, err)
+	}
+	bmp2, ok := img2.(*ui.Bitmap)
+	if !ok {
+		t.Fatalf("expected *ui.Bitmap, got %T", img2)
+	}
+	if w, h := bmp2.Size(); w != 28 || h != 16 {
+		t.Fatalf("updated bitmap size = %dx%d, want 28x16", w, h)
+	}
+
+	// 4. Modified local file reloads on mtime change even when size is unchanged.
+	future := time.Now().Add(10 * time.Second).Truncate(time.Second)
+	if err := os.Chtimes(appearingPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	img3, err := loader.Load("appearing.png")
+	if err != nil || img3 == nil {
+		t.Fatalf("mtime-reloaded local image = (%v, %v), want bitmap", img3, err)
+	}
+	if img3 == img2 {
+		t.Fatal("expected mtime change to reload a fresh bitmap instead of returning cached pointer")
+	}
 }
