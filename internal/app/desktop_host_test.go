@@ -681,9 +681,8 @@ func TestDesktopHostHandleWillQuit(t *testing.T) {
 	th.dh.waitCoord.RegisterSession("sess-quit", []waitHandleID{hid})
 
 	// Wire watcher cancel functions across primary and child.
-	var configCanceled, themeCanceled, wsCanceled, childWsCanceled atomic.Int32
+	var configCanceled, wsCanceled, childWsCanceled atomic.Int32
 	th.dh.app.configWatchCancel = func() { configCanceled.Add(1) }
-	th.dh.app.themeWatchCancel = func() { themeCanceled.Add(1) }
 	th.dh.app.wsCancel = func() { wsCanceled.Add(1) }
 	child.app.wsCancel = func() { childWsCanceled.Add(1) }
 
@@ -700,9 +699,9 @@ func TestDesktopHostHandleWillQuit(t *testing.T) {
 
 	th.dh.handleWillQuit(&mygo.QuitEvent{})
 
-	if configCanceled.Load() != 1 || themeCanceled.Load() != 1 || wsCanceled.Load() != 1 || childWsCanceled.Load() != 1 {
-		t.Fatalf("watcher cancels = (config=%d, theme=%d, ws=%d, childWs=%d), want all 1",
-			configCanceled.Load(), themeCanceled.Load(), wsCanceled.Load(), childWsCanceled.Load())
+	if configCanceled.Load() != 1 || wsCanceled.Load() != 1 || childWsCanceled.Load() != 1 {
+		t.Fatalf("watcher cancels = (config=%d, ws=%d, childWs=%d), want all 1",
+			configCanceled.Load(), wsCanceled.Load(), childWsCanceled.Load())
 	}
 	if th.dh.app.ipcServer != nil || child.app.ipcServer != nil {
 		t.Fatal("expected ipcServer to be cleared on all projects after handleWillQuit")

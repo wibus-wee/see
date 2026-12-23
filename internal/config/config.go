@@ -44,7 +44,6 @@ type Config struct {
 	ReopenLast           bool            `json:"reopenLastWorkspace,omitempty"` // else the welcome window shows at launch
 	SidebarWidth         float32         `json:"sidebarWidth,omitempty"`
 	Appearance           string          `json:"appearance,omitempty"`         // "light", "dark", or "" for the system's
-	ColorTheme           string          `json:"colorTheme,omitempty"`         // user JSON theme ID/name, or "" for built-in
 	Language             string          `json:"language,omitempty"`           // "system", or a language tag
 	KeymapPreset         string          `json:"keymapPreset,omitempty"`       // "", "default", "vscode", "xcode", "sublime"
 	TermAppearance       string          `json:"terminalAppearance,omitempty"` // "", "follow", "light", "dark"

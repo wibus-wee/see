@@ -2147,7 +2147,6 @@ func (a *App) advancedPane() {
 				a.settings.languageChoiceSet = false
 				a.settings.termWheelRows, a.settings.termTrackpadScale = 0, 0
 				a.settings.termFeaturesDraft, a.settings.editorFeaturesDraft = "", ""
-				a.reloadActiveThemeAcrossWindows()
 				a.applyTerminalPrefs()
 				a.applyModuleTogglesDiff(prevModules)
 				refreshIconThemes(a.cfg, runtime.GOOS)

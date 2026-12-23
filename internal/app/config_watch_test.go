@@ -146,130 +146,6 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 	})
 }
 
-func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
-	t.Run("startup error logs and emits degraded note", func(t *testing.T) {
-		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
-		t.Cleanup(func() {
-			if h.a.themeWatchCancel != nil {
-				h.a.themeWatchCancel()
-			}
-		})
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		wantErr := errors.New("theme watch startup failed")
-		oldWatch := watchFiles
-		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return nil, wantErr
-		}
-		t.Cleanup(func() { watchFiles = oldWatch })
-
-		h.a.startThemeWatch()
-		h.settle(func() bool {
-			mu.Lock()
-			defer mu.Unlock()
-			return len(logs) > 0
-		})
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
-			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
-		}
-		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != themeWatchStoppedNotice {
-			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, themeWatchStoppedNotice)
-		}
-	})
-
-	t.Run("runtime Next error logs and emits degraded note", func(t *testing.T) {
-		h := newHarness(t, "")
-		themesDir := t.TempDir()
-		h.a.themesDirOverride = themesDir
-		t.Cleanup(func() {
-			if h.a.themeWatchCancel != nil {
-				h.a.themeWatchCancel()
-			}
-		})
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		watches := installControlledWatches(t)
-		h.a.startThemeWatch()
-		w := watches.waitStarts(t, themesDir, 1)
-
-		wantErr := errors.New("theme watch stream broken")
-		w.errs <- wantErr
-		h.settle(func() bool {
-			mu.Lock()
-			defer mu.Unlock()
-			return len(logs) > 0
-		})
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
-			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
-		}
-		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != themeWatchStoppedNotice {
-			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, themeWatchStoppedNotice)
-		}
-	})
-
-	t.Run("ignores context.Canceled", func(t *testing.T) {
-		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		exited := make(chan struct{})
-		oldWatch := watchFiles
-		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return &cancelSignalWatch{exited: exited}, nil
-		}
-		t.Cleanup(func() { watchFiles = oldWatch })
-
-		h.a.startThemeWatch()
-		h.a.themeWatchCancel()
-		select {
-		case <-exited:
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for theme watcher exit")
-		}
-		drainPosted(h)
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 0 {
-			t.Fatalf("expected no logs on cancel, got %v", gotLogs)
-		}
-		if len(h.feedback) != 0 {
-			t.Fatalf("expected no feedback on cancel, got %+v", h.feedback)
-		}
-	})
-}
-
 type cancelSignalWatch struct {
 	exited chan struct{}
 	once   sync.Once
@@ -678,13 +554,6 @@ func TestSaveConfigSessionOnlySkipsConfigRewriteAndReload(t *testing.T) {
 
 func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t *testing.T) {
 	dir := t.TempDir()
-	themesDir := filepath.Join(dir, "themes")
-	if err := os.MkdirAll(themesDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(themesDir, "ocean.json"), []byte(`{"name":"Ocean","type":"dark","colors":{"editor.background":"#102030"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	cfgPath := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14,"terminalFontFeatures":["liga"]}`), 0o600); err != nil {
@@ -695,8 +564,6 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	h1 := newHarnessWithConfig(t, "", cfg)
 	h2 := newHarnessWithConfig(t, "", cfg)
 	hClosed := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
 
 	win1 := &configReloadWindowHost{}
 	win2 := &configReloadWindowHost{}
@@ -738,7 +605,6 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 
 	updatedJSON := `{
   "editorFontSize": 17,
-  "colorTheme": "ocean",
   "terminalFontFeatures": ["zero"],
   "terminalScrollPrecision": 3.5,
   "betaFeatures": {
@@ -757,13 +623,7 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	drainPosted(h2)
 	drainPosted(hClosed)
 
-	// Both live windows updated theme, editor revision, vibrancy, and selective drafts.
-	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Ocean" {
-		t.Fatalf("primary customTheme = %+v, want Ocean", h1.a.customTheme)
-	}
-	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Ocean" {
-		t.Fatalf("secondary customTheme = %+v, want Ocean", h2.a.customTheme)
-	}
+	// Both live windows updated editor revision, vibrancy, and selective drafts.
 	if h1.a.editorSettingsRevision.Peek() <= rev1Before || h2.a.editorSettingsRevision.Peek() <= rev2Before {
 		t.Fatalf("expected editorSettingsRevision bump on both live windows")
 	}
@@ -973,74 +833,5 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 		if st, _ := srv.Status(); st != langserver.Off {
 			t.Fatalf("untrusted window started custom LSP: %v", st)
 		}
-	}
-}
-
-func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *testing.T) {
-	themesDir := t.TempDir()
-	themePath := filepath.Join(themesDir, "solar.json")
-	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v1","type":"dark","colors":{"editor.background":"#111111"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg := &config.Config{ColorTheme: "solar"}
-	h1 := newHarnessWithConfig(t, "", cfg)
-	h2 := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
-	t.Cleanup(func() {
-		if h1.a.themeWatchCancel != nil {
-			h1.a.themeWatchCancel()
-		}
-	})
-
-	projects := []*projectWindow{
-		{app: h1.a, win: &configReloadWindowHost{}},
-		{app: h2.a, win: &configReloadWindowHost{}},
-	}
-	h1.a.themeChanged = func() { reloadThemeInProjects(projects) }
-
-	w := &stepSignalWatch{
-		events:    make(chan []mygo.FileEvent, 4),
-		nextReady: make(chan struct{}, 4),
-		closed:    make(chan struct{}),
-	}
-	oldWatch := watchFiles
-	watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-		return w, nil
-	}
-	t.Cleanup(func() { watchFiles = oldWatch })
-
-	// Only the primary window starts a theme watcher.
-	h1.a.startThemeWatch()
-	select {
-	case <-w.nextReady:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for theme watcher Next")
-	}
-
-	// Edit theme file to v2 and emit watch event.
-	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v2","type":"dark","colors":{"editor.background":"#222222"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
-	h1.settle(func() bool { return h1.a.customTheme != nil && h1.a.customTheme.Raw.Name == "Solar v2" })
-	h2.settle(func() bool { return h2.a.customTheme != nil && h2.a.customTheme.Raw.Name == "Solar v2" })
-
-	// Malformed theme JSON preserves Solar v2 on both windows and reports a diagnostic.
-	if err := os.WriteFile(themePath, []byte(`{malformed`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
-	h1.settle(func() bool {
-		_, ok := h1.feedbackError()
-		return ok
-	})
-	drainPosted(h2)
-	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Solar v2" {
-		t.Fatalf("primary lost valid theme on malformed JSON: %+v", h1.a.customTheme)
-	}
-	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Solar v2" {
-		t.Fatalf("secondary lost valid theme on malformed JSON: %+v", h2.a.customTheme)
 	}
 }

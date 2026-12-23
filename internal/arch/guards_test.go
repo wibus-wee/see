@@ -39,6 +39,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/syntaxhl":          nil,
 	"see/internal/testutil":          nil,
 	"see/internal/testutil/randhist": nil,
+	"see/internal/theme":             nil,
 	"see/internal/uiguard":           nil,
 	"see/internal/uri":               nil,
 
@@ -50,7 +51,6 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/workspace":  {"see/internal/uri"},
 	"see/internal/datadir":    {"see/internal/atomicfile", "see/internal/workspace"},
 	"see/internal/treefilter": {"see/internal/workspace"},
-	"see/internal/theme":      {"see/internal/atomicfile", "see/internal/workspace"},
 
 	// Layer 2 storage, IPC, search, VCS & formatters
 	"see/internal/approval":     {"see/internal/atomicfile", "see/internal/datadir"},
