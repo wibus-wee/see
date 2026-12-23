@@ -2057,7 +2057,10 @@ func (a *App) betaPane() {
 
 func (a *App) openSettingsConfig(path string) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := a.cfg.Save(); err != nil {
+		configSaveMu.Lock()
+		err := a.cfg.Save()
+		configSaveMu.Unlock()
+		if err != nil {
 			a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 			return
 		}

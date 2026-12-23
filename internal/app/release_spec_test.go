@@ -157,3 +157,31 @@ func TestCopyDiagnosticSummaryNilCtxAndContext(t *testing.T) {
 		t.Fatalf("expected OSVersion parenthetical in diagnostic summary:\n%s", summary)
 	}
 }
+
+func TestReleaseLifecycleLogsStateSaveFailure(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocker, []byte("file blocks directory creation"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Load(filepath.Join(blocker, "config.json"))
+	cfg.State().LastVersion = "0.3.10"
+
+	a := newApp(cfg)
+	t.Cleanup(a.closeLogs)
+	a.version = "0.4.3"
+
+	if !a.checkPostUpdateLifecycle("# Changelog\n## 0.4.3\n- Fix\n") {
+		t.Fatal("expected upgrade notice despite state save failure")
+	}
+	entries := a.logs.Snapshot()
+	found := false
+	for _, entry := range entries {
+		if strings.Contains(entry.Message, "saving state version:") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected log entry containing %q, got %+v", "saving state version:", entries)
+	}
+}

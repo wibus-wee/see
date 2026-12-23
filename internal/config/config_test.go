@@ -359,3 +359,55 @@ func TestRecentHookSeesUpdatedList(t *testing.T) {
 		t.Fatalf("AddRecent existing hook saw %v, want [/a /c /b]", got)
 	}
 }
+
+func TestRecentHookUnsubscribe(t *testing.T) {
+	c := Load("")
+
+	// Nil listener returns a safe no-op unsubscribe function.
+	noop := c.AddRecentHook(nil)
+	noop()
+	noop()
+
+	var first, second int
+	unsubFirst := c.AddRecentHook(func() { first++ })
+	unsubSecond := c.AddRecentHook(func() { second++ })
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 1 {
+		t.Fatalf("counts = (%d, %d), want (1, 1)", first, second)
+	}
+
+	// Unsubscribing the first hook is idempotent and leaves the second active.
+	unsubFirst()
+	unsubFirst()
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 2 {
+		t.Fatalf("after first unsub: counts = (%d, %d), want (1, 2)", first, second)
+	}
+
+	// ReplacePreferences preserves remaining hooks and their unsubscribe handles.
+	next := Load("")
+	c.ReplacePreferences(next)
+	c.NotifyRecentChanged()
+	if first != 1 || second != 3 {
+		t.Fatalf("after ReplacePreferences: counts = (%d, %d), want (1, 3)", first, second)
+	}
+
+	// Adding a new hook after ReplacePreferences does not collide with existing IDs.
+	var third int
+	unsubThird := c.AddRecentHook(func() { third++ })
+	unsubSecond()
+	unsubSecond()
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 3 || third != 1 {
+		t.Fatalf("after second unsub: counts = (%d, %d, %d), want (1, 3, 1)", first, second, third)
+	}
+
+	unsubThird()
+	c.NotifyRecentChanged()
+	if third != 1 {
+		t.Fatalf("after third unsub: third = %d, want 1", third)
+	}
+}

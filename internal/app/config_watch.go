@@ -295,8 +295,8 @@ func (a *App) applyLoadedConfig(next *config.Config) {
 	applyIconThemes(a.cfg)
 	refreshIconThemes(a.cfg, runtime.GOOS)
 	refreshSidebarDensity()
-	if diff.vibrancyChanged {
-		a.vibrancySettingChanged()
+	if diff.vibrancyChanged && a.vibrancyChanged != nil {
+		a.vibrancyChanged()
 	}
 	a.syncWakaTimeKey()
 	a.host.RefreshMenu()

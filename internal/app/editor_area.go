@@ -204,10 +204,7 @@ func (a *App) groupView(g *group) {
 				if d != nil {
 					a.detectDocumentLanguage(d)
 				}
-				pos := st.CursorPos()
-				line := st.Buffer.Line(pos.Line)
-				column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
-				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(colors().Separator), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.BorderColor(separatorColor), style.Background(func() style.Color { return colors().Editor }), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 					a.blameStatus(a.docs[g.active], st)
 					if d := a.docs[g.active]; d != nil {
 						ui.Show(func() bool {
@@ -229,7 +226,13 @@ func (a *App) groupView(g *group) {
 					if d != nil && d.buf != nil {
 						a.documentLanguageMenu(d)
 					}
-					ui.Textf(locales.MsgLineDColumnD(), pos.Line+1, column).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
+					ui.Text(func() string {
+						pos := st.CursorPos()
+						st.Buffer.Version()
+						line := st.Buffer.Line(pos.Line)
+						column := utf8.RuneCountInString(line[:min(pos.Col, len(line))]) + 1
+						return fmt.Sprintf(locales.MsgLineDColumnD(), pos.Line+1, column)
+					}).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 				})
 			}
 		})
