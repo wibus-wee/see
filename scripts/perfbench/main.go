@@ -14,8 +14,11 @@ import (
 	"strings"
 	"time"
 
+	mdparser "github.com/egoist/mygo/ui/markdown/parser"
+
 	"see/internal/diffview"
 	"see/internal/largedoc"
+	"see/internal/mdhtml"
 	"see/internal/preview"
 	"see/internal/search"
 	"see/internal/syntaxhl"
@@ -159,6 +162,7 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 		lookback := max(0, off-40)
 		slice := hkLines[lookback : off+80]
 		d, err := measureOperation(func() error {
+			eng.ClearWindows()
 			toks := eng.HighlightWindow(int64(lookback), int64(off), slice)
 			if len(toks) == 0 {
 				return errors.New("HighlightWindow returned zero lines")
@@ -196,7 +200,10 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	rep.Metrics = append(rep.Metrics, checkMetric("diffview_compute_p95", p95Ms(diffSamples), budgets.DiffComputeP95, len(diffSamples), ""))
 
 	// 4. Search regex/prefilter matching over hundred_k.go.
-	m, err := search.CompileMatcher(search.Options{Query: "resolveSymbol", Regexp: false})
+	m, err := search.CompileMatcher(search.Options{
+		Query:  `resolveSymbol\w*|computeBudget`,
+		Regexp: true,
+	})
 	if err != nil {
 		return rep, err
 	}
@@ -217,15 +224,32 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 	}
 	rep.Metrics = append(rep.Metrics, checkMetric("search_match_p95", p95Ms(searchSamples), budgets.SearchMatchP95, len(searchSamples), ""))
 
-	// 5. Preview Markdown DoS budget verification.
+	// 5. Preview Markdown DoS budget verification + mdhtml preparation and Markdown parse.
 	rawMD, err := os.ReadFile(fs.ComplexMDFile)
 	if err != nil {
 		return rep, err
 	}
+	rawMDStr := string(rawMD)
+	renderer := &mdhtml.Renderer{}
 	var mdSamples []time.Duration
 	for range 15 {
 		d, err := measureOperation(func() error {
-			return preview.CheckMarkdown(rawMD, preview.DefaultBudgets())
+			if err := preview.CheckMarkdown(rawMD, preview.DefaultBudgets()); err != nil {
+				return err
+			}
+			doc := renderer.Prepare(rawMDStr)
+			prepared := doc.Source()
+			if prepared == "" {
+				return errors.New("mdhtml.Renderer.Prepare returned empty source")
+			}
+			if prepared == rawMDStr {
+				return errors.New("mdhtml.Renderer.Prepare did not rewrite HTML containers in COMPLEX.md")
+			}
+			parsed := mdparser.Parse(prepared)
+			if parsed.Len() == 0 {
+				return errors.New("markdown parser produced zero blocks")
+			}
+			return nil
 		})
 		if err != nil {
 			return rep, err
@@ -243,7 +267,7 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 		var startSamples []time.Duration
 		for range 5 {
 			s := time.Now()
-			cmd := exec.Command(absBin, "--version")
+			cmd := exec.Command(absBin, "--see-cli", "--help")
 			cmd.Env = append(os.Environ(),
 				"HOME="+fs.ConfigHome,
 				"XDG_CONFIG_HOME="+fs.ConfigHome,
@@ -251,8 +275,8 @@ func runBenchmarks(baseDir string, scale FixtureScale, budgets BudgetConfig, rel
 			)
 			out, runErr := cmd.CombinedOutput()
 			d := time.Since(s)
-			if runErr != nil && cmd.ProcessState == nil {
-				return rep, fmt.Errorf("running release binary: %w (%s)", runErr, out)
+			if runErr != nil {
+				return rep, fmt.Errorf("running release binary: %w (%s)", runErr, strings.TrimSpace(string(out)))
 			}
 			startSamples = append(startSamples, d)
 		}

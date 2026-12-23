@@ -60,17 +60,23 @@ func (a *App) checkPostUpdateLifecycle(changelogMD string) bool {
 	if a.cfg == nil {
 		return false
 	}
-	st := a.cfg.State()
 	curr := strings.TrimSpace(a.version)
-	prev := strings.TrimSpace(st.LastVersion)
 	if curr == "" {
 		return false
 	}
+	configSaveMu.Lock()
+	st := a.cfg.State()
+	prev := strings.TrimSpace(st.LastVersion)
 	if curr == prev {
+		configSaveMu.Unlock()
 		return false
 	}
 	st.LastVersion = curr
-	_ = st.Save()
+	err := st.Save()
+	configSaveMu.Unlock()
+	if err != nil {
+		a.logErrorf("saving state version: %v", err)
+	}
 
 	if prev == "" {
 		return false
