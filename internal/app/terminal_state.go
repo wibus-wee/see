@@ -92,6 +92,8 @@ type termPanel struct {
 	rename              string
 	renameSig           *ui.Signal[string]
 	renameOff           bool // whether the field had the keyboard
+	titleRefreshTimer   *time.Timer
+	titleRefreshSeq     uint64
 }
 
 // focusSignal is the signal every terminal view binds its focus to. It
