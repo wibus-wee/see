@@ -220,11 +220,14 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 		})
 		targets := staticNavTargets(res)
 		a.post.Post(func() {
+			if a.gen != gen || a.navSeq != seq {
+				return
+			}
 			if a.navTimer != nil {
 				a.navTimer.Stop()
 				a.navTimer = nil
 			}
-			if a.gen != gen || a.navSeq != seq || errors.Is(err, context.Canceled) {
+			if errors.Is(err, context.Canceled) {
 				return
 			}
 			a.finding = false
@@ -274,14 +277,10 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 	if !staticnav.SupportsLanguage(path) {
 		return
 	}
+	a.cancelNav()
 	rl := &a.references
 	rl.loading, rl.err, rl.noServer = true, nil, false
 	rl.refreshView()
-	if a.navTimer != nil {
-		a.navTimer.Stop()
-		a.navTimer = nil
-	}
-	a.cancelNav()
 	seq, gen := a.navSeq, a.gen
 	lines := snapshotLines(snap)
 	dirty := a.dirtyNavOverlay()
@@ -318,13 +317,13 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 		})
 		targets := staticNavTargets(res)
 		a.post.Post(func() {
+			if a.gen != gen || a.navSeq != seq {
+				return
+			}
 			defer a.references.refreshView()
 			if a.navTimer != nil {
 				a.navTimer.Stop()
 				a.navTimer = nil
-			}
-			if a.gen != gen || a.navSeq != seq {
-				return
 			}
 			a.finding = false
 			a.findingLabel = ""

@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"see/internal/largedoc"
 	"see/internal/lsp"
+	"see/internal/workspace"
 )
 
 func TestQuickFileSymbolStatesAndCache(t *testing.T) {
@@ -162,5 +164,122 @@ func TestFileSymbolsRejectStaleBufferResults(t *testing.T) {
 	h.tt.Frame()
 	if len(h.a.quick.results) != 0 || !h.tt.HasText("Open a text file to search its symbols.") {
 		t.Fatal("missing no-editor state")
+	}
+}
+
+func TestQuickFileSymbolReleasesUntabbedDocsOnSwitchAndClose(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"open.go":   "package p\nfunc OpenFn() {}\n",
+		"first.go":  "package p\nfunc FirstFn() {}\n",
+		"second.go": "package p\nfunc SecondFn() {}\n",
+	}))
+	h.a.cfg.Trust(h.a.root)
+	h.open("open.go")
+	openPath := filepath.Join(h.a.root, "open.go")
+	firstPath := filepath.Join(h.a.root, "first.go")
+	secondPath := filepath.Join(h.a.root, "second.go")
+
+	h.a.openQuickPanel("first@")
+	h.settle(func() bool { return h.a.quick.files != nil })
+	h.tt.Frame()
+	h.settle(func() bool { d := h.a.docs[firstPath]; return d != nil && !d.loading })
+	if h.a.docs[firstPath] == nil || h.a.docs[openPath] == nil {
+		t.Fatalf("expected first.go and open.go in docs, got first=%v open=%v", h.a.docs[firstPath] != nil, h.a.docs[openPath] != nil)
+	}
+
+	h.a.quick.input.Set("second@")
+	h.tt.Frame()
+	h.settle(func() bool { d := h.a.docs[secondPath]; return d != nil && !d.loading })
+	if h.a.docs[firstPath] != nil {
+		t.Fatal("switching targetPath leaked first.go in a.docs")
+	}
+	if h.a.docs[secondPath] == nil {
+		t.Fatal("expected second.go in a.docs")
+	}
+
+	// Targeting an already-tabbed file releases previous untabbed doc and keeps tabbed doc.
+	h.a.quick.input.Set("open@")
+	h.tt.Frame()
+	if h.a.docs[secondPath] != nil {
+		t.Fatal("switching to tabbed target leaked second.go in a.docs")
+	}
+	if h.a.docs[openPath] == nil {
+		t.Fatal("tabbed open.go was unexpectedly released")
+	}
+
+	// Leaving targeted mode releases untabbed doc.
+	h.a.quick.input.Set("first@")
+	h.tt.Frame()
+	h.settle(func() bool { d := h.a.docs[firstPath]; return d != nil && !d.loading })
+	h.a.quick.input.Set("first")
+	h.tt.Frame()
+	if h.a.docs[firstPath] != nil {
+		t.Fatal("leaving targeted mode leaked first.go in a.docs")
+	}
+
+	// Closing Quick Open via Escape releases untabbed doc and preserves tabbed doc.
+	h.a.quick.input.Set("second@")
+	h.tt.Frame()
+	h.settle(func() bool { d := h.a.docs[secondPath]; return d != nil && !d.loading })
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.a.quick.open.Peek() {
+		t.Fatal("Escape did not close Quick Open")
+	}
+	if h.a.docs[secondPath] != nil {
+		t.Fatal("closing Quick Open leaked second.go in a.docs")
+	}
+	if h.a.docs[openPath] == nil {
+		t.Fatal("closing Quick Open released tabbed open.go")
+	}
+	if len(h.a.docs) != 1 {
+		t.Fatalf("expected only tabbed open.go in a.docs, got %d entries", len(h.a.docs))
+	}
+}
+
+func TestQuickFileSymbolLargeDocClearsLoadingAndClosesHandle(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"big.go": "package big\nfunc Large() {}\n",
+	}))
+	h.a.cfg.Trust(h.a.root)
+	bigPath := filepath.Join(h.a.root, "big.go")
+
+	h.a.openQuickPanel("big@")
+	h.settle(func() bool { return h.a.quick.files != nil })
+	h.tt.Frame()
+	h.settle(func() bool { d := h.a.docs[bigPath]; return d != nil && !d.loading })
+
+	// Simulate an in-flight large-doc load for the targeted Quick Open query.
+	d := h.a.docs[bigPath]
+	d.buf = nil
+	d.loading = true
+	h.a.quick.fileLoaded = false
+	h.a.quick.fileSymbols = nil
+	h.a.quick.ranked = "\x00"
+	h.a.rankQuick()
+	if !h.a.quick.symbolLoading || !h.a.quick.targetLoading {
+		t.Fatalf("expected Quick Open loading state while doc loads, symbolLoading=%v targetLoading=%v", h.a.quick.symbolLoading, h.a.quick.targetLoading)
+	}
+
+	ld, err := largedoc.Open(bigPath, largedoc.Options{SmallLimit: 1, ReadOnly: true})
+	if err != nil {
+		t.Fatalf("largedoc.Open: %v", err)
+	}
+	h.a.applyLargeDocLoaded(d, ld, ld.Spec().Charset, workspace.File{Size: ld.LogicalBytes()})
+	h.tt.Frame()
+	if h.a.quick.symbolLoading {
+		t.Fatal("Quick Open remained in loading state after applyLargeDocLoaded without another keystroke")
+	}
+	if d.largeDoc != ld {
+		t.Fatal("expected largeDoc to be attached before Quick Open closes")
+	}
+
+	h.a.closeQuickOpen()
+	h.tt.Frame()
+	if h.a.docs[bigPath] != nil {
+		t.Fatal("closing Quick Open leaked large doc in a.docs")
+	}
+	if d.largeDoc != nil {
+		t.Fatal("closing Quick Open did not close largedoc.Document handle")
 	}
 }

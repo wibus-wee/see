@@ -1054,7 +1054,7 @@ func (a *App) closeWorkspace() {
 	a.feedback.events = nil
 	a.hover = hoverState{}
 	a.find.reset()
-	a.quick.open.Set(false)
+	a.closeQuickOpen()
 	a.quick = quickOpen{open: a.quick.open, input: a.quick.input, revision: a.quick.revision}
 	a.problems = problemsState{}
 	a.bookmarksUI = bookmarksState{}
@@ -2243,6 +2243,10 @@ func (a *App) cancelNav() {
 	}
 	a.finding = false
 	a.findingLabel = ""
+	if a.references.loading {
+		a.references.loading = false
+		a.references.refreshView()
+	}
 	a.setChoices(nil)
 	a.setPeek(nil)
 }

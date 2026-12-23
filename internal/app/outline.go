@@ -348,9 +348,19 @@ type outlineResultsModel struct {
 	filtering bool
 }
 
+func (a *App) outlineActivePath() string {
+	if path := a.activePath(); path != "" {
+		return path
+	}
+	if _, _, navPath, _, _, ok := a.activeNavContext(); ok {
+		return navPath
+	}
+	return ""
+}
+
 func (a *App) prepareOutlineResults() outlineResultsModel {
 	o := &a.outline
-	path := a.activePath()
+	path := a.outlineActivePath()
 	view := o.file(path)
 	if path != o.viewPath {
 		if view != nil {

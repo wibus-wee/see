@@ -51,10 +51,23 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 			if path != q.filePath || version != q.fileVersion {
 				q.refreshView()
 			}
+		} else if _, _, targeted := splitQuickFileSymbol(q.query); targeted {
+			path, version, loading := q.targetPath, uint64(0), false
+			if path != "" && a.workspaceTrusted() {
+				if d := a.docs[path]; d != nil {
+					if d.buf != nil {
+						version = d.buf.Version()
+					}
+					loading = d.loading
+				}
+			}
+			if path != q.filePath || version != q.fileVersion || loading != q.targetLoading {
+				q.refreshView()
+			}
 		}
 		return true
 	})
-	close := func() { q.open.Set(false) }
+	close := a.closeQuickOpen
 	choose := a.chooseQuick
 	ui.Overlay(func() {
 		near, far := style.RGBA(0, 0, 0, 0.10), style.RGBA(0, 0, 0, 0.24)
