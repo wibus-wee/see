@@ -130,8 +130,12 @@ func (a *App) termTerminalView(tab *termTab, p *termPane) {
 			placeholder.Focus()
 		}
 		if placeholder.FocusWithin() {
-			tab.active = p
-			tp.active = tab
+			// Only an already-active pane may claim the tab: a pending focus
+			// request during session restore targets the zoomed pane without
+			// changing which pane the tab had active.
+			if tab.active == p {
+				tp.active = tab
+			}
 			p.attention = false
 		}
 		return

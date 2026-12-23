@@ -74,7 +74,7 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 		backdrop := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Background(style.Transparent))
 		backdrop.OnClick(close)
 		backdrop.Children(func() {
-			panel := ui.Column().Focusable().Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
+			panel := ui.Column().Focusable().Label(locales.MsgOpenQuickly()).Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
 
 			var inputEl *ui.TextInputElement
 			var scrollTo func(int)
