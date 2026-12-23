@@ -39,13 +39,26 @@ func absDiff(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 
 func minimapReady(h *harness, g *group, d *doc) *minimap {
 	h.t.Helper()
-	var m *minimap
-	h.settle(func() bool {
+	guard := time.After(time.Minute)
+	for {
 		h.tt.Frame()
-		m = g.minimaps[d.path]
-		return m != nil && m.bmp != nil && !m.busy && m.version == d.buf.Version() && m.language == d.buf.Language()
-	})
-	return m
+		m := g.minimaps[d.path]
+		if m != nil && m.bmp != nil && !m.busy && m.version == d.buf.Version() && m.language == d.buf.Language() {
+			return m
+		}
+		select {
+		case fn := <-h.q:
+			fn()
+			h.ran++
+		case <-time.After(time.Millisecond):
+		case <-guard:
+			if m == nil {
+				h.t.Fatal("minimap was never created")
+			}
+			h.t.Fatalf("minimap not ready: bmp=%v busy=%v version=%d want=%d language=%v want=%v",
+				m.bmp != nil, m.busy, m.version, d.buf.Version(), m.language, d.buf.Language())
+		}
+	}
 }
 
 func TestMinimapRendersAfterLanguageChanges(t *testing.T) {
