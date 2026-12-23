@@ -478,9 +478,29 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 			}
 			// write is the save's write, its own step so the Retry of a
 			// failed one runs it again, without the dialog another
-			// saveUntitled would show. var, not :=, as the closure
-			// refers to itself in the failure report.
+			// saveUntitled would show. var, not :=, as retry refers to
+			// write and write registers retry in the failure report.
 			var write func()
+			retry := func() {
+				if a.gen != gen || a.docs[d.path] != d || d.buf == nil || d.saving {
+					return
+				}
+				alreadyOpen := a.docs[path]
+				if alreadyOpen == nil && claimed {
+					alreadyOpen = standaloneDocForPath(a, path)
+				}
+				if alreadyOpen != nil {
+					a.fail(locales.MsgThatFileIsAlreadyOpen())
+					return
+				}
+				if claimed && !reserveStandalonePath(a, d, path) {
+					a.host.RevealOpenFile(path)
+					a.fail(locales.MsgThatFileIsAlreadyOpen())
+					return
+				}
+				d.saving = true
+				write()
+			}
 			write = func() {
 				d.saving = true
 				snap := d.buf.Snapshot()
@@ -504,7 +524,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 							}
 							msg := locales.MsgCouldNotSaveFile() + err.Error()
 							if d.buf != nil {
-								a.failAction(msg, action{locales.Retry(), write})
+								a.failAction(msg, action{locales.Retry(), retry})
 							} else {
 								a.fail(msg)
 							}
@@ -533,39 +553,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						a.docs[path] = d
 						d.blameKey = ""
 						a.syncBlame(d)
-						for _, g := range a.groups() {
-							for i, p := range g.order {
-								if p == old {
-									g.order[i] = path
-								}
-							}
-							for i, p := range g.mru {
-								if p == old {
-									g.mru[i] = path
-								}
-							}
-							if g.active == old {
-								g.active = path
-							}
-							if g.preview == old {
-								g.preview = path
-							}
-							if st := g.eds[old]; st != nil {
-								delete(g.eds, old)
-								delete(g.minimaps, old)
-								g.eds[path] = st
-								st.Label = d.name
-								a.applyEditorPrefs(st)
-							}
-							if sess := g.modalSessions[old]; sess != nil {
-								delete(g.modalSessions, old)
-								g.modalSessions[path] = sess
-							}
-							if p, ok := g.pending[old]; ok {
-								delete(g.pending, old)
-								g.pending[path] = p
-							}
-						}
+						a.rebindPath(old, path, true, true)
 						if m := a.serverFor(path); m != nil {
 							if a.workspaceTrusted() {
 								wsCtx, docURI := a.wsCtx, d.uri

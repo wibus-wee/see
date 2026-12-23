@@ -23,7 +23,6 @@ const configWatchStoppedNotice = "Settings live reload stopped until restart."
 type configPrefsSnapshot struct {
 	language            string
 	appearance          string
-	colorTheme          string
 	modules             config.ModulesConfig
 	gitAutoFetch        bool
 	gitAutoDiscover     bool
@@ -41,7 +40,6 @@ type configPrefsSnapshot struct {
 type configReloadDiff struct {
 	languageChanged            bool
 	appearanceChanged          bool
-	colorThemeChanged          bool
 	vibrancyChanged            bool
 	gitAutoFetchChanged        bool
 	gitAutoDiscoverChanged     bool
@@ -76,7 +74,6 @@ func snapshotConfigPrefs(cfg *config.Config) configPrefsSnapshot {
 	return configPrefsSnapshot{
 		language:            cfg.Language,
 		appearance:          cfg.Appearance,
-		colorTheme:          cfg.ColorTheme,
 		modules:             cfg.Modules,
 		gitAutoFetch:        cfg.GitAutoFetchEnabled(),
 		gitAutoDiscover:     cfg.GitAutoDiscover,
@@ -99,7 +96,6 @@ func diffConfigPrefs(prev configPrefsSnapshot, next *config.Config) configReload
 	return configReloadDiff{
 		languageChanged:            next.Language != prev.language,
 		appearanceChanged:          next.Appearance != prev.appearance,
-		colorThemeChanged:          next.ColorTheme != prev.colorTheme,
 		vibrancyChanged:            projectWindowVibrancy(next) != prev.vibrancy,
 		gitAutoFetchChanged:        next.GitAutoFetchEnabled() != prev.gitAutoFetch,
 		gitAutoDiscoverChanged:     next.GitAutoDiscover != prev.gitAutoDiscover,
@@ -318,9 +314,6 @@ func (a *App) applyLoadedConfig(next *config.Config) {
 func (a *App) applyConfigReloadWindow(diff configReloadDiff) {
 	if a.cfg == nil {
 		return
-	}
-	if diff.colorThemeChanged {
-		a.reloadActiveTheme()
 	}
 	a.applyModuleTogglesDiff(diff.prevModules)
 	if diff.gitAutoFetchChanged && a.cfg.Modules.GitEnabled() && diff.prevModules.GitEnabled() {

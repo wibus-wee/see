@@ -688,3 +688,117 @@ func TestWorkspaceFolderParamsUseEveryRoot(t *testing.T) {
 		t.Fatalf("server-facing workspace folders: %#v", reply)
 	}
 }
+
+type blockingWriter struct {
+	started chan struct{}
+	unblock chan struct{}
+	once    sync.Once
+}
+
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	<-w.unblock
+	return len(p), nil
+}
+
+type funcHandler struct {
+	handle func(ctx context.Context, method string, params json.RawMessage) (any, error)
+}
+
+func (h funcHandler) Handle(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	return h.handle(ctx, method, params)
+}
+
+func (funcHandler) Notify(string, json.RawMessage) {}
+
+func TestConnShutdownCancelsBlockedServeAndClosesDone(t *testing.T) {
+	bw := &blockingWriter{
+		started: make(chan struct{}),
+		unblock: make(chan struct{}),
+	}
+	t.Cleanup(func() { close(bw.unblock) })
+
+	inBlockedHandle := make(chan struct{})
+	h := funcHandler{
+		handle: func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+			if method == "test/blockHandler" {
+				close(inBlockedHandle)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return "ok", nil
+		},
+	}
+
+	pr, pw := io.Pipe()
+	conn := NewConn(bw, h, nil)
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- conn.Run(pr)
+	}()
+
+	if err := WriteMessage(pw, []byte(`{"jsonrpc":"2.0","id":1,"method":"test/reply"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteMessage(pw, []byte(`{"jsonrpc":"2.0","id":2,"method":"test/blockHandler"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-bw.started:
+	case <-time.After(time.Second):
+		t.Fatal("reply write never started")
+	}
+	select {
+	case <-inBlockedHandle:
+	case <-time.After(time.Second):
+		t.Fatal("blocking handler never started")
+	}
+
+	// EOF on the read stream while a serve reply is blocked on Write and
+	// another handler is waiting on its context.
+	if err := pw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-conn.Done():
+	case <-time.After(time.Second):
+		t.Fatal("conn.Done did not close while serve was blocked")
+	}
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, ErrClosed) {
+			t.Fatalf("Run returned %v, want ErrClosed", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("conn.Run did not return after conn.Done closed")
+	}
+}
+
+func TestSetDiagnosticsHandlerReentrant(t *testing.T) {
+	c := &Client{}
+	h := (*handler)(c)
+	h.Notify("textDocument/publishDiagnostics", json.RawMessage(`{"uri":"file:///workspace/main.go","diagnostics":[{"message":"early"}]}`))
+
+	called := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		c.SetDiagnosticsHandler(func(_ string, _ *int, _ []Diagnostic) {
+			c.SetDiagnosticsHandler(nil)
+			called <- struct{}{}
+		})
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("SetDiagnosticsHandler deadlocked on reentrant call")
+	}
+	select {
+	case <-called:
+	default:
+		t.Fatal("early diagnostics callback was not invoked")
+	}
+}

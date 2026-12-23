@@ -422,3 +422,140 @@ func TestBlockedWriterFailsSessionOnByteOverflow(t *testing.T) {
 	}
 	t.Fatal("blocked writer accepted unbounded payload bytes")
 }
+
+func TestServerOnStateAllowsReentrantQueries(t *testing.T) {
+	clock := testutil.NewFakeClock(time.Time{})
+
+	var mu sync.Mutex
+	var states []State
+	var onExit func(error)
+	var s *Server
+
+	s = New(Options{
+		Name: "fake",
+		Start: func(_ context.Context, _ string, _ []lsp.WorkspaceFolder, exit func(error)) (Client, error) {
+			mu.Lock()
+			onExit = exit
+			mu.Unlock()
+			return &fakeClient{}, nil
+		},
+		OnState: func(st State, _ error) {
+			_, _ = s.Status()
+			_ = s.Current()
+			mu.Lock()
+			states = append(states, st)
+			mu.Unlock()
+		},
+	})
+	s.afterFunc = func(d time.Duration, fn func()) { clock.AfterFunc(d, fn) }
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := s.Get(ctx); err != nil {
+			t.Errorf("Get failed: %v", err)
+			return
+		}
+		mu.Lock()
+		exit := onExit
+		mu.Unlock()
+		exit(errors.New("crashed"))
+		s.Retry()
+		s.StopWait(time.Second)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnState reentrant queries deadlocked")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []State{Starting, Ready, Failed, Off, Stopping, Off}
+	if len(states) != len(want) {
+		t.Fatalf("states = %v, want %v", states, want)
+	}
+	for i := range want {
+		if states[i] != want[i] {
+			t.Fatalf("states = %v, want %v", states, want)
+		}
+	}
+}
+
+func TestStopCancelsPendingRestartTimer(t *testing.T) {
+	newStartedServer := func(t *testing.T) (*Server, func(error)) {
+		t.Helper()
+		var mu sync.Mutex
+		var onExit func(error)
+		s := New(Options{
+			Name: "fake",
+			Start: func(_ context.Context, _ string, _ []lsp.WorkspaceFolder, exit func(error)) (Client, error) {
+				mu.Lock()
+				onExit = exit
+				mu.Unlock()
+				return &fakeClient{}, nil
+			},
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := s.Get(ctx); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		exit := onExit
+		mu.Unlock()
+		return s, exit
+	}
+
+	t.Run("Stop", func(t *testing.T) {
+		s, exit := newStartedServer(t)
+		exit(errors.New("crashed"))
+
+		s.mu.Lock()
+		timer := s.restartTimer
+		s.mu.Unlock()
+		if timer == nil {
+			t.Fatal("expected pending restartTimer after crash")
+		}
+
+		s.StopWait(time.Second)
+
+		s.mu.Lock()
+		remaining := s.restartTimer
+		s.mu.Unlock()
+		if remaining != nil {
+			t.Fatal("restartTimer was not cleared by Stop")
+		}
+		if timer.Stop() {
+			t.Fatal("pending restart timer was still active after Stop")
+		}
+	})
+
+	t.Run("Retry", func(t *testing.T) {
+		s, exit := newStartedServer(t)
+		defer s.StopWait(time.Second)
+		exit(errors.New("crashed"))
+
+		s.mu.Lock()
+		timer := s.restartTimer
+		s.mu.Unlock()
+		if timer == nil {
+			t.Fatal("expected pending restartTimer after crash")
+		}
+
+		s.Retry()
+
+		s.mu.Lock()
+		remaining := s.restartTimer
+		s.mu.Unlock()
+		if remaining != nil {
+			t.Fatal("restartTimer was not cleared by Retry")
+		}
+		if timer.Stop() {
+			t.Fatal("pending restart timer was still active after Retry")
+		}
+	})
+}

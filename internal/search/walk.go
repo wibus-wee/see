@@ -257,12 +257,24 @@ func MatchFilter(rel, includeCSV, excludeCSV string) bool {
 	return false
 }
 
+func normalizeGlob(g string) string {
+	g = strings.TrimSpace(filepath.ToSlash(g))
+	anchored := strings.HasPrefix(g, "/")
+	g = strings.TrimLeft(g, "/")
+	g = strings.TrimRight(g, "/")
+	if g == "" {
+		return ""
+	}
+	if anchored {
+		return "/" + g
+	}
+	return g
+}
+
 func splitCSVGlobs(csv string) []string {
 	var out []string
 	for g := range strings.SplitSeq(csv, ",") {
-		g = strings.TrimSpace(filepath.ToSlash(g))
-		g = strings.TrimSuffix(g, "/")
-		if g != "" {
+		if g = normalizeGlob(g); g != "" {
 			out = append(out, g)
 		}
 	}
@@ -273,20 +285,65 @@ func matchAnyGlob(globs []string, rel string) bool {
 	if len(globs) == 0 {
 		return false
 	}
+	rel = strings.TrimPrefix(filepath.ToSlash(rel), "./")
 	base := filepath.Base(rel)
 	for _, g := range globs {
-		if g == rel || g == base {
+		if matchGlob(g, rel, base) {
 			return true
 		}
-		if ok, _ := filepath.Match(g, rel); ok {
+	}
+	return false
+}
+
+func matchGlob(raw, rel, base string) bool {
+	g := normalizeGlob(raw)
+	if g == "" {
+		return false
+	}
+	anchored := false
+	if trimmed, ok := strings.CutPrefix(g, "/"); ok {
+		anchored = true
+		g = trimmed
+	}
+	anyDepth := false
+	if !anchored {
+		for strings.HasPrefix(g, "**/") {
+			anyDepth = true
+			g = strings.TrimPrefix(g, "**/")
+		}
+		if g == "" {
+			return false
+		}
+	}
+	if prefix, ok := strings.CutSuffix(g, "/**"); ok {
+		if prefix == "" {
 			return true
 		}
-		if ok, _ := filepath.Match(g, base); ok {
+		if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
 			return true
 		}
-		if strings.HasSuffix(g, "/**") && strings.HasPrefix(rel, strings.TrimSuffix(g, "/**")+"/") {
+		if anyDepth && (strings.HasSuffix(rel, "/"+prefix) || strings.Contains(rel, "/"+prefix+"/")) {
 			return true
 		}
+		return false
+	}
+	if rel == g || strings.HasPrefix(rel, g+"/") {
+		return true
+	}
+	if ok, _ := filepath.Match(g, rel); ok {
+		return true
+	}
+	if anchored {
+		return false
+	}
+	if anyDepth && (strings.HasSuffix(rel, "/"+g) || strings.Contains(rel, "/"+g+"/")) {
+		return true
+	}
+	if g == base {
+		return true
+	}
+	if ok, _ := filepath.Match(g, base); ok {
+		return true
 	}
 	return false
 }

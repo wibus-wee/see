@@ -25,7 +25,6 @@ import (
 	"see/internal/approval"
 	"see/internal/config"
 	"see/internal/encoding"
-	"see/internal/extensions"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
 	"see/internal/formatter"
@@ -41,7 +40,6 @@ import (
 	"see/internal/proc"
 	"see/internal/staticnav"
 	"see/internal/syntaxhl"
-	"see/internal/theme"
 	"see/internal/uiguard"
 	"see/internal/uri"
 	"see/internal/workspace"
@@ -63,7 +61,6 @@ type App struct {
 	gitDiscoveryChanged func()
 	vibrancyChanged     func()
 	configReloaded      func(configReloadDiff)
-	themeChanged        func()
 	host                platform.Desktop // the window and the desktop around it
 	windowWidth         int
 	windowHeight        int
@@ -117,21 +114,22 @@ type App struct {
 	// a write landing in the teardown window can recreate a removed
 	// directory, which the harness cannot see and the cleanup cannot
 	// remove.
-	localHistoryWrites    sync.WaitGroup
-	layout                *layout
-	maximized             *group
-	dropActions           []func()
-	recents               []string // the files activated lately, across groups, most recent last
-	focus                 *group
-	focusGroupTarget      *group
-	nextGroup             int
-	focusEditor           *editor.State // an editor to give the keyboard to
-	focusPreview          string        // a preview to give the keyboard to once loaded
-	closed                []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
-	quickHelp             quickHelpState
-	rightSidebar          rightSidebarState
-	rightSidebarLayoutRev *ui.Signal[uint64]
-	rightNavRev           *ui.Signal[uint64]
+	localHistoryWrites       sync.WaitGroup
+	testBeforeWorkspaceWrite func(path string)
+	layout                   *layout
+	maximized                *group
+	dropActions              []func()
+	recents                  []string // the files activated lately, across groups, most recent last
+	focus                    *group
+	focusGroupTarget         *group
+	nextGroup                int
+	focusEditor              *editor.State // an editor to give the keyboard to
+	focusPreview             string        // a preview to give the keyboard to once loaded
+	closed                   []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
+	quickHelp                quickHelpState
+	rightSidebar             rightSidebarState
+	rightSidebarLayoutRev    *ui.Signal[uint64]
+	rightNavRev              *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
 
@@ -224,9 +222,6 @@ type App struct {
 	themeState
 	configWatchCancel       context.CancelFunc
 	gitFetchCancel          context.CancelFunc
-	extensionsLoaded        []*extensions.Extension
-	extensionsErrs          []error
-	extensionsDirOverride   string
 	portableImportAvailable bool
 	portableHostConfigDir   string
 	frameDiag               *uiguard.FrameDiag
@@ -271,21 +266,13 @@ type lspPoolState struct {
 	lspErr        error
 }
 
-// themeState holds the active UI and editor themes, custom theme palettes,
-// preview overrides, and theme file watcher state.
+// themeState holds the active UI and editor themes.
 type themeState struct {
-	theme              *ui.Theme
-	edTheme            *editor.Theme // a stable object: applyAppearance replaces its contents
-	themeDark          bool
-	themeAccent        style.Color
-	themeGen           int // bumped when the themes' contents are replaced
-	customPalette      *theme.Palette
-	customTheme        *theme.CustomTheme
-	previewTheme       *theme.CustomTheme
-	themeCustomApplied *theme.CustomTheme
-	themesDirOverride  string
-	themeWatchCancel   context.CancelFunc
-	themeRev           *ui.Signal[uint64]
+	theme       *ui.Theme
+	edTheme     *editor.Theme // a stable object: applyAppearance replaces its contents
+	themeDark   bool
+	themeAccent style.Color
+	themeGen    int // bumped when the themes' contents are replaced
 }
 
 const navNone = -1
@@ -513,7 +500,6 @@ func newApp(cfg *config.Config) *App {
 		sidebarOff:             ui.NewSignal(false),
 		titleOpen:              ui.NewSignal(false),
 		showWelcome:            ui.NewSignal(false),
-		themeState:             themeState{themeRev: ui.NewSignal(uint64(0))},
 		confirm:                ui.NewSignal[*confirmation](nil),
 		deleteConfirm:          ui.NewSignal[*confirmation](nil),
 		treeOpen:               ui.NewSet[string](),
@@ -535,9 +521,6 @@ func newApp(cfg *config.Config) *App {
 	a.mobile.wrap.Set(cfg.SoftWrap)
 	a.find.init()
 	a.callsInit()
-	if cfg != nil && cfg.ColorTheme != "" {
-		a.reloadActiveTheme()
-	}
 	return a
 }
 
@@ -2156,14 +2139,14 @@ func clampPos(b *editor.Buffer, p editor.Pos) editor.Pos {
 // newEditor makes an editor of a document in a group.
 func (a *App) newEditor(g *group, d *doc) *editor.State {
 	st := &editor.State{
-		Buffer:   d.buf,
-		ReadOnly: d.lossy,
-		Label:    d.name,
-		Bindings: editorBindings(),
-		Theme:    a.edTheme,
-		DiffBase: d.gitBase,
+		Buffer:       d.buf,
+		ReadOnly:     d.lossy,
+		Label:        d.name,
+		Bindings:     editorBindings(),
+		Theme:        a.edTheme,
+		DiffBase:     d.gitBase,
+		ChangeColumn: true,
 	}
-	setEditorDiffBase(st, d.gitBase)
 	a.applyEditorPrefs(st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)

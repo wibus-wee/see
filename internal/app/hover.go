@@ -554,7 +554,7 @@ func popoverDeclarationOptions() *markdown.Options {
 
 func popoverProseOptions(onLink func(string)) *markdown.Options {
 	return &markdown.Options{
-		OnLink:         onLink,
+		OnLink:         markdownLinkHandler(onLink),
 		WrapCode:       true,
 		ShareSelection: true,
 		Theme: &markdown.Theme{

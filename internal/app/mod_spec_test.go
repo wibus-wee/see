@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -242,62 +240,6 @@ func TestTerminalThemeContrastCrashExitAndEnvConsent(t *testing.T) {
 	}
 	if !h.tt.HasText(locales.TerminalRestart()) {
 		t.Fatal("expected Restart button in exited terminal banner")
-	}
-}
-
-func TestCustomJSONThemeHotReloadAndMalformedPreservation(t *testing.T) {
-	themesDir := t.TempDir()
-	themePath := filepath.Join(themesDir, "ocean.json")
-	writeTheme := func(name, bg string) {
-		data, err := json.Marshal(map[string]any{
-			"name": name,
-			"base": "dark",
-			"ui":   map[string]string{"editor": bg, "text": "#e6edf3"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(themePath, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeTheme("Ocean", "#0d1b2a")
-
-	cfg := config.Load(filepath.Join(t.TempDir(), "config.json"))
-	cfg.ColorTheme = "ocean"
-	h := newHarnessWithConfig(t, "", cfg)
-	h.a.themesDirOverride = themesDir
-	h.a.reloadActiveTheme()
-	h.tt.Frame()
-	if h.a.customTheme == nil || h.a.customPalette == nil {
-		t.Fatal("expected custom theme to load and apply palette")
-	}
-	wantBG := style.RGB(0x0d, 0x1b, 0x2a)
-	if h.a.customPalette.Editor != wantBG {
-		t.Fatalf("editor palette = %v, want %v", h.a.customPalette.Editor, wantBG)
-	}
-
-	// Hot reload updates active palette.
-	writeTheme("Ocean V2", "#1b263b")
-	h.a.reloadActiveTheme()
-	h.tt.Frame()
-	wantBG2 := style.RGB(0x1b, 0x26, 0x3b)
-	if h.a.customPalette.Editor != wantBG2 {
-		t.Fatalf("hot-reloaded editor palette = %v, want %v", h.a.customPalette.Editor, wantBG2)
-	}
-
-	// Malformed edit keeps previous valid theme active and reports line:col.
-	h.feedback = nil
-	if err := os.WriteFile(themePath, []byte("{\n  \"name\": \"Broken\",\n  bad\n}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.a.reloadActiveTheme()
-	h.tt.Frame()
-	if h.a.customPalette == nil || h.a.customPalette.Editor != wantBG2 {
-		t.Fatalf("malformed theme edit clobbered valid palette: got %v", h.a.customPalette)
-	}
-	if len(h.feedback) == 0 || !strings.Contains(h.feedback[len(h.feedback)-1].msg, ":3:") {
-		t.Fatalf("expected file:line:col diagnostic on malformed theme, got %+v", h.feedback)
 	}
 }
 

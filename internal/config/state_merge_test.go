@@ -68,10 +68,6 @@ func TestStateLockSubprocessHelper(t *testing.T) {
 			st.ApprovedLSP = map[string]string{}
 		}
 		st.ApprovedLSP["lspA"] = "hashA"
-		if st.ExtensionGrants == nil {
-			st.ExtensionGrants = map[string]ExtensionGrant{}
-		}
-		st.ExtensionGrants["extA"] = ExtensionGrant{Version: "1.0.0", Digest: "dA", Capabilities: []string{"exec"}}
 		if st.TermEnvConsent == nil {
 			st.TermEnvConsent = map[string]string{}
 		}
@@ -108,10 +104,6 @@ func TestStateLockSubprocessHelper(t *testing.T) {
 			st.ApprovedLSP = map[string]string{}
 		}
 		st.ApprovedLSP["lspB"] = "hashB"
-		if st.ExtensionGrants == nil {
-			st.ExtensionGrants = map[string]ExtensionGrant{}
-		}
-		st.ExtensionGrants["extB"] = ExtensionGrant{Version: "2.0.0", Digest: "dB", Capabilities: []string{"fs"}}
 		if st.TermEnvConsent == nil {
 			st.TermEnvConsent = map[string]string{}
 		}
@@ -222,9 +214,6 @@ func TestStateSaveConcurrentMultiProcessMerge(t *testing.T) {
 	if merged.ApprovedLSP["lspA"] != "hashA" || merged.ApprovedLSP["lspB"] != "hashB" {
 		t.Errorf("ApprovedLSP lost concurrent update: %+v", merged.ApprovedLSP)
 	}
-	if merged.ExtensionGrants["extA"].Digest != "dA" || merged.ExtensionGrants["extB"].Digest != "dB" {
-		t.Errorf("ExtensionGrants lost concurrent update: %+v", merged.ExtensionGrants)
-	}
 	if merged.TermEnvConsent["/ws/procA/.env"] != "envA" || merged.TermEnvConsent["/ws/procB/.env"] != "envB" {
 		t.Errorf("TermEnvConsent lost concurrent update: %+v", merged.TermEnvConsent)
 	}
@@ -264,10 +253,6 @@ func TestStateSaveDeletionTombstones(t *testing.T) {
 	seed.AddRecent("/ws/b")
 	seed.AddRecent("/ws/a")
 	seed.State().ApprovedRuns = map[string]string{"r1": "d1", "r2": "d2"}
-	seed.State().ExtensionGrants = map[string]ExtensionGrant{
-		"ext1": {Version: "1.0", Digest: "x", Capabilities: []string{"exec"}},
-		"ext2": {Version: "1.0", Digest: "y", Capabilities: []string{"fs"}},
-	}
 	seed.Workspaces = map[string]Workspace{
 		"/ws/a": {
 			Layout: &Layout{Tabs: []Tab{{Path: "/ws/a/1.go"}, {Path: "/ws/a/2.go"}}},
@@ -293,12 +278,11 @@ func TestStateSaveDeletionTombstones(t *testing.T) {
 		t.Fatalf("procB Save: %v", err)
 	}
 
-	// procA explicitly removes /ws/b from Recent & Trusted, deletes r1 & ext1,
+	// procA explicitly removes /ws/b from Recent & Trusted, deletes r1,
 	// closes 2.go in slot-1, and removes slot-2.
 	procA.RemoveRecent("/ws/b")
 	procA.RevokeTrust("/ws/b")
 	delete(procA.State().ApprovedRuns, "r1")
-	delete(procA.State().ExtensionGrants, "ext1")
 	ws := procA.Workspaces["/ws/a"]
 	ws.Layout = &Layout{Tabs: []Tab{{Path: "/ws/a/1.go"}}}
 	ws.Windows = map[string]WindowSession{
@@ -327,12 +311,6 @@ func TestStateSaveDeletionTombstones(t *testing.T) {
 	}
 	if final.State().ApprovedRuns["r2"] != "d2" || final.State().ApprovedRuns["r3"] != "d3" {
 		t.Errorf("ApprovedRuns lost surviving entries: %+v", final.State().ApprovedRuns)
-	}
-	if _, ok := final.State().ExtensionGrants["ext1"]; ok {
-		t.Errorf("deleted ExtensionGrants[ext1] reappeared: %+v", final.State().ExtensionGrants)
-	}
-	if _, ok := final.State().ExtensionGrants["ext2"]; !ok {
-		t.Errorf("surviving ExtensionGrants[ext2] lost: %+v", final.State().ExtensionGrants)
 	}
 	finalWS := final.Workspaces["/ws/a"]
 	if _, ok := finalWS.Windows["slot-2"]; ok {
