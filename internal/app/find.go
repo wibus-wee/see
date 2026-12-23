@@ -1337,6 +1337,7 @@ func (a *App) chooseQuick(i int) {
 			a.cancelNav()
 			offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
 			st.Select(offset, offset)
+			st.Refresh()
 			a.recordActiveTab(a.focus)
 			a.focusEditor = st
 			q.open.Set(false)

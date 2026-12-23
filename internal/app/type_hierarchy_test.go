@@ -9,31 +9,6 @@ import (
 	"time"
 )
 
-func (f *fakeClient) HasTypeHierarchy() bool { return !f.noCalls }
-func (f *fakeClient) PrepareTypeHierarchy(ctx context.Context, uri string, pos lsp.Position) ([]lsp.TypeHierarchyItem, error) {
-	items, err := f.PrepareCallHierarchy(ctx, uri, pos)
-	out := make([]lsp.TypeHierarchyItem, len(items))
-	for i, item := range items {
-		out[i] = lsp.TypeHierarchyItem(item)
-	}
-	return out, err
-}
-func (f *fakeClient) Supertypes(ctx context.Context, item lsp.TypeHierarchyItem) ([]lsp.TypeHierarchyItem, error) {
-	edges, err := f.IncomingCalls(ctx, lsp.CallItem(item))
-	return testTypes(edges), err
-}
-func (f *fakeClient) Subtypes(ctx context.Context, item lsp.TypeHierarchyItem) ([]lsp.TypeHierarchyItem, error) {
-	edges, err := f.OutgoingCalls(ctx, lsp.CallItem(item))
-	return testTypes(edges), err
-}
-func testTypes(edges []lsp.CallEdge) []lsp.TypeHierarchyItem {
-	out := make([]lsp.TypeHierarchyItem, len(edges))
-	for i, edge := range edges {
-		out[i] = lsp.TypeHierarchyItem(edge.Item)
-	}
-	return out
-}
-
 func TestTypeHierarchyDirections(t *testing.T) {
 	h, _ := callHierarchyHarness(t)
 	h.a.showTypeHierarchyAt(h.a.focus)

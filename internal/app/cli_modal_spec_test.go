@@ -17,7 +17,6 @@ import (
 	"see/internal/cli"
 	"see/internal/config"
 	"see/internal/ipc"
-	"see/internal/modal"
 )
 
 func TestCLIModalSpecStatFirstMultiTargetCreatableMergeAndWait(t *testing.T) {
@@ -224,7 +223,7 @@ func TestCLIModalSpecStreamingStdinUTF8AndCancel(t *testing.T) {
 	}
 }
 
-func TestCLIModalSpecEditorOnInputZeroCostMacrosIMEAndPanels(t *testing.T) {
+func TestCLIModalSpecEditorOnInputZeroCostIMEAndPanels(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"code.go": "alpha beta gamma\nline2\nline3\n",
 	})
@@ -252,9 +251,8 @@ func TestCLIModalSpecEditorOnInputZeroCostMacrosIMEAndPanels(t *testing.T) {
 	}
 
 	// Send Normal mode IME-scrambled Cyrillic 'о' with physical HID 'j' (0x0D) -> moves to line 2.
-	if !st.OnInput(editor.InputEvent{Kind: editor.InputKeyDown, Code: ui.CodeKeyJ}) {
-		// KeyDown stores physical code; Text carries Cyrillic rune
-	}
+	// KeyDown records physical HID code; Text carries the Cyrillic rune.
+	st.OnInput(editor.InputEvent{Kind: editor.InputKeyDown, Code: ui.CodeKeyJ})
 	if !st.OnInput(editor.InputEvent{Kind: editor.InputText, Text: "о"}) {
 		t.Fatal("expected Normal mode physical HID fallback to consume event")
 	}
@@ -288,5 +286,4 @@ func TestCLIModalSpecEditorOnInputZeroCostMacrosIMEAndPanels(t *testing.T) {
 	if out := nav.Handle(true, editor.InputEvent{Kind: editor.InputText, Text: "G"}, 5, &sel); out != PanelNavMoved || sel != 4 {
 		t.Fatalf("PanelModalNavigator G -> sel=%d out=%v", sel, out)
 	}
-	_ = modal.MaxMacroSteps
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -63,7 +64,11 @@ type regexActionCache struct {
 	found   bool
 }
 
-const maxCapturePreviewRunes = 72
+const (
+	maxCapturePreviewRunes = 72
+	maxRegexDetectBytes    = 8 * 1024
+	regexDetectWindowLines = 16
+)
 
 func (g *group) regexAtCaret(d *doc, st *editor.State) (regexplayground.Literal, bool) {
 	pos := st.CursorPos()
@@ -72,9 +77,100 @@ func (g *group) regexAtCaret(d *doc, st *editor.State) (regexplayground.Literal,
 	if cache.doc != d || cache.editor != st || cache.path != d.path || cache.version != version || cache.line != pos.Line || cache.column != pos.Col {
 		cache.doc, cache.editor, cache.path, cache.version = d, st, d.path, version
 		cache.line, cache.column = pos.Line, pos.Col
-		cache.literal, cache.found = regexplayground.Detect(st.Buffer.String(), d.path, st.Buffer.Offset(pos))
+		cache.literal, cache.found = detectRegexNearCaret(st.Buffer, d.path, pos)
 	}
 	return cache.literal, cache.found
+}
+
+func detectRegexNearCaret(buf *editor.Buffer, path string, pos editor.Pos) (regexplayground.Literal, bool) {
+	if buf == nil {
+		return regexplayground.Literal{}, false
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	isGo := ext == ".go"
+	isJS := regexplayground.IsJavaScriptPath(path)
+	if !isGo && !isJS {
+		return regexplayground.Literal{}, false
+	}
+	snap := buf.Snapshot()
+	lineCount := snap.LineCount()
+	if pos.Line < 0 || pos.Line >= lineCount {
+		return regexplayground.Literal{}, false
+	}
+	lineStart := snap.LineStart(pos.Line)
+	lineEnd := snap.LineEnd(pos.Line)
+	if lineEnd-lineStart > maxRegexDetectBytes {
+		return regexplayground.Literal{}, false
+	}
+	if isJS {
+		line := snap.Slice(lineStart, lineEnd)
+		if !strings.ContainsRune(line, '/') {
+			return regexplayground.Literal{}, false
+		}
+		relOffset := snap.Offset(pos) - lineStart
+		lit, ok := regexplayground.Detect(line, path, relOffset)
+		if !ok {
+			return regexplayground.Literal{}, false
+		}
+		lit.Start += lineStart
+		lit.End += lineStart
+		return lit, true
+	}
+
+	winStart, winEnd := lineStart, lineEnd
+	minLine := max(0, pos.Line-regexDetectWindowLines)
+	maxLine := min(lineCount-1, pos.Line+regexDetectWindowLines)
+	lo, hi := pos.Line, pos.Line
+	for lo > minLine || hi < maxLine {
+		grew := false
+		if lo > minLine {
+			candStart := snap.LineStart(lo - 1)
+			if winEnd-candStart <= maxRegexDetectBytes {
+				lo--
+				winStart = candStart
+				grew = true
+			} else {
+				minLine = lo
+			}
+		}
+		if hi < maxLine {
+			candEnd := snap.LineEnd(hi + 1)
+			if candEnd-winStart <= maxRegexDetectBytes {
+				hi++
+				winEnd = candEnd
+				grew = true
+			} else {
+				maxLine = hi
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	window := snap.Slice(winStart, winEnd)
+	if !strings.Contains(window, "regexp") || !strings.Contains(window, "Compile") {
+		return regexplayground.Literal{}, false
+	}
+	relOffset := snap.Offset(pos) - winStart
+	if lo == 0 {
+		if lit, ok := detectGoWindow(window, "", "", path, winStart, relOffset); ok {
+			return lit, true
+		}
+	}
+	if lit, ok := detectGoWindow(window, "package p\nfunc _() {\n", "\n}", path, winStart, relOffset); ok {
+		return lit, true
+	}
+	return detectGoWindow(window, "package p\n", "", path, winStart, relOffset)
+}
+
+func detectGoWindow(window, prefix, suffix, path string, baseOffset, relOffset int) (regexplayground.Literal, bool) {
+	lit, ok := regexplayground.Detect(prefix+window+suffix, path, len(prefix)+relOffset)
+	if !ok || lit.Start < len(prefix) || lit.End > len(prefix)+len(window) {
+		return regexplayground.Literal{}, false
+	}
+	lit.Start = baseOffset + lit.Start - len(prefix)
+	lit.End = baseOffset + lit.End - len(prefix)
+	return lit, true
 }
 
 func (a *App) openRegexPlayground() {
@@ -93,15 +189,13 @@ func (a *App) openRegexPlaygroundFor(g *group, d *doc, st *editor.State) {
 	if g == nil || d == nil || st == nil || st.Buffer == nil {
 		return
 	}
-	source := st.Buffer.String()
-	offset := st.Buffer.Offset(st.CursorPos())
-	literal, found := regexplayground.Detect(source, d.path, offset)
+	literal, found := g.regexAtCaret(d, st)
 	if !found {
 		selection := st.Selection()
 		if !selection.Empty() {
 			start, end := selection.Start(), selection.End()
-			if start >= 0 && end <= len(source) {
-				literal.Pattern = source[start:end]
+			if start >= 0 && end <= st.Buffer.Len() {
+				literal.Pattern = st.Buffer.Slice(start, end)
 			}
 		}
 	}

@@ -675,10 +675,14 @@ func (d *Document) readBaseViewport(ctx context.Context, cp Checkpoint, startLin
 	return out, nil
 }
 
+func (d *Document) isUnmodifiedBase() bool {
+	return len(d.addBuf) == 0 && len(d.pieces) == 1 && d.pieces[0].src == pieceBase && d.pieces[0].off == 0 && d.pieces[0].len == d.baseSize
+}
+
 func (d *Document) readLogicalViewport(ctx context.Context, cpLine, cpByte, startLine, count int64) ([]string, error) {
 	// Read only from logical offset near cpByte forward until startLine+count lines collected.
 	curLine := cpLine
-	if len(d.addBuf) > 0 {
+	if !d.isUnmodifiedBase() {
 		// Fall back to byte stream starting from 0 when edits exist before checkpoint.
 		cpLine = 0
 		cpByte = 0
@@ -687,14 +691,17 @@ func (d *Document) readLogicalViewport(ctx context.Context, cpLine, cpByte, star
 	needEnd := startLine + count
 	var out []string
 	var lineBuf bytes.Buffer
+	pendingCR := false
 	err := d.streamLogicalRange(ctx, cpByte, func(chunk []byte) (bool, error) {
-		for i := 0; i < len(chunk); {
-			b := chunk[i]
-			if b == '\n' || b == '\r' {
-				step := 1
-				if b == '\r' && i+1 < len(chunk) && chunk[i+1] == '\n' {
-					step = 2
+		for _, b := range chunk {
+			if pendingCR {
+				pendingCR = false
+				if b == '\n' {
+					continue
 				}
+			}
+			if b == '\n' || b == '\r' {
+				pendingCR = b == '\r'
 				if curLine >= startLine {
 					out = append(out, lineBuf.String())
 				}
@@ -703,13 +710,11 @@ func (d *Document) readLogicalViewport(ctx context.Context, cpLine, cpByte, star
 				if curLine >= needEnd {
 					return false, nil
 				}
-				i += step
 				continue
 			}
 			if curLine >= startLine {
 				lineBuf.WriteByte(b)
 			}
-			i++
 		}
 		return true, nil
 	})
@@ -862,6 +867,11 @@ func (d *Document) BatchEdit(edits []TextEdit) error {
 		}
 	}
 
+	removedLines, err := d.countDeletedLines(context.Background(), sorted)
+	if err != nil {
+		return err
+	}
+
 	var nextPieces []piece
 	var cursor int64
 	ei := 0
@@ -914,10 +924,60 @@ func (d *Document) BatchEdit(edits []TextEdit) error {
 		}
 	}
 	d.pieces = nextPieces
+	var addedLines int64
 	for _, ed := range edits {
-		d.totalLines += int64(stringsCountLines(ed.Text))
+		addedLines += int64(stringsCountLines(ed.Text))
 	}
+	d.totalLines = max(int64(1), d.totalLines+addedLines-removedLines)
 	return nil
+}
+
+func (d *Document) countDeletedLines(ctx context.Context, sorted []TextEdit) (int64, error) {
+	var removed, cursor int64
+	ei, prevCR := 0, false
+	for _, p := range d.pieces {
+		pStart, pEnd := cursor, cursor+p.len
+		for ei < len(sorted) && sorted[ei].End <= pStart {
+			prevCR, ei = false, ei+1
+		}
+		for ei < len(sorted) && sorted[ei].Start < pEnd {
+			ed := sorted[ei]
+			if ed.End <= ed.Start {
+				prevCR, ei = false, ei+1
+				continue
+			}
+			ovStart, ovEnd := max(ed.Start, pStart), min(ed.End, pEnd)
+			for pos, rem := p.off+(ovStart-pStart), ovEnd-ovStart; rem > 0; {
+				step := int(min(rem, int64(64<<10)))
+				var chunk []byte
+				if p.src == pieceBase {
+					var err error
+					if chunk, err = d.readBaseChunk(ctx, pos, step); err != nil {
+						return 0, err
+					}
+				} else {
+					chunk = d.addBuf[pos : pos+int64(step)]
+				}
+				for _, b := range chunk {
+					if (b == '\n' && !prevCR) || b == '\r' {
+						removed++
+					}
+					prevCR = b == '\r'
+				}
+				if len(chunk) == 0 {
+					break
+				}
+				pos, rem = pos+int64(len(chunk)), rem-int64(len(chunk))
+			}
+			if ed.End <= pEnd {
+				prevCR, ei = false, ei+1
+			} else {
+				break
+			}
+		}
+		cursor = pEnd
+	}
+	return removed, nil
 }
 
 func appendPieceMerged(out []piece, p piece) []piece {
@@ -1033,6 +1093,7 @@ func (d *Document) SaveTo(dst string, targetSpec *encoding.Spec, overwrite bool)
 	writable := d.writable
 	anchor := d.anchorPath
 	origFP := d.fp
+	tier := d.tier
 	d.mu.RUnlock()
 
 	if targetSpec == nil && !writable {
@@ -1052,13 +1113,15 @@ func (d *Document) SaveTo(dst string, targetSpec *encoding.Spec, overwrite bool)
 		}
 	}
 
-	return atomicfile.WriteFilePerm(dst, 0o600, func(w io.Writer) error {
+	err := atomicfile.WriteFilePerm(dst, 0o600, func(w io.Writer) error {
 		pr, pw := io.Pipe()
 		errCh := make(chan error, 1)
 		safego.Go("largedoc/encode", func() {
 			errCh <- encoding.EncodeStream(pr, w, spec)
 			_ = pr.Close()
 		})
+		d.mu.RLock()
+		defer d.mu.RUnlock()
 		writeErr := d.streamLogicalRange(context.Background(), 0, func(chunk []byte) (bool, error) {
 			if _, err := pw.Write(chunk); err != nil {
 				return false, err
@@ -1067,9 +1130,53 @@ func (d *Document) SaveTo(dst string, targetSpec *encoding.Spec, overwrite bool)
 		})
 		_ = pw.CloseWithError(writeErr)
 		encErr := <-errCh
-		if writeErr != nil {
-			return writeErr
+		if encErr != nil && (writeErr == nil || errors.Is(writeErr, io.ErrClosedPipe)) {
+			return encErr
 		}
-		return encErr
+		return writeErr
 	})
+	if err != nil || dst != anchor {
+		return err
+	}
+	fi, err := os.Stat(anchor)
+	if err != nil {
+		return err
+	}
+	newFP, err := computeFingerprint(anchor, fi.Size())
+	if err != nil {
+		return err
+	}
+	if tier == TierInMemory {
+		d.mu.Lock()
+		d.fp, d.spec = newFP, spec
+		d.mu.Unlock()
+		return nil
+	}
+	newReadPath, newMirror := anchor, ""
+	if spec.Charset != encoding.CharsetUTF8 || spec.BOM {
+		if newMirror, err = createDecodedMirror(anchor, spec); err != nil {
+			return err
+		}
+		newReadPath = newMirror
+	}
+	newSess, err := rangeio.Open(newReadPath)
+	if err != nil {
+		if newMirror != "" {
+			_ = os.Remove(newMirror)
+		}
+		return err
+	}
+	d.mu.Lock()
+	oldMirror := d.mirrorTemp
+	d.spec, d.fp, d.path, d.mirrorTemp, d.sess = spec, newFP, newReadPath, newMirror, newSess
+	d.baseSize = newSess.Size()
+	d.pieces = []piece{{src: pieceBase, off: 0, len: d.baseSize}}
+	d.addBuf, d.pendingUTF8, d.checkpoints = nil, nil, nil
+	d.intraLine = map[int64][]IntraLineMark{}
+	idxErr := d.indexDiskParallel()
+	d.mu.Unlock()
+	if oldMirror != "" && oldMirror != newMirror {
+		_ = os.Remove(oldMirror)
+	}
+	return idxErr
 }

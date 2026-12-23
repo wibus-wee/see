@@ -17,14 +17,14 @@ func TestQuickFileSymbolStatesAndCache(t *testing.T) {
 		t.Run(map[bool]string{false: "symbols", true: "error"}[fail], func(t *testing.T) {
 			h := newHarness(t, writeTree(t, map[string]string{"pkg/util.go": "package pkg\nfunc Help() {}\n"}))
 			var calls atomic.Int32
-			client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+			h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
 				calls.Add(1)
 				if fail {
 					return nil, errors.New("symbol request failed")
 				}
 				return []lsp.DocumentSymbol{{Name: "Help", Position: lsp.Position{Line: 1}}}, nil
-			}}
-			h.a.lsp = serverOf(h.a.root, client)
+			}
+			h.a.lsp = serverOf(h.a.root, h.fc)
 			defer h.a.lsp.StopWait(time.Second)
 			h.a.openQuickPanel("util@")
 			h.settle(func() bool { return h.a.quick.files != nil })
@@ -65,22 +65,13 @@ func TestQuickFileSymbolStatesAndCache(t *testing.T) {
 	}
 }
 
-type fileSymbolClient struct {
-	*fakeClient
-	symbols func(context.Context, string) ([]lsp.DocumentSymbol, error)
-}
-
-func (f *fileSymbolClient) DocumentSymbols(ctx context.Context, uri string) ([]lsp.DocumentSymbol, error) {
-	return f.symbols(ctx, uri)
-}
-
 func TestFileSymbolsFilterAndNavigate(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n// 中🎉 target\nfunc First() {}\nfunc Second() {}\n"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) {
 		return []lsp.DocumentSymbol{{Name: "First", Position: lsp.Position{Line: 1, Character: 6}}, {Name: "Second", Position: lsp.Position{Line: 3, Character: 5}}}, nil
-	}}
-	h.a.lsp = serverOf(h.a.root, client)
+	}
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -118,15 +109,15 @@ func TestFileSymbolsRejectStaleBufferResults(t *testing.T) {
 	h.a.cfg.Trust(h.a.root)
 	entered, release := make(chan context.Context, 1), make(chan struct{})
 	var calls atomic.Int32
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
 		if calls.Add(1) == 1 {
 			entered <- ctx
 			<-release
 			return []lsp.DocumentSymbol{{Name: "Old"}}, nil
 		}
 		return []lsp.DocumentSymbol{{Name: "New", Position: lsp.Position{Line: 1, Character: 5}}}, nil
-	}}
-	h.a.lsp = serverOf(h.a.root, client)
+	}
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
 	h.a.openQuickPanel("@")

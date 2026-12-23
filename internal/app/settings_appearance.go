@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"runtime"
 
 	"github.com/egoist/mygo/i18n"
@@ -73,7 +72,7 @@ func appearanceSettingsText(key string) string {
 }
 
 func appearanceSearchTerms(platform string) []string {
-	terms := []string{locales.System(), locales.Light(), locales.Dark(), "color theme light mode dark mode"}
+	terms := []string{locales.System(), locales.Light(), locales.Dark(), "light mode dark mode"}
 	for _, key := range []string{"sidebarDensity", "sidebarDensityXcode", "sidebarDensityVSCode", "sidebarDensityCustom", "sidebarDensityFontSize", "sidebarDensityRowHeight"} {
 		terms = append(terms, appearanceSettingsText(key))
 	}
@@ -122,109 +121,6 @@ func (a *App) appearancePaneForPlatform(platform string) {
 	})
 	a.iconThemeSettings(platform)
 	a.sidebarDensitySettings()
-	a.colorThemeSettings()
-}
-
-func (a *App) colorThemeSettings() {
-	rev := ui.NewSignal(0)
-	card(
-		func() {
-			labeled(locales.ColorTheme(), locales.ColorThemeHint())
-			ui.Dynamic(func() {
-				rev.Get()
-				if a.themeRev != nil {
-					a.themeRev.Get()
-				}
-				themes := a.availableCustomThemes()
-				ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-					ui.Button(locales.ColorThemeBuiltin()).OnClick(func() {
-						a.selectCustomTheme("")
-						rev.Set(rev.Peek() + 1)
-					})
-					for _, th := range themes {
-						th := th
-						ui.Button(th.Raw.Name).OnClick(func() {
-							a.selectCustomTheme(th.ID)
-							rev.Set(rev.Peek() + 1)
-						})
-					}
-				})
-			})
-		},
-		func() {
-			ui.Row().Style(style.Gap(8)).Children(func() {
-				ui.Button(locales.ColorThemeFork()).OnClick(func() {
-					dark := a.theme != nil && a.theme.Dark
-					dst, err := theme.ForkThemeDraft(dark, "Custom Theme", a.themesDir())
-					if err != nil {
-						a.fail(err.Error())
-						return
-					}
-					a.openFile(dst, nil)
-					a.host.FocusWorkspace()
-				})
-				ui.Button(locales.ColorThemeImport()).OnClick(func() {
-					pick := a.host.PickFile
-					a.safeGo("app/settings_appearance/colorThemeSettings", func() {
-						p, err := pick()
-						a.post.Post(func() {
-							if err != nil || p == "" {
-								return
-							}
-							ct, err := theme.ImportThirdPartyTheme(p, filepath.Dir(p))
-							if err != nil {
-								a.fail(err.Error())
-								return
-							}
-							a.previewTheme = ct
-							bumpGitView(a.themeRev)
-							rev.Set(rev.Peek() + 1)
-						})
-					})
-				})
-			})
-		},
-		func() {
-			ui.Show(func() bool {
-				rev.Get()
-				return a.previewTheme != nil
-			}, func() {
-				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(func() string {
-						if a.previewTheme == nil {
-							return ""
-						}
-						return locales.ColorThemePreviewBanner(a.previewTheme.Raw.Name)
-					}).Style(style.FontSize(12), style.TextColor(mutedColor))
-					ui.Button(locales.ColorThemeApplyPreview()).OnClick(func() {
-						if a.previewTheme == nil {
-							return
-						}
-						if _, err := theme.SaveTheme(a.themesDir(), a.previewTheme); err != nil {
-							a.fail(err.Error())
-							return
-						}
-						id := a.previewTheme.ID
-						a.previewTheme = nil
-						a.selectCustomTheme(id)
-						rev.Set(rev.Peek() + 1)
-					})
-					ui.Button(locales.Cancel()).OnClick(func() {
-						a.previewTheme = nil
-						bumpGitView(a.themeRev)
-						rev.Set(rev.Peek() + 1)
-					})
-				})
-			})
-		},
-	)
-}
-
-func (a *App) selectCustomTheme(id string) {
-	a.cfg.ColorTheme = id
-	a.previewTheme = nil
-	a.reloadActiveTheme()
-	a.settingsChanged()
 }
 
 func (a *App) iconThemeSettings(platform string) {

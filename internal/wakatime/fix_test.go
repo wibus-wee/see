@@ -217,22 +217,14 @@ func TestOfflineSyncFlushesQueueOnFailure(t *testing.T) {
 	tr := New("example", "")
 	defer tr.Close()
 	tr.Record("/a", false, true)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	testutil.Eventually(t, 5*time.Second, nil, func() bool {
 		b, _ := os.ReadFile(filepath.Join(dir, "calls"))
-		if !strings.Contains(string(b), "--sync-offline-activity") {
-			time.Sleep(5 * time.Millisecond)
-			continue
-		}
-		// The fixture logs its invocation before exiting, so the tracker's
-		// clearing of the failure lands after the line appears.
-		if tr.Failure() == nil {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return strings.Contains(string(b), "--sync-offline-activity") && tr.Failure() == nil
+	}, "queue never synced or failure stuck")
 	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	t.Fatalf("queue never synced or failure stuck: %q, failure %v", b, tr.Failure())
+	if !strings.Contains(string(b), "--offline-queue-file") {
+		t.Fatalf("heartbeat invocations missing offline queue: %q", b)
+	}
 }
 
 // TestTrackerEndToEnd drives the real tracker against the real pinned CLI
@@ -330,49 +322,3 @@ func (f *fakeAPI) url() string  { return f.srv.URL }
 func (f *fakeAPI) setUp(v bool) { f.up.Store(v) }
 func (f *fakeAPI) close()       { f.srv.Close() }
 func (f *fakeAPI) count() int64 { return f.n.Load() }
-
-func TestOfflineSyncRunsAndClearsFailure(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Skip("shell fixture")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", home)
-	t.Setenv("WAKATIME_HOME", home)
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(cache, "see", "wakatime", version)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(dir, "wakatime-cli-"+runtime.GOOS+"-"+runtime.GOARCH)
-	// A CLI that fails heartbeats but succeeds at syncing, recording its invocations.
-	script := "#!/bin/sh\n" +
-		"printf '%s\\n' \"$*\" >> \"" + dir + "/calls\"\n" +
-		"case \" $*\" in\n" +
-		"  *--sync-offline-activity*) exit 0 ;;\n" +
-		"esac\n" +
-		"exit 102\n"
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tr := New("example", "")
-	defer tr.Close()
-	tr.Record("/a", false, true)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if f := tr.Failure(); f != nil && f.Kind == FailureNetwork {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if f := tr.Failure(); f == nil || f.Kind != FailureNetwork {
-		t.Fatalf("failure after exit 102 = %v", tr.Failure())
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	if !strings.Contains(string(b), "--offline-queue-file") {
-		t.Fatalf("heartbeat invocations missing offline queue: %q", b)
-	}
-}

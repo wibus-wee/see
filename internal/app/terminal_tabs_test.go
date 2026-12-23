@@ -426,12 +426,12 @@ func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
 	if !findAttentionDot(t, h, "agent") {
 		t.Fatal("the switch off hid the pane's attention dot")
 	}
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 0 || len(h.feedback) != 0 {
 		t.Fatalf("the switch off still spoke: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
-	notifyFocusedOn = true
+	h.host.focused = true
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 0 || !h.hasFeedback("agent — needs you") {
 		t.Fatalf("the switch off silenced a focused bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
@@ -443,7 +443,7 @@ func TestAttentionDotIgnoresNotifySwitch(t *testing.T) {
 func TestClosedPaneIgnoresLateTerminalEvents(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.a.cfg.NotifyWaiting = true
-	notifyFocusedOn = true
+	h.host.focused = true
 	p := &termPane{id: 1, title: "agent"}
 	tab := &termTab{id: 1, root: &termNode{id: 1, pane: p}, active: p}
 	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab}
@@ -473,7 +473,7 @@ func TestClosedPaneIgnoresLateTerminalEvents(t *testing.T) {
 func TestTerminalToastsKeepAPaneIdentity(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
 	h.a.cfg.NotifyWaiting = true
-	notifyFocusedOn = true
+	h.host.focused = true
 	p1 := &termPane{id: 1, title: "agent"}
 	p2 := &termPane{id: 2, title: "agent"}
 	h.a.terminalEvent(p1, "agent", "needs you")

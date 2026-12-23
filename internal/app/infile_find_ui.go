@@ -253,6 +253,7 @@ func (a *App) jumpToInFileMatch(g *group, d *doc, m InFileMatch) {
 		end := min(lineStart+max(m.Match.Col, m.Match.End), d.buf.Len())
 		st.GoTo(editor.Pos{Line: line, Col: max(0, m.Match.Col)})
 		st.Select(start, end)
+		st.Refresh()
 	}
 }
 

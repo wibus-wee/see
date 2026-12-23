@@ -15,7 +15,6 @@ import (
 
 	"see/internal/config"
 	"see/internal/datadir"
-	"see/internal/extensions"
 	"see/internal/langserver"
 	"see/locales"
 )
@@ -121,7 +120,7 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 		exited := make(chan struct{})
 		oldWatch := watchFiles
 		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return &cancelSignalWatch{exited: exited}, nil
+			return &fakeWatcher{closed: exited}, nil
 		}
 		t.Cleanup(func() { watchFiles = oldWatch })
 
@@ -132,7 +131,7 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("timed out waiting for config watcher exit")
 		}
-		drainPosted(h)
+		h.drain()
 
 		mu.Lock()
 		gotLogs := append([]string(nil), logs...)
@@ -144,181 +143,6 @@ func TestStartConfigWatchErrorsAndCancellation(t *testing.T) {
 			t.Fatalf("expected no feedback on cancel, got %+v", h.feedback)
 		}
 	})
-}
-
-func TestStartThemeWatchErrorsAndCancellation(t *testing.T) {
-	t.Run("startup error logs and emits degraded note", func(t *testing.T) {
-		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
-		t.Cleanup(func() {
-			if h.a.themeWatchCancel != nil {
-				h.a.themeWatchCancel()
-			}
-		})
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		wantErr := errors.New("theme watch startup failed")
-		oldWatch := watchFiles
-		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return nil, wantErr
-		}
-		t.Cleanup(func() { watchFiles = oldWatch })
-
-		h.a.startThemeWatch()
-		h.settle(func() bool {
-			mu.Lock()
-			defer mu.Unlock()
-			return len(logs) > 0
-		})
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
-			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
-		}
-		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != themeWatchStoppedNotice {
-			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, themeWatchStoppedNotice)
-		}
-	})
-
-	t.Run("runtime Next error logs and emits degraded note", func(t *testing.T) {
-		h := newHarness(t, "")
-		themesDir := t.TempDir()
-		h.a.themesDirOverride = themesDir
-		t.Cleanup(func() {
-			if h.a.themeWatchCancel != nil {
-				h.a.themeWatchCancel()
-			}
-		})
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		watches := installControlledWatches(t)
-		h.a.startThemeWatch()
-		w := watches.waitStarts(t, themesDir, 1)
-
-		wantErr := errors.New("theme watch stream broken")
-		w.errs <- wantErr
-		h.settle(func() bool {
-			mu.Lock()
-			defer mu.Unlock()
-			return len(logs) > 0
-		})
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
-			t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
-		}
-		if len(h.feedback) != 1 || h.feedback[0].kind != feedbackNote || h.feedback[0].msg != themeWatchStoppedNotice {
-			t.Fatalf("feedback = %+v, want one feedbackNote %q", h.feedback, themeWatchStoppedNotice)
-		}
-	})
-
-	t.Run("ignores context.Canceled", func(t *testing.T) {
-		h := newHarness(t, "")
-		h.a.themesDirOverride = t.TempDir()
-
-		var mu sync.Mutex
-		var logs []string
-		h.a.logf = func(format string, args ...any) {
-			mu.Lock()
-			logs = append(logs, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-
-		exited := make(chan struct{})
-		oldWatch := watchFiles
-		watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-			return &cancelSignalWatch{exited: exited}, nil
-		}
-		t.Cleanup(func() { watchFiles = oldWatch })
-
-		h.a.startThemeWatch()
-		h.a.themeWatchCancel()
-		select {
-		case <-exited:
-		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for theme watcher exit")
-		}
-		drainPosted(h)
-
-		mu.Lock()
-		gotLogs := append([]string(nil), logs...)
-		mu.Unlock()
-		if len(gotLogs) != 0 {
-			t.Fatalf("expected no logs on cancel, got %v", gotLogs)
-		}
-		if len(h.feedback) != 0 {
-			t.Fatalf("expected no feedback on cancel, got %+v", h.feedback)
-		}
-	})
-}
-
-type cancelSignalWatch struct {
-	exited chan struct{}
-	once   sync.Once
-}
-
-func (w *cancelSignalWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func (w *cancelSignalWatch) Close() error {
-	w.once.Do(func() { close(w.exited) })
-	return nil
-}
-
-func drainPosted(h *harness) {
-	for {
-		select {
-		case fn := <-h.q:
-			fn()
-		default:
-			return
-		}
-	}
-}
-
-type stepSignalWatch struct {
-	events    chan []mygo.FileEvent
-	nextReady chan struct{}
-	closed    chan struct{}
-	once      sync.Once
-}
-
-func (w *stepSignalWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case w.nextReady <- struct{}{}:
-	default:
-	}
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w *stepSignalWatch) Close() error {
-	w.once.Do(func() { close(w.closed) })
-	return nil
 }
 
 func TestStartConfigWatchGuardsAndReload(t *testing.T) {
@@ -379,10 +203,10 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 			mu.Unlock()
 			if n == 1 {
 				close(firstStarted)
-				return &cancelSignalWatch{exited: firstExited}, nil
+				return &fakeWatcher{closed: firstExited}, nil
 			}
 			close(secondStarted)
-			return &cancelSignalWatch{exited: secondExited}, nil
+			return &fakeWatcher{closed: secondExited}, nil
 		}
 		t.Cleanup(func() { watchFiles = oldWatch })
 
@@ -420,7 +244,7 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 			}
 		})
 
-		w := &stepSignalWatch{
+		w := &fakeWatcher{
 			events:    make(chan []mygo.FileEvent, 8),
 			nextReady: make(chan struct{}, 8),
 			closed:    make(chan struct{}),
@@ -448,7 +272,7 @@ func TestStartConfigWatchGuardsAndReload(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("timed out waiting for watcher loop to advance past unrelated event")
 		}
-		drainPosted(h)
+		h.drain()
 		if h.a.cfg.FontSize != 14 {
 			t.Fatalf("unrelated event triggered reload: FontSize = %v, want 14", h.a.cfg.FontSize)
 		}
@@ -594,24 +418,6 @@ func TestConfigExportImportAndPortableHostImport(t *testing.T) {
 	})
 }
 
-type configReloadWindowHost struct {
-	destroyed     bool
-	vibrancyCalls int
-	lastVibrancy  mygo.Vibrancy
-	updates       int
-}
-
-func (f *configReloadWindowHost) Show()  {}
-func (f *configReloadWindowHost) Focus() {}
-func (f *configReloadWindowHost) Update(fn func()) {
-	f.updates++
-	if fn != nil {
-		fn()
-	}
-}
-func (f *configReloadWindowHost) IsDestroyed() bool           { return f.destroyed }
-func (f *configReloadWindowHost) SetVibrancy(v mygo.Vibrancy) { f.vibrancyCalls++; f.lastVibrancy = v }
-
 func TestSaveConfigSessionOnlySkipsConfigRewriteAndReload(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -678,29 +484,20 @@ func TestSaveConfigSessionOnlySkipsConfigRewriteAndReload(t *testing.T) {
 
 func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t *testing.T) {
 	dir := t.TempDir()
-	themesDir := filepath.Join(dir, "themes")
-	if err := os.MkdirAll(themesDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(themesDir, "ocean.json"), []byte(`{"name":"Ocean","type":"dark","colors":{"editor.background":"#102030"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	cfgPath := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14,"terminalFontFeatures":["liga"]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Load(cfgPath)
 
+	t.Cleanup(datadir.SetForTest(&datadir.Root{Config: dir}))
 	h1 := newHarnessWithConfig(t, "", cfg)
 	h2 := newHarnessWithConfig(t, "", cfg)
 	hClosed := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
 
-	win1 := &configReloadWindowHost{}
-	win2 := &configReloadWindowHost{}
-	winClosed := &configReloadWindowHost{destroyed: true}
+	win1 := &fakeProjectWindowHost{}
+	win2 := &fakeProjectWindowHost{}
+	winClosed := &fakeProjectWindowHost{destroyed: true}
 	projects := []*projectWindow{
 		{app: h1.a, win: win1},
 		{app: h2.a, win: win2},
@@ -738,7 +535,6 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 
 	updatedJSON := `{
   "editorFontSize": 17,
-  "colorTheme": "ocean",
   "terminalFontFeatures": ["zero"],
   "terminalScrollPrecision": 3.5,
   "betaFeatures": {
@@ -753,17 +549,11 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	}
 
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
-	drainPosted(hClosed)
+	h1.drain()
+	h2.drain()
+	hClosed.drain()
 
-	// Both live windows updated theme, editor revision, vibrancy, and selective drafts.
-	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Ocean" {
-		t.Fatalf("primary customTheme = %+v, want Ocean", h1.a.customTheme)
-	}
-	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Ocean" {
-		t.Fatalf("secondary customTheme = %+v, want Ocean", h2.a.customTheme)
-	}
+	// Both live windows updated editor revision, vibrancy, and selective drafts.
 	if h1.a.editorSettingsRevision.Peek() <= rev1Before || h2.a.editorSettingsRevision.Peek() <= rev2Before {
 		t.Fatalf("expected editorSettingsRevision bump on both live windows")
 	}
@@ -808,15 +598,15 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 	rev1After := h1.a.editorSettingsRevision.Peek()
 	wtRevAfter := wt.revision
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
+	h1.drain()
+	h2.drain()
 	if h1.a.editorSettingsRevision.Peek() != rev1After || wt.revision != wtRevAfter {
 		t.Fatalf("duplicate event triggered second reload")
 	}
 	wt.configure("")
 }
 
-func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
+func TestExternalNonGitEditDoesNotRestartGit(t *testing.T) {
 	installControlledWatches(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -828,49 +618,40 @@ func TestExternalNonGitEditDoesNotRestartGitOrExtensions(t *testing.T) {
 	h := newHarnessWithConfig(t, repo, cfg)
 	t.Cleanup(h.a.wsCancel)
 	h.a.trust()
-	h.a.extensionsDirOverride = t.TempDir()
 	h.settle(func() bool { return !h.a.git.loading })
 
-	// Install sentinels to detect any call to stopGitAutoFetch/startGit or reloadExtensions.
+	// Install sentinel to detect any call to stopGitAutoFetch/startGit.
 	fetchStopped := false
 	h.a.gitFetchCancel = func() { fetchStopped = true }
-	sentinelExt := &extensions.Extension{}
-	h.a.extensionsLoaded = []*extensions.Extension{sentinelExt}
 
-	// External edit to a non-Git, non-Extensions preference.
+	// External edit to a non-Git preference.
 	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if fetchStopped {
 		t.Fatal("non-Git preference edit reset startGitAutoFetch / called startGit")
 	}
-	if len(h.a.extensionsLoaded) != 1 || h.a.extensionsLoaded[0] != sentinelExt {
-		t.Fatalf("non-Extensions preference edit called reloadExtensions: %+v", h.a.extensionsLoaded)
-	}
 
-	// Disabling git and extensions tears them down.
-	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":false,"extensions":false}}`), 0o600); err != nil {
+	// Disabling git tears it down.
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":false}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if !fetchStopped {
 		t.Fatal("disabling git module did not stop auto-fetch")
 	}
-	if h.a.extensionsLoaded != nil {
-		t.Fatalf("disabling extensions module did not clear extensionsLoaded")
-	}
 
 	// Re-enabling git transitions disabled->enabled and starts auto-fetch again.
-	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":true,"extensions":true}}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":16,"gitAutoFetch":true,"modules":{"git":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.a.reloadConfigLive(cfgPath)
-	drainPosted(h)
+	h.drain()
 
 	if h.a.gitFetchCancel == nil {
 		t.Fatal("re-enabling git module did not restart git auto-fetch")
@@ -908,9 +689,9 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 	// hUntrusted intentionally remains untrusted.
 
 	projects := []*projectWindow{
-		{app: h1.a, win: &configReloadWindowHost{}},
-		{app: h2.a, win: &configReloadWindowHost{}},
-		{app: hUntrusted.a, win: &configReloadWindowHost{}},
+		{app: h1.a, win: &fakeProjectWindowHost{}},
+		{app: h2.a, win: &fakeProjectWindowHost{}},
+		{app: hUntrusted.a, win: &fakeProjectWindowHost{}},
 	}
 	h1.a.configReloaded = func(diff configReloadDiff) { broadcastConfigReloadToProjects(projects, diff) }
 
@@ -936,9 +717,9 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 	}
 
 	h1.a.reloadConfigLive(cfgPath)
-	drainPosted(h1)
-	drainPosted(h2)
-	drainPosted(hUntrusted)
+	h1.drain()
+	h2.drain()
+	hUntrusted.drain()
 
 	// Unchanged server kept exact instance on both windows.
 	if got := h1.a.serverFor(filepath.Join(root1, "a.keep")); got != keep1Before {
@@ -976,71 +757,51 @@ func TestExternalLSPEditReconcilesCustomServersAcrossTrustedWindows(t *testing.T
 	}
 }
 
-func TestThemeWatchBroadcastsAcrossWindowsAndPreservesValidOnMalformedJSON(t *testing.T) {
-	themesDir := t.TempDir()
-	themePath := filepath.Join(themesDir, "solar.json")
-	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v1","type":"dark","colors":{"editor.background":"#111111"}}`), 0o600); err != nil {
+func TestConfigWatchVibrancyReloadDoesNotRewriteConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"editorFontSize":14}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Load(cfgPath)
+	h := newHarnessWithConfig(t, "", cfg)
+
+	vibrancyCalls := 0
+	h.a.vibrancyChanged = func() { vibrancyCalls++ }
+
+	// Write compact, non-canonical JSON externally so any ping-pong Save()
+	// would rewrite config.json with indented JSON and update its mtime.
+	external := []byte(`{"editorFontSize":14,"betaFeatures":{"sidebar-vibrancy":{"enabled":true,"settings":{"material":"glass"}}}}`)
+	if err := os.WriteFile(cfgPath, external, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixedMtime := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	if err := os.Chtimes(cfgPath, fixedMtime, fixedMtime); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg := &config.Config{ColorTheme: "solar"}
-	h1 := newHarnessWithConfig(t, "", cfg)
-	h2 := newHarnessWithConfig(t, "", cfg)
-	h1.a.themesDirOverride = themesDir
-	h2.a.themesDirOverride = themesDir
-	t.Cleanup(func() {
-		if h1.a.themeWatchCancel != nil {
-			h1.a.themeWatchCancel()
-		}
-	})
+	h.a.reloadConfigLive(cfgPath)
+	h.drain()
 
-	projects := []*projectWindow{
-		{app: h1.a, win: &configReloadWindowHost{}},
-		{app: h2.a, win: &configReloadWindowHost{}},
+	if vibrancyCalls != 1 {
+		t.Fatalf("vibrancyChanged calls = %d, want 1", vibrancyCalls)
 	}
-	h1.a.themeChanged = func() { reloadThemeInProjects(projects) }
-
-	w := &stepSignalWatch{
-		events:    make(chan []mygo.FileEvent, 4),
-		nextReady: make(chan struct{}, 4),
-		closed:    make(chan struct{}),
+	if !cfg.BetaEnabled(config.BetaSidebarVibrancy) || cfg.BetaString(config.BetaSidebarVibrancy, "material") != "glass" {
+		t.Fatalf("vibrancy setting did not apply: enabled=%v material=%q",
+			cfg.BetaEnabled(config.BetaSidebarVibrancy), cfg.BetaString(config.BetaSidebarVibrancy, "material"))
 	}
-	oldWatch := watchFiles
-	watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-		return w, nil
-	}
-	t.Cleanup(func() { watchFiles = oldWatch })
-
-	// Only the primary window starts a theme watcher.
-	h1.a.startThemeWatch()
-	select {
-	case <-w.nextReady:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for theme watcher Next")
-	}
-
-	// Edit theme file to v2 and emit watch event.
-	if err := os.WriteFile(themePath, []byte(`{"name":"Solar v2","type":"dark","colors":{"editor.background":"#222222"}}`), 0o600); err != nil {
+	gotBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
-	h1.settle(func() bool { return h1.a.customTheme != nil && h1.a.customTheme.Raw.Name == "Solar v2" })
-	h2.settle(func() bool { return h2.a.customTheme != nil && h2.a.customTheme.Raw.Name == "Solar v2" })
-
-	// Malformed theme JSON preserves Solar v2 on both windows and reports a diagnostic.
-	if err := os.WriteFile(themePath, []byte(`{malformed`), 0o600); err != nil {
+	if string(gotBytes) != string(external) {
+		t.Fatalf("external vibrancy reload rewrote config.json:\ngot:  %s\nwant: %s", gotBytes, external)
+	}
+	info, err := os.Stat(cfgPath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	w.events <- []mygo.FileEvent{{Op: mygo.FileWrite, Path: "solar.json"}}
-	h1.settle(func() bool {
-		_, ok := h1.feedbackError()
-		return ok
-	})
-	drainPosted(h2)
-	if h1.a.customTheme == nil || h1.a.customTheme.Raw.Name != "Solar v2" {
-		t.Fatalf("primary lost valid theme on malformed JSON: %+v", h1.a.customTheme)
-	}
-	if h2.a.customTheme == nil || h2.a.customTheme.Raw.Name != "Solar v2" {
-		t.Fatalf("secondary lost valid theme on malformed JSON: %+v", h2.a.customTheme)
+	if !info.ModTime().Equal(fixedMtime) {
+		t.Fatalf("config.json mtime changed from %v to %v (ping-pong write occurred)", fixedMtime, info.ModTime())
 	}
 }

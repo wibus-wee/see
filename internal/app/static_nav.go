@@ -198,8 +198,7 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 	a.navTimer = time.AfterFunc(300*time.Millisecond, func() {
 		a.post.Post(func() {
 			if a.gen == gen && a.navSeq == seq && a.navCancel != nil {
-				a.finding = true
-				a.findingLabel = "Resolving statically…"
+				a.setFinding(true, "Resolving statically…")
 			}
 		})
 	})
@@ -227,8 +226,7 @@ func (a *App) startStaticNavigation(g *group, from nav.Entry, path string, snap 
 			if a.gen != gen || a.navSeq != seq || errors.Is(err, context.Canceled) {
 				return
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if !a.staticNavStillValid(path, version, origCaret) {
 				return // Stale result discarded after cursor move/edit/tab switch
@@ -295,8 +293,7 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 	a.navTimer = time.AfterFunc(300*time.Millisecond, func() {
 		a.post.Post(func() {
 			if a.gen == gen && a.navSeq == seq && a.navCancel != nil {
-				a.finding = true
-				a.findingLabel = "Finding references…"
+				a.setFinding(true, "Finding references…")
 			}
 		})
 	})
@@ -326,8 +323,7 @@ func (a *App) staticFallbackPinnedReferences(g *group, from nav.Entry, path stri
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			rl.loading = false
 			if !a.staticNavStillValid(path, version, pos) {

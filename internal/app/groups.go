@@ -142,12 +142,25 @@ func (a *App) tabFile(g *group, tab string) string {
 }
 func (g *group) hasDocument(path string) bool { return g.has(path) || g.has(markdownTab(path)) }
 
+func (a *App) focusSignal() *ui.Signal[uint64] {
+	if a.focusRev == nil {
+		a.focusRev = ui.NewSignal(uint64(0))
+	}
+	return a.focusRev
+}
+
+func (a *App) bumpFocus() {
+	sig := a.focusSignal()
+	sig.Set(sig.Peek() + 1)
+}
+
 func (a *App) observeFocusedGroup(g *group) {
 	if a.focus != g {
 		if a.focus != nil {
 			a.focus.focusSeq++
 		}
 		a.focus = g
+		a.bumpFocus()
 		if a.scopeEdit.pendingState != nil || a.scopeEdit.modeState != nil {
 			bumpGitView(a.scopeEdit.revision)
 		}

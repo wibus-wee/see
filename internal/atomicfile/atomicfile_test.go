@@ -1,6 +1,7 @@
 package atomicfile
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -440,8 +441,8 @@ func helperCmd(t *testing.T, mode string, args ...string) *exec.Cmd {
 }
 
 func crashHelper() {
-	// argv: -test.run=^$ <target> <ready-file>
-	target, ready := os.Args[len(os.Args)-2], os.Args[len(os.Args)-1]
+	// argv: -test.run=^$ <target>
+	target := os.Args[len(os.Args)-1]
 	s, err := Begin(target)
 	if err != nil {
 		os.Exit(2)
@@ -449,21 +450,14 @@ func crashHelper() {
 	if _, err := s.Write([]byte("uncommitted write that must never be seen")); err != nil {
 		os.Exit(2)
 	}
-	// Publish the readiness signal atomically. Creating ready directly lets
-	// the parent observe the file between its creation and the payload write,
-	// so it can mistake an empty path for a missing staging file.
-	readyTmp := ready + ".tmp"
-	if err := os.WriteFile(readyTmp, []byte(stagingName(s)), 0o600); err != nil {
-		os.Exit(2)
-	}
-	if err := os.Rename(readyTmp, ready); err != nil {
+	if _, err := fmt.Fprintln(os.Stdout, stagingName(s)); err != nil {
 		os.Exit(2)
 	}
 	// Wait to be killed mid-session: no Commit, no Abort. The park must
 	// keep a timer pending — a bare select{} has no cases and no timers,
 	// so the runtime's deadlock detector would kill the helper itself
 	// with "all goroutines are asleep" if the parent is slow to notice
-	// the ready file, masquerading as a test-binary crash.
+	// the ready line, masquerading as a test-binary crash.
 	for {
 		time.Sleep(time.Hour)
 	}
@@ -475,26 +469,40 @@ func TestCrashLeavesOldBytesAndStagingImpersonatesNothing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("the old truth"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ready := filepath.Join(dir, "ready")
-	cmd := helperCmd(t, "crash", path, ready)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd := helperCmd(t, "crash", path)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(ready); err == nil {
-			break
+	lineCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		if sc.Scan() {
+			lineCh <- sc.Text()
+			return
 		}
-		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			t.Fatal("helper never staged its write")
+		if err := sc.Err(); err != nil {
+			errCh <- err
+		} else {
+			errCh <- io.EOF
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	staging, err := os.ReadFile(ready)
-	if err != nil {
-		t.Fatal(err)
+	}()
+	var staging string
+	select {
+	case staging = <-lineCh:
+	case err := <-errCh:
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("helper exited before staging its write: %v", err)
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("helper never staged its write")
 	}
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -508,10 +516,10 @@ func TestCrashLeavesOldBytesAndStagingImpersonatesNothing(t *testing.T) {
 	// scratch, owned by nobody now — but it must never be mistaken for the
 	// target: its dot-hidden random name is not the target's name, and the
 	// target still holds the old bytes.
-	if _, err := os.Stat(string(staging)); err != nil {
+	if _, err := os.Stat(staging); err != nil {
 		t.Fatalf("staging file missing at %s: %v", staging, err)
 	}
-	if filepath.Base(string(staging)) == filepath.Base(path) {
+	if filepath.Base(staging) == filepath.Base(path) {
 		t.Fatal("staging file shares the target's name")
 	}
 	if data2, err := os.ReadFile(path); err != nil || string(data2) == "uncommitted write that must never be seen" {
