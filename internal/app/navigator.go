@@ -551,6 +551,9 @@ func (a *App) fileTree(roots []string) {
 			a.copyFile(p)
 		}
 	}).OnKey(func(ev ui.KeyEvent) bool {
+		if a.handleFileTreeModalKey(ev, tree, items, children) {
+			return true
+		}
 		p := f.selected.Peek()
 		if ev.Key == ui.KeyEnter && ev.Mods == 0 && runtime.GOOS == "darwin" && p != "" && !isPlaceholder(p) && !a.isWorkspaceFolder(p) {
 			a.beginRename(p)
@@ -920,7 +923,7 @@ func (a *App) findNavigator() {
 			})
 		})
 	})
-	ui.Tree(func() []findKey {
+	tree := ui.Tree(func() []findKey {
 		f.revision.Get()
 		return a.findRoots()
 	}, treeKey[findKey], func(k findKey) []findKey {
@@ -933,6 +936,8 @@ func (a *App) findNavigator() {
 		})
 	}).Expanded(f.expanded).Prefix(outlinePrefix(6)).Select(f.selected).OnActivate(a.activateFindRow).
 		Style(style.Grow(1), style.Width(style.Fill), style.Padding(0, sidebarInset)).Label(locales.MsgFindResults())
+	f.list = tree
+	tree.Element.OnKey(func(ev ui.KeyEvent) bool { return a.handleFindTreeModalKey(ev, tree) })
 }
 
 // findQueryField is the query input of the Find navigator: a magnifying

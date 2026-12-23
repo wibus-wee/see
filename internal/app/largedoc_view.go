@@ -36,6 +36,7 @@ type largeDocControl struct {
 	activeLine  int64
 	err         error
 	list        *ui.ListElement[int64, int64]
+	focusList   bool
 	windowStart *ui.Signal[int64]
 	revision    *ui.Signal[uint64]
 }
@@ -354,9 +355,11 @@ func (a *App) largeDocView(g *group, d *doc) {
 					}
 				})
 			}).RowHeight(largeDocRowHeight).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgLargeDocReadOnly())
+			list.Focusable()
 			list.Key(d.path + "\x00largedoc")
 			ctrl.list = list
-			if a.focusGroupTarget == g {
+			if a.focusGroupTarget == g || ctrl.focusList {
+				ctrl.focusList = false
 				list.Focus()
 			}
 		})

@@ -13,6 +13,9 @@ import (
 
 type inFileFindControl struct {
 	open          bool
+	focusInput    bool
+	input         *ui.TextInputElement
+	returnFocus   overlayFocusTarget
 	query         string
 	querySig      *ui.Signal[string]
 	caseSensitive bool
@@ -39,12 +42,27 @@ func (a *App) inFileFindControlFor(g *group, path string) *inFileFindControl {
 	return ctrl
 }
 
+func (a *App) inFileFindOpen(g *group, d *doc) bool {
+	if g == nil || d == nil || g.inFileFinds == nil {
+		return false
+	}
+	ctrl := g.inFileFinds[d.path]
+	return ctrl != nil && ctrl.open
+}
+
 func (a *App) openInFileFind(g *group, d *doc) {
 	if g == nil || d == nil {
 		return
 	}
 	ctrl := a.inFileFindControlFor(g, d.path)
+	if !ctrl.open && (ctrl.input == nil || !ctrl.input.FocusWithin()) {
+		ctrl.returnFocus = a.captureOverlayFocus()
+	}
 	ctrl.open = true
+	ctrl.focusInput = true
+	if ctrl.input != nil {
+		ctrl.input.Focus()
+	}
 	bumpGitView(ctrl.revision)
 	g.touch()
 }
@@ -57,15 +75,31 @@ func (a *App) closeInFileFind(g *group, d *doc) {
 	if ctrl == nil {
 		return
 	}
+	wasOpen := ctrl.open
+	hadFinder := ctrl.finder != nil
+	hadFocus := ctrl.input != nil && ctrl.input.FocusWithin()
 	ctrl.open = false
+	ctrl.focusInput = false
 	ctrl.seq++
 	ctrl.running = false
 	if ctrl.finder != nil {
 		ctrl.finder.Cancel()
 		ctrl.finder = nil
 	}
+	target := ctrl.returnFocus
+	ctrl.returnFocus = overlayFocusTarget{}
 	bumpGitView(ctrl.revision)
 	g.touch()
+	if wasOpen || hadFinder || hadFocus {
+		if target.kind == overlayFocusNone {
+			if d.largeDoc != nil {
+				target = overlayFocusTarget{kind: overlayFocusLargeDoc, group: g, docPath: d.path}
+			} else if st := g.eds[d.path]; st != nil {
+				target = overlayFocusTarget{kind: overlayFocusEditor, editor: st, group: g}
+			}
+		}
+		a.restoreOverlayFocus(target)
+	}
 }
 
 func (a *App) lineSourceForDoc(d *doc) LineSource {
@@ -243,6 +277,14 @@ func (a *App) inFileFindBar(g *group, d *doc, st *editor.State, alwaysVisible bo
 			})
 		})
 		input.Label(locales.MsgLargeDocFindPlaceholder()).Style(style.Grow(1), style.MinWidth(120), style.Height(24), style.FontSize(12))
+		input.OnShortcut(0, ui.KeyEscape, func() {
+			a.closeInFileFind(g, d)
+		})
+		ctrl.input = input
+		if ctrl.focusInput {
+			ctrl.focusInput = false
+			input.Focus()
+		}
 		ui.Button(locales.MsgLargeDocPrevMatch()).Style(style.Height(24), style.FontSize(11)).OnClick(func() {
 			a.inFileFindPrev(g, d)
 		})

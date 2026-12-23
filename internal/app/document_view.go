@@ -263,6 +263,10 @@ func (a *App) documentInputHandler(c *ui.Context, g *group, d *doc, st *editor.S
 			a.cancelNav()
 		}
 		a.handleDocumentCompletionInput(g, st, ev, in)
+		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyF && ev.Mods == ui.Cmd && d.buf != nil && d.plain {
+			a.openInFileFind(g, d)
+			return true
+		}
 		if a.signatureInput(g, st, in) {
 			return true
 		}
@@ -429,7 +433,7 @@ func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *edit
 		// A navigation went here: the keys read on from it.
 		ed.Focus()
 		a.focusEditor = nil
-	case g == a.focus && !a.term.open && !d.previewOpened:
+	case g == a.focus && !a.term.open && !d.previewOpened && !a.inFileFindOpen(g, d):
 		// An editor opened to be edited takes the keyboard as it
 		// appears; a preview's does not, so that a click in the tree
 		// keeps the keys walking its rows.

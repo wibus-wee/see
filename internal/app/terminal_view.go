@@ -122,11 +122,20 @@ func (a *App) termSinglePane(tab *termTab, p *termPane) {
 // termTerminalView draws a pane's terminal and keeps the tab and focus
 // model pointed at the pane the keyboard is in.
 func (a *App) termTerminalView(tab *termTab, p *termPane) {
+	tp := &a.term
 	t := p.terminal()
 	if t == nil && !p.exited {
+		placeholder := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Focusable().FocusBind(tp.focusSignal(), p)
+		if tp.takeFocusRequest(tab, p) {
+			placeholder.Focus()
+		}
+		if placeholder.FocusWithin() {
+			tab.active = p
+			tp.active = tab
+			p.attention = false
+		}
 		return
 	}
-	tp := &a.term
 	if p.term != nil {
 		scroll := termScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
 		if scroll != p.scrollMultiplier {

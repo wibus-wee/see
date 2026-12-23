@@ -61,6 +61,8 @@ type findState struct {
 	expanded                                           *ui.Set[findKey]
 	manualFolded                                       map[findKey]bool
 	selected                                           *ui.Signal[findKey]
+	list                                               *ui.TreeElement[findKey, findKey]
+	modalNav                                           PanelModalNavigator
 	collapseNew                                        bool // files a search in progress finds stay folded
 	compactCache                                       *findCompactTree
 }
@@ -810,6 +812,9 @@ type quickOpen struct {
 	targetFiles     []string
 	targetPath      string
 	targetLoading   bool
+	returnFocus     overlayFocusTarget
+	modalNav        PanelModalNavigator
+	modalListMode   bool
 }
 
 func newQuickOpen() quickOpen {
@@ -837,6 +842,11 @@ func (a *App) openQuickly() {
 
 func (a *App) openQuickPanel(query string) {
 	q := &a.quick
+	if !q.open.Peek() {
+		q.returnFocus = a.captureOverlayFocus()
+	}
+	q.modalListMode = false
+	q.modalNav.Reset()
 	q.gen++
 	if q.symbolCancel != nil {
 		q.symbolCancel()
@@ -1329,6 +1339,9 @@ func (a *App) chooseQuick(i int) {
 	if i < 0 || i >= len(q.results) {
 		return
 	}
+	q.returnFocus = overlayFocusTarget{}
+	q.modalListMode = false
+	q.modalNav.Reset()
 	if strings.HasPrefix(q.query, ":") {
 		st := a.activeEditor()
 		if st == nil {
