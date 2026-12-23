@@ -528,10 +528,13 @@ func TestReferenceShowRun(t *testing.T) {
 			rl.filter, rl.cursor, rl.read, rl.err, rl.noServer, h.a.referencesEmpty)
 	}
 
-	// Stale run is ignored.
+	// Stale run is ignored (and an edit drops stale runs immediately).
 	h.a.activeEditor().Insert("x")
+	findReferencesOf(t, h, d)
+	h.a.pinReferences(h.a.choices)
+	fresh := h.a.references.activeRun()
 	h.a.referenceShowRun(second)
-	if rl.activeRun() != first {
+	if rl.activeRun() != fresh {
 		t.Fatal("stale run should not be restored")
 	}
 }

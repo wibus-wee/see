@@ -68,14 +68,19 @@ func TestGitBaselineDoesNotMoveEditorText(t *testing.T) {
 	}
 	h.tt.Frame()
 	loadedX := st.TextX()
+	loadedGutter := st.GutterWidth()
 
 	// A newly opened editor paints before loadGitBase's git commands answer.
 	// clearGitBase puts this editor in exactly that pending-baseline state.
 	h.a.clearGitBase(d)
 	h.tt.Frame()
 	pendingX := st.TextX()
+	pendingGutter := st.GutterWidth()
 	if pendingX != loadedX {
 		t.Fatalf("pending Git baseline moved text origin: loaded %g, pending %g", loadedX, pendingX)
+	}
+	if pendingGutter != loadedGutter {
+		t.Fatalf("pending Git baseline moved gutter edge: loaded %g, pending %g", loadedGutter, pendingGutter)
 	}
 
 	h.a.loadGitBase(d)
@@ -83,6 +88,9 @@ func TestGitBaselineDoesNotMoveEditorText(t *testing.T) {
 	h.tt.Frame()
 	if got := st.TextX(); got != pendingX {
 		t.Fatalf("Git baseline moved text origin when it arrived: pending %g, loaded %g", pendingX, got)
+	}
+	if got := st.GutterWidth(); got != pendingGutter {
+		t.Fatalf("Git baseline moved gutter edge when it arrived: pending %g, loaded %g", pendingGutter, got)
 	}
 }
 

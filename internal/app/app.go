@@ -2157,14 +2157,14 @@ func clampPos(b *editor.Buffer, p editor.Pos) editor.Pos {
 // newEditor makes an editor of a document in a group.
 func (a *App) newEditor(g *group, d *doc) *editor.State {
 	st := &editor.State{
-		Buffer:   d.buf,
-		ReadOnly: d.lossy,
-		Label:    d.name,
-		Bindings: editorBindings(),
-		Theme:    a.edTheme,
-		DiffBase: d.gitBase,
+		Buffer:       d.buf,
+		ReadOnly:     d.lossy,
+		Label:        d.name,
+		Bindings:     editorBindings(),
+		Theme:        a.edTheme,
+		DiffBase:     d.gitBase,
+		ChangeColumn: true,
 	}
-	setEditorDiffBase(st, d.gitBase)
 	a.applyEditorPrefs(st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
