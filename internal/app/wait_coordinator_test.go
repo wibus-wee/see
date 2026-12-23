@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"see/internal/cli"
 	"see/internal/config"
 	"see/internal/datadir"
@@ -41,24 +39,6 @@ func isolateTestDataDir(t *testing.T) {
 		Cache:    filepath.Join(base, "cache"),
 	}))
 }
-
-type fakeProjectWindowHost struct {
-	shown     bool
-	focused   bool
-	destroyed bool
-	updates   int
-}
-
-func (f *fakeProjectWindowHost) Show()  { f.shown = true }
-func (f *fakeProjectWindowHost) Focus() { f.focused = true }
-func (f *fakeProjectWindowHost) Update(fn func()) {
-	f.updates++
-	if fn != nil {
-		fn()
-	}
-}
-func (f *fakeProjectWindowHost) IsDestroyed() bool         { return f.destroyed }
-func (f *fakeProjectWindowHost) SetVibrancy(mygo.Vibrancy) {}
 
 func startWaitTestServer(t *testing.T, coord *WaitCoordinator, onOpen func(sessionID string, req ipc.OpenPayload)) (string, *ipc.Server) {
 	t.Helper()
@@ -396,6 +376,8 @@ func TestIPCRoutingActiveWindowMultiTargetOrderAndCanonicalRoots(t *testing.T) {
 	cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
 	hPrimary := newHarnessWithConfig(t, rootA, cfg)
 	hChild := newHarnessWithConfig(t, rootB, cfg)
+	t.Cleanup(hPrimary.a.localHistoryWrites.Wait)
+	t.Cleanup(hChild.a.localHistoryWrites.Wait)
 	coord := NewWaitCoordinator(nil)
 	hPrimary.a.waitCoord = coord
 	hChild.a.waitCoord = coord
@@ -415,6 +397,7 @@ func TestIPCRoutingActiveWindowMultiTargetOrderAndCanonicalRoots(t *testing.T) {
 		openProject: func(path string, forceNew bool) *projectWindow {
 			openedProjects = append(openedProjects, path)
 			hNew := newHarnessWithConfig(t, path, cfg)
+			t.Cleanup(hNew.a.localHistoryWrites.Wait)
 			hNew.a.waitCoord = coord
 			pw := &projectWindow{app: hNew.a, win: &fakeProjectWindowHost{}}
 			projects = append(projects, pw)

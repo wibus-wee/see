@@ -166,14 +166,13 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.FormattingFinding()
+	a.setFinding(true, locales.FormattingFinding())
 	a.safeGo("app/formatting/formatAt", func() {
 		defer cancel()
 		if err := m.Sync(ctx, m.Current(), d.uri, snap); err != nil {
 			a.post.Post(func() {
 				if a.gen == gen && a.navSeq == seq {
-					a.finding = false
+					a.setFinding(false, "")
 					a.lspFailure(err)
 				}
 			})
@@ -190,7 +189,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)
@@ -240,8 +239,7 @@ func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool 
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, formatter.ManualTimeout)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.FormattingFinding()
+	a.setFinding(true, locales.FormattingFinding())
 	a.safeGo("app/formatting/formatWithExternal", func() {
 		defer cancel()
 		var edits []formatter.ByteEdit
@@ -269,8 +267,7 @@ func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool 
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
-			a.findingLabel = ""
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {

@@ -423,4 +423,5 @@ func (a *App) stopLanguageServers() {
 	a.clangState, a.clangErr = langserver.Off, nil
 	a.cmakeState, a.cmakeErr = langserver.Off, nil
 	a.customLSPs, a.customLSPSpecs, a.customCovers, a.customStates = nil, nil, nil, nil
+	a.bumpActivity()
 }

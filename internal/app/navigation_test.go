@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,4 +223,18 @@ func TestGoBackReusesTabInAnotherGroup(t *testing.T) {
 	if got := h.a.activeEditor().Cursor(); got != 0 {
 		t.Fatalf("Go Back did not restore the recorded position: cursor %d", got)
 	}
+}
+
+func TestDefinitionF12Dispatch(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.go": "package a\nvar source int\n"})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	h.fc.def = func(context.Context, string, lsp.Position) ([]lsp.Location, error) { return nil, nil }
+	h.open("a.go")
+	h.settle(func() bool { return h.a.lsp.Current() != nil })
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyF12)
+	h.tt.Frame()
+	h.settle(func() bool { return slices.Contains(h.fc.calls(), "definition") })
+	h.a.lsp.Stop()
 }

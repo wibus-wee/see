@@ -77,6 +77,16 @@ type markdownPreview struct {
 	view     *markdown.ViewElement
 }
 
+func markdownLinkHandler(fn func(string)) func(string) bool {
+	if fn == nil {
+		return nil
+	}
+	return func(url string) bool {
+		fn(url)
+		return true
+	}
+}
+
 func (a *App) newMarkdownPreview(d *doc) *markdownPreview {
 	docDir := filepath.Dir(d.path)
 	rootDir := a.workspaceRootForPath(d.path)
@@ -101,7 +111,7 @@ func (a *App) newMarkdownPreview(d *doc) *markdownPreview {
 	p.renderer.View = func(doc *mdhtml.Doc, share bool) ui.Element {
 		o := &markdown.Options{
 			LoadImage:      images.Load,
-			OnLink:         p.onLink,
+			OnLink:         markdownLinkHandler(p.onLink),
 			ShareSelection: share,
 		}
 		doc.Install(o)
@@ -115,7 +125,7 @@ func (p *markdownPreview) resetOptions() {
 	if p == nil || p.images == nil {
 		return
 	}
-	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: p.onLink}
+	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: markdownLinkHandler(p.onLink)}
 }
 
 func (p *markdownPreview) syncTrust(trusted bool) int {

@@ -46,6 +46,7 @@ type outlineState struct {
 	requested, shown outlineKey
 	seq              int
 	cancel           context.CancelFunc
+	afterFunc        func(time.Duration, func()) stoppableTimer
 	loading          bool
 	err              error
 	symbols          []lsp.DocumentSymbol
@@ -182,24 +183,12 @@ func (a *App) refreshOutline() {
 	ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
 	o.cancel, o.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
-	a.safeGo("app/outline/refreshOutline", func() {
+	run := func() {
 		defer cancel()
 		var symbols []lsp.DocumentSymbol
 		var enc string
 		err := ctx.Err()
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				err = ctx.Err()
-			case <-timer.C:
-			}
-		}
 		if !useLSP {
-			if err == nil {
-				err = ctx.Err()
-			}
 			if err == nil {
 				symbols = staticnav.ExtractSymbols(key.path, snapshotLines(snap))
 				enc = "utf-8"
@@ -243,7 +232,29 @@ func (a *App) refreshOutline() {
 				o.symbols, o.enc = symbols, enc
 			}
 		})
-	})
+	}
+	if delay > 0 {
+		af := o.afterFunc
+		if af == nil {
+			af = func(d time.Duration, fn func()) stoppableTimer { return time.AfterFunc(d, fn) }
+		}
+		var timer stoppableTimer
+		o.cancel = func() {
+			if timer != nil {
+				timer.Stop()
+			}
+			cancel()
+		}
+		timer = af(delay, func() {
+			if ctx.Err() != nil {
+				cancel()
+				return
+			}
+			a.safeGo("app/outline/refreshOutline", run)
+		})
+		return
+	}
+	a.safeGo("app/outline/refreshOutline", run)
 }
 
 // currentSymbol is the innermost symbol around the active editor's cursor.
@@ -452,16 +463,19 @@ func (a *App) outlineResults(model outlineResultsModel) {
 		if view.scrollRow > 0 {
 			outline.ScrollTo(view.scrollRow, style.Start)
 		}
-		ui.OnFrame(func(ui.Frame) bool {
-			if first, last := outline.Visible(); first < last {
+		if follow >= 0 {
+			ui.OnFrame(func(ui.Frame) bool {
+				first, last := outline.Visible()
+				if first >= last {
+					return true
+				}
 				view.scrollRow = first
-				if follow >= 0 && (follow < first || follow >= last) {
+				if follow < first || follow >= last {
 					outline.ScrollTo(follow, style.Center)
 				}
-				follow = -1
-			}
-			return true
-		})
+				return false
+			})
+		}
 		ui.OnCleanup(func() {
 			if first, last := outline.Visible(); first < last {
 				view.scrollRow = first

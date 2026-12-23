@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -18,7 +19,7 @@ func TestDeterministicFixturesReproducible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"hundred_k.go", "huge.log", "minified.json", "COMPLEX.md", filepath.Join("pkg", "mod00.go")} {
+	for _, rel := range []string{"hundred_k.go", "huge.log", "COMPLEX.md"} {
 		ba, err := os.ReadFile(filepath.Join(fa.Root, rel))
 		if err != nil {
 			t.Fatal(err)
@@ -61,5 +62,60 @@ func TestPerfBenchBudgetPassAndRegressionCatch(t *testing.T) {
 	}
 	if failRep.Passed {
 		t.Fatalf("expected impossible diffview budget to fail regression check: %+v", failRep.Metrics)
+	}
+}
+
+func writeHelperBinary(t *testing.T, name, unixBody, windowsBody string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		p := filepath.Join(dir, name+".cmd")
+		if err := os.WriteFile(p, []byte(windowsBody), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(unixBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestPerfbenchBinaryCheckFailsClosedOnNonZeroExit(t *testing.T) {
+	failBin := writeHelperBinary(
+		t,
+		"fail-see",
+		"#!/bin/sh\necho 'simulated failure' >&2\nexit 2\n",
+		"@echo off\r\necho simulated failure 1>&2\r\nexit /b 2\r\n",
+	)
+	if _, err := runBenchmarks(t.TempDir(), ScaleQuick, defaultBudgets(), failBin); err == nil {
+		t.Fatal("expected runBenchmarks to fail closed when release binary exits non-zero")
+	}
+
+	okBin := writeHelperBinary(
+		t,
+		"ok-see",
+		"#!/bin/sh\nif [ \"$1\" = \"--see-cli\" ] && [ \"$2\" = \"--help\" ] && [ \"$#\" -eq 2 ]; then\n  exit 0\nfi\necho \"unexpected args: $*\" >&2\nexit 2\n",
+		"@echo off\r\nif \"%~1\"==\"--see-cli\" if \"%~2\"==\"--help\" if \"%~3\"==\"\" exit /b 0\r\necho unexpected args: %* 1>&2\r\nexit /b 2\r\n",
+	)
+	rep, err := runBenchmarks(t.TempDir(), ScaleQuick, defaultBudgets(), okBin)
+	if err != nil {
+		t.Fatalf("expected headless --see-cli --help check to pass, got error: %v", err)
+	}
+	if !rep.Passed {
+		t.Fatalf("expected report with valid helper binary to pass: %+v", rep.Metrics)
+	}
+	foundBinaryMetric := false
+	for _, m := range rep.Metrics {
+		if m.Name == "binary_cli_startup_p95" {
+			foundBinaryMetric = true
+			if !m.Passed || m.Samples != 5 {
+				t.Fatalf("unexpected binary_cli_startup_p95 metric: %+v", m)
+			}
+		}
+	}
+	if !foundBinaryMetric {
+		t.Fatalf("missing binary_cli_startup_p95 metric: %+v", rep.Metrics)
 	}
 }

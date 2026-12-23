@@ -335,3 +335,61 @@ func TestProjectProblemsStartSwiftForUnopenedFile(t *testing.T) {
 	h.a.trust()
 	h.settle(func() bool { return h.a.swiftErr != nil })
 }
+
+func TestProblemsAutoExpandsNewDiagnosticFilesOnPublication(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"a.go": "package a\nvar x = bad1\n",
+		"b.go": "package a\nvar y = bad2\n",
+	}))
+	aDoc := h.open("a.go")
+	h.a.showProblems()
+	h.a.trust()
+	h.tt.Frame()
+	h.settle(func() bool { return h.a.problems.started && h.a.problems.starting == 0 && h.a.lsp.Current() != nil })
+	if !h.tt.HasText("No problems reported") {
+		t.Fatalf("expected empty problems view before diagnostics, got %q", h.tt.Texts())
+	}
+
+	report := h.a.diagnosticsHandler(h.a.gen)
+	snap := aDoc.buf.Snapshot()
+	pos := lsp.Position{Line: 1, Character: 8}
+	report(h.a.lsp, langserver.DiagnosticReport{
+		Client: h.fc,
+		URI:    uriOf(aDoc.path),
+		Buffer: &snap,
+		Items:  []lsp.Diagnostic{{Range: lsp.Range{Start: pos, End: pos}, Message: "undefined: bad1", Source: "compiler"}},
+	})
+	h.settle(func() bool { return len(h.a.problemLocations()) == 1 })
+	if !h.tt.HasText("undefined: bad1") {
+		t.Fatalf("published open-document diagnostic did not render without OnFrame: %q", h.tt.Texts())
+	}
+	aKey := problemKey{path: aDoc.path, item: -1}
+	if !h.a.problems.expanded.Has(aKey) {
+		t.Fatal("newly published open-document problem file did not auto-expand")
+	}
+
+	// Collapsing a.go must stick when another file publishes diagnostics.
+	h.a.problems.expanded.Delete(aKey)
+	h.tt.Frame()
+	if h.tt.HasText("undefined: bad1") {
+		t.Fatalf("collapsed a.go still showed diagnostics: %q", h.tt.Texts())
+	}
+
+	bPath := filepath.Join(h.a.root, "b.go")
+	report(h.a.lsp, langserver.DiagnosticReport{
+		Client: h.fc,
+		URI:    uriOf(bPath),
+		Items:  []lsp.Diagnostic{{Range: lsp.Range{Start: pos, End: pos}, Message: "undefined: bad2", Source: "compiler"}},
+	})
+	h.settle(func() bool { return len(h.a.problemLocations()) == 2 })
+	if !h.tt.HasText("undefined: bad2") {
+		t.Fatalf("published disk diagnostic did not render without OnFrame: %q", h.tt.Texts())
+	}
+	bKey := problemKey{path: bPath, item: -1}
+	if !h.a.problems.expanded.Has(bKey) {
+		t.Fatal("newly published disk-diagnostic file did not auto-expand")
+	}
+	if h.a.problems.expanded.Has(aKey) || h.tt.HasText("undefined: bad1") {
+		t.Fatalf("publishing diagnostics for b.go reopened collapsed a.go: %q", h.tt.Texts())
+	}
+}

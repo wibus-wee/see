@@ -15,7 +15,7 @@ func TestMountedWorkspaceFollowsAppearance(t *testing.T) {
 	h := newHarness(t, gitRepo(t, map[string]string{"a.txt": "file contents\n"}))
 	h.tt.SetDark(false)
 	h.tt.Resize(1440, 800)
-	h.a.trustAsk = true
+	h.a.setTrustAsk(true)
 	h.open("a.txt")
 	h.readGit()
 	h.a.navigator.Set(navGit)

@@ -40,6 +40,7 @@ func (a *App) goToMethod(dir int) {
 	if p, ok := methodTarget(syms, st.Buffer, st.CursorPos(), enc, dir); ok {
 		a.cancelNav()
 		st.GoTo(p)
+		st.Refresh()
 		a.focusEditor = st
 	}
 }

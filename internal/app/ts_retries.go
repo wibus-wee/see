@@ -10,6 +10,7 @@ func (a *App) retryTypeScriptLSP() {
 }
 
 func (a *App) resetTypeScriptServer() {
+	defer a.bumpActivity()
 	a.tsEpoch++
 	a.tsState, a.tsErr = langserver.Off, nil
 	a.tsLSP = nil

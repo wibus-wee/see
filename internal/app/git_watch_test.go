@@ -14,36 +14,15 @@ import (
 	"github.com/egoist/mygo"
 )
 
-type controlledWatch struct {
-	events chan []mygo.FileEvent
-	errs   chan error
-}
-
-func (w *controlledWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case err := <-w.errs:
-		return nil, err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w *controlledWatch) Close() error { return nil }
-
 type controlledWatches struct {
 	mu      sync.Mutex
-	byRoot  map[string]*controlledWatch
+	byRoot  map[string]*fakeWatcher
 	starts  map[string]int
 	started chan struct{}
 }
 
 func (c *controlledWatches) start(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-	w := &controlledWatch{
-		events: make(chan []mygo.FileEvent, 8),
-		errs:   make(chan error, 1),
-	}
+	w := newFakeWatcher()
 	key := canonicalDiskPath(root)
 	c.mu.Lock()
 	c.byRoot[key] = w
@@ -62,7 +41,7 @@ func (c *controlledWatches) start(ctx context.Context, root string, opts mygo.Fi
 	return w, nil
 }
 
-func (c *controlledWatches) at(root string) *controlledWatch {
+func (c *controlledWatches) at(root string) *fakeWatcher {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.byRoot[canonicalDiskPath(root)]
@@ -74,7 +53,7 @@ func (c *controlledWatches) startCount(root string) int {
 	return c.starts[canonicalDiskPath(root)]
 }
 
-func (c *controlledWatches) waitStarts(t *testing.T, root string, want int) *controlledWatch {
+func (c *controlledWatches) waitStarts(t *testing.T, root string, want int) *fakeWatcher {
 	t.Helper()
 	deadline := time.NewTimer(2 * time.Second)
 	defer deadline.Stop()
@@ -93,7 +72,7 @@ func (c *controlledWatches) waitStarts(t *testing.T, root string, want int) *con
 func installControlledWatches(t *testing.T) *controlledWatches {
 	t.Helper()
 	watches := &controlledWatches{
-		byRoot:  map[string]*controlledWatch{},
+		byRoot:  map[string]*fakeWatcher{},
 		started: make(chan struct{}, 16),
 	}
 	old := watchFiles

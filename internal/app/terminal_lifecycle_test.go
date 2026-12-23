@@ -352,7 +352,7 @@ func TestNewTermPTYCallbacksAndGuards(t *testing.T) {
 	h.settle(func() bool { return p.title == "vim main.go" })
 
 	// 3. OnBell and OnNotify set attention and dispatch notifications.
-	notifyFocusedOn = false
+	h.host.focused = false
 	go opts.OnBell()
 	h.settle(func() bool { return p.attention })
 

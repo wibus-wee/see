@@ -186,7 +186,6 @@ func (a *App) hasSiblingWindowOnWorkspace() bool {
 // window remains open on the same workspaceID, without wiping sibling layouts.
 func (a *App) closeWorkspaceSessionSlot() {
 	configSaveMu.Lock()
-	defer configSaveMu.Unlock()
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 		a.saveTimer = nil
@@ -196,6 +195,7 @@ func (a *App) closeWorkspaceSessionSlot() {
 	releaseWindowSessionSlot(a)
 	a.windowSessionID = ""
 	if a.cfg == nil || wsID == "" || slotID == "" {
+		configSaveMu.Unlock()
 		return
 	}
 	if ws, ok := a.cfg.Workspaces[wsID]; ok && len(ws.Windows) > 0 {
@@ -215,10 +215,45 @@ func (a *App) closeWorkspaceSessionSlot() {
 			a.cfg.Workspaces[wsID] = ws
 		}
 	}
-	if err := a.cfg.Save(); err != nil {
+	err := a.cfg.Save()
+	configSaveMu.Unlock()
+	if err != nil {
 		a.logErrorf("saving settings: %v", err)
 		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}
+}
+
+func (a *App) stopWorkspaceAsyncState() {
+	for root, timer := range a.git.refreshTimers {
+		if timer != nil {
+			timer.Stop()
+		}
+		delete(a.git.refreshTimers, root)
+	}
+	if a.symbolHighlights.timer != nil {
+		a.symbolHighlights.timer.Stop()
+		a.symbolHighlights.timer = nil
+	}
+	if a.symbolHighlights.cancel != nil {
+		a.symbolHighlights.cancel()
+		a.symbolHighlights.cancel = nil
+	}
+	a.symbolHighlights.target = symbolHighlightTarget{}
+	a.symbolHighlights.backgrounds = nil
+	a.symbolHighlights.seq++
+	bumpGitView(a.symbolHighlights.revision)
+	if a.outline.cancel != nil {
+		a.outline.cancel()
+		a.outline.cancel = nil
+	}
+	a.outline.loading = false
+	a.outline.requested = outlineKey{}
+	a.outline.shown = outlineKey{}
+	a.outline.symbols = nil
+	a.outline.err = nil
+	a.outline.followed = -1
+	a.outline.seq++
+	a.outline.refreshView()
 }
 
 func (a *App) workspaceSessionForWindow() (config.Workspace, bool) {

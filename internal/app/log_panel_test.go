@@ -15,10 +15,6 @@ import (
 	"see/locales"
 )
 
-func drainPosts(h *harness) {
-	h.settle(func() bool { return len(h.q) == 0 })
-}
-
 func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -33,7 +29,7 @@ func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 			root := writeTree(t, map[string]string{"a.txt": "text"})
 			h := newHarnessWithConfig(t, root, cfg)
 			h.a.logs.Clear()
-			drainPosts(h)
+			h.drain()
 
 			h.a.term.setLayout(true, false, panelOutput)
 			h.tt.Frame()
@@ -72,7 +68,7 @@ func TestLogViewUpdatesLiveAndClears(t *testing.T) {
 
 func TestLogBurstCoalescesUIPosts(t *testing.T) {
 	h := newHarness(t, "")
-	drainPosts(h)
+	h.drain()
 
 	const burst = 200
 	for range burst {
@@ -88,7 +84,7 @@ func TestLogBurstCoalescesUIPosts(t *testing.T) {
 	}
 
 	wantRev := h.a.logs.Revision()
-	drainPosts(h)
+	h.drain()
 	if got := h.a.logRev.Peek(); got != wantRev {
 		t.Fatalf("logRev = %d, want %d", got, wantRev)
 	}
@@ -104,7 +100,7 @@ func TestFailureToastsRecordToLogsAndDisk(t *testing.T) {
 	h.a.closeLogs()
 	h.a.logs.SetSink(sink)
 	h.a.logs.Clear()
-	drainPosts(h)
+	h.drain()
 
 	h.a.fail("save failed: permission denied")
 	h.a.failAction("push rejected", action{label: "Retry", fn: func() {}})
@@ -278,12 +274,8 @@ func TestOutputPanelCopyAndOpenLogsToolbar(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.txt": "text"})
 	h := newHarness(t, root)
 	h.a.logs.Clear()
-	drainPosts(h)
-
-	var fb []feedbackEntry
-	prevFB := feedbackLog
-	feedbackLog = &fb
-	t.Cleanup(func() { feedbackLog = prevFB })
+	h.drain()
+	h.clearFeedback()
 
 	h.a.term.setLayout(true, false, panelOutput)
 	h.a.logs.Add(slog.LevelWarn, "lsp", "API_KEY=super_secret_panel_key Authorization: Bearer secret_bearer_tok")
@@ -312,14 +304,15 @@ func TestOutputPanelCopyAndOpenLogsToolbar(t *testing.T) {
 	if len(snap) == 0 || !strings.Contains(snap[0].Message, "super_secret_panel_key") {
 		t.Fatalf("in-memory structured log entry should remain unaltered: %+v", snap)
 	}
-	if len(fb) == 0 || fb[len(fb)-1].kind != feedbackSuccess || fb[len(fb)-1].msg != locales.MsgCopiedOutput() {
-		t.Fatalf("expected success feedback %q, got %+v", locales.MsgCopiedOutput(), fb)
+	if len(h.feedback) == 0 || h.feedback[len(h.feedback)-1].kind != feedbackSuccess || h.feedback[len(h.feedback)-1].msg != locales.MsgCopiedOutput() {
+		t.Fatalf("expected success feedback %q, got %+v", locales.MsgCopiedOutput(), h.feedback)
 	}
 
 	// Verify nil-ctx copyOutputLogs reports a failure notice instead of panicking or claiming success.
 	noCtxApp := newApp(&config.Config{})
 	noCtxApp.logs.Add(slog.LevelInfo, "app", "hello")
-	fb = nil
+	var fb []feedbackEntry
+	noCtxApp.feedback.onRecord = func(e feedbackEntry) { fb = append(fb, e) }
 	noCtxApp.copyOutputLogs()
 	if len(fb) == 0 || fb[len(fb)-1].kind != feedbackFailure || fb[len(fb)-1].msg != locales.MsgClipboardUnavailable() {
 		t.Fatalf("expected clipboard unavailable failure, got %+v", fb)
