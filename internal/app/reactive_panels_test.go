@@ -319,10 +319,11 @@ func TestReactivePRReviewControls(t *testing.T) {
 	}
 
 	// 8. inspectPRCallers error path updates banner immediately.
+	wantInspectMsg := reviewSourceMessage(reviewSourceHeadMismatch)
 	h.a.inspectPRCallers(g, v, "missing.go", 1)
-	h.settleFrames(func() bool { return v.msg == locales.PrSourceUnavailable() })
-	if !h.tt.HasText(locales.PrSourceUnavailable()) {
-		t.Fatalf("expected inspectPRCallers error banner %q to render immediately", locales.PrSourceUnavailable())
+	h.settleFrames(func() bool { return v.msg == wantInspectMsg })
+	if !h.tt.HasText(wantInspectMsg) {
+		t.Fatalf("expected inspectPRCallers error banner %q to render immediately, got %q", wantInspectMsg, v.msg)
 	}
 }
 

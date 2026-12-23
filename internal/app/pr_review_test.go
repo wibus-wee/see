@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"see/internal/config"
 	"see/internal/prreview"
@@ -705,5 +706,146 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 	h.settle(func() bool { return !v.busy })
 	if v.submitting || submittedEvent != "APPROVE" || submittedBody != "Looks great" || v.msg != locales.PrSubmitted() {
 		t.Fatalf("after publish: submitting=%v event=%q body=%q msg=%q", v.submitting, submittedEvent, submittedBody, v.msg)
+	}
+}
+
+func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	files, err := reviewFiles("full", samplePRPatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := reviewstate.Draft{ID: "d1", HeadSHA: "head20", Path: "x.go", Line: 1, Side: "RIGHT", Body: "check nil"}
+	key := diffTabPrefix + "pr-mutation"
+	v := &pullRequestReview{
+		root: root,
+		key:  key,
+		review: &prreview.Review{
+			Number:  20,
+			URL:     "https://example.test/o/r/pull/20",
+			HeadSHA: "head20",
+			State:   "OPEN",
+			Threads: []prreview.Thread{{ID: "t1", Path: "x.go", Line: 1, DiffSide: "RIGHT", IsResolved: false}},
+		},
+		scopes: [2][]reviewFile{files, nil},
+		state:  reviewstate.State{Drafts: []reviewstate.Draft{draft}},
+	}
+	g := h.a.focus
+	g.diffs = map[string]*gitDiffTab{key: {name: "PR #20", review: v}}
+	g.addTab(key, len(g.order))
+	h.a.activateIn(g, key)
+
+	// 1. Submit timeout clears busy/mutating/cancel and preserves submitting, event, body, and drafts.
+	origTimeout := prReviewMutationTimeout
+	prReviewMutationTimeout = 25 * time.Millisecond
+	t.Cleanup(func() { prReviewMutationTimeout = origTimeout })
+
+	stubPRReview(t, nil, func(ctx context.Context, _ *prreview.Review, _, _ string, _ []prreview.Draft) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, nil)
+
+	v.submitting = true
+	v.event = "APPROVE"
+	v.body = "ship it"
+	h.a.submitPullRequestReview(v)
+	h.settle(func() bool { return !v.busy })
+	if v.mutating || v.cancel != nil {
+		t.Fatalf("after submit timeout: mutating=%v cancel!=nil:%v", v.mutating, v.cancel != nil)
+	}
+	if !strings.Contains(strings.ToLower(v.msg), "timed out") {
+		t.Fatalf("submit timeout msg = %q, want timeout message", v.msg)
+	}
+	if !v.submitting || v.event != "APPROVE" || v.body != "ship it" || len(v.state.Drafts) != 1 {
+		t.Fatalf("submit timeout lost state: submitting=%v event=%q body=%q drafts=%d", v.submitting, v.event, v.body, len(v.state.Drafts))
+	}
+
+	// 2. User clicking Cancel during an active submit cancels context, preserves state, and ignores late callback.
+	prReviewMutationTimeout = 5 * time.Second
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	release := make(chan struct{})
+	stubPRReview(t, nil, func(ctx context.Context, _ *prreview.Review, _, _ string, _ []prreview.Draft) error {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return nil // late success must be ignored
+	}, nil)
+
+	h.tt.Frame()
+	if err := h.tt.Click(prText("prPublish")); err != nil {
+		t.Fatalf("click prPublish: %v", err)
+	}
+	<-started
+	h.tt.Frame()
+	if err := h.tt.Click(locales.Cancel()); err != nil {
+		t.Fatalf("Cancel button not rendered during submit mutation: %v", err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Cancel button did not cancel active submit context")
+	}
+	close(release)
+	h.tt.Frame()
+	if v.busy || v.mutating || v.cancel != nil {
+		t.Fatalf("after submit cancel: busy=%v mutating=%v cancel!=nil:%v", v.busy, v.mutating, v.cancel != nil)
+	}
+	if !v.submitting || v.event != "APPROVE" || v.body != "ship it" || len(v.state.Drafts) != 1 {
+		t.Fatalf("submit cancel lost state: submitting=%v event=%q body=%q drafts=%d", v.submitting, v.event, v.body, len(v.state.Drafts))
+	}
+
+	// 3. Resolve timeout and cancel.
+	prReviewMutationTimeout = 25 * time.Millisecond
+	stubPRReview(t, nil, nil, func(ctx context.Context, _ *prreview.Review, _ string, _ bool) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	h.a.setPRResolved(v, v.review.Threads[0])
+	h.settle(func() bool { return !v.busy })
+	if v.mutating || v.cancel != nil || v.review.Threads[0].IsResolved || !strings.Contains(strings.ToLower(v.msg), "timed out") {
+		t.Fatalf("resolve timeout unexpected state: mutating=%v cancel!=nil:%v resolved=%v msg=%q", v.mutating, v.cancel != nil, v.review.Threads[0].IsResolved, v.msg)
+	}
+
+	// 4. Workspace generation change (a.gen++) ignores late mutation callback.
+	prReviewMutationTimeout = 5 * time.Second
+	genStarted := make(chan struct{})
+	genRelease := make(chan struct{})
+	stubPRReview(t, nil, nil, func(_ context.Context, _ *prreview.Review, _ string, _ bool) error {
+		close(genStarted)
+		<-genRelease
+		return nil
+	})
+	h.a.setPRResolved(v, v.review.Threads[0])
+	<-genStarted
+	h.a.gen++
+	close(genRelease)
+	h.tt.Frame()
+	if v.review.Threads[0].IsResolved {
+		t.Fatal("late resolve callback mutated thread after a.gen++")
+	}
+	// Reset v state for next check.
+	v.busy, v.mutating, v.cancel = false, false, nil
+
+	// 5. Tab removal during in-flight mutation ignores late callback.
+	tabStarted := make(chan struct{})
+	tabRelease := make(chan struct{})
+	stubPRReview(t, nil, nil, func(_ context.Context, _ *prreview.Review, _ string, _ bool) error {
+		close(tabStarted)
+		<-tabRelease
+		return nil
+	})
+	h.a.setPRResolved(v, v.review.Threads[0])
+	<-tabStarted
+	delete(g.diffs, key)
+	close(tabRelease)
+	h.tt.Frame()
+	if v.review.Threads[0].IsResolved {
+		t.Fatal("late resolve callback mutated thread after tab was removed")
 	}
 }

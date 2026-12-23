@@ -738,6 +738,7 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 				}
 				if d.review.cancel != nil {
 					d.review.cancel()
+					d.review.cancel = nil
 				}
 			}
 			closedDiff = d
