@@ -28,10 +28,15 @@ const searchEditTab = diffTabPrefix + "search"
 // searchEditContext is how many lines show around a match.
 const searchEditContext = 2
 
+// searchEditMaxBytes bounds closed-file reads in Search Edit so oversized
+// files return an error instead of exhausting memory.
+const searchEditMaxBytes = 64 << 20
+
 type searchEditView struct {
 	opts     search.Options
 	files    []*searchEditFile
 	loading  bool
+	loadSeq  uint64
 	err      error
 	note     string
 	noteErr  bool
@@ -268,6 +273,8 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 		return
 	}
 	defer v.refreshView()
+	v.loadSeq++
+	loadSeq := v.loadSeq
 	results := slices.Clone(a.find.results)
 	v.opts, v.files, v.loading, v.err, v.note, v.noteErr = a.find.ran, nil, true, nil, "", false
 	v.matcher = searchMatcher(v.opts)
@@ -290,11 +297,11 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 				texts[i].text = texts[i].snap.String()
 				continue
 			}
-			b, err := os.ReadFile(r.Path)
-			texts[i] = read{text: string(b), err: err}
+			b, err := readBoundedSearchEditFile(r.Path, searchEditMaxBytes)
+			texts[i] = read{text: strings.TrimPrefix(string(b), "\ufeff"), err: err}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || v.saving {
+			if a.gen != gen || v.saving || v.loadSeq != loadSeq {
 				return
 			}
 			defer v.refreshView()
@@ -556,15 +563,30 @@ func readConfinedSearchTarget(parent *os.Root, name string) ([]byte, os.FileInfo
 	if !os.SameFile(info, opened) {
 		return nil, nil, search.ErrStaleMatches
 	}
-	const maxBytes = 64 << 20
-	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	b, err := io.ReadAll(io.LimitReader(f, searchEditMaxBytes+1))
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(b) > maxBytes {
+	if len(b) > searchEditMaxBytes {
 		return nil, nil, search.ErrNotText
 	}
 	return b, info, nil
+}
+
+func readBoundedSearchEditFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, search.ErrNotText
+	}
+	return b, nil
 }
 
 // revertSearchEdit takes back every unsaved edit of the results.

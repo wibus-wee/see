@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -483,5 +484,115 @@ func TestSearchEditRollbackAfterFormatOnSaveFailure(t *testing.T) {
 	}
 	if !v.dirty() || !v.noteErr {
 		t.Fatalf("search edit should stay dirty with error note: dirty=%v noteErr=%v", v.dirty(), v.noteErr)
+	}
+}
+
+func TestSearchEditClosedUTF8BOMRoundTrip(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"bom.txt": "\ufeffseed line 0\nline 1\nline 2\n",
+	})
+	bomPath := filepath.Join(root, "bom.txt")
+	h := newHarness(t, root)
+	h.a.find.ran = search.Options{Query: "seed"}
+	h.a.find.results = []search.File{
+		{Path: bomPath, Matches: []search.Match{{Line: 0}}},
+	}
+	v := &searchEditView{scroll: ui.NewScrollState(), revision: ui.NewSignal(0)}
+	h.a.loadSearchEdit(v)
+	h.settle(func() bool { return !v.loading })
+
+	if len(v.files) != 1 || v.files[0].err != nil || len(v.files[0].excerpts) != 1 {
+		t.Fatalf("unexpected BOM load result: %+v", v.files)
+	}
+	ex := v.files[0].excerpts[0]
+	if ex.first != 0 || len(ex.orig) == 0 || ex.orig[0] != "seed line 0" {
+		t.Fatalf("orig[0] = %q (first=%d), want %q without BOM", ex.orig[0], ex.first, "seed line 0")
+	}
+	if strings.HasPrefix(ex.st.Buffer.String(), "\ufeff") {
+		t.Fatalf("excerpt buffer retained BOM: %q", ex.st.Buffer.String())
+	}
+
+	ex.st.Buffer.Set("sprout line 0\nline 1\nline 2")
+	if !h.a.saveSearchEdit(v) {
+		t.Fatalf("saveSearchEdit failed on closed UTF-8 BOM file: note=%q noteErr=%v", v.note, v.noteErr)
+	}
+	if v.noteErr || v.dirty() {
+		t.Fatalf("expected clean save on BOM file: note=%q noteErr=%v dirty=%v", v.note, v.noteErr, v.dirty())
+	}
+	if got := readFindTestFile(t, bomPath); got != "\ufeffsprout line 0\nline 1\nline 2\n" {
+		t.Fatalf("BOM file on disk = %q, want BOM preserved with saved edit", got)
+	}
+}
+
+func TestSearchEditLoadSequenceGuardDiscardsStaleCallback(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"first.txt":  "alpha match\n",
+		"second.txt": "beta match\n",
+	})
+	firstPath := filepath.Join(root, "first.txt")
+	secondPath := filepath.Join(root, "second.txt")
+	h := newHarness(t, root)
+	v := &searchEditView{scroll: ui.NewScrollState(), revision: ui.NewSignal(0)}
+
+	nextPosted := func() func() {
+		t.Helper()
+		select {
+		case fn := <-h.q:
+			return fn
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for loadSearchEdit callback")
+			return nil
+		}
+	}
+
+	// Case 1: Newer callback runs first, then stale callback arrives late.
+	h.a.find.ran = search.Options{Query: "alpha"}
+	h.a.find.results = []search.File{{Path: firstPath, Matches: []search.Match{{Line: 0}}}}
+	h.a.loadSearchEdit(v)
+	staleCB := nextPosted()
+
+	h.a.find.ran = search.Options{Query: "beta"}
+	h.a.find.results = []search.File{{Path: secondPath, Matches: []search.Match{{Line: 0}}}}
+	h.a.loadSearchEdit(v)
+	freshCB := nextPosted()
+
+	freshCB()
+	staleCB()
+	if v.loading || len(v.files) != 1 || v.files[0].path != secondPath {
+		t.Fatalf("late stale callback corrupted view: loading=%v files=%+v", v.loading, v.files)
+	}
+
+	// Case 2: Stale callback runs before newer callback arrives.
+	h.a.find.ran = search.Options{Query: "alpha"}
+	h.a.find.results = []search.File{{Path: firstPath, Matches: []search.Match{{Line: 0}}}}
+	h.a.loadSearchEdit(v)
+	staleCB2 := nextPosted()
+
+	h.a.find.ran = search.Options{Query: "beta"}
+	h.a.find.results = []search.File{{Path: secondPath, Matches: []search.Match{{Line: 0}}}}
+	h.a.loadSearchEdit(v)
+	freshCB2 := nextPosted()
+
+	staleCB2()
+	if !v.loading || len(v.files) != 0 {
+		t.Fatalf("stale callback should be ignored while newer load is pending: loading=%v files=%+v", v.loading, v.files)
+	}
+	freshCB2()
+	if v.loading || len(v.files) != 1 || v.files[0].path != secondPath {
+		t.Fatalf("newer callback did not populate view cleanly: loading=%v files=%+v", v.loading, v.files)
+	}
+}
+
+func TestReadBoundedSearchEditFileRejectsOversized(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sample.txt")
+	if err := os.WriteFile(p, []byte("0123456789abcdef"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := readBoundedSearchEditFile(p, 16)
+	if err != nil || string(b) != "0123456789abcdef" {
+		t.Fatalf("readBoundedSearchEditFile(16) = (%q, %v)", string(b), err)
+	}
+	if _, err := readBoundedSearchEditFile(p, 15); !errors.Is(err, search.ErrNotText) {
+		t.Fatalf("readBoundedSearchEditFile(15) err = %v, want search.ErrNotText", err)
 	}
 }
