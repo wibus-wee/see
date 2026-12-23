@@ -307,8 +307,12 @@ func TestWatchManagerCodeWorkspaceSupervisionBackoffAndRetry(t *testing.T) {
 	}
 	t.Cleanup(func() { watchFiles = oldWatch })
 
-	h := newMultiRootHarness(t, alpha)
-	t.Cleanup(h.a.wsCancel)
+	h := newMultiRootHarness(t, "")
+	t.Cleanup(func() {
+		if h.a.wsCancel != nil {
+			h.a.wsCancel()
+		}
+	})
 	h.a.openProject(wsPath)
 
 	// Startup error must be reported to watchManager, retry with backoff, and show Retry in toolbar.
@@ -408,12 +412,12 @@ func TestWatchManagerPollingFallbackAfterFiveRetriesAndRecoveryOnRetry(t *testin
 	}
 	t.Cleanup(func() { watchFiles = oldWatch })
 
-	h := newMultiRootHarness(t, alpha)
-	t.Cleanup(h.a.wsCancel)
-	mu.Lock()
-	folderAttempts = 0
-	wsAttempts = 0
-	mu.Unlock()
+	h := newMultiRootHarness(t, "")
+	t.Cleanup(func() {
+		if h.a.wsCancel != nil {
+			h.a.wsCancel()
+		}
+	})
 	h.a.openProject(wsPath)
 
 	// Open a.txt and wait for alpha dir to load.

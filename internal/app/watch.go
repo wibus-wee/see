@@ -101,6 +101,9 @@ func (a *App) startWorkspaceFileWatch() {
 	for dir, bases := range targets {
 		dir, bases := dir, bases
 		a.safeGo("app/workspace-file-watch", func() {
+			if ctx.Err() != nil {
+				return
+			}
 			w, err := watch(ctx, dir, mygo.FileWatchOptions{})
 			if err != nil {
 				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
@@ -388,6 +391,9 @@ func (a *App) startWatchFolder(root string) {
 		})
 		ignore := func(rel string, isDir bool) bool {
 			return excludedByRules(watchExclude, root, filepath.ToSlash(rel)) || isDir && (workspace.IgnoredRel(rel) || ignored.Dir(rel))
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		hintsOnly := false
 		w, err := watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore})
