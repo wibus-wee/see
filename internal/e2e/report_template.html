@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · {{.RunID}}</title>
+<style>
+:root {
+  color-scheme: light;
+  --backdrop: #f4f3ef;
+  --surface: #ffffff;
+  --surface-soft: #fafafa;
+  --text: #141513;
+  --muted: #656761;
+  --faint: #90938c;
+  --line: rgba(20,21,19,.08);
+  --line-soft: rgba(20,21,19,.055);
+  --pass: #119449;
+  --pass-soft: rgba(17,148,73,.10);
+  --fail: #dc3b42;
+  --fail-soft: rgba(220,59,66,.10);
+  --blue: #1d5bff;
+  --blue-soft: rgba(29,91,255,.09);
+  --shadow: 0 26px 80px rgba(18, 22, 28, .16), 0 4px 16px rgba(18, 22, 28, .08);
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--backdrop);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Suisse Intl", "Helvetica Neue", Inter, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+a { color: inherit; text-decoration: none; }
+.rail::-webkit-scrollbar { width: 8px; }
+.rail::-webkit-scrollbar-track { background: transparent; }
+.rail::-webkit-scrollbar-thumb { background: #d7dae0; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+button { font: inherit; }
+.backdrop {
+  min-height: 100vh;
+  display: block;
+  padding: 0;
+}
+.report-modal {
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 19px 24px 17px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.title-block { min-width: 0; }
+.run-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+  letter-spacing: -.018em;
+}
+.run-subtitle {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.result-counts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.result-count { display: inline-flex; align-items: center; gap: 6px; font-weight: 590; }
+.count-dot { width: 7px; height: 7px; border-radius: 50%; }
+.count-dot.pass { background: var(--pass); }
+.count-dot.fail { background: var(--fail); }
+.count-dot.running { background: var(--blue); }
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 410px;
+}
+.stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0;
+  background: #ffffff;
+}
+.player {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+  border-radius: 0;
+  box-shadow: none;
+}
+video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #ffffff;
+}
+.no-video {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  color: rgba(255,255,255,.68);
+  text-align: center;
+}
+.player-chrome {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 16px 7px;
+  background: #0c0d10;
+  color: white;
+}
+.progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  border-radius: 999px;
+  background: #e2e5e9;
+  outline: none;
+  cursor: pointer;
+}
+.progress::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px rgba(0,0,0,.34);
+}
+.progress::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+.control-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+.icon-button {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: #555c66;
+  background: transparent;
+  cursor: pointer;
+}
+.icon-button:hover { background: rgba(20,21,19,.045); color: #141513; }
+.time-readout {
+  margin-left: 6px;
+  color: #555c66;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.control-spacer { flex: 1; }
+.speed-button {
+  min-width: 36px;
+  height: 27px;
+  border: 0;
+  border-radius: 7px;
+  color: #555c66;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.speed-button:hover { background: rgba(20,21,19,.045); color: #141513; }
+.stage-caption { display: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 11px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.rail {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d7dc transparent;
+  border-left: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.rail-summary {
+  padding: 20px 22px 17px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.rail-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+}
+.status-orb {
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.status-orb.pass { color: var(--pass); background: var(--pass-soft); }
+.status-orb.fail { color: var(--fail); background: var(--fail-soft); }
+.status-orb.running { color: var(--blue); background: var(--blue-soft); }
+.status-title { font-size: 14px; font-weight: 500; letter-spacing: -.01em; }
+.rail-copy { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.rail-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.rail-metrics b { color: var(--muted); font-weight: 610; }
+.rail-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 20px;
+  color: var(--faint);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.check { border-bottom: 1px solid var(--line-soft); }
+.check summary {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) 16px;
+  gap: 8px;
+  align-items: center;
+  padding: 13px 18px 13px 20px;
+  cursor: pointer;
+  user-select: none;
+}
+.check summary::-webkit-details-marker { display: none; }
+.check summary:hover { background: #fafbfc; }
+.check-icon { width: 19px; height: 19px; display: grid; place-items: center; }
+.check-icon.pass { color: var(--pass); }
+.check-icon.fail { color: var(--fail); }
+.check-icon.running { color: var(--blue); }
+.check-main { min-width: 0; }
+.check-title {
+  overflow: hidden;
+  color: #26292e;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.raw-name {
+  overflow: hidden;
+  max-width: 150px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seek-button {
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  color: #59636f;
+  background: #f2f4f6;
+  border: 1px solid #e2e5e9;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.seek-button:hover { color: var(--blue); background: var(--blue-soft); border-color: #d7e4ff; }
+.chevron { color: #b7bbc2; transition: transform 160ms cubic-bezier(.22,1,.36,1); }
+.check[open] .chevron { transform: rotate(90deg); }
+.check-detail { padding: 0 18px 15px 49px; }
+.detail-error {
+  margin-bottom: 9px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--fail-soft);
+  color: #9e2630;
+  font-size: 12px;
+}
+.detail-label {
+  margin: 10px 0 5px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+pre {
+  margin: 0;
+  max-height: 230px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: #f8f9fa;
+  color: #4a5057;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.artifact-list { display: flex; flex-direction: column; gap: 5px; }
+.artifact-item, .file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.artifact-item {
+  padding: 7px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  background: var(--surface-soft);
+}
+.artifact-item:hover, .file-row:hover { color: var(--text); border-color: #d8dce2; }
+.artifact-path {
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-size { flex: 0 0 auto; color: var(--faint); font-size: 10.5px; }
+
+.resource-card { padding: 13px 20px 15px; border-bottom: 1px solid var(--line-soft); }
+.resource-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.resource-title { min-width: 0; overflow: hidden; color: #26292e; font-size: 13px; font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+.resource-file { flex: 0 0 auto; color: var(--faint); font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.resource-file:hover { color: var(--blue); }
+.resource-stats { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 9px; color: var(--faint); font-size: 11px; }
+.resource-stats b { color: var(--muted); font-weight: 610; }
+.resource-toggle { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: #f6f7f8; }
+.resource-toggle button { min-height: 22px; padding: 2px 8px; border: 0; border-radius: 6px; color: #656b73; background: transparent; cursor: pointer; font-size: 11px; font-weight: 610; }
+.resource-toggle button.active { color: #141513; background: white; box-shadow: 0 1px 2px rgba(20,24,30,.08); }
+.resource-metric { margin-top: 6px; }
+.resource-metric-label { display: flex; justify-content: space-between; color: var(--faint); font-size: 10px; font-weight: 720; letter-spacing: .065em; text-transform: uppercase; }
+.resource-svg { display: block; width: 100%; height: auto; margin-top: 2px; }
+.resource-empty { padding: 9px 0; color: var(--faint); font-size: 11px; }
+.resource-legend { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 2px; color: var(--faint); font-size: 10.5px; }
+.resource-legend-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.resource-legend-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.run-files { border-bottom: 1px solid var(--line-soft); }
+.run-files summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 20px;
+  cursor: pointer;
+  color: #3b3f45;
+  font-size: 12.5px;
+  font-weight: 610;
+}
+.run-files summary::-webkit-details-marker { display: none; }
+.file-list { border-top: 1px solid var(--line-soft); padding: 5px 0; }
+.file-row { padding: 7px 20px; border: 1px solid transparent; }
+.footer-note { display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  color: rgba(80, 86, 94, .62);
+  font-size: 10.5px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.segmented-wrap { position: relative; height: 14px; margin-bottom: 5px; }
+.segmented-track { position: absolute; inset: 4px 0; overflow: hidden; border-radius: 999px; background: #e5e7eb; }
+.segment { position: absolute; top: 0; bottom: 0; min-width: 2px; background: #c8cdd3; }
+.segment.pass { background: #9fd9b7; }
+.segment.fail { background: #ef9aa2; }
+.segment.active { background: #20a766; }
+.playhead { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: white; border: 3px solid #555c66; box-shadow: 0 1px 3px rgba(0,0,0,.18); pointer-events: none; }
+.loop-card {
+  position: absolute;
+  left: 18px;
+  bottom: 61px;
+  max-width: min(440px, calc(100% - 36px));
+  padding: 8px 12px;
+  border: 1px solid #e2e5e9;
+  border-radius: 7px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 3px 14px rgba(20,24,30,.08);
+  color: #3f454c;
+  cursor: pointer;
+}
+.loop-card-title { overflow: hidden; font-size: 13px; font-weight: 590; text-overflow: ellipsis; white-space: nowrap; }
+.loop-card-meta { display: flex; gap: 9px; margin-top: 2px; color: #7a8088; font-size: 11px; }
+.loop-hint { color: #9aa0a7; }
+.current-check { min-width: 0; overflow: hidden; color: #5f6670; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.progress { display: none; }
+
+@media (max-width: 860px) {
+  .backdrop { display: block; padding: 0; }
+  .report-modal { width: 100%; height: auto; min-height: 0; border-radius: 0; }
+  .modal-header { align-items: flex-start; flex-direction: column; gap: 7px; padding: 16px; }
+  .modal-body { display: block; }
+  .stage { padding: 14px; }
+  .player { min-height: 320px; }
+  .rail { border-left: 0; border-top: 1px solid var(--line-soft); overflow: visible; }
+  .footer-note { display: none; position: static; margin: 12px 0; }
+}
+</style>
+</head>
+<body>
+<div class="backdrop">
+  <section class="report-modal" aria-label="E2E evidence report">
+    <header class="modal-header">
+      <div class="title-block">
+        <h1 class="run-title">{{.Title}}</h1>
+        <div class="run-subtitle">{{.RunID}} · {{.GOOS}}/{{.GOARCH}} · {{clock .Started}}–{{clock .Finished}} UTC</div>
+      </div>
+      <div class="result-counts" aria-label="Run result summary">
+        <span class="result-count"><span class="count-dot pass"></span>{{.Passed}} passed</span>
+        <span class="result-count"><span class="count-dot fail"></span>{{.Failed}} failed</span>
+        {{if .Running}}<span class="result-count"><span class="count-dot running"></span>{{.Running}} incomplete</span>{{end}}
+      </div>
+    </header>
+
+    <div class="modal-body">
+      <main class="stage">
+        <section class="player" aria-label="Run recording">
+          {{if .HasVideo}}
+          <video id="run-video" preload="metadata" src="{{.Video}}" playsinline></video>
+          <div class="player-chrome">
+            <div class="loop-card" id="loop-card" role="button" tabindex="0">
+              <div class="loop-card-title" id="loop-title">Run evidence</div>
+              <div class="loop-card-meta"><span id="loop-range">0.00s – 0.00s</span><span class="loop-hint">click to loop</span></div>
+            </div>
+            <div class="segmented-wrap" id="timeline" aria-label="Segmented operation timeline"><div class="segmented-track" id="segments"></div><div class="playhead" id="playhead"></div></div>
+            <input class="progress" id="progress" type="range" min="0" max="1000" value="0" aria-label="Video progress">
+            <div class="control-row">
+              <button class="icon-button" id="play-toggle" type="button" aria-label="Play or pause">
+                <svg id="play-icon" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11c0 .8.87 1.29 1.56.86l8.02-5.5a1 1 0 0 0 0-1.72L5.56 1.64A1 1 0 0 0 4 2.5Z"/></svg>
+                <svg id="pause-icon" width="15" height="15" viewBox="0 0 16 16" fill="currentColor" style="display:none"><path d="M3.5 2h2.6v12H3.5zM9.9 2h2.6v12H9.9z"/></svg>
+              </button>
+              <button class="icon-button" id="restart" type="button" aria-label="Restart video">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 7.9A5.3 5.3 0 1 0 4.4 3.8"/><path d="M4.4 1.5v2.3h2.3"/></svg>
+              </button>
+              <span class="time-readout"><span id="current-time">0.00s</span> / <span id="duration">0.00s</span></span>
+              <span class="current-check" id="current-check"></span>
+              <span class="control-spacer"></span>
+              <button class="speed-button" id="speed" type="button">1×</button>
+              <a class="icon-button" href="{{.Video}}" download target="_blank" rel="noreferrer" aria-label="Download video">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v8.1M4.9 7.2 8 10.3l3.1-3.1M2.8 13.8h10.4"/></svg>
+              </a>
+              <button class="icon-button" id="fullscreen" type="button" aria-label="Fullscreen">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/></svg>
+              </button>
+            </div>
+          </div>
+          {{else}}
+          <div class="no-video">No encoded video artifact. Frames may remain under artifacts/video-frames when encoding failed.</div>
+          {{end}}
+        </section>
+        <div class="stage-caption"><span>Window capture with operation-boundary seek points</span><span>{{len .Evidence}} primary files · {{len .Files}} total</span></div>
+      </main>
+
+      <aside class="rail" aria-label="Evidence checks">
+        <section class="rail-summary">
+          <div class="rail-status">
+            {{if .Complete}}{{if .OK}}
+            <span class="status-orb pass"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3.2 8.4 3 3 6.6-7"/></svg></span>
+            {{else}}
+            <span class="status-orb fail"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></span>
+            {{end}}{{else}}
+            <span class="status-orb running"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5.5" stroke-dasharray="3 3"/></svg></span>
+            {{end}}
+            <div class="status-title">{{if .Complete}}{{if .OK}}Run passed{{else}}Run failed{{end}}{{else}}Run incomplete{{end}}</div>
+          </div>
+          <div class="rail-copy">{{if .Error}}{{.Error}}{{else}}{{.Summary}}{{end}}</div>
+          <div class="rail-metrics">
+            <span><b>{{len .Operations}}</b> checks</span>
+            <span><b>{{.DurationMS}} ms</b> run time</span>
+            <span><b>{{len .Files}}</b> files</span>
+          </div>
+        </section>
+
+
+        {{if .Resources}}
+        <div class="rail-heading"><span>Process resources</span><span>{{len .Resources}}</span></div>
+        {{range .Resources}}
+        <section class="resource-card" data-resource-card>
+          <div class="resource-head">
+            <div class="resource-title">{{.ProcessName}} · generation {{.Generation}}</div>
+            <a class="resource-file" href="{{.Path}}" target="_blank" rel="noreferrer">ndjson</a>
+          </div>
+          <div class="resource-stats">
+            <span><b>{{.Samples}}</b> samples</span>
+            <span><b>{{.Processes}}</b> processes</span>
+            <span>peak RSS <b>{{.PeakRSS}}</b></span>
+            <span>peak CPU <b>{{.PeakCPU}}</b></span>
+          </div>
+          <div class="resource-toggle" aria-label="Process resource scope">
+            <button type="button" class="active" data-resource-mode="aggregate">Aggregate</button>
+            <button type="button" data-resource-mode="individual">Per process</button>
+          </div>
+          <div data-resource-view="aggregate">
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>Memory</span><span>RSS</span></div>
+              {{if .AggregateRSSChart}}{{.AggregateRSSChart}}{{else}}<div class="resource-empty">No memory samples.</div>{{end}}
+            </div>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>CPU</span><span>tree total / wall time</span></div>
+              {{if .AggregateCPUChart}}{{.AggregateCPUChart}}{{else}}<div class="resource-empty">CPU needs at least two samples.</div>{{end}}
+            </div>
+          </div>
+          <div data-resource-view="individual" hidden>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>Memory</span><span>RSS</span></div>
+              {{if .IndividualRSSChart}}{{.IndividualRSSChart}}{{else}}<div class="resource-empty">No process memory samples.</div>{{end}}
+            </div>
+            <div class="resource-metric">
+              <div class="resource-metric-label"><span>CPU</span><span>per process / wall time</span></div>
+              {{if .IndividualCPUChart}}{{.IndividualCPUChart}}{{else}}<div class="resource-empty">CPU needs at least two samples.</div>{{end}}
+            </div>
+            <div class="resource-legend">
+              {{range .IndividualLegend}}<span class="resource-legend-item" style="color:{{.Color}}"><span class="resource-legend-dot"></span><span>{{.Label}}</span></span>{{end}}
+            </div>
+          </div>
+        </section>
+        {{end}}
+        {{end}}
+
+        <div class="rail-heading"><span>Evidence checks</span><span>{{len .Operations}}</span></div>
+        <div class="checks">
+          {{range .Operations}}
+          <details class="check" id="op-{{.Seq}}" data-start="{{.Seek}}" data-duration="{{.DurationMS}}" data-title="{{.Display}}" data-status="{{.Status}}">
+            <summary>
+              <span class="check-icon {{.Status}}">
+                {{if eq .Status "pass"}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m4.7 8.2 2.1 2.1 4.5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                {{else if eq .Status "fail"}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".12"/><path d="m5.3 5.3 5.4 5.4M10.7 5.3l-5.4 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                {{else}}
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 3"/></svg>
+                {{end}}
+              </span>
+              <span class="check-main">
+                <span class="check-title">{{.Display}}</span>
+                <span class="check-meta">
+                  <span>#{{.Seq}}</span>
+                  <span>{{.DurationMS}} ms</span>
+                  {{if .CanSeek}}<button class="seek-button" type="button" data-seek="{{.Seek}}">{{seek .Seek}}</button>{{end}}
+                </span>
+              </span>
+              <svg class="chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+            </summary>
+            <div class="check-detail">
+              {{if .Error}}<div class="detail-error">{{.Error}}</div>{{end}}
+              <div class="detail-label">Operation</div><pre>{{.Name}}</pre>
+              {{if json .Params}}<div class="detail-label">Parameters</div><pre>{{json .Params}}</pre>{{end}}
+              {{if json .Result}}<div class="detail-label">Direct result</div><pre>{{json .Result}}</pre>{{end}}
+              {{if .Artifacts}}
+              <div class="detail-label">Artifacts</div>
+              <div class="artifact-list">
+                {{range .Artifacts}}
+                <a class="artifact-item" href="{{.Path}}" target="_blank" rel="noreferrer">
+                  <span class="artifact-path">{{.Path}}</span>
+                  <span class="artifact-size">{{.Bytes}} B</span>
+                </a>
+                {{end}}
+              </div>
+              {{end}}
+            </div>
+          </details>
+          {{end}}
+        </div>
+
+        {{if .Files}}
+        <details class="run-files">
+          <summary><span>All run files</span><span>{{len .Files}}</span></summary>
+          <div class="file-list">
+            {{range .Files}}
+            <a class="file-row" href="{{.Path}}" target="_blank" rel="noreferrer">
+              <span class="artifact-path">{{.Path}}</span>
+              <span class="artifact-size">{{.Bytes}} B</span>
+            </a>
+            {{end}}
+          </div>
+        </details>
+        {{end}}
+      </aside>
+    </div>
+  </section>
+</div>
+<div class="footer-note">Generated from events.jsonl · video seek requires HTTP byte-range support when hosted</div>
+<script>
+const video = document.getElementById('run-video');
+const playToggle = document.getElementById('play-toggle');
+const playIcon = document.getElementById('play-icon');
+const pauseIcon = document.getElementById('pause-icon');
+const progress = document.getElementById('progress');
+const currentTime = document.getElementById('current-time');
+const duration = document.getElementById('duration');
+const restart = document.getElementById('restart');
+const speed = document.getElementById('speed');
+const speeds = [1, 1.5, 2, 0.5];
+let speedIndex = 0;
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return '0.00s';
+  if (seconds < 60) return seconds.toFixed(2) + 's';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60).toString().padStart(2, '0');
+  return mins + ':' + secs;
+}
+function updatePlayer() {
+  if (!video) return;
+  const ratio = video.duration ? video.currentTime / video.duration : 0;
+  if (progress) {
+    progress.value = Math.round(ratio * 1000);
+    const percent = Math.round(ratio * 1000) / 10;
+    progress.style.background = 'linear-gradient(to right, #7cc79f ' + percent + '%, #e2e5e9 ' + percent + '%)';
+  }
+  if (currentTime) currentTime.textContent = formatTime(video.currentTime);
+  if (duration) duration.textContent = formatTime(video.duration);
+  if (playIcon) playIcon.style.display = video.paused ? '' : 'none';
+  if (pauseIcon) pauseIcon.style.display = video.paused ? 'none' : '';
+}
+if (video) {
+  video.addEventListener('loadedmetadata', updatePlayer);
+  video.addEventListener('timeupdate', updatePlayer);
+  video.addEventListener('play', updatePlayer);
+  video.addEventListener('pause', updatePlayer);
+  video.addEventListener('ended', updatePlayer);
+  playToggle?.addEventListener('click', () => video.paused ? video.play() : video.pause());
+  restart?.addEventListener('click', () => { video.currentTime = 0; video.play(); });
+  progress?.addEventListener('input', () => {
+    if (video.duration) video.currentTime = (Number(progress.value) / 1000) * video.duration;
+  });
+  speed?.addEventListener('click', () => {
+    speedIndex = (speedIndex + 1) % speeds.length;
+    video.playbackRate = speeds[speedIndex];
+    speed.textContent = speeds[speedIndex] + '×';
+  });
+}
+
+document.querySelectorAll('[data-resource-mode]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const card = button.closest('[data-resource-card]');
+    if (!card) return;
+    const mode = button.dataset.resourceMode;
+    card.querySelectorAll('[data-resource-mode]').forEach((item) => item.classList.toggle('active', item === button));
+    card.querySelectorAll('[data-resource-view]').forEach((view) => {
+      view.hidden = view.dataset.resourceView !== mode;
+    });
+  });
+});
+
+document.querySelectorAll('[data-seek]').forEach((button) => {
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!video) return;
+    video.currentTime = Number(button.dataset.seek || 0);
+    video.play();
+  });
+});
+
+const timeline = document.getElementById('timeline');
+const segmentsBox = document.getElementById('segments');
+const playhead = document.getElementById('playhead');
+const loopCard = document.getElementById('loop-card');
+const loopTitle = document.getElementById('loop-title');
+const loopRange = document.getElementById('loop-range');
+const currentCheck = document.getElementById('current-check');
+const fullscreen = document.getElementById('fullscreen');
+const checkRows = Array.from(document.querySelectorAll('.check[data-start]')).map((row) => ({
+  start: Number(row.dataset.start || 0),
+  duration: Math.max(Number(row.dataset.duration || 0) / 1000, 0.012),
+  title: row.dataset.title || 'Operation',
+  status: row.dataset.status || 'running'
+}));
+let segments = [];
+let activeSegment = null;
+let loopSegment = null;
+let looping = false;
+function buildSegments() {
+  if (!video || !segmentsBox || !video.duration) return;
+  segmentsBox.innerHTML = '';
+  const ordered = [...checkRows].sort((a, b) => a.start - b.start);
+  segments = ordered.map((item, index) => {
+    const start = Math.min(item.start, video.duration);
+    const next = index + 1 < ordered.length ? ordered[index + 1].start : video.duration;
+    return { ...item, start, end: Math.min(Math.max(next, start), video.duration) };
+  }).filter((segment) => segment.end - segment.start > 0.01);
+  if (!segments.length && ordered.length) segments = [{ ...ordered[0], start: 0, end: video.duration }];
+  segments.forEach((segment) => {
+    const el = document.createElement('div');
+    el.className = 'segment ' + segment.status;
+    el.style.left = (segment.start / video.duration * 100) + '%';
+    el.style.width = (Math.max(segment.end - segment.start, video.duration * 0.006) / video.duration * 100) + '%';
+    segmentsBox.appendChild(el);
+    segment.el = el;
+  });
+}
+function segmentAt(time) {
+  return segments.find((segment) => time >= segment.start && time < segment.end) || (segments.length && time >= segments[segments.length - 1].end ? segments[segments.length - 1] : null);
+}
+function updateTimelineUI() {
+  if (!video || !video.duration) return;
+  const ratio = video.currentTime / video.duration;
+  if (playhead) playhead.style.left = (ratio * 100) + '%';
+  const next = segmentAt(video.currentTime);
+  if (next !== activeSegment) {
+    segments.forEach((segment) => segment.el?.classList.toggle('active', segment === next));
+    activeSegment = next;
+  }
+  const shown = activeSegment || segments[0];
+  if (shown && loopTitle) loopTitle.textContent = shown.title;
+  if (shown && loopRange) loopRange.textContent = formatTime(shown.start) + ' – ' + formatTime(shown.end);
+  if (currentCheck) currentCheck.textContent = shown ? '· ' + shown.title : '';
+  if (looping && loopSegment && video.currentTime >= loopSegment.end - 0.01) {
+    video.currentTime = loopSegment.start;
+    video.play();
+  }
+}
+video?.addEventListener('loadedmetadata', () => { buildSegments(); updateTimelineUI(); });
+video?.addEventListener('timeupdate', updateTimelineUI);
+video?.addEventListener('seeked', updateTimelineUI);
+function seekTimeline(event) {
+  if (!video || !video.duration) return;
+  const rect = timeline.getBoundingClientRect();
+  video.currentTime = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1) * video.duration;
+}
+let scrubbing = false;
+timeline?.addEventListener('pointerdown', (event) => {
+  scrubbing = true;
+  timeline.setPointerCapture?.(event.pointerId);
+  seekTimeline(event);
+});
+timeline?.addEventListener('pointermove', (event) => {
+  if (scrubbing) seekTimeline(event);
+});
+timeline?.addEventListener('pointerup', () => { scrubbing = false; });
+timeline?.addEventListener('pointercancel', () => { scrubbing = false; });
+loopCard?.addEventListener('click', () => {
+  const candidate = activeSegment || segments[0] || null;
+  if (!candidate) return;
+  if (!looping && candidate.end - candidate.start < 0.35) {
+    loopRange.textContent = formatTime(candidate.start) + ' – ' + formatTime(candidate.end) + ' · too short to loop';
+    return;
+  }
+  looping = !looping;
+  if (looping) loopSegment = candidate;
+  loopCard.classList.toggle('looping', looping);
+  if (looping && loopSegment) {
+    video.currentTime = loopSegment.start;
+    video.play();
+  }
+});
+video?.addEventListener('ended', updateTimelineUI);
+fullscreen?.addEventListener('click', () => {
+  const frame = document.querySelector('.player');
+  if (frame?.requestFullscreen) frame.requestFullscreen();
+});
+buildSegments();
+updateTimelineUI();
+
+updatePlayer();
+</script>
+</body>
+</html>
