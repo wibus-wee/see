@@ -424,10 +424,13 @@ func TestFileSinkDropAccountingAndWarningLine(t *testing.T) {
 	unblockRotate := make(chan struct{})
 	var blockedOnce sync.Once
 
+	// Keep enough backups that the rotations after unblocking cannot evict
+	// the one warning line.
+	const maxBackups = 8
 	sink, err := NewFileSink(FileSinkOptions{
 		Dir:          dir,
 		MaxBytes:     60,
-		MaxBackups:   2,
+		MaxBackups:   maxBackups,
 		QueueSize:    2,
 		warnInterval: time.Nanosecond,
 		renameFile: func(oldpath, newpath string) error {
@@ -465,8 +468,11 @@ func TestFileSinkDropAccountingAndWarningLine(t *testing.T) {
 
 	// Search active log and backups for the drop warning line.
 	var combined strings.Builder
-	for _, name := range []string{"see.log", "see.log.1", "see.log.2"} {
-		if raw, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+	if raw, err := os.ReadFile(sink.Path()); err == nil {
+		combined.Write(raw)
+	}
+	for i := 1; i <= maxBackups; i++ {
+		if raw, err := os.ReadFile(sink.backupPath(i)); err == nil {
 			combined.Write(raw)
 		}
 	}
