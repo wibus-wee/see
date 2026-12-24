@@ -226,6 +226,16 @@ func (a *App) documentEditorRow(c *ui.Context, g *group, d *doc, st *editor.Stat
 		}
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			ed = editor.View(st).Key(d.path).Ref(&g.textFocusHandle).Style(style.Grow(1), style.Width(style.Fill))
+			// The unsaved state is a reactive description so assistive
+			// technology hears it as edits and saves land, without a
+			// rebuild of the editor view.
+			ed = ed.Description(func() string {
+				d.bufVersionSignal().Get()
+				if d.buf != nil && d.buf.Modified() {
+					return locales.MsgUnsavedChanges()
+				}
+				return ""
+			})
 			a.stickyScopeHeaders(g, d, st, edViewRev)
 		})
 		if wasVisible && !cs.visible && cs.seq == cs.displayedSeq {
