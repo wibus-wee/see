@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/nav"
+	"see/internal/staticnav"
 )
 
 func TestStaticNavSpecUntrustedWorkspaceZeroExecFullReading(t *testing.T) {
@@ -156,5 +158,76 @@ func TestStaticNavSpecLSPFallbackDirtyOverlayFlipAndStaleDiscard(t *testing.T) {
 	lang := h.a.grammarLanguageFor("hello.cscr")
 	if lang == nil || lang.Name != "CustomScript" {
 		t.Fatalf("expected CustomScript dynamic language, got %+v", lang)
+	}
+}
+
+func TestStaticNavStaleCallbacksPreserveNewerTimerAndCancelClearsReferencesLoading(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"a.go": "package demo\nfunc Caller() { Helper() }\n",
+		"b.go": "package demo\nfunc Helper() {}\n",
+	})
+	h := newHarness(t, root)
+	d := h.open("a.go")
+	st := h.a.activeEditor()
+	pos := editor.Pos{Line: 1, Col: 18}
+	st.GoTo(pos)
+	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
+
+	// 1. Stale startStaticNavigation callback must not stop or clear a newer request's navTimer.
+	h.a.startStaticNavigation(h.a.focus, from, d.path, d.buf.Snapshot(), pos, staticnav.QueryDefinition, "definition", 0, 0, nil)
+	h.a.cancelNav()
+	newerTimer := time.NewTimer(time.Hour)
+	defer newerTimer.Stop()
+	h.a.navTimer = newerTimer
+
+	// Wait for the canceled goroutine to post its completion and drain all posted callbacks.
+	deadline := time.Now().Add(2 * time.Second)
+	for len(h.q) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	for len(h.q) > 0 {
+		(<-h.q)()
+	}
+	if h.a.navTimer != newerTimer {
+		t.Fatal("stale startStaticNavigation callback cleared newer navTimer")
+	}
+	if !newerTimer.Stop() {
+		t.Fatal("stale startStaticNavigation callback stopped newer navTimer")
+	}
+
+	// 2. Canceling an in-flight staticFallbackPinnedReferences resets a.references.loading,
+	// refreshes the References view, and its stale callback does not touch a newer navTimer.
+	h.a.showPanelView(panelReferences)
+	h.tt.Frame()
+	h.a.staticFallbackPinnedReferences(h.a.focus, from, d.path, d.buf.Snapshot(), pos, d.buf.Version())
+	if !h.a.references.loading {
+		t.Fatal("expected staticFallbackPinnedReferences to set a.references.loading = true")
+	}
+	revBeforeCancel := h.a.references.revision.Peek()
+
+	h.a.cancelNav()
+	if h.a.references.loading {
+		t.Fatal("cancelNav did not reset a.references.loading to false")
+	}
+	if h.a.references.revision.Peek() <= revBeforeCancel {
+		t.Fatal("cancelNav did not refresh the References view")
+	}
+
+	newerRefTimer := time.NewTimer(time.Hour)
+	defer newerRefTimer.Stop()
+	h.a.navTimer = newerRefTimer
+
+	deadline = time.Now().Add(2 * time.Second)
+	for len(h.q) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	for len(h.q) > 0 {
+		(<-h.q)()
+	}
+	if h.a.navTimer != newerRefTimer {
+		t.Fatal("stale staticFallbackPinnedReferences callback cleared newer navTimer")
+	}
+	if !newerRefTimer.Stop() {
+		t.Fatal("stale staticFallbackPinnedReferences callback stopped newer navTimer")
 	}
 }

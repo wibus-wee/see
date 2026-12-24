@@ -176,6 +176,9 @@ func openLargeTextDoc(path, langHint string) (*largedoc.Document, encoding.Chars
 }
 
 func (a *App) applyLargeDocLoaded(d *doc, ld *largedoc.Document, charset encoding.Charset, f workspace.File) {
+	if a.quick.filePath == d.path {
+		defer a.quick.refreshView()
+	}
 	if d.largeDoc != nil && d.largeDoc != ld {
 		_ = d.largeDoc.Close()
 	}

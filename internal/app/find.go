@@ -778,38 +778,39 @@ func (a *App) openMatch(k findKey) {
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
 
 type quickOpen struct {
-	open            *ui.Signal[bool]
-	input           *ui.Signal[string]
-	revision        *ui.Signal[int]
-	query           string
-	ranked          string // the query results are of
-	files           []string
-	listing         bool
-	scanGen         int // invalidations observed by the in-flight scan
-	filesSeq        uint64
-	filesCancel     context.CancelFunc
-	fileMatchLabels map[string]string
-	truncated       bool
-	err             error
-	results         []search.Scored
-	commands        []command // palette rows results indexes, command mode only
-	list            *ui.ListElement[int, int]
-	sel             int
-	line            int // line to open, from a trailing :N in the query
-	col             int // column to open, from a trailing :N:N
-	gen             int
-	symbols         []quickSymbol
-	symbolCancel    context.CancelFunc
-	symbolLoading   bool
-	symbolErr       error
-	filePath        string
-	fileVersion     uint64
-	fileSymbols     []quickSymbol
-	fileLoaded      bool
-	targetQuery     string
-	targetFiles     []string
-	targetPath      string
-	targetLoading   bool
+	open             *ui.Signal[bool]
+	input            *ui.Signal[string]
+	revision         *ui.Signal[int]
+	query            string
+	ranked           string // the query results are of
+	files            []string
+	listing          bool
+	scanGen          int // invalidations observed by the in-flight scan
+	filesSeq         uint64
+	filesCancel      context.CancelFunc
+	fileMatchLabels  map[string]string
+	truncated        bool
+	err              error
+	results          []search.Scored
+	commands         []command // palette rows results indexes, command mode only
+	list             *ui.ListElement[int, int]
+	sel              int
+	line             int // line to open, from a trailing :N in the query
+	col              int // column to open, from a trailing :N:N
+	gen              int
+	symbols          []quickSymbol
+	symbolCancel     context.CancelFunc
+	symbolLoading    bool
+	symbolErr        error
+	filePath         string
+	fileVersion      uint64
+	fileSymbols      []quickSymbol
+	fileLoaded       bool
+	targetQuery      string
+	targetFiles      []string
+	targetPath       string
+	targetLoading    bool
+	transientDocPath string
 }
 
 func newQuickOpen() quickOpen {
@@ -830,6 +831,28 @@ type quickSymbol struct {
 
 // maxQuickFiles bounds the files Open Quickly lists.
 const maxQuickFiles = 200000
+
+func (a *App) releaseQuickTransientDoc() {
+	q := &a.quick
+	if q.transientDocPath == "" {
+		return
+	}
+	path := q.transientDocPath
+	q.transientDocPath = ""
+	a.releaseIfUnused(path)
+}
+
+func (a *App) closeQuickOpen() {
+	q := &a.quick
+	q.gen++
+	if q.symbolCancel != nil {
+		q.symbolCancel()
+		q.symbolCancel = nil
+	}
+	q.symbolLoading = false
+	a.releaseQuickTransientDoc()
+	q.open.Set(false)
+}
 
 func (a *App) openQuickly() {
 	a.openQuickPanel("")
@@ -1126,6 +1149,9 @@ func (a *App) rankCommands(query string) ([]command, []search.Scored) {
 func (a *App) rankQuick() {
 	q := &a.quick
 	fileQuery, _, targeted := splitQuickFileSymbol(q.query)
+	if !targeted {
+		a.releaseQuickTransientDoc()
+	}
 	if targeted {
 		a.ensureFiles()
 		if fileQuery != q.targetQuery || len(q.files) != len(q.targetFiles) || len(q.files) > 0 && &q.files[0] != &q.targetFiles[0] {
@@ -1134,6 +1160,9 @@ func (a *App) rankQuick() {
 				q.targetPath = a.docPath(a.workspaceFilePath(files[0].Path))
 			}
 		}
+		if q.transientDocPath != "" && (q.transientDocPath != q.targetPath || !a.workspaceTrusted()) {
+			a.releaseQuickTransientDoc()
+		}
 		path, version, loading := q.targetPath, uint64(0), false
 		if path != "" {
 			if a.workspaceTrusted() {
@@ -1141,6 +1170,7 @@ func (a *App) rankQuick() {
 				if d == nil {
 					d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
 					a.docs[path] = d
+					q.transientDocPath = path
 					a.loadDoc(d)
 				}
 				if d.buf != nil {
@@ -1343,11 +1373,10 @@ func (a *App) chooseQuick(i int) {
 		st.Refresh()
 		a.recordActiveTab(a.focus)
 		a.focusEditor = st
-		q.open.Set(false)
+		a.closeQuickOpen()
 		return
 	}
 	p := q.results[i].Path
-	q.open.Set(false)
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {
 		s := q.symbols[i]
@@ -1360,8 +1389,10 @@ func (a *App) chooseQuick(i int) {
 			pos := s.target.pos
 			a.recordSourceOpen(a.openIn(a.focus, s.target.path, goTo{lsp: &pos, enc: s.enc}))
 		}
+		a.closeQuickOpen()
 		return
 	}
+	a.closeQuickOpen()
 	if strings.HasPrefix(q.query, ">") {
 		if i < len(q.commands) {
 			cmd := q.commands[i]

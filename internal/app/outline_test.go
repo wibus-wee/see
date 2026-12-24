@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -678,5 +679,45 @@ func BenchmarkRefreshOutlineStaticLargeFiles(b *testing.B) {
 				a.refreshOutline()
 			}
 		})
+	}
+}
+
+func TestOutlineRendersSymbolsOnGitDiffTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	diffKey := diffTabPrefix + "outline"
+	h.a.focus.diffs = map[string]*gitDiffTab{
+		diffKey: {
+			root:  h.a.root,
+			name:  "a.go",
+			state: &editor.DiffState{Old: editor.NewBuffer("package a\n"), New: editor.NewBuffer(outlineSource)},
+		},
+	}
+	h.a.focus.addTab(diffKey, 0)
+	h.a.activateIn(h.a.focus, diffKey)
+	if got := h.a.activePath(); got != "" {
+		t.Fatalf("activePath() on diff tab = %q, want empty", got)
+	}
+
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) > 0 })
+	h.tt.Frame()
+
+	wantPath := filepath.Join(h.a.root, "a.go")
+	model := h.a.prepareOutlineResults()
+	if model.path != wantPath {
+		t.Fatalf("prepareOutlineResults path = %q, want %q", model.path, wantPath)
+	}
+	if model.view == nil {
+		t.Fatal("prepareOutlineResults returned nil view on Git Diff tab")
+	}
+	if len(model.display.roots) == 0 {
+		t.Fatal("prepareOutlineResults returned empty symbol tree on Git Diff tab")
+	}
+	for _, want := range []string{"Server", "Helper"} {
+		if !h.tt.HasText(want) {
+			t.Fatalf("Outline did not render %q on Git Diff tab; texts=%q", want, h.tt.Texts())
+		}
 	}
 }
