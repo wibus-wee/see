@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"see/internal/safego"
 	"sort"
 	"strings"
 	"sync"
@@ -383,7 +384,7 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec ProcessSpec) (
 		resourcesPath: resourcesPath,
 	}
 	inst.resources = startProcessResourceSampler(resourcesFile, spec.ProcessName, generation, cmd.Process.Pid)
-	go monitorProcess(inst)
+	safego.Go("e2e/process/monitor", func() { monitorProcess(inst) })
 
 	timeout := time.Duration(spec.WaitSocketTimeoutMS) * time.Millisecond
 	if timeout == 0 {

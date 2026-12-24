@@ -3,6 +3,7 @@ package process
 import (
 	"encoding/json"
 	"os"
+	"see/internal/safego"
 	"time"
 
 	gopsprocess "github.com/shirou/gopsutil/v4/process"
@@ -38,7 +39,7 @@ type resourceSampler struct {
 
 func startProcessResourceSampler(file *os.File, processName string, generation int, pid int) *resourceSampler {
 	s := &resourceSampler{file: file, done: make(chan struct{}), finished: make(chan struct{})}
-	go s.run(processName, generation, int32(pid))
+	safego.Go("e2e/process/resources", func() { s.run(processName, generation, int32(pid)) })
 	return s
 }
 

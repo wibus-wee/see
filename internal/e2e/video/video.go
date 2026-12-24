@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"see/internal/safego"
 	"strings"
 	"sync"
 	"time"
@@ -103,7 +104,7 @@ func (v *VideoRecorder) Start(spec VideoSpec) (VideoStartResult, error) {
 	v.window = spec.Window
 	v.fps = spec.FPS
 	v.framesDir = framesDir
-	go v.captureLoop(v.stop, v.poke, spec.Window, spec.FPS)
+	safego.Go("e2e/video/capture", func() { v.captureLoop(v.stop, v.poke, spec.Window, spec.FPS) })
 	return VideoStartResult{Window: spec.Window, FPS: spec.FPS, Frames: "artifacts/video-frames"}, nil
 }
 

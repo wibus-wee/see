@@ -77,6 +77,14 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/tasks":      {"see/internal/approval", "see/internal/operr", "see/internal/proc"},
 	"see/internal/updater":    {"see/internal/proc"},
 
+	// E2E backbone tooling packages
+	"see/internal/e2e":            {"see/internal/e2e/automation", "see/internal/e2e/evidence", "see/internal/e2e/process", "see/internal/e2e/video"},
+	"see/internal/e2e/automation": nil,
+	"see/internal/e2e/evidence":   nil,
+	"see/internal/e2e/ops":        {"see/internal/atomicfile", "see/internal/e2e", "see/internal/e2e/automation", "see/internal/e2e/evidence", "see/internal/e2e/process", "see/internal/e2e/video", "see/internal/git", "see/internal/proc"},
+	"see/internal/e2e/process":    {"see/internal/e2e/automation", "see/internal/e2e/evidence", "see/internal/proc", "see/internal/safego"},
+	"see/internal/e2e/video":      {"see/internal/e2e/automation", "see/internal/e2e/evidence", "see/internal/proc", "see/internal/safego"},
+
 	// Layer 4 top-level composition (app sits strictly at top)
 	"see/internal/app": {
 		"see/internal/approval",
