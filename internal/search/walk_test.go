@@ -231,3 +231,89 @@ func TestRunWalkRawAndAnchoredExcludes(t *testing.T) {
 		t.Fatalf("RunWalk = (st=%+v, files=%v), want Files=2 Matches=2 Truncated=false files=%v", st, got, want)
 	}
 }
+
+func TestWalkExcludesPlainRootAnchoredAndVSCodeGlobs(t *testing.T) {
+	skip := walkExcludes([]string{
+		"--hidden",
+		"-g", "*.go",
+		"-g", "!legacy/",
+		"/dist",
+		"/packages/sub",
+		"**/generated",
+		"src/{gen,tmp}",
+	})
+
+	cases := []struct {
+		rel  string
+		want bool
+	}{
+		{"dist", true},
+		{"dist/a.go", true},
+		{"dist/nested/b.go", true},
+		{"src/dist", false},
+		{"src/dist/a.go", false},
+		{"dist2/a.go", false},
+		{"packages", false},
+		{"packages/sub", true},
+		{"packages/sub/a.go", true},
+		{"packages/other/a.go", false},
+		{"other/packages/sub/a.go", false},
+		{"generated", true},
+		{"generated/a.go", true},
+		{"a/b/generated", true},
+		{"a/b/generated/c.go", true},
+		{"src/gen", true},
+		{"src/gen/a.go", true},
+		{"src/tmp/b.go", true},
+		{"src/keep/a.go", false},
+		{"legacy", true},
+		{"sub/legacy/a.go", true},
+		{"src/app.go", false},
+	}
+	for _, tc := range cases {
+		if got := skip(tc.rel); got != tc.want {
+			t.Errorf("skip(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
+	}
+}
+
+func TestRunWalkPlainExcludesPruneBeforeMaxMatches(t *testing.T) {
+	root := walkFilesAt(t, map[string]string{
+		"out/a.go":           "target\ntarget\ntarget\n",
+		"packages/sub/a.go":  "target\ntarget\ntarget\n",
+		"pkg/generated/x.go": "target\ntarget\ntarget\n",
+		"src/out/keep.go":    "target\n",
+		"src/keep.go":        "target\n",
+	})
+	var files []string
+	st, err := RunWalk(context.Background(), root, Options{
+		Query:      "target",
+		MaxMatches: 2,
+	}, []string{"/out", "/packages/sub", "**/generated"}, func(f File) {
+		rel, relErr := filepath.Rel(root, f.Path)
+		if relErr != nil {
+			t.Errorf("Rel(%q): %v", f.Path, relErr)
+			return
+		}
+		files = append(files, filepath.ToSlash(rel))
+	})
+	if err != nil {
+		t.Fatalf("RunWalk error: %v", err)
+	}
+	if st.Files != 2 || st.Matches != 2 || st.Truncated {
+		t.Fatalf("RunWalk stats = %+v, want Files=2 Matches=2 Truncated=false (files=%v)", st, files)
+	}
+	want := []string{"src/out/keep.go", "src/keep.go"}
+	if len(files) != len(want) {
+		t.Fatalf("files = %v, want %v", files, want)
+	}
+	seen := map[string]bool{}
+	for _, f := range files {
+		seen[f] = true
+	}
+	for _, w := range want {
+		if !seen[w] {
+			t.Fatalf("missing expected file %q in %v", w, files)
+		}
+	}
+}

@@ -360,10 +360,27 @@ func isBinary(data []byte) bool {
 	return false
 }
 
-// walkExcludes turns exclude globs (raw globs matching search.Run or legacy
-// "-g !glob" pairs) into a test for a relative path.
+type walkExcludeGlob struct {
+	pattern  string
+	anchored bool
+}
+
+// walkExcludes turns plain exclude globs and legacy "-g !glob" ripgrep
+// arguments into a predicate for workspace-relative paths.
 func walkExcludes(args []string) func(string) bool {
-	var globs []string
+	var rules []walkExcludeGlob
+	addGlob := func(raw string) {
+		g := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+		if g == "" {
+			return
+		}
+		anchored := strings.HasPrefix(g, "/")
+		g = strings.Trim(g, "/")
+		if g == "" {
+			return
+		}
+		rules = append(rules, walkExcludeGlob{pattern: g, anchored: anchored})
+	}
 	for i := 0; i < len(args); i++ {
 		arg := strings.TrimSpace(args[i])
 		if arg == "" {
@@ -373,24 +390,46 @@ func walkExcludes(args []string) func(string) bool {
 			if i+1 < len(args) {
 				i++
 				if g, ok := strings.CutPrefix(strings.TrimSpace(args[i]), "!"); ok {
-					if g = normalizeGlob(g); g != "" {
-						globs = append(globs, g)
-					}
+					addGlob(g)
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(arg, "--") {
+		if strings.HasPrefix(arg, "-") {
 			continue
 		}
-		if g := normalizeGlob(arg); g != "" {
-			globs = append(globs, g)
+		if g, ok := strings.CutPrefix(arg, "!"); ok {
+			addGlob(g)
+			continue
 		}
+		addGlob(arg)
 	}
-	if len(globs) == 0 {
+	if len(rules) == 0 {
 		return func(string) bool { return false }
 	}
 	return func(rel string) bool {
-		return matchAnyGlob(globs, rel)
+		rel = strings.TrimPrefix(strings.ReplaceAll(rel, "\\", "/"), "/")
+		rel = strings.TrimPrefix(rel, "./")
+		if rel == "" || rel == "." {
+			return false
+		}
+		for _, rule := range rules {
+			for p := rel; p != "" && p != "."; {
+				if workspace.MatchVSCodeGlob(rule.pattern, p) {
+					return true
+				}
+				if !rule.anchored {
+					if i := strings.LastIndexByte(p, '/'); i >= 0 && workspace.MatchVSCodeGlob(rule.pattern, p[i+1:]) {
+						return true
+					}
+				}
+				i := strings.LastIndexByte(p, '/')
+				if i < 0 {
+					break
+				}
+				p = p[:i]
+			}
+		}
+		return false
 	}
 }
