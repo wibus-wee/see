@@ -871,7 +871,7 @@ func TestLatePTYCallbacksSuppressedAfterDisposal(t *testing.T) {
 				}
 			}
 
-			notifyFocusedOn = false
+			h.host.focused = false
 			notifySent = nil
 			h.clearFeedback()
 			revBefore := h.a.term.contentRev
@@ -1021,7 +1021,7 @@ func TestOSCTitleAndAttentionAvoidRedundantRebuildsAndCoalesceBursts(t *testing.
 
 	// 3. Repeated terminalEvent calls do not bump contentRev after attention is already true,
 	//    but still deliver desktop notifications.
-	notifyFocusedOn = false
+	h.host.focused = false
 	notifySent = nil
 	revBeforeBell := h.a.term.contentRev
 	opts.OnBell()
