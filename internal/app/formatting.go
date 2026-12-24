@@ -2,13 +2,25 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io"
+	"os"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/formatter"
 	"see/internal/lsp"
+	"see/internal/proc"
 	"see/locales"
 )
+
+func (a *App) ensureFormatterCache() *formatter.ProbeCache {
+	if a.formatterCache == nil {
+		a.formatterCache = formatter.NewProbeCache()
+	}
+	return a.formatterCache
+}
 
 // formatClient is a language client that answers the formatting
 // requests, whole document and a range of it.
@@ -24,18 +36,28 @@ type formatClient interface {
 // only, or a range's too.
 func (a *App) formatEnabled(path string) (document, rng bool) {
 	m := a.serverFor(path)
-	if m == nil {
-		return false, false
+	var lspDoc, lspRng, haveClient bool
+	if m != nil {
+		if c := m.Current(); c != nil {
+			haveClient = true
+			if f, ok := c.(formatClient); ok {
+				lspDoc, lspRng = f.HasDocumentFormatting(), f.HasDocumentRangeFormatting()
+			}
+		}
 	}
-	c := m.Current()
-	if c == nil {
-		return false, false
+	if lspDoc || lspRng {
+		return lspDoc, lspRng
 	}
-	f, ok := c.(formatClient)
-	if !ok {
-		return false, false
+	tool, err := a.ensureFormatterCache().Resolve(a.workspaceFolderPaths(), path)
+	if err == nil {
+		// If a connected LSP server explicitly reported no formatting capability
+		// and there is no project formatter marker opting in, respect the server.
+		if haveClient && tool.MarkerPath == "" {
+			return false, false
+		}
+		return true, tool.Preset.SupportsRange
 	}
-	return f.HasDocumentFormatting(), f.HasDocumentRangeFormatting()
+	return false, false
 }
 
 // hasSelection reports whether the editor holds selected text, as
@@ -87,16 +109,43 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	}
 	a.observeFocusedGroup(g)
 	m := a.serverFor(d.path)
+	var c interface{ Encoding() string }
+	var lspSupports bool
+	if m != nil {
+		if cur := m.Current(); cur != nil {
+			c = cur
+			if f, ok := cur.(formatClient); ok {
+				lspSupports = (!selection && f.HasDocumentFormatting()) || (selection && f.HasDocumentRangeFormatting())
+			}
+		}
+	}
+	roots := a.workspaceFolderPaths()
+	tool, extErr := a.ensureFormatterCache().Resolve(roots, d.path)
+	if errors.Is(extErr, proc.ErrUntrustedExecutable) {
+		a.fail("Denied: executables inside this workspace are never run.")
+		return
+	}
+	useExternal := extErr == nil && (!lspSupports || tool.MarkerPath != "") && (!selection || tool.Preset.SupportsRange)
+	if useExternal {
+		if !a.workspaceTrusted() {
+			if m != nil && tool.MarkerPath == "" {
+				a.requestTrustForLSP(g, d, st, func() { a.formatAt(g, d, st, selection) })
+			} else {
+				a.requestTrust(func() { a.formatAt(g, d, st, selection) })
+			}
+			return
+		}
+		a.formatWithExternal(d, st, selection, tool, roots)
+		return
+	}
 	if m == nil {
 		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.formatAt(g, d, st, selection) }
+		a.requestTrustForLSP(g, d, st, func() { a.formatAt(g, d, st, selection) })
 		return
 	}
-	c := m.Current()
 	if c == nil {
 		a.note(locales.MsgCodeActionUnavailable())
 		return
@@ -117,14 +166,13 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.FormattingFinding()
-	go func() {
+	a.setFinding(true, locales.FormattingFinding())
+	a.safeGo("app/formatting/formatAt", func() {
 		defer cancel()
-		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
+		if err := m.Sync(ctx, m.Current(), d.uri, snap); err != nil {
 			a.post.Post(func() {
 				if a.gen == gen && a.navSeq == seq {
-					a.finding = false
+					a.setFinding(false, "")
 					a.lspFailure(err)
 				}
 			})
@@ -141,7 +189,7 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)
@@ -155,10 +203,139 @@ func (a *App) formatAt(g *group, d *doc, st *editor.State, selection bool) {
 				return
 			}
 			d.buf.EditRemote(bufEdits...)
-			m.Changed(d.uri, d.buf.Snapshot())
+			if m := a.serverFor(d.path); m != nil {
+				m.Changed(d.uri, d.buf.Snapshot())
+			}
 			a.flash(locales.FormattingApplied())
 		})
-	}()
+	})
+}
+
+func (a *App) formatWithExternal(d *doc, st *editor.State, selection bool, tool formatter.ResolvedTool, roots []string) {
+	a.cancelNav()
+	snap := d.buf.Snapshot()
+	version := snap.Version()
+	seq, gen := a.navSeq, a.gen
+	var byteRange *[2]int
+	if selection && st != nil {
+		lo, hi := -1, -1
+		for _, sel := range st.Selections() {
+			s0, s1 := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
+			if lo < 0 || s0 < lo {
+				lo = s0
+			}
+			if s1 > hi {
+				hi = s1
+			}
+		}
+		if lo >= 0 && hi > lo {
+			byteRange = &[2]int{lo, hi}
+		}
+	}
+	isLarge := snap.Len() > formatter.LargeStreamThreshold && !selection && tool.Preset.SupportsStream
+	var text string
+	if !isLarge {
+		text = snap.String()
+	}
+	ctx, cancel := context.WithTimeout(a.wsCtx, formatter.ManualTimeout)
+	a.navCancel = cancel
+	a.setFinding(true, locales.FormattingFinding())
+	a.safeGo("app/formatting/formatWithExternal", func() {
+		defer cancel()
+		var edits []formatter.ByteEdit
+		var err error
+		if isLarge {
+			var tmpOut string
+			var cleanup func()
+			tmpOut, cleanup, err = formatter.FormatLargeFileStream(ctx, tool, d.path, func(w io.Writer) error {
+				_, werr := snap.WriteTo(w)
+				return werr
+			}, formatter.RunOptions{DenyRoots: roots})
+			if err == nil {
+				defer cleanup()
+				if formattedBytes, rerr := os.ReadFile(tmpOut); rerr == nil && int64(len(formattedBytes)) <= formatter.DefaultMaxFormatBytes {
+					edits = formatter.ComputeMinimalLineEdits(snap.String(), string(formattedBytes))
+				}
+			}
+		} else {
+			edits, _, err = formatter.FormatText(ctx, tool, d.path, text, formatter.RunOptions{
+				ByteRange: byteRange,
+				DenyRoots: roots,
+			})
+		}
+		a.post.Post(func() {
+			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
+				return
+			}
+			a.setFinding(false, "")
+			a.navCancel = nil
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					a.fail(err.Error())
+				}
+				return
+			}
+			if applyMinimalFormatterEdits(d, edits) {
+				if m := a.serverFor(d.path); m != nil {
+					m.Changed(d.uri, d.buf.Snapshot())
+				}
+				a.flash(locales.FormattingApplied())
+			}
+		})
+	})
+}
+
+// formatOnSave runs external formatting synchronously within the short 3-second
+// save budget (`REQ-RUN-050`). Failures are surfaced via a non-blocking notice and
+// NEVER prevent saveDoc from saving the document (`REQ-RUN-100`).
+func (a *App) formatOnSave(d *doc) {
+	if a.cfg == nil || !a.cfg.FormatOnSave || d == nil || d.buf == nil || d.untitled || !a.workspaceTrusted() {
+		return
+	}
+	if d.buf.Len() > formatter.LargeStreamThreshold {
+		return
+	}
+	roots := a.workspaceFolderPaths()
+	tool, err := a.ensureFormatterCache().Resolve(roots, d.path)
+	if err != nil {
+		if errors.Is(err, proc.ErrUntrustedExecutable) {
+			a.note("Format on save skipped: workspace formatter executables are never executed.")
+		}
+		return
+	}
+	snap := d.buf.Snapshot()
+	text := snap.String()
+	ctx := context.Background()
+	if a.wsCtx != nil {
+		ctx = a.wsCtx
+	}
+	edits, _, err := formatter.FormatText(ctx, tool, d.path, text, formatter.RunOptions{
+		OnSave:    true,
+		DenyRoots: roots,
+	})
+	if err != nil {
+		a.note("Format on save skipped (" + tool.Preset.ID + "): " + err.Error())
+		return
+	}
+	if d.buf.Version() == snap.Version() {
+		if applyMinimalFormatterEdits(d, edits) {
+			if m := a.serverFor(d.path); m != nil {
+				m.Changed(d.uri, d.buf.Snapshot())
+			}
+		}
+	}
+}
+
+func applyMinimalFormatterEdits(d *doc, edits []formatter.ByteEdit) bool {
+	if d == nil || d.buf == nil || len(edits) == 0 {
+		return false
+	}
+	bufEdits := make([]editor.Edit, len(edits))
+	for i, e := range edits {
+		bufEdits[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.Text}
+	}
+	d.buf.Edit(bufEdits...)
+	return true
 }
 
 // selectionRange is the LSP range of the lines the editor's selections

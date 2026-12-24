@@ -56,8 +56,8 @@ func TestMockRenderUntrusted(t *testing.T) {
 	h := newHarness(t, root)
 	d := h.open("a.go")
 	h.settle(func() bool { return !d.loading })
-	h.a.trustAsk = true // as the LSP's first request sets it
-	h.a.cfg.QuickHelpInspector = true
+	h.a.setTrustAsk(true) // as the LSP's first request sets it
+	h.a.setRightSidebarOpen(true)
 	h.tt.Frame()
 	mockSave(t, h, "untrusted.png")
 }
@@ -66,7 +66,7 @@ func TestMockRenderUntrusted(t *testing.T) {
 // inspector shows its header badge and the sections.
 func TestMockRenderInspector(t *testing.T) {
 	h, d, offset := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 	st.GoTo(st.Buffer.Pos(offset))
 	h.tt.Frame()
@@ -89,24 +89,12 @@ func TestMockRenderInspector(t *testing.T) {
 // noise badge, and the empty state's explanation.
 func TestMockRenderInspectorEmpty(t *testing.T) {
 	h, d, _ := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
+	h.a.setRightSidebarOpen(true)
 	st := h.a.focus.eds[d.path]
 	st.GoTo(st.Buffer.Pos(0)) // on "package", no symbol
 	h.tt.Frame()
 	h.tt.Frame()
 	mockSave(t, h, "inspector-empty.png")
-}
-
-// A navigator moved into the right sidebar is a page of its tab strip,
-// beside the file, history, and help inspectors rather than replacing them.
-func TestMockRenderMovedNavigatorInspectorTab(t *testing.T) {
-	h, d, offset := quickHelpHarness(t)
-	h.a.cfg.QuickHelpInspector = true
-	st := h.a.focus.eds[d.path]
-	st.GoTo(st.Buffer.Pos(offset))
-	h.a.moveNavigatorRight(navOutline)
-	h.tt.Frame()
-	mockSave(t, h, "navigator-inspector-tab.png")
 }
 
 // The Git log of a branch with commits to push and to pull, a release
@@ -137,7 +125,7 @@ func TestMockRenderGitLog(t *testing.T) {
 	gitRun(t, root, "branch", "--set-upstream-to=origin-main", "main")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	v := h.a.focus.diffs[gitLogTab].log

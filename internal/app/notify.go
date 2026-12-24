@@ -2,8 +2,8 @@ package app
 
 import (
 	"strconv"
-	"strings"
 
+	"see/internal/safego"
 	"see/locales"
 
 	"github.com/egoist/mygo"
@@ -16,18 +16,14 @@ import (
 // window has the keyboard; a terminal turns its bell into a toast there,
 // since an agent's finish would otherwise be lost.
 
-// notifyFocused reports whether this app's window has the keyboard. It is
-// the host's Focused in the app; tests set the focus they want.
-var notifyFocused = func(a *App) bool { return a.host.Focused() }
-
 // notifySend shows a notification; it is mygo.NewNotification + Show in
 // the app, so tests see what would reach the desktop. Show runs off the
 // UI thread: on macOS the first notification waits for the user's
 // authorization answer.
 var notifySend = func(title, body string, silent bool) {
-	go func() {
+	safego.Go("app/notify", func() {
 		_ = mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Silent: silent}).Show()
-	}()
+	})
 }
 
 // notifyBeep plays the system alert sound, mygo.Shell.Beep's in the app:
@@ -45,7 +41,7 @@ var (
 // notify shows a notification, and bounces the Dock icon when the user
 // asked for it, while the window is unfocused.
 func (a *App) notify(title, body string) {
-	if notifyFocused(a) {
+	if a.host.Focused() {
 		return
 	}
 	a.sendNotification(title, body, !a.cfg.NotifySound)
@@ -72,8 +68,8 @@ func (a *App) notifyTaskDone(run *taskRun) {
 		run.status == "taskSucceeded" && !a.cfg.NotifyDone {
 		return
 	}
-	body := "go " + strings.Join(run.kind.Args(), " ") + " — " + taskMessage(run.status)
-	a.notify("See", body)
+	body := run.displayTitle() + " — " + taskMessage(run.status)
+	a.notify(appName(), body)
 }
 
 // notifyTerminal reports a terminal's bell or notification escape: a
@@ -103,12 +99,12 @@ func (a *App) notifyPaneTerminal(p *termPane, title, body string) {
 func (a *App) notifyTerminalFrom(id, title, body string, agent bool) {
 	// One focus read decides the branch: notify re-reads it and can return
 	// when the window gains the keyboard in between, dropping the event.
-	focused := notifyFocused(a)
+	focused := a.host.Focused()
 	if !focused && !agent && !a.cfg.NotifyWaiting {
 		return
 	}
 	if title == "" {
-		title = "See"
+		title = appName()
 	}
 	if body == "" {
 		body = notifyMessage("notifyTerminalBell", nil)
@@ -135,7 +131,7 @@ func (a *App) notifyIncoming(behind int) {
 		return
 	}
 	a.git.notifiedBehind = behind
-	if notifyFocused(a) {
+	if a.host.Focused() {
 		return
 	}
 	if a.cfg.DockBadge {

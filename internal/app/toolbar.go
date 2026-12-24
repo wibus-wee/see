@@ -3,13 +3,12 @@ package app
 import (
 	"path/filepath"
 	"runtime"
-	"see/internal/languages"
 	"see/locales"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/langserver"
@@ -33,237 +32,315 @@ func toolbarMoreLabel() string {
 	return locales.Catalog.Format(i18n.Locale(), "toolbarMoreActions", nil)
 }
 
+// toolbarLayout is what the toolbar has room for. It changes at widths
+// alone, so the toolbar is built again only as it crosses one.
+type toolbarLayout struct {
+	folder        bool // the window has a folder open
+	allActions    bool // the split and log buttons show, else the more menu holds them
+	directToggles bool // the terminal and inspector toggles show
+	projectIcon   bool // the project shows as an icon, without its name and branch
+	quickLabel    bool // Open Quickly shows its label
+	centerQuick   bool // Open Quickly stands in the middle of the window
+}
+
 // toolbar aligns the navigator controls with the sidebar and groups the
 // document navigation and editor actions over the workspace.
-func (a *App) toolbar(c *ui.Context, sidebarWidth float32, vibrant bool) {
-	bar := c.TitleBar()
-	// A folderless window has no sidebar: its header leaves only room for
-	// the window buttons, without the toggle.
-	headerWidth := float32(44)
-	if a.root == "" {
-		headerWidth = 12
+func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
+	c := ui.Current()
+	bar, size := c.TitleBar(), c.Size()
+	folder := func() bool { return a.workspace.Get() != "" }
+	header := func() float32 {
+		// A folderless window has no sidebar: its header leaves only room
+		// for the window buttons, without the toggle.
+		w := float32(44)
+		if !folder() {
+			w = 12
+		}
+		// The line after the sidebar is in the header, so both lines
+		// share the same x.
+		return max(max(bar.Get().Left, 8)+w, sidebarWidth()+1)
 	}
-	closedWidth := max(bar.Left, 8) + headerWidth
-	// Split places its one-point divider after the sidebar; include it in
-	// the header so both divider lines share the same x position.
-	width := max(closedWidth, sidebarWidth+1)
-	windowWidth, _ := c.Size()
-	room := windowWidth - width - bar.Right - toolbarLeftPad - toolbarRightPad
-	projectRoom := a.toolbarProjectWidth(c)
-	allActions := room >= toolbarPairWidth+projectRoom+toolbarButtonWidth+toolbarActionsRoom+3*toolbarGap
-	directToggles := room >= toolbarPairWidth+projectRoom+4*toolbarButtonWidth+5*toolbarGap
-	projectIcon := room < projectRoom+2*toolbarButtonWidth+2*toolbarGap
-	quickLabel := room >= toolbarPairWidth+projectRoom+toolbarQuickWidth+toolbarActionsRoom+3*toolbarGap
-	quickLeft := (room - toolbarQuickWidth) / 2
-	centerQuick := quickLeft >= max(toolbarActionsRoom+toolbarGap, toolbarPairWidth+projectRoom+2*toolbarGap)
+	room := func() float32 {
+		return size.Get().Width - header() - bar.Get().Right - toolbarLeftPad - toolbarRightPad
+	}
+	quickLeft := func() float32 { return (room() - toolbarQuickWidth) / 2 }
+	layout := func() toolbarLayout {
+		room := room()
+		titleRoom, actionsRoom := a.toolbarProjectWidth(), float32(toolbarActionsRoom)
+		if !folder() {
+			actionsRoom -= toolbarButtonWidth + toolbarGap
+			if d := a.toolbarDocument(); d != nil {
+				nameWidth := ui.ShapeText(d.name, style.Of(style.FontSize(12), style.FontWeight(700)), 0).Width
+				titleRoom = min(nameWidth+16+4, 200)
+			}
+		}
+		quickLeft := (room - toolbarQuickWidth) / 2
+		return toolbarLayout{
+			folder:        folder(),
+			allActions:    room >= toolbarPairWidth+titleRoom+toolbarButtonWidth+actionsRoom+3*toolbarGap,
+			directToggles: room >= toolbarPairWidth+titleRoom+4*toolbarButtonWidth+5*toolbarGap,
+			projectIcon:   folder() && room < titleRoom+2*toolbarButtonWidth+2*toolbarGap,
+			quickLabel:    room >= toolbarPairWidth+titleRoom+toolbarQuickWidth+actionsRoom+3*toolbarGap,
+			centerQuick:   quickLeft >= max(actionsRoom+toolbarGap, toolbarPairWidth+titleRoom+2*toolbarGap),
+		}
+	}
+	height := func() float32 { return max(bar.Get().Height, toolbarHeight) }
 	// The sidebar runs up to the window's top edge, as macOS 27's: the
 	// toolbar's hairline is under the content alone, and the sidebar's
 	// header joins the navigator bar below it without a line.
-	row := ui.Row(c).FillWidth().Height(max(bar.Height, toolbarHeight)).
-		AlignItems(ui.Stretch).DragWindow()
-	row.Children(func() {
-		sidebarHeader := ui.Row(c).Width(width).Shrink(0).FillHeight().Padding(0, 0, 0, max(bar.Left, 8)+12).
-			AlignItems(ui.Center)
-		if a.root != "" && !a.sidebarOff {
-			sidebarHeader.Background(sidebarColor(c, vibrant)).BorderWidth(0, 1, 0, 0).BorderColor(colors(c).Separator)
-		} else {
-			sidebarHeader.Background(colors(c).Toolbar).BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
-		}
-		sidebarHeader.Children(func() {
-			if a.root != "" && glassToolbarButton(c, icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), !a.sidebarOff).Clicked() {
-				a.sidebarOff = !a.sidebarOff
+	ui.Row().Style(style.Width(style.Fill), style.Height(height), style.Align(style.Stretch)).DragWindow().Children(func() {
+		sidebarShown := func() bool { return folder() && !a.sidebarOff.Get() }
+		ui.Row().Style(style.Width(header), style.NoShrink(true), style.Height(style.Fill), style.Align(style.Center), style.Dynamic(func() style.Attr {
+			pad := style.Padding(0, 0, 0, max(bar.Get().Left, 8)+12)
+			palette := colors()
+			if sidebarShown() {
+				return style.Of(pad, style.Background(sidebarBackground(palette.Sidebar, vibrant.Get())), style.BorderWidth(0, 1, 0, 0), style.BorderColor(palette.Separator))
 			}
-		})
-		ui.Row(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Padding(0, bar.Right+toolbarRightPad, 0, toolbarLeftPad).Gap(toolbarGap).AlignItems(ui.Center).Background(colors(c).Toolbar).
-			BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline).Children(func() {
-			if directToggles {
-				ui.Row(c.Key("history")).Height(32).Radius(16).Padding(0, 3).AlignItems(ui.Center).Shrink(0).Material(glass.Glass{}).Children(func() {
-					back := iconButtonWithState(c, icons.Back, locales.MsgBack(), locales.MsgBack(), false, len(a.hist.Back) == 0, 13)
-					if back.Clicked() {
-						a.goBack()
-					}
-					ui.Box(c).Size(1, 16).Background(colors(c).Separator)
-					fwd := iconButtonWithState(c, icons.Forward, locales.MsgForward(), locales.MsgForward(), false, len(a.hist.Forward) == 0, 13)
-					if fwd.Clicked() {
-						a.goForward()
-					}
+			return style.Of(pad, style.Background(palette.Toolbar), style.BorderWidth(0, 0, 1, 0), style.BorderColor(palette.Hairline))
+		})).Children(func() {
+			ui.Show(folder, func() {
+				glassToolbarButton(icons.Sidebar, locales.MsgNavigator(), commandLabel("navigator.toggle"), func() bool { return !a.sidebarOff.Get() }).OnClick(func() {
+					a.sidebarOff.Set(!a.sidebarOff.Peek())
 				})
-			}
-			project := ui.Column(c.Key("project")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Justify(ui.Center)
-			if centerQuick {
-				project.MaxWidth(quickLeft - toolbarPairWidth - 2*toolbarGap)
-			}
-			project.Children(func() {
-				if projectIcon {
-					a.projectTitle(c, true)
-				} else {
-					ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-						a.projectTitle(c, false)
-						a.branchButton(c)
-					})
-					a.activityView(c)
-				}
 			})
-			if centerQuick {
-				ui.Box(c).Grow(1)
-			} else {
-				a.quickButton(c, quickLabel)
-			}
-			if allActions {
-				ui.Row(c.Key("splits")).Height(32).Radius(16).Padding(0, 3).AlignItems(ui.Center).Shrink(0).Material(glass.Glass{}).Children(func() {
-					if iconButton(c, icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).Clicked() {
-						a.splitActive(sideRight)
-					}
-					if iconButton(c, icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).Clicked() {
-						a.splitActive(sideBottom)
-					}
-				})
-				logOn := a.focus != nil && a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
-				logButton := glassToolbarButton(c.Key("log"), icons.Git, locales.MsgShowLog(),
-					locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).Disabled(a.git.root == "")
-				if logButton.Clicked() {
-					a.openGitLog()
-				}
-			}
-			if directToggles {
-				if glassToolbarButton(c.Key("terminal"), icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.term.open).Clicked() {
-					a.toggleTerminal()
-				}
-				inspectorButton := glassToolbarButton(c.Key("inspector"), icons.Inspector, inspectorText("inspectorPane"), inspectorText("inspectorShowTip"), a.inspectorOpen())
-				ui.DragOver[*navigatorDrag](inspectorButton)
-				if drag, ok := ui.Drop[*navigatorDrag](inspectorButton); ok {
-					a.moveNavigatorRight(drag.navigator)
-				}
-				if inspectorButton.Clicked() {
-					a.toggleInspector()
-				}
-			}
-			if !allActions {
-				a.toolbarMore(c, directToggles, projectIcon)
-			}
 		})
-		if centerQuick {
-			a.quickButton(c, true).Absolute().Left(width + toolbarLeftPad + quickLeft).Top((max(bar.Height, toolbarHeight) - toolbarButtonWidth) / 2)
-		}
+		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Gap(toolbarGap), style.Align(style.Center), style.Background(colors().Toolbar), style.BorderColor(colors().Hairline), style.BorderWidth(0, 0, 1, 0), style.Dynamic(func() style.Attr {
+			return style.Padding(0, bar.Get().Right+toolbarRightPad, 0, toolbarLeftPad)
+		})).Children(func() {
+			ui.DynamicOn(layout, func(l toolbarLayout) { a.toolbarItems(l, quickLeft) })
+		})
+		ui.Show(func() bool { return layout().centerQuick }, func() {
+			a.quickButton(true).Style(style.Position(style.Absolute),
+				style.Left(func() float32 { return header() + toolbarLeftPad + quickLeft() }),
+				style.Top(func() float32 { return (height() - toolbarButtonWidth) / 2 }))
+		})
 	})
 }
 
-func (a *App) toolbarProjectWidth(c *ui.Context) float32 {
-	title, _ := c.MeasureText(0, ui.Span{Text: a.workspaceTitle(), Weight: 700})
-	width := title + 5 + 4 + 9 // project button padding, gap and chevron
+// toolbarDocument is the document a folderless window's toolbar names.
+func (a *App) toolbarDocument() *doc {
+	a.layout.revisionSignal().Get()
+	if a.workspace.Get() != "" || a.focus == nil {
+		return nil
+	}
+	a.focus.revisionSignal().Get()
+	return a.docs[tabPath(a.focus.active)]
+}
+
+// toolbarItems are the toolbar's controls after the sidebar's header, as
+// many as l has room for.
+func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
+	if l.directToggles {
+		ui.Row().Key("history").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
+			iconButtonWithState(icons.Back, locales.MsgBack(), locales.MsgBack(), false, func() bool { return len(a.hist.Back) == 0 }, 13).OnClick(func() {
+				a.goBack()
+			})
+			ui.Box().Style(style.Width(1), style.Height(16), style.Background(separatorColor))
+			iconButtonWithState(icons.Forward, locales.MsgForward(), locales.MsgForward(), false, func() bool { return len(a.hist.Forward) == 0 }, 13).OnClick(func() {
+				a.goForward()
+			})
+		})
+	}
+	project := ui.Column().Key("project").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Align(style.Start), style.Justify(style.Center))
+	if l.centerQuick {
+		project.Style(style.MaxWidth(func() float32 { return quickLeft() - toolbarPairWidth - 2*toolbarGap }))
+	}
+	project.Children(func() {
+		if l.projectIcon {
+			a.projectTitle(true)
+			return
+		}
+		if l.folder {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
+				a.projectTitle(false)
+				ui.DynamicOn(a.gitViewRevision().Get, func(uint64) { a.branchButton() })
+			})
+		} else {
+			ui.Dynamic(func() {
+				document := a.toolbarDocument()
+				if document == nil {
+					return
+				}
+				ui.Row().Key("document-title").Style(style.Width(style.Fill), style.Height(20), style.Gap(4), style.Align(style.Center), style.Overflow(style.ClipX)).
+					Label(document.name).Tooltip(document.name).Children(func() {
+					fileIcon(document.name, 16)
+					ui.Text(document.name).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+				})
+			})
+		}
+		ui.DynamicOn(a.toolbarActivityState, func(toolbarActivityState) { a.activityView() })
+	})
+	if l.centerQuick {
+		ui.Box().Style(style.Grow(1))
+	} else {
+		a.quickButton(l.quickLabel)
+	}
+	if l.allActions {
+		ui.Row().Key("splits").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
+			iconButton(icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).OnClick(func() {
+				a.splitActive(sideRight)
+			})
+			iconButton(icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).OnClick(func() {
+				a.splitActive(sideBottom)
+			})
+		})
+		if l.folder && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
+			logOn := func() bool {
+				a.layout.revisionSignal().Get()
+				if a.focus == nil {
+					return false
+				}
+				a.focus.revisionSignal().Get()
+				return a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
+			}
+			glassToolbarButton(icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).
+				Disabled(func() bool { a.gitViewRevision().Get(); return a.git.root == "" }).OnClick(func() {
+				a.openGitLog()
+			})
+		}
+	}
+	if l.directToggles {
+		if a.cfg == nil || a.cfg.Modules.TerminalEnabled() {
+			glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
+				a.toggleTerminal()
+			})
+		}
+		a.takesNavigatorDrop(glassToolbarButton(icons.RightSidebar, rightSidebarText("rightSidebarPane"), rightSidebarText("rightSidebarShowTip"), a.rightSidebarOpen)).OnClick(func() {
+			a.toggleRightSidebar()
+		})
+	}
+	if !l.allActions {
+		a.toolbarMore(l.directToggles, l.projectIcon)
+	}
+}
+
+// takesNavigatorDrop makes el a place to drop a navigator's segment on,
+// which moves the navigator to the right sidebar.
+func (a *App) takesNavigatorDrop(el ui.Element) ui.Element {
+	return el.OnDragOver(func(*navigatorDrag, bool) {}).OnDrop(func(drag *navigatorDrag, _ ui.Point) {
+		a.queueNavigatorDrop(drag)
+	})
+}
+
+func (a *App) toolbarProjectWidth() float32 {
+	if a.workspace.Get() == "" {
+		return 0
+	}
+	measure := func(text string, attrs style.Attr) float32 { return ui.ShapeText(text, attrs, 0).Width }
+	width := measure(a.workspaceTitle(), style.FontWeight(700)) + 5 + 4 + 9 // project button padding, gap and chevron
 	if a.git.branch != "" {
-		branch, _ := c.MeasureText(0, ui.Span{Text: a.git.branch, Size: 11})
-		width += 4 + branch + 6 + 11 + 8 + 8 // between-button gap, padding, icons and inner gaps
+		width += 4 + measure(a.git.branch, style.FontSize(11)) + 6 + 11 + 8 + 8 // between-button gap, padding, icons and inner gaps
 		if count := aheadBehind(a.git.ahead, a.git.behind); count != "" {
-			counter, _ := c.MeasureText(0, ui.Span{Text: count, Size: 10})
-			width += 4 + counter
+			width += 4 + measure(count, style.FontSize(10))
 		}
 	}
 	return min(max(112, width+2), 200)
 }
 
-func (a *App) quickButton(c *ui.Context, showLabel bool) ui.Element {
-	quick := ui.ButtonBase(c.Key("quick")).Size(toolbarButtonWidth, toolbarButtonWidth).Radius(16).Shrink(0).KeepFocus().Center().
+func (a *App) quickButton(showLabel bool) ui.Element {
+	quick := ui.ButtonBase().Key("quick").Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
 		Label(locales.MsgOpenQuickly()).Tooltip(locales.MsgOpenQuickly2() + keyLabel("Cmd+Shift+", "O") + ")").Material(glass.Glass{Interactive: true})
 	if showLabel {
-		quick.Width(toolbarQuickWidth).Padding(0, 12)
+		quick.Style(style.Width(toolbarQuickWidth), style.Padding(0, 12))
 	}
 	quick.Children(func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icons.SearchSolid, 15, colors(c).Text)
+		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+			symbolIcon(icons.SearchSolid, 15, colors().Text)
 			if showLabel {
-				ui.Text(c, locales.MsgOpenQuickly()).FontSize(12).SingleLine().Shrink(1)
+				ui.Text(locales.MsgOpenQuickly()).Style(style.FontSize(12), style.SingleLine(true), style.Shrink(1))
 			}
 		})
 	})
-	if quick.Clicked() {
+	quick.OnClick(func() {
 		a.openQuickly()
-	}
+	})
 	return quick
 }
 
-func (a *App) toolbarMore(c *ui.Context, directToggles, projectIcon bool) {
+// toolbarMore is the menu of the actions the toolbar has no room for.
+func (a *App) toolbarMore(directToggles, projectIcon bool) {
 	label := toolbarMoreLabel()
-	button := ui.ButtonBase(c.Key("more")).Label(label).Tooltip(label).Size(toolbarButtonWidth, toolbarButtonWidth).
-		Radius(16).Center().Shrink(0).KeepFocus().Material(glass.Glass{Interactive: true})
-	button.Children(func() { symbolIcon(c, icons.Ellipsis, 16, colors(c).Text) })
-	anchor := button.Bounds()
+	button := ui.ButtonBase().Key("more").Label(label).Tooltip(label).Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).KeepFocus().Material(glass.Glass{Interactive: true})
+	button.Children(func() { symbolIcon(icons.Ellipsis, 16, colors().Text) })
 	if !directToggles {
-		ui.DragOver[*navigatorDrag](button)
-		if drag, ok := ui.Drop[*navigatorDrag](button); ok {
-			a.moveNavigatorRight(drag.navigator)
-		}
+		a.takesNavigatorDrop(button)
 	}
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		if !directToggles {
-			if m.Item(locales.MsgBack()).Disabled(len(a.hist.Back) == 0).Chosen() {
+			m.Item(locales.MsgBack()).Disabled(len(a.hist.Back) == 0).OnClick(func() {
 				a.goBack()
-			}
-			if m.Item(locales.MsgForward()).Disabled(len(a.hist.Forward) == 0).Chosen() {
+			})
+			m.Item(locales.MsgForward()).Disabled(len(a.hist.Forward) == 0).OnClick(func() {
 				a.goForward()
-			}
+			})
 			m.Separator()
 		}
 		if projectIcon && a.git.branch != "" {
-			if m.Item(locales.MsgSwitchBranch()).Chosen() {
-				a.openBranchPicker(anchor)
-			}
+			m.Item(locales.MsgSwitchBranch()).OnClick(func() {
+				a.openBranchPicker(button.Bounds())
+			})
 			m.Separator()
 		}
-		if m.Item(commandLabel("editorGroup.splitRight")).Chosen() {
+		m.Item(commandLabel("editorGroup.splitRight")).OnClick(func() {
 			a.splitActive(sideRight)
-		}
-		if m.Item(commandLabel("editorGroup.splitDown")).Chosen() {
+		})
+		m.Item(commandLabel("editorGroup.splitDown")).OnClick(func() {
 			a.splitActive(sideBottom)
-		}
-		if m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").Chosen() {
-			a.openGitLog()
+		})
+		if a.root != "" && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
+			m.Item(locales.MsgShowLog()).Disabled(a.git.root == "").OnClick(func() {
+				a.openGitLog()
+			})
 		}
 		if !directToggles {
 			m.Separator()
-			if m.Item(commandLabel("terminal.toggle")).Checked(a.term.open).Chosen() {
-				a.toggleTerminal()
+			if a.cfg == nil || a.cfg.Modules.TerminalEnabled() {
+				m.Item(commandLabel("terminal.toggle")).Checked(a.term.open).OnClick(func() {
+					a.toggleTerminal()
+				})
 			}
-			if m.Item(inspectorText("inspectorPane")).Checked(a.inspectorOpen()).Chosen() {
-				a.toggleInspector()
-			}
+			m.Item(rightSidebarText("rightSidebarPane")).Checked(a.rightSidebarOpen()).OnClick(func() {
+				a.toggleRightSidebar()
+			})
 		}
-	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel})
+	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
 
 // projectTitle is the toolbar's project name, as Peek's: a click opens a
 // native menu of the recent folders, with the one open checked, so the
 // window's title is also the way between projects.
-func (a *App) projectTitle(c *ui.Context, iconOnly bool) {
-	titlePath := a.workspaceID
-	if titlePath == "" {
-		titlePath = a.root
-	}
-	b := ui.ButtonBase(c).Label(locales.MsgSwitchProject()).Tooltip(tildePath(titlePath)).
-		Padding(0, 5, 0, 0).Radius(6).Shrink(1).Bind(&a.titleButton)
+func (a *App) projectTitle(iconOnly bool) {
+	b := ui.ButtonBase().Label(locales.MsgSwitchProject()).
+		Tooltip(func() string {
+			if a.workspace.Get() == "" {
+				return ""
+			}
+			if a.workspaceID != "" {
+				return tildePath(a.workspaceID)
+			}
+			return tildePath(a.root)
+		}).
+		Style(style.Padding(0, 5, 0, 0), style.Radius(6), style.Shrink(1), pressBackground(pillColor)).Ref(&a.titleButton)
 	if iconOnly {
-		b.Size(toolbarButtonWidth, toolbarButtonWidth).Padding(0).Center().Radius(16).Shrink(0).
+		b.Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(16), style.Shrink(0)).
 			Material(glass.Glass{Interactive: true})
 	}
-	if b.Hovered() || b.Pressed() {
-		b.Background(colors(c).Pill)
-	}
 	if runtime.GOOS == "linux" {
-		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: &a.titleOpen, Panel: popoverMenuPanel})
+		b.PopoverMenuButton(a.projectPopoverMenu, ui.PopoverMenuButtonOptions{Open: a.titleOpen, Panel: popoverMenuPanel()})
 	} else {
 		b.OnClick(func() {
-			r := a.titleButton.Bounds(c)
+			r := a.titleButton.Bounds()
 			a.projectMenu(int(r.X), int(r.Y+r.H+4))
 		})
 	}
 	b.Children(func() {
 		if iconOnly {
-			symbolIcon(c, icons.Folder, 16, colors(c).Text)
+			symbolIcon(icons.Folder, 16, colors().Text)
 			return
 		}
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.workspaceTitle()).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			symbolIcon(c, icons.Chevron, 9, colors(c).Dim).Shrink(0)
+		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+			ui.Text(func() string { a.workspace.Get(); return a.workspaceTitle() }).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			symbolIcon(icons.Chevron, 9, colors().Dim).Style(style.NoShrink(true))
 		})
 	})
 }
@@ -271,16 +348,16 @@ func (a *App) projectTitle(c *ui.Context, iconOnly bool) {
 func (a *App) projectPopoverMenu(m *ui.Menu) {
 	for _, p := range a.cfg.Recent {
 		p := p
-		if m.Item(projectLabel(a.cfg.Recent, p)).ID(p).Radio(p == a.workspaceID).Tooltip(p).Chosen() {
+		m.Item(projectLabel(a.cfg.Recent, p)).ID(p).Radio(p == a.workspaceID).Tooltip(p).OnClick(func() {
 			a.openRecent(p)
-		}
+		})
 	}
 	if len(a.cfg.Recent) > 0 {
 		m.Separator()
 	}
-	if m.Item(locales.MsgOpenFolder()).Shortcut(ui.Cmd, ui.KeyO).Chosen() {
+	m.Item(locales.MsgOpenFolder()).Shortcut(ui.Cmd, ui.KeyO).OnClick(func() {
 		a.openFolderDialog()
-	}
+	})
 }
 
 // projectMenu opens the recent folders at x, y in the window, as Xcode's
@@ -325,78 +402,37 @@ func projectLabel(recent []string, p string) string {
 	return name
 }
 
-// modeSwitch is the segmented control in the middle of the toolbar, as
-// Xcode's and Peek's: a track, and the chosen side raised from it. It
-// switches the navigator, and shows the sidebar as it does.
-func (a *App) modeSwitch(c *ui.Context) {
-	t := c.Theme()
-	const pad, inset = 12, 2
-	var widest float32
-	for _, label := range []string{locales.Files(), locales.Find()} {
-		w, _ := c.MeasureText(0, ui.Span{Text: label, Size: t.FontSize})
-		widest = max(widest, w)
-	}
-	track, chosen := t.Text.Alpha(0.06), t.Background
-	if t.Dark {
-		track, chosen = t.Text.Alpha(0.10), t.Text.Alpha(0.24)
-	}
-	parts := ui.SegmentedBase(c, &a.navigator, 2)
-	parts.Track.Height(24).AlignItems(ui.Stretch).Padding(inset).Gap(inset).Radius(7).Background(track)
-	if c.Preferences().HighContrast {
-		parts.Track.Border(1, t.Border)
-	}
-	parts.Track.Children(func() {
-		for i, label := range []string{locales.Files(), locales.Find()} {
-			s := parts.Segment(i).Width(widest + 2*pad).Radius(5).TextColor(t.Text)
-			if i == a.navigator {
-				s.Background(chosen).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.15))
-			}
-			s.Children(func() { ui.Text(c, label).FontSize(t.FontSize).SingleLine() })
-		}
-	})
-	if parts.Track.Changed() {
-		a.sidebarOff = false
-	}
-}
-
 // activeServer is the language server of the focused file: its state, the
 // error it failed with, its name, and how to retry it.
-// serverStatus shows the active file's language server once it is ready,
-// in the editor's status bar beside the line's commit. The toolbar keeps
-// only what is happening or what went wrong; being ready is a state to
-// look up, not activity.
-func (a *App) serverStatus(c *ui.Context) {
-	state, _, name, _ := a.activeServer()
-	if state != langserver.Ready {
-		return
-	}
-	ui.Box(c).Size(6, 1)
-	ui.Text(c, locales.MsgReady2()+name).FontSize(11).TextColor(colors(c).Muted).SingleLine()
-}
-
 func (a *App) activeServer() (state langserver.State, serverErr error, name string, retry func()) {
-	state, serverErr, name, retry = a.lspState, a.lspErr, "gopls", a.retryLSP
 	if a.focus == nil {
-		return
+		return langserver.Off, nil, "", nil
 	}
 	path := a.activePath()
-	switch {
-	case languages.TypeScriptLanguage(path) != "":
-		state, serverErr, name, retry = a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
-	case languages.ClangLanguage(path) != "":
-		state, serverErr, name, retry = a.clangState, a.clangErr, "clangd", a.retryClangd
-	case languages.SwiftLanguage(path) != "":
-		state, serverErr, name, retry = a.swiftState, a.swiftErr, "sourcekit-lsp", a.retrySwiftLSP
-	case languages.CMakeLanguage(path) != "":
-		state, serverErr, name, retry = a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
+	if path == "" {
+		return langserver.Off, nil, "", nil
 	}
-	if m := a.customServerFor(path); m != nil {
-		idx := a.customIndex(m)
+	m := a.serverFor(path)
+	if m == nil {
+		return langserver.Off, nil, "", nil
+	}
+	switch m {
+	case a.lsp:
+		return a.lspState, a.lspErr, "gopls", a.retryLSP
+	case a.tsLSP:
+		return a.tsState, a.tsErr, "tsrs", a.retryTypeScriptLSP
+	case a.clangLSP:
+		return a.clangState, a.clangErr, "clangd", a.retryClangd
+	case a.swiftLSP:
+		return a.swiftState, a.swiftErr, "sourcekit-lsp", a.retrySwiftLSP
+	case a.cmakeLSP:
+		return a.cmakeState, a.cmakeErr, "cmake-language-server", a.retryCMake
+	}
+	if idx := a.customIndex(m); idx >= 0 {
 		st := a.customStates[idx]
-		state, serverErr, name = st.state, st.err, a.customLSPSpecs[idx].Name
-		retry = func() { a.retryCustomLSP(idx) }
+		return st.state, st.err, a.customLSPSpecs[idx].Name, func() { a.retryCustomLSP(idx) }
 	}
-	return
+	return langserver.Off, nil, "", nil
 }
 
 // activityView is the pill in the middle of the toolbar, as Xcode's: what
@@ -407,86 +443,161 @@ func (a *App) activeServer() (state langserver.State, serverErr error, name stri
 // something to say: work in progress, or a state that went wrong. Ready,
 // and a server that is off, say nothing here.
 func (a *App) activityPending(state langserver.State) bool {
+	ws := a.watchers.summary()
 	switch {
-	case a.finding, a.task != nil && a.task.status == "taskRunning", a.find.running:
+	case a.finding, a.taskCoordinator.isRunning(), a.find.running:
 		return true
 	case state == langserver.Failed, state == langserver.Starting, state == langserver.Degraded:
 		return true
-	case a.watchErr != nil:
+	case ws.hasEntries && (ws.status == watchFailed || ws.status == watchHintsOnly):
 		return true
 	}
 	return false
 }
 
-func (a *App) activityView(c *ui.Context) {
+type toolbarActivityState struct {
+	server        langserver.State
+	name          string
+	serverError   string
+	finding       bool
+	findLabel     string
+	searching     bool
+	watchStatus   watchStatus
+	watchHasEntry bool
+	watchLabel    string
+	watchTooltip  string
+	task          *taskRun
+	taskRunning   bool
+}
+
+func (a *App) activitySignal() *ui.Signal[uint64] {
+	if a.activityRev == nil {
+		a.activityRev = ui.NewSignal(uint64(0))
+	}
+	return a.activityRev
+}
+
+func (a *App) bumpActivity() {
+	if a.activityRev != nil {
+		a.activityRev.Set(a.activityRev.Peek() + 1)
+	}
+}
+
+func (a *App) setFinding(active bool, label string) {
+	if a.finding == active && a.findingLabel == label {
+		return
+	}
+	a.finding = active
+	a.findingLabel = label
+	a.bumpActivity()
+}
+
+func (a *App) toolbarActivityState() toolbarActivityState {
+	a.workspace.Get()
+	a.focusSignal().Get()
+	if a.layout != nil {
+		a.layout.revisionSignal().Get()
+	}
+	if a.focus != nil {
+		a.focus.revisionSignal().Get()
+	}
+	a.activitySignal().Get()
+	a.watchers.revisionSignal().Get()
+	a.taskCoordinator.rev().Get()
+	if a.find.revision != nil {
+		a.find.revision.Get()
+	}
+	state, err, name, _ := a.activeServer()
+	ws := a.watchers.summary()
+	run := a.taskCoordinator.current()
+	result := toolbarActivityState{
+		server: state, name: name, finding: a.finding, findLabel: a.findingLabel, searching: a.find.running,
+		watchStatus: ws.status, watchHasEntry: ws.hasEntries, watchLabel: ws.toolbarLabel(), watchTooltip: ws.toolbarTooltip(),
+		task: run, taskRunning: a.taskCoordinator.isRunning(),
+	}
+	if err != nil {
+		result.serverError = shortErr(err)
+	}
+	return result
+}
+
+func (a *App) activityView() {
 	state, serverErr, name, retry := a.activeServer()
+	ws := a.watchers.summary()
+	watchFailedNow := ws.hasEntries && ws.status == watchFailed
+	watchHintsNow := ws.hasEntries && ws.status == watchHintsOnly
 	// Nothing to report, nothing to build: an empty pill would still take
 	// its height, pushing the title above the toolbar's middle.
 	if !a.activityPending(state) {
 		return
 	}
-	pill := ui.Row(c).Height(16).MaxWidth(260).Shrink(1).Gap(5).AlignItems(ui.Center)
+	pill := ui.Row().Style(style.Height(16), style.MaxWidth(260), style.Shrink(1), style.Gap(5), style.Align(style.Center))
 	pill.Children(func() {
 		// The dot tells the state at a glance, as Peek's toolbar does: the
 		// accent while work goes on, red when it went wrong. Errors a
 		// operation produced are the error banner's, not the pill's: the
 		// pill holds states alone, so no event can mask them.
-		dot := colors(c).Muted
+		dot := colors().Muted
 		switch {
 		case a.finding, a.find.running, state == langserver.Starting:
-			dot = c.Theme().Accent
-		case state == langserver.Failed, a.watchErr != nil:
-			dot = colors(c).Err
-		case state == langserver.Degraded:
-			dot = ui.RGB(0xff, 0x95, 0x00)
+			dot = style.Palette.Accent
+		case state == langserver.Failed, watchFailedNow:
+			dot = colors().Err
+		case state == langserver.Degraded, watchHintsNow:
+			dot = style.RGB(0xff, 0x95, 0x00)
 		}
-		if dot != colors(c).Muted {
-			ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+		if dot != colors().Muted {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
 		}
 		switch {
 		case a.finding:
-			ui.Spinner(c).FontSize(11)
-			ui.Text(c, a.findingLabel).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…")
-		case a.task != nil && a.task.status == "taskRunning":
-			ui.Spinner(c).FontSize(11)
-			ui.Text(c, "go "+strings.Join(a.task.kind.Args(), " ")).FontSize(12).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-			stop := ui.ButtonBase(c).Label(taskMessage("tasksStop")).Tooltip(commandLabel("tasks.stop")).Padding(0, 2).Radius(4)
-			if stop.Hovered() {
-				stop.Background(colors(c).Pill)
-			}
-			stop.Children(func() { symbolIcon(c, icons.Stop, 10, colors(c).Muted) })
-			if stop.Clicked() {
+			ui.Spinner().Style(style.FontSize(11))
+			ui.Text(a.findingLabel).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"))
+		case a.taskCoordinator.isRunning():
+			run := a.taskCoordinator.current()
+			ui.Spinner().Style(style.FontSize(11))
+			ui.Text(run.displayTitle()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(commandLabel("tasks.stop")).Style(style.Padding(0, 2), style.Radius(4), hoverBackground(pillColor))
+			stop.Children(func() { symbolIcon(icons.Stop, 10, colors().Muted) })
+			stop.OnClick(func() {
 				a.stopGoTask()
-			}
+			})
 		case state == langserver.Failed:
 			msg := name + " unavailable"
 			if serverErr != nil {
 				msg = name + ": " + shortErr(serverErr)
 			}
-			ui.Text(c, msg).FontSize(12).TextColor(colors(c).Err).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-			if ui.Button(c, locales.Retry()).Label(locales.MsgRetry()+name).Padding(0, 6).FontSize(11).Clicked() {
+			ui.Text(msg).Style(style.FontSize(12), style.TextColor(colors().Err), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Button(locales.Retry()).Label(locales.MsgRetry()+name).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
 				retry()
-			}
+			})
 		case a.find.running:
-			ui.Spinner(c).FontSize(11)
-			ui.Text(c, locales.Searching()).FontSize(12).TextColor(colors(c).Muted)
+			ui.Spinner().Style(style.FontSize(11))
+			ui.Text(locales.Searching()).Style(style.FontSize(12), style.TextColor(colors().Muted))
 			if a.find.cancel != nil {
-				stop := ui.ButtonBase(c).Label(taskMessage("tasksStop")).Tooltip(locales.MsgCancelSearch()).Padding(0, 2).Radius(4)
-				if stop.Hovered() {
-					stop.Background(colors(c).Pill)
-				}
-				stop.Children(func() { symbolIcon(c, icons.Stop, 10, colors(c).Muted) })
-				if stop.Clicked() {
+				stop := ui.ButtonBase().Label(taskMessage("tasksStop")).Tooltip(locales.MsgCancelSearch()).Style(style.Padding(0, 2), style.Radius(4), hoverBackground(pillColor))
+				stop.Children(func() { symbolIcon(icons.Stop, 10, colors().Muted) })
+				stop.OnClick(func() {
 					a.find.cancel()
-				}
+				})
 			}
 		case state == langserver.Starting:
-			ui.Spinner(c).FontSize(11)
-			ui.Text(c, locales.MsgStarting()+name+"…").FontSize(12).TextColor(colors(c).Muted)
-		case a.watchErr != nil:
-			ui.Text(c, locales.MsgNotWatchingForChanges()).FontSize(12).TextColor(colors(c).Muted).Tooltip(a.watchErr.Error())
+			ui.Spinner().Style(style.FontSize(11))
+			ui.Text(locales.MsgStarting()+name+"…").Style(style.FontSize(12), style.TextColor(colors().Muted))
+		case watchFailedNow:
+			ui.Text(ws.toolbarLabel()).Style(style.FontSize(12), style.TextColor(colors().Err), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(ws.toolbarTooltip())
+			ui.Button(locales.Retry()).Label(locales.MsgWatchRetryLabel()).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
+				a.retryFailedWatchers()
+			})
+		case watchHintsNow:
+			ui.Text(ws.toolbarLabel()).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(ws.toolbarTooltip())
 		case state == langserver.Degraded:
-			ui.Text(c, locales.MsgDegraded()+name).FontSize(12).TextColor(ui.RGB(0xff, 0x95, 0x00)).Tooltip(locales.MsgDegradedExplanation())
+			ui.Text(locales.MsgDegraded()+name).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(locales.MsgDegradedExplanation())
+			if retry != nil {
+				ui.Button(locales.Retry()).Label(locales.MsgRetry()+name).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
+					retry()
+				})
+			}
 		}
 	})
 }

@@ -49,32 +49,46 @@ func Find(ctx context.Context, s *rangeio.Session, start int64, pattern []byte) 
 		return -1, ErrNotFound
 	}
 	found := int64(-1)
-	// Every position of the file is searched in the window of the chunk
-	// its byte starts in, and a match spanning a chunk boundary starts
-	// within the last len(pattern)-1 bytes of a chunk, so carrying that
-	// tail into the next window covers every position exactly once. The
-	// scan stops at the first hit, so overlapping windows never report
-	// the same match twice.
+	// Every position of the file is searched in the chunk its byte starts
+	// in, and a match spanning a chunk boundary starts within the last
+	// len(pattern)-1 bytes of a chunk. Reusing one overlap buffer of
+	// 2*(len(pattern)-1) bytes lets us check boundary matches without
+	// copying each streamed chunk, keeping heap allocations O(1) in file
+	// size. The boundary slice is checked before data so the lowest match
+	// offset always wins, and the scan stops at the first hit.
 	keep := len(pattern) - 1
-	var tail []byte
+	var overlap []byte
+	if keep > 0 {
+		overlap = make([]byte, 2*keep)
+	}
+	tailLen := 0
 	err := s.Scan(ctx, start, 0, func(off int64, data []byte) bool {
-		window := data
-		base := off
-		if len(tail) > 0 {
-			window = make([]byte, 0, len(tail)+len(data))
-			window = append(window, tail...)
-			window = append(window, data...)
-			base = off - int64(len(tail))
+		if tailLen > 0 {
+			head := min(len(data), keep)
+			copy(overlap[tailLen:], data[:head])
+			if i := bytes.Index(overlap[:tailLen+head], pattern); i >= 0 {
+				found = off - int64(tailLen) + int64(i)
+				return false
+			}
 		}
-		if i := bytes.Index(window, pattern); i >= 0 {
-			found = base + int64(i)
+		if i := bytes.Index(data, pattern); i >= 0 {
+			found = off + int64(i)
 			return false
 		}
 		if keep > 0 {
-			if len(window) > keep {
-				window = window[len(window)-keep:]
+			if len(data) >= keep {
+				copy(overlap, data[len(data)-keep:])
+				tailLen = keep
+			} else {
+				total := tailLen + len(data)
+				if total > keep {
+					shift := total - keep
+					copy(overlap, overlap[shift:tailLen])
+					tailLen -= shift
+				}
+				copy(overlap[tailLen:], data)
+				tailLen += len(data)
 			}
-			tail = append([]byte(nil), window...)
 		}
 		return true
 	})

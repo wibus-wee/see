@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -28,14 +30,35 @@ func TestReaderModeDefaultAndPersistence(t *testing.T) {
 	}
 }
 
-func TestInspectorNavigatorTabPersists(t *testing.T) {
+func TestRightSidebarNavigatorTabPersists(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(p, []byte(`{"inspectorTab":"navigator"}`), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte(`{
+		"quickHelpInspector":true,"quickHelpWidth":320,"inspectorTab":"navigator",
+		"workspaceSessions":{"workspace":{"inspector":{"tab":"navigator","width":350}}}
+	}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c := Load(p)
-	if c.InspectorTab != "navigator" || len(c.Issues()) != 0 {
-		t.Fatalf("navigator inspector tab did not load cleanly: tab=%q issues=%+v", c.InspectorTab, c.Issues())
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	saved := Load(p)
+	want := WorkspaceRightSidebar{Tab: "navigator", Width: 350}
+	if got := saved.Workspaces["workspace"].RightSidebar; got == nil || *got != want || len(saved.Issues()) != 0 {
+		t.Fatalf("workspace right sidebar did not load cleanly: state=%+v issues=%+v", got, saved.Issues())
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"quickHelpInspector", "quickHelpWidth", "inspectorTab"} {
+		if _, ok := keys[key]; ok {
+			t.Errorf("retired global key %q survived saving", key)
+		}
 	}
 }
 
@@ -300,5 +323,91 @@ func TestGitAutoFetchChoicePersists(t *testing.T) {
 	}
 	if loaded := Load(path); !loaded.GitAutoFetchEnabled() || loaded.GitAutoFetch == nil {
 		t.Fatalf("explicit true did not persist: %+v", loaded.GitAutoFetch)
+	}
+}
+
+func TestFileNestingExpandChoicePersists(t *testing.T) {
+	c := Load("")
+	if !c.FileNestingExpanded() {
+		t.Fatal("zero configuration keeps nests closed")
+	}
+	c.SetFileNestingExpand(false)
+	if c.FileNestingExpanded() {
+		t.Fatal("explicit false still expands nests")
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	c.SetPath(path)
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := Load(path); loaded.FileNestingExpanded() {
+		t.Fatal("explicit false did not persist")
+	}
+}
+
+func TestRecentHookSeesUpdatedList(t *testing.T) {
+	c := Load("")
+	c.Recent = []string{"/a", "/b"}
+	var got [][]string
+	c.SetRecentHook(func() { got = append(got, slices.Clone(c.Recent)) })
+	c.AddRecent("/c")
+	if len(got) == 0 || !slices.Equal(got[0], []string{"/c", "/a", "/b"}) {
+		t.Fatalf("AddRecent hook saw %v, want [/c /a /b]", got)
+	}
+	c.AddRecent("/a")
+	if len(got) < 2 || !slices.Equal(got[len(got)-1], []string{"/a", "/c", "/b"}) {
+		t.Fatalf("AddRecent existing hook saw %v, want [/a /c /b]", got)
+	}
+}
+
+func TestRecentHookUnsubscribe(t *testing.T) {
+	c := Load("")
+
+	// Nil listener returns a safe no-op unsubscribe function.
+	noop := c.AddRecentHook(nil)
+	noop()
+	noop()
+
+	var first, second int
+	unsubFirst := c.AddRecentHook(func() { first++ })
+	unsubSecond := c.AddRecentHook(func() { second++ })
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 1 {
+		t.Fatalf("counts = (%d, %d), want (1, 1)", first, second)
+	}
+
+	// Unsubscribing the first hook is idempotent and leaves the second active.
+	unsubFirst()
+	unsubFirst()
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 2 {
+		t.Fatalf("after first unsub: counts = (%d, %d), want (1, 2)", first, second)
+	}
+
+	// ReplacePreferences preserves remaining hooks and their unsubscribe handles.
+	next := Load("")
+	c.ReplacePreferences(next)
+	c.NotifyRecentChanged()
+	if first != 1 || second != 3 {
+		t.Fatalf("after ReplacePreferences: counts = (%d, %d), want (1, 3)", first, second)
+	}
+
+	// Adding a new hook after ReplacePreferences does not collide with existing IDs.
+	var third int
+	unsubThird := c.AddRecentHook(func() { third++ })
+	unsubSecond()
+	unsubSecond()
+
+	c.NotifyRecentChanged()
+	if first != 1 || second != 3 || third != 1 {
+		t.Fatalf("after second unsub: counts = (%d, %d, %d), want (1, 3, 1)", first, second, third)
+	}
+
+	unsubThird()
+	c.NotifyRecentChanged()
+	if third != 1 {
+		t.Fatalf("after third unsub: third = %d, want 1", third)
 	}
 }

@@ -1,12 +1,156 @@
 package colorliteral
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+// ColorFormat chooses the textual literal syntax emitted by FormatColor (`REQ-VIEW-110`).
+type ColorFormat uint8
+
+const (
+	FormatHex ColorFormat = iota
+	FormatRGB
+	FormatHSL
+)
+
+// Next cycles through HEX -> RGB -> HSL -> HEX.
+func (f ColorFormat) Next() ColorFormat {
+	return (f + 1) % 3
+}
+
+// ParseCodeSlice scans src[0:] (representing byte range starting at baseOffset in
+// a document, e.g. visible viewport + margin), excluding comments (`//`, `/* */`,
+// and `#` comments when hashComments is true) while keeping string literals and
+// regular code tokens (`REQ-VIEW-110`).
+func ParseCodeSlice(src string, baseOffset int, hashComments bool, limit int) []Literal {
+	mask := commentMask(src, hashComments)
+	var out []Literal
+	for _, lit := range ParseLimit(src, limit*2+16) {
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		if lit.Start >= 0 && lit.Start < len(mask) && mask[lit.Start] {
+			continue
+		}
+		lit.Start += baseOffset
+		lit.End += baseOffset
+		out = append(out, lit)
+	}
+	return out
+}
+
+func commentMask(src string, hashComments bool) []bool {
+	masked := make([]bool, len(src))
+	var inStr byte
+	inLineComment := false
+	inBlockComment := false
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if inLineComment {
+			masked[i] = true
+			if c == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			masked[i] = true
+			if c == '*' && i+1 < len(src) && src[i+1] == '/' {
+				masked[i+1] = true
+				i++
+				inBlockComment = false
+			}
+			continue
+		}
+		if inStr != 0 {
+			if c == '\\' && i+1 < len(src) {
+				i++
+				continue
+			}
+			if c == inStr || (c == '\n' && inStr != '`') {
+				inStr = 0
+			}
+			continue
+		}
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			inStr = c
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			masked[i], masked[i+1] = true, true
+			i++
+			inLineComment = true
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			masked[i], masked[i+1] = true, true
+			i++
+			inBlockComment = true
+		case hashComments && c == '#':
+			masked[i] = true
+			inLineComment = true
+		}
+	}
+	return masked
+}
+
+// FormatColor renders c in the requested modern CSS syntax (`REQ-VIEW-110`).
+func FormatColor(c Color, f ColorFormat) string {
+	switch f {
+	case FormatRGB:
+		if c.A == 255 {
+			return fmt.Sprintf("rgb(%d %d %d)", c.R, c.G, c.B)
+		}
+		pct := int(math.Round(float64(c.A) * 100 / 255))
+		return fmt.Sprintf("rgb(%d %d %d / %d%%)", c.R, c.G, c.B, pct)
+	case FormatHSL:
+		h, s, l := RGBToHSL(c)
+		if c.A == 255 {
+			return fmt.Sprintf("hsl(%ddeg %d%% %d%%)", int(math.Round(h)), int(math.Round(s)), int(math.Round(l)))
+		}
+		pct := int(math.Round(float64(c.A) * 100 / 255))
+		return fmt.Sprintf("hsl(%ddeg %d%% %d%% / %d%%)", int(math.Round(h)), int(math.Round(s)), int(math.Round(l)), pct)
+	default:
+		if c.A == 255 {
+			return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+		}
+		return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
+	}
+}
+
+// RGBToHSL converts Color into (hue 0..360, sat 0..100, light 0..100).
+func RGBToHSL(c Color) (hDeg, satPct, lightPct float64) {
+	rf, gf, bf := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
+	mx := math.Max(rf, math.Max(gf, bf))
+	mn := math.Min(rf, math.Min(gf, bf))
+	l := (mx + mn) / 2
+	if mx == mn {
+		return 0, 0, l * 100
+	}
+	d := mx - mn
+	var s float64
+	if l > 0.5 {
+		s = d / (2 - mx - mn)
+	} else {
+		s = d / (mx + mn)
+	}
+	var h float64
+	switch mx {
+	case rf:
+		h = (gf - bf) / d
+		if gf < bf {
+			h += 6
+		}
+	case gf:
+		h = (bf-rf)/d + 2
+	case bf:
+		h = (rf-gf)/d + 4
+	}
+	h *= 60
+	return h, s * 100, l * 100
+}
 
 type Color struct {
 	R, G, B, A uint8

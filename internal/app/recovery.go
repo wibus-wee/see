@@ -8,9 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"see/locales"
 
+	"github.com/egoist/mygo/ui/editor"
+
+	"see/internal/encoding"
 	"see/internal/workspace"
+	"see/locales"
 )
 
 type recoveryRecord struct {
@@ -43,29 +46,50 @@ func readRecovery(root, path string) *recoveryRecord {
 	return &r
 }
 
+func readRecoveryWithFallback(root, path, fallbackPath string) (*recoveryRecord, string) {
+	if r := readRecovery(root, path); r != nil {
+		return r, path
+	}
+	if fallbackPath != "" && fallbackPath != path {
+		if r := readRecovery(root, fallbackPath); r != nil {
+			return r, fallbackPath
+		}
+	}
+	return nil, ""
+}
+
+func removeRecoveryAt(root, path string) {
+	if name, err := recoveryPath(root, path); err == nil {
+		_ = os.Remove(name)
+	}
+}
+
 // pendingStandaloneRecovery filters a saved-file recovery before restoring its
 // tab. A process may die after writing the file but before deleting the record;
-// if the record already equals disk there is no unsaved work to reopen.
-func pendingStandaloneRecovery(path string) *recoveryRecord {
-	r := readRecovery("", path)
+// if the record already equals a readable text file on disk there is no unsaved
+// work to reopen. Non-text or unreadable disk entries still return the record
+// so the user can recover their cached edits.
+func pendingStandaloneRecovery(path, fallbackPath string) *recoveryRecord {
+	r, recoveryFrom := readRecoveryWithFallback("", path, fallbackPath)
 	if r == nil {
 		return nil
 	}
 	f, err := workspace.ReadFile(path)
 	if err == nil && f.Kind == workspace.Text && r.Text == f.Text {
-		if name, pathErr := recoveryPath("", path); pathErr == nil {
-			_ = os.Remove(name)
-		}
-		return nil
-	}
-	if err == nil && f.Kind != workspace.Text || err != nil && !errors.Is(err, fs.ErrNotExist) {
+		removeRecoveryAt("", recoveryFrom)
 		return nil
 	}
 	return r
 }
 
+const maxRecoveryBytes = 8 << 20
+
 func (a *App) cacheRecovery(d *doc) {
-	if !d.buf.Modified() {
+	a.cacheRecoveryReplacing(d, "")
+}
+
+func (a *App) cacheRecoveryReplacing(d *doc, oldPath string) {
+	if !d.buf.Modified() || d.buf.Len() > maxRecoveryBytes {
 		a.removeRecovery(d)
 		return
 	}
@@ -78,15 +102,22 @@ func (a *App) cacheRecovery(d *doc) {
 		a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error())
 		return
 	}
+	var oldName string
+	if oldPath != "" && oldPath != d.path {
+		if n, oldErr := recoveryPath(a.root, oldPath); oldErr == nil && n != name {
+			oldName = n
+		}
+	}
 	snap := d.buf.Snapshot()
-	record := recoveryRecord{Root: a.root, Path: d.path, Base: d.diskText, Text: snap.String(), BOM: d.bom}
+	root, path, base, bom := a.root, d.path, d.diskText, d.bom
 	post := a.post.Post
-	go func() {
+	a.safeGo("app/recovery/cacheRecovery", func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		if cache.removed || snap.Version() < cache.version {
 			return
 		}
+		record := recoveryRecord{Root: root, Path: path, Base: base, Text: snap.String(), BOM: bom}
 		data, err := json.Marshal(record)
 		if err == nil {
 			err = os.MkdirAll(filepath.Dir(name), 0700)
@@ -106,12 +137,15 @@ func (a *App) cacheRecovery(d *doc) {
 			}
 		}
 		if err == nil {
+			if oldName != "" {
+				_ = os.Remove(oldName)
+			}
 			cache.version = snap.Version()
 			post(func() {})
 		} else {
 			post(func() { a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error()) })
 		}
-	}()
+	})
 }
 
 func (a *App) removeRecovery(d *doc) {
@@ -129,4 +163,53 @@ func (a *App) removeRecovery(d *doc) {
 	cache.removed = true
 	_ = os.Remove(name)
 	cache.mu.Unlock()
+}
+
+func (a *App) applyRecoveredDoc(d *doc, name string, f workspace.File, buf *editor.Buffer, decodedCharset encoding.Charset, diskErr error, recovery *recoveryRecord, recoveryFrom string) {
+	diskKind := f.Kind
+	nonTextOrErr := diskErr != nil || diskKind != workspace.Text
+	if nonTextOrErr {
+		f = workspace.File{Kind: workspace.Text, Text: recovery.Base, BOM: recovery.BOM}
+		buf = editor.NewBuffer(f.Text)
+	}
+	if recovery.Text != f.Text || nonTextOrErr {
+		buf.Set(recovery.Text)
+	}
+	if !f.Plain {
+		buf.SetLanguage(languageFor(name, recovery.Text))
+	}
+	d.charset = decodedCharset
+	a.loaded(d, f, buf, false, nil)
+	d.diskText, d.bom = recovery.Base, recovery.BOM
+	expectOnDisk(d)
+	gone := errors.Is(diskErr, fs.ErrNotExist)
+	conflict := false
+	if nonTextOrErr {
+		conflict = !gone
+	} else {
+		conflict = f.Text != recovery.Base || f.BOM != recovery.BOM
+	}
+	d.setDiskStatus(conflict, gone)
+	if nonTextOrErr && !gone {
+		a.fail(recoveredDiskWarning(d.name, diskKind, diskErr))
+	}
+	if recoveryFrom != "" && recoveryFrom != d.path {
+		a.cacheRecoveryReplacing(d, recoveryFrom)
+	}
+}
+
+func recoveredDiskWarning(name string, kind workspace.Kind, err error) string {
+	if err != nil {
+		return locales.MsgCouldNotOpen() + name + ": " + describeErr(err)
+	}
+	switch kind {
+	case workspace.Binary:
+		return locales.MsgCouldNotOpen() + name + ": binary file on disk"
+	case workspace.BadEncoding:
+		return locales.MsgCouldNotOpen() + name + ": invalid UTF-8 on disk"
+	case workspace.TooLarge:
+		return locales.MsgCouldNotOpen() + name + ": file too large on disk"
+	default:
+		return locales.MsgCouldNotOpen() + name + ": file changed on disk"
+	}
 }

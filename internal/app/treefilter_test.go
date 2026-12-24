@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/config"
 )
 
@@ -11,15 +13,15 @@ func TestFilterSavesOpenFolders(t *testing.T) {
 	root := t.TempDir()
 	keep := filepath.Join(root, "keep")
 	docs := filepath.Join(root, "docs")
-	a := &App{root: root, quick: quickOpen{files: []string{"docs/Guide.md", "keep/a.go"}}}
-	a.tree.Open.Add(keep)
+	a := &App{root: root, treeOpen: ui.NewSet[string](), quick: quickOpen{files: []string{"docs/Guide.md", "keep/a.go"}}}
+	a.treeOpen.Add(keep)
 
 	a.filter.query = "guide"
 	a.syncFilter()
 	if !a.filtering() || a.filter.tree == nil {
 		t.Fatalf("filter did not build: %+v", a.filter)
 	}
-	if !a.tree.Open.Has(docs) {
+	if !a.treeOpen.Has(docs) {
 		t.Error("a matching folder did not open")
 	}
 
@@ -28,17 +30,17 @@ func TestFilterSavesOpenFolders(t *testing.T) {
 	if a.filtering() || a.filter.tree != nil {
 		t.Errorf("filter did not clear: %+v", a.filter)
 	}
-	if !a.tree.Open.Has(keep) {
+	if !a.treeOpen.Has(keep) {
 		t.Error("the folders open before filtering did not come back")
 	}
-	if a.tree.Open.Has(docs) {
+	if a.treeOpen.Has(docs) {
 		t.Error("a folder the filter opened stayed open")
 	}
 }
 
 func TestFilterHidesConfiguredNames(t *testing.T) {
 	root := t.TempDir()
-	a := &App{root: root, cfg: config.Load(""), quick: quickOpen{files: []string{".DS_Store", "docs/.DS_Store", "docs/visible.txt"}}}
+	a := &App{root: root, cfg: config.Load(""), treeOpen: ui.NewSet[string](), quick: quickOpen{files: []string{".DS_Store", "docs/.DS_Store", "docs/visible.txt"}}}
 	a.filter.query = ".DS_Store"
 	a.syncFilter()
 	if a.filter.matches != 0 {

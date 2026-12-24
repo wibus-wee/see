@@ -44,7 +44,7 @@ func TestClosePanePromotesSiblingAndKeepsFocus(t *testing.T) {
 	tab := &termTab{id: 1, root: &termNode{id: 1, first: &termNode{id: 1, pane: a}, second: &termNode{id: 2, pane: b}, ratio: 50}, active: a}
 	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: a}
 	h.a.closePane(a)
-	if tab.root.pane != b || tab.active != b || h.a.term.focus != b {
+	if tab.root.pane != b || tab.active != b || h.a.term.focus != b || h.a.term.focusSig.Get() != b {
 		t.Fatalf("close kept root %+v active %p focus %p", tab.root, tab.active, h.a.term.focus)
 	}
 	if len(h.a.term.tabs) != 1 || !h.a.term.open {
@@ -53,6 +53,26 @@ func TestClosePanePromotesSiblingAndKeepsFocus(t *testing.T) {
 	h.a.closePane(b)
 	if len(h.a.term.tabs) != 0 || h.a.term.open {
 		t.Fatalf("closing the last pane kept the panel: %+v", h.a.term)
+	}
+	if h.a.term.focusSig.Get() != nil {
+		t.Fatalf("closing the last pane kept focus %p", h.a.term.focusSig.Get())
+	}
+}
+
+// Splitting with Cmd+D gives the new pane the keyboard, which the
+// outline follows, rather than leaving the old pane focused.
+func TestSplitPaneTakesKeyboard(t *testing.T) {
+	h := newHarness(t, "")
+	left := &termPane{id: 1, title: "a"}
+	tab := &termTab{id: 1, root: &termNode{id: 1, pane: left}, active: left}
+	focusSig := ui.NewSignal[*termPane](left)
+	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: left, focusSig: focusSig}
+	right := &termPane{id: 2, title: "b"}
+	if !h.a.addSplitPane(tab, left, right, false) {
+		t.Fatal("split did not find its anchor")
+	}
+	if tab.active != right || h.a.term.focus != right || focusSig.Get() != right {
+		t.Fatalf("split focus active=%p focus=%p signal=%p, want %p", tab.active, h.a.term.focus, focusSig.Get(), right)
 	}
 }
 
@@ -65,12 +85,12 @@ func TestFocusTermPaneByDirection(t *testing.T) {
 	h.a.term = termPanel{open: true, view: panelTerminal, tabs: []*termTab{tab}, active: tab, focus: left}
 	tab.root = &termNode{id: 1, first: &termNode{id: 1, pane: left}, second: &termNode{id: 2, first: &termNode{id: 2, pane: right}, second: &termNode{id: 3, pane: below}, vertical: true}, ratio: 50}
 	h.a.focusTermPane(termFocusRight)
-	if tab.active != right || h.a.term.focus != right {
+	if tab.active != right || h.a.term.focus != right || h.a.term.focusSig.Get() != right {
 		t.Fatalf("right moved to %p", tab.active)
 	}
 	tab.active, h.a.term.focus = left, left
 	h.a.focusTermPane(termFocusDown)
-	if tab.active != below || h.a.term.focus != below {
+	if tab.active != below || h.a.term.focus != below || h.a.term.focusSig.Get() != below {
 		t.Fatalf("down moved to %p", tab.active)
 	}
 }

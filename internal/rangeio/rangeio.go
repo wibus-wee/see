@@ -21,6 +21,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"see/internal/uiguard"
 )
 
 // ErrChanged reports that the file no longer matches the version a
@@ -155,6 +157,9 @@ func (s *Session) ReadAt(ctx context.Context, off, length int64) (data []byte, e
 	if length > size-off {
 		length = size - off
 	}
+	if err := uiguard.CheckNonBlocking("rangeio.ReadAt"); err != nil {
+		return nil, false, err
+	}
 	if err := s.limiter.acquire(ctx); err != nil {
 		return nil, false, err
 	}
@@ -201,6 +206,9 @@ func (s *Session) Scan(ctx context.Context, start, chunk int64, yield func(off i
 	size := s.stamp.Size
 	if start >= size {
 		return nil
+	}
+	if err := uiguard.CheckNonBlocking("rangeio.Scan"); err != nil {
+		return err
 	}
 	if err := s.limiter.acquire(ctx); err != nil {
 		return err

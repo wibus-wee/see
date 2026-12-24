@@ -1,9 +1,16 @@
 package proc
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+)
+
+var (
+	reEnvSecretAssign = regexp.MustCompile(`(?im)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|KEY|AUTH|CREDENTIAL)[A-Z0-9_]*)\s*=\s*([^\s]+)`)
+	reAuthHeader      = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+`)
+	reGitHubTokenLit  = regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]+\b`)
 )
 
 // secretNameParts are the lowercase substrings of environment variable
@@ -48,8 +55,20 @@ func secretsInEnv(env []string) []string {
 			secrets = append(secrets, pass)
 		}
 	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	return secrets
+	return dedupeLongestFirst(secrets)
+}
+
+func dedupeLongestFirst(secrets []string) []string {
+	if len(secrets) <= 1 {
+		return secrets
+	}
+	slices.SortFunc(secrets, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	return slices.Compact(secrets)
 }
 
 // urlPassword extracts the password of the first URL userinfo in value:
@@ -85,6 +104,16 @@ func RedactSecrets(s string, env []string) string {
 	return s
 }
 
+// RedactText redacts sensitive environment values plus credential assignments
+// (KEY=value), Bearer/Basic authorization headers, and GitHub token literals.
+func RedactText(raw string, env []string) string {
+	redacted := RedactSecrets(raw, env)
+	redacted = reEnvSecretAssign.ReplaceAllString(redacted, "$1=<redacted>")
+	redacted = reAuthHeader.ReplaceAllString(redacted, "$1 <redacted>")
+	redacted = reGitHubTokenLit.ReplaceAllString(redacted, "<redacted>")
+	return redacted
+}
+
 // Tail is a writer that keeps only the last max bytes written to it,
 // redacting secrets found in the given environment from its output. It is
 // safe for concurrent use, though a process's stderr copies through a
@@ -101,7 +130,24 @@ type Tail struct {
 // NewTail makes a Tail holding at most max bytes, redacting secrets found
 // in env from its output.
 func NewTail(max int, env []string) *Tail {
+	return NewTailWithSecrets(max, env, nil)
+}
+
+// NewTailWithSecrets makes a Tail holding at most max bytes, redacting both
+// sensitive values found in env and any explicitly supplied secret values
+// regardless of their environment variable names.
+func NewTailWithSecrets(max int, env []string, extraSecrets []string) *Tail {
 	secrets := secretsInEnv(env)
+	for _, secret := range extraSecrets {
+		if len(strings.TrimSpace(secret)) < 6 {
+			continue
+		}
+		secrets = append(secrets, secret)
+		if pass := urlPassword(secret); len(pass) >= 6 {
+			secrets = append(secrets, pass)
+		}
+	}
+	secrets = dedupeLongestFirst(secrets)
 	hold := 0
 	for _, secret := range secrets {
 		if len(secret) > hold {

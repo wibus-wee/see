@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,58 +22,22 @@ import (
 
 const scopeEditFixture = "package demo\n\nfunc render() {\n\t名字 := \"🌿\"\n\tprintln(\"🎉\", 名字)\n\t{\n\t\t名字 := \"shadow\"\n\t\tprintln(名字)\n\t}\n\tprintln(\"🎉\", 名字)\n}\n"
 
-type scopeHighlightClient struct {
-	*fakeClient
-	supported  bool
-	answer     func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)
-	snapshotMu sync.Mutex
-	snapshot   string
-}
-
-func (c *scopeHighlightClient) HasDocumentHighlights() bool { return c.supported }
-
-func (c *scopeHighlightClient) DidOpen(uri, language string, version int, text string) error {
-	c.snapshotMu.Lock()
-	c.snapshot = text
-	c.snapshotMu.Unlock()
-	return c.fakeClient.DidOpen(uri, language, version, text)
-}
-
-func (c *scopeHighlightClient) DidChange(uri string, version int, text string) error {
-	c.snapshotMu.Lock()
-	c.snapshot = text
-	c.snapshotMu.Unlock()
-	return c.fakeClient.DidChange(uri, version, text)
-}
-
-func (c *scopeHighlightClient) synchronizedText() string {
-	c.snapshotMu.Lock()
-	defer c.snapshotMu.Unlock()
-	return c.snapshot
-}
-
-func (c *scopeHighlightClient) DocumentHighlights(ctx context.Context, uri string, pos lsp.Position) ([]lsp.DocumentHighlight, error) {
-	c.record("documentHighlight")
-	return c.answer(ctx, uri, pos)
-}
-
-func newScopeHarness(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarness(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error)) (*harness, *doc, *fakeClient) {
 	return newScopeHarnessWithEncoding(t, answer, lsp.UTF16)
 }
 
-func newScopeHarnessWithEncoding(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarnessWithEncoding(t *testing.T, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *fakeClient) {
 	return newScopeHarnessWithSource(t, scopeEditFixture, answer, encoding)
 }
 
-func newScopeHarnessWithSource(t *testing.T, source string, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *scopeHighlightClient) {
+func newScopeHarnessWithSource(t *testing.T, source string, answer func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error), encoding string) (*harness, *doc, *fakeClient) {
 	t.Helper()
 	root := writeTree(t, map[string]string{"main.go": source, "other.go": "package demo\nfunc other() {}\n"})
 	h := newHarness(t, root)
 	h.a.cfg.Trust(root)
-	client := &scopeHighlightClient{
-		fakeClient: &fakeClient{enc: encoding},
-		supported:  true,
-		answer:     answer,
+	client := &fakeClient{
+		enc:                encoding,
+		documentHighlights: answer,
 	}
 	manager := serverOf(root, client)
 	h.a.lsp = manager
@@ -145,8 +108,7 @@ func TestEditAllInScopeShortcutAndPalette(t *testing.T) {
 				}
 				if palette {
 					h.a.openPalette()
-					h.a.quick.query = ">Edit All in Scope"
-					h.a.rankQuick()
+					h.a.quick.input.Set(">Edit All in Scope")
 					h.tt.Frame()
 					h.tt.Key(0, ui.KeyEnter)
 				} else {
@@ -251,8 +213,8 @@ func TestEditAllInScopeEditorContextMenuTargetsClickedPane(t *testing.T) {
 	// A real pointer moves before it presses, and the first move settles
 	// the element tree's pointer-in transition; pressing without a prior
 	// move leaves the asked context menu's element id stale for a frame.
-	h.tt.Move(400, 140)
-	h.tt.RightClickAt(400, 140)
+	h.tt.MoveTo(ui.Point{X: 400, Y: 140})
+	h.tt.RightClickAt(ui.Point{X: 400, Y: 140})
 	menu := h.tt.Menu()
 	if len(menu) == 0 {
 		t.Fatal("right-click did not open the editor context menu")
@@ -273,7 +235,7 @@ func TestEditAllInScopeEditorContextMenuTargetsClickedPane(t *testing.T) {
 	if len(targetState.Selections()) != 3 || len(activeState.Selections()) != 1 {
 		t.Fatalf("context command targeted the active editor: clicked=%+v active=%+v feedback=%v", targetState.Selections(), activeState.Selections(), h.feedbackTexts())
 	}
-	if h.a.scopeModeState != targetState || h.a.scopeModeGroup != target {
+	if h.a.scopeEdit.modeState != targetState || h.a.scopeEdit.modeGroup != target {
 		t.Fatal("scope mode did not retain the clicked editor target")
 	}
 }
@@ -282,7 +244,7 @@ func TestEditAllInScopeSynchronizesLatestSnapshot(t *testing.T) {
 	updated := scopeEditFixture + "\n// unsynchronized edit\n"
 	offsets := scopeOffsets(updated, "名字")
 	outer := []int{offsets[0], offsets[1], offsets[4]}
-	var client *scopeHighlightClient
+	var client *fakeClient
 	h, d, client := newScopeHarness(t, func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error) {
 		if got := client.synchronizedText(); got != updated {
 			t.Errorf("server snapshot = %q, want %q", got, updated)
@@ -354,7 +316,7 @@ func TestEditAllInScopeModeSurvivesFocusChange(t *testing.T) {
 	if status := h.a.scopeEditStatus(st); status != "" {
 		t.Fatalf("inactive editor showed scope status %q", status)
 	}
-	if h.a.scopeModeState != st {
+	if h.a.scopeEdit.modeState != st {
 		t.Fatal("focus change cleared the still-active scope selections")
 	}
 	h.a.focus = scopeGroup
@@ -387,7 +349,7 @@ func TestEditAllInScopeNoticesDoNotChangeSelections(t *testing.T) {
 				}
 			}
 			h, _, client := newScopeHarness(t, answer)
-			client.supported = tc.supported
+			client.noDocumentHighlights = !tc.supported
 			offset := scopeOffsets(scopeEditFixture, "名字")[1]
 			st := h.a.activeEditor()
 			st.Select(offset, offset+len("名字"))
@@ -533,7 +495,7 @@ func TestEditAllInScopeRejectsStaleResults(t *testing.T) {
 				before = slices.Clone(current.Selections())
 			}
 			close(release)
-			h.settle(func() bool { return h.a.scopeCancel == nil })
+			h.settle(func() bool { return h.a.scopeEdit.cancel == nil })
 			if current != nil && !slices.Equal(current.Selections(), before) {
 				t.Fatalf("stale request changed selections: %+v, before %+v", current.Selections(), before)
 			}
@@ -677,7 +639,7 @@ func TestEditAllInScopeTrustAndSourceGating(t *testing.T) {
 	before := slices.Clone(st.Selections())
 	current := manager.Current()
 	h.a.editAllInScope()
-	if !h.a.trustAsk || h.a.scopeCancel != nil || manager.Current() != current || !slices.Equal(st.Selections(), before) {
+	if !h.a.trustAsk || h.a.scopeEdit.cancel != nil || manager.Current() != current || !slices.Equal(st.Selections(), before) {
 		t.Fatalf("untrusted workspace started or changed an edit: trustAsk=%v client=%v selections=%+v", h.a.trustAsk, manager.Current(), st.Selections())
 	}
 	st.ReadOnly = true

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -126,7 +127,7 @@ func DeleteRemoteBranch(ctx context.Context, root, remote, branch string) error 
 	if _, err := Command(ctx, root, "check-ref-format", "refs/heads/"+branch); err != nil {
 		return errors.New("“" + branch + "” is not a valid branch name")
 	}
-	_, err := Command(ctx, root, "push", "--delete", "--", remote, branch)
+	_, err := Network(ctx, root, "push", "--delete", "--", remote, branch)
 	return err
 }
 
@@ -449,13 +450,17 @@ func Show(ctx context.Context, root, hash string) (CommitDetails, error) {
 			d.CommitDate = time.Unix(sec, 0)
 		}
 	}
-	out, err = Command(ctx, root, "diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff", Parent(ctx, root, hash), hash)
+	diffArgs := []string{"diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff"}
+	diffArgs = noTextconvInUntrusted(ctx, diffArgs...)
+	out, err = Command(ctx, root, append(diffArgs, Parent(ctx, root, hash), hash)...)
 	if err != nil {
 		return d, err
 	}
 	d.Files = ParseNumstat(out)
 	if u := stashUntracked(ctx, root, hash); u != "" {
-		if out, err = Command(ctx, root, "diff-tree", "--root", "-r", "--no-commit-id", "--numstat", "-z", "--no-ext-diff", u); err != nil {
+		args := []string{"diff-tree", "--root", "-r", "--no-commit-id", "--numstat", "-z", "--no-ext-diff"}
+		args = noTextconvInUntrusted(ctx, args...)
+		if out, err = Command(ctx, root, append(args, u)...); err != nil {
 			return d, err
 		}
 		for _, f := range ParseNumstat(out) {
@@ -486,7 +491,11 @@ func ParseNumstat(out []byte) []FileStat {
 			continue
 		}
 		fs := FileStat{Path: f[2], Added: -1, Deleted: -1}
-		if n, err := strconv.Atoi(f[0]); err == nil {
+		added := f[0]
+		if idx := strings.LastIndexByte(added, '\n'); idx >= 0 {
+			added = added[idx+1:]
+		}
+		if n, err := strconv.Atoi(added); err == nil {
 			fs.Added = n
 		}
 		if n, err := strconv.Atoi(f[1]); err == nil {
@@ -505,7 +514,7 @@ func ParseNumstat(out []byte) []FileStat {
 // CommitFileDiff is the patch of one file of a commit against its first
 // parent, whole, for a diff view.
 func CommitFileDiff(ctx context.Context, root, hash string, f FileStat) ([]byte, error) {
-	flags := []string{"--no-ext-diff", "--no-color", "-M", "--unified=2147483647"}
+	flags := noTextconvInUntrusted(ctx, "--no-ext-diff", "--no-color", "-M", "--unified=2147483647")
 	parent := Parent(ctx, root, hash)
 	args := append([]string{"diff"}, flags...)
 	if parent == emptyTree {
@@ -523,7 +532,9 @@ func CommitFileDiff(ctx context.Context, root, hash string, f FileStat) ([]byte,
 // CommitPatch is the patch of every file of a commit against its first
 // parent, with git's few lines of context, for the log to show at once.
 func CommitPatch(ctx context.Context, root, hash string) ([]byte, error) {
-	return Command(ctx, root, "diff", "--no-ext-diff", "--no-color", "-M", Parent(ctx, root, hash), hash)
+	args := []string{"diff", "--no-ext-diff", "--no-color", "-M"}
+	args = noTextconvInUntrusted(ctx, args...)
+	return Command(ctx, root, append(args, Parent(ctx, root, hash), hash)...)
 }
 
 // LineCounts are the lines added and deleted of each changed file, by
@@ -531,7 +542,9 @@ func CommitPatch(ctx context.Context, root, hash string) ([]byte, error) {
 // Untracked files have none.
 func LineCounts(ctx context.Context, root string) (staged, unstaged map[string]FileStat) {
 	read := func(args ...string) map[string]FileStat {
-		out, err := Command(ctx, root, append([]string{"diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff"}, args...)...)
+		flags := []string{"diff", "--numstat", "-z", "-M", "--no-color", "--no-ext-diff"}
+		flags = noTextconvInUntrusted(ctx, flags...)
+		out, _, err := commandSeparateOutput(ctx, root, append(flags, args...)...)
 		if err != nil {
 			return nil
 		}
@@ -541,5 +554,11 @@ func LineCounts(ctx context.Context, root string) (staged, unstaged map[string]F
 		}
 		return m
 	}
-	return read("--cached"), read()
+	var wg sync.WaitGroup
+	runConcurrent(&wg, func() {
+		staged = read("--cached")
+	})
+	unstaged = read()
+	wg.Wait()
+	return staged, unstaged
 }

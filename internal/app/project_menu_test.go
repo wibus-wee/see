@@ -1,9 +1,10 @@
 package app
 
 import (
-	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"see/locales"
 )
@@ -25,7 +26,7 @@ func TestTitlebarProjectMenuOpensRecentFolder(t *testing.T) {
 	if err := h.tt.Click(locales.MsgSwitchProject()); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.tt.ChooseMenuItem(filepath.Base(next)); err != nil {
+	if err := h.tt.Click(projectLabel(h.a.cfg.Recent, next)); err != nil {
 		t.Fatal(err)
 	}
 	if opened != next {
@@ -38,9 +39,9 @@ func TestTitlebarProjectMenuOpensRecentFolder(t *testing.T) {
 	if err := h.tt.Click(locales.MsgSwitchProject()); err != nil {
 		t.Fatal(err)
 	}
-	h.tt.CloseMenu()
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if h.a.titleOpen {
+	if h.a.titleOpen.Get() {
 		t.Fatal("project menu stayed open after dismissal")
 	}
 }

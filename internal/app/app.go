@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
-	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"see/internal/languages"
@@ -15,23 +14,33 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"see/internal/approval"
 	"see/internal/config"
+	"see/internal/encoding"
 	"see/internal/filenesting"
 	"see/internal/fileobs"
+	"see/internal/formatter"
 	"see/internal/git"
+	"see/internal/grammar"
+	"see/internal/ipc"
+	"see/internal/largedoc"
 	"see/internal/localhistory"
 	"see/internal/lsp"
 	"see/internal/nav"
 	"see/internal/operr"
+	"see/internal/preview"
 	"see/internal/proc"
+	"see/internal/staticnav"
+	"see/internal/syntaxhl"
+	"see/internal/uiguard"
 	"see/internal/uri"
 	"see/internal/workspace"
 
@@ -40,57 +49,29 @@ import (
 	"see/internal/platform"
 )
 
-// poster routes work to the UI thread through a Scheduler that may be
-// swapped after the app starts: main binds it to a window once the window
-// exists, and tests redirect it to watch posts. The atomic load keeps
-// Post safe when a swap races a background goroutine's read; a goroutine
-// may still post once through the scheduler it already loaded.
-type poster struct {
-	s atomic.Pointer[platform.Scheduler]
-}
-
-func newPoster(s platform.Scheduler) *poster {
-	p := &poster{}
-	p.set(s)
-	return p
-}
-
-// Post hands fn to the current scheduler.
-func (p *poster) Post(fn func()) {
-	if s := p.load(); s != nil {
-		s.Post(fn)
-		return
-	}
-	fn()
-}
-
-func (p *poster) set(s platform.Scheduler) { p.s.Store(&s) }
-
-// load returns the current scheduler, or nil when none was ever set.
-func (p *poster) load() platform.Scheduler {
-	if p == nil {
-		return nil
-	}
-	if s := p.s.Load(); s != nil {
-		return *s
-	}
-	return nil
-}
-
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
 	wakaTime            *wakaTimeIntegration
+	mobile              mobileState
 	post                *poster // runs fn on the UI thread, then redraws
+	trustHub            *trustHub
 	trustChanged        func()
 	editorPrefsChanged  func()
 	gitDiscoveryChanged func()
 	vibrancyChanged     func()
+	configReloaded      func(configReloadDiff)
 	host                platform.Desktop // the window and the desktop around it
 	windowWidth         int
 	windowHeight        int
 	startLSP            func(logf func(string, ...any)) langserver.Starter
+	loadingAfterFunc    func(time.Duration, func()) stoppableTimer
 	cfg                 *config.Config
+	removeRecentHook    func()
+	ipcServer           *ipc.Server
+	ipcEndpoint         string
+	waitCoord           *WaitCoordinator
+	modal               modalState
 
 	diffWhitespaceHidden bool
 
@@ -100,24 +81,29 @@ type App struct {
 	root                string // the first folder root
 	realRoot            string // with symlinks resolved, as servers may report it
 	workspaceID         string // folder or .code-workspace path used for saved state
+	windowSessionID     string // per-window session slot ID within Workspaces[workspaceID].Windows
 	workspaceFolders    []workspace.Folder
 	workspaceChanged    bool
 	workspaceSettings   workspace.Settings
+	folderSettings      map[string]workspace.Settings // a folder's own .vscode settings, where it has any
+	offeredNests        map[string]bool               // nests opening has shown, so a collapse stays closed
 	workspaceRootsEpoch uint64
 	gen                 int // bumped when the workspace changes; late results of an old one are dropped
 	wsCtx               context.Context
 	wsCancel            context.CancelFunc
 	dirs                map[string]*dirState
-	tree                ui.OutlineState[string]
+	dirsRevision        *ui.Signal[uint64]
+	treeOpen            *ui.Set[string] // the folders the Files navigator shows open
 	outline             outlineState
 	calls               calls
 	treeRow             int
 	reveal              string // a path to choose in the tree once its row shows
+	suppressReveal      int    // >0 while a tree-open transaction is activating its file: its row is already in view, so activation must not reveal (scroll) the tree again
 	filter              treeFilter
-	watchErr            error
-	watching            bool
+	watchers            watchManager
 	watchCancels        map[string]context.CancelFunc
 	workspaceFileCancel context.CancelFunc
+	workspaceFileStamp  fileStamp
 	ignored             map[string]*git.Ignored // what Git ignores under each folder root
 	git                 gitState
 
@@ -130,68 +116,144 @@ type App struct {
 	// a write landing in the teardown window can recreate a removed
 	// directory, which the harness cannot see and the cleanup cannot
 	// remove.
-	localHistoryWrites sync.WaitGroup
-	layout             *layout
-	maximized          *group
-	recents            []string // the files activated lately, across groups, most recent last
-	focus              *group
-	focusGroupTarget   *group
-	nextGroup          int
-	focusEditor        *editor.State // an editor to give the keyboard to
-	focusImage         string        // an image preview to give the keyboard to once loaded
-	closed             []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
-	quickHelp          *editor.State
-	quickHelpBounds    ui.Rect
-	quickHelpRendered  bool
-	quickHelpRequest   *editor.State
-	quickHelpSeq       uint64
-	inspector          quickHelpInspector
+	localHistoryWrites       sync.WaitGroup
+	testBeforeWorkspaceWrite func(path string)
+	layout                   *layout
+	maximized                *group
+	dropActions              []func()
+	recents                  []string // the files activated lately, across groups, most recent last
+	focus                    *group
+	focusRev                 *ui.Signal[uint64]
+	focusGroupTarget         *group
+	nextGroup                int
+	focusEditor              *editor.State // an editor to give the keyboard to
+	focusPreview             string        // a preview to give the keyboard to once loaded
+	closed                   []closedTab   // tabs Reopen Closed Tab can bring back, most recent last
+	quickHelp                quickHelpState
+	rightSidebar             rightSidebarState
+	rightSidebarLayoutRev    *ui.Signal[uint64]
+	rightNavRev              *ui.Signal[uint64]
+
+	editorSettingsRevision *ui.Signal[uint64]
 
 	// Navigation.
-	hist                nav.History
-	bookmarks           nav.Bookmarks // the workspace's waypoints, by path and line
-	navSeq              uint64        // bumped by every navigation the user asks for
-	navCancel           context.CancelFunc
-	finding             bool // a navigation request is on its way
-	findingLabel        string
-	navigationMenuState [8]bool
-	scopeSeq            uint64
-	scopeCancel         context.CancelFunc
-	scopePendingState   *editor.State
-	scopePendingGroup   *group
-	scopePendingPath    string
-	scopeModeState      *editor.State
-	scopeModeGroup      *group
-	scopeModePath       string
-	selCancel           context.CancelFunc // a selection range request on its way
-	selStack            []editor.Selection // the selections Expand Selection grew, for Shrink Selection
-	choices             *defChoices        // several definitions to choose from
-	counterpartMiss     counterpartFeedback
-	peek                *peekState // a definition peeked at from an editor
-	regexPlayground     *regexPlayground
-	regexToolWindow     regexToolWindowState
-	references          referenceList
-	referencesEmpty     bool         // the last pin found no references
-	codeActions         *codeActions // the code actions a request found, for its menu
-	rename              *renameState // the symbol rename prompt, if open
-	renameSeq           uint64
-	renameCancel        context.CancelFunc
+	hist              nav.History
+	bookmarks         nav.Bookmarks // the workspace's waypoints, by path and line
+	navSeq            uint64        // bumped by every navigation the user asks for
+	navCancel         context.CancelFunc
+	navTimer          *time.Timer
+	grammarReg        *grammar.Registry
+	finding           bool // a navigation request is on its way
+	findingLabel      string
+	activityRev       *ui.Signal[uint64]
+	scopeEdit         scopeEditState
+	selCancel         context.CancelFunc // a selection range request on its way
+	selStack          []editor.Selection // the selections Expand Selection grew, for Shrink Selection
+	choices           *defChoices        // several definitions to choose from
+	counterpartMiss   counterpartFeedback
+	counterpartRev    *ui.Signal[uint64]
+	peek              *peekState         // a definition peeked at from an editor
+	overlayRev        *ui.Signal[uint64] // remakes the editor's peeks as choices or peek change
+	regexPlayground   *regexPlayground
+	regexToolRevision *ui.Signal[uint64]
+	regexToolWindow   regexToolWindowState
+	references        referenceList
+	referencesEmpty   bool                     // the last pin found no references
+	codeActions       *codeActions             // the code actions a request found, for its menu
+	codeActionsSig    *ui.Signal[*codeActions] // reactive mirror of codeActions for menu and lightbulb
+	rename            *renameState             // the symbol rename prompt, if open
+	renameSeq         uint64
+	renameCancel      context.CancelFunc
 
-	lsp         *langserver.Server
-	serverEpoch uint64
-	cmakeLSP    *langserver.Server
-	cmakeState  langserver.State
-	cmakeErr    error
-	clangLSP    *langserver.Server
-	clangState  langserver.State
-	clangErr    error
-	swiftLSP    *langserver.Server
-	swiftState  langserver.State
-	swiftErr    error
-	tsLSP       *langserver.Server
-	tsState     langserver.State
-	tsErr       error
-	tsEpoch     uint64
+	lspPoolState
+	trustState          trustLifecycle
+	trustDismissed      bool
+	trustAsk            bool               // asking whether to trust the workspace
+	trustRev            *ui.Signal[uint64] // reactive revision bumped on trust state transitions
+	afterTrust          func()             // what to do once trusted
+	markdownImageClient *http.Client       // optional test override for markdown remote image loads
+	feedback            feedbackState
+
+	symbolHighlights symbolHighlightState
+
+	hover       hoverState
+	signature   signatureState
+	completions map[int]*completionState
+	taskCoordinator
+	taskList               *ui.Signal[int] // the task output line chosen
+	formatterCache         *formatter.ProbeCache
+	approvalStore          *approval.Store
+	repoSettingDiagnostics []string
+	term                   termPanel
+	logs                   logs.Store
+	logState
+	lspWorkerLog  lspWorkerLogger
+	settings      settingsState
+	find          findState
+	problems      problemsState
+	problemGroups problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI   bookmarksState
+	quick         quickOpen
+	jumpDate      jumpToDate
+	confirm       *ui.Signal[*confirmation]
+	deleteConfirm *ui.Signal[*confirmation]
+	createEntry   *entryPrompt
+	renameEntry   *renamePrompt
+	allowDirty    bool
+	quitApproved  bool
+
+	navigator             *ui.Signal[int]    // the primary sidebar's navigator
+	workspace             *ui.Signal[string] // root, for the views that follow it
+	recentRev             *ui.Signal[uint64] // bumped as the recent folders change
+	rightNavigator        int                // the view moved into the right sidebar, or navNone
+	navigatorDragging     bool               // a primary navigator view is being dragged
+	sidebarOff            *ui.Signal[bool]
+	titleButton           ui.Element // the toolbar's project name, over which its menu shows
+	titleOpen             *ui.Signal[bool]
+	avatars               map[string]*avatarEntry // authors' pictures, by email
+	ctx                   *ui.Context             // the window of the app, for menus and work outside its view
+	branchHandle          ui.Element              // the toolbar's branch, under which the branch picker shows
+	welcomeNote           *ui.Signal[string]      // why a folder did not open, on the welcome window
+	clone                 welcomeClone            // the welcome window's Clone Repository dialog
+	showWelcome           *ui.Signal[bool]        // the welcome window over an open workspace
+	hasWelcome            bool                    // this app owns the welcome window
+	version               string                  // the app's, shown on the welcome window
+	sidebarW              *ui.Signal[float32]
+	saveTimer             *time.Timer // a settings save waiting for changes to stop
+	restoringSession      bool
+	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
+	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
+	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
+	themeState
+	configWatchCancel       context.CancelFunc
+	gitFetchCancel          context.CancelFunc
+	portableImportAvailable bool
+	portableHostConfigDir   string
+	frameDiag               *uiguard.FrameDiag
+	release                 releaseLifecycleState
+	// setAppearance forces light or dark, or "" the system's; the app's
+	// windows follow it.
+}
+
+// lspPoolState holds the app's managed built-in and custom language server
+// instances, their lifecycle status, and tool installation job state.
+type lspPoolState struct {
+	lsp          *langserver.Server
+	serverEpoch  uint64
+	serverEpochs map[*langserver.Server]*ui.Signal[uint64]
+	cmakeLSP     *langserver.Server
+	cmakeState   langserver.State
+	cmakeErr     error
+	clangLSP     *langserver.Server
+	clangState   langserver.State
+	clangErr     error
+	swiftLSP     *langserver.Server
+	swiftState   langserver.State
+	swiftErr     error
+	tsLSP        *langserver.Server
+	tsState      langserver.State
+	tsErr        error
+	tsEpoch      uint64
 	// customLSPs are the configured language servers, by the index of
 	// their config.LSP entry; customStates tracks each one's state.
 	customLSPs     map[int]*langserver.Server
@@ -201,66 +263,21 @@ type App struct {
 		state langserver.State
 		err   error
 	}
-	serverJob      bool
-	serverJobName  string // the tool an installation or a removal is of
-	serverJobErr   string
-	lspState       langserver.State
-	lspErr         error
-	trustDismissed bool
-	trustAsk       bool   // asking whether to trust the workspace
-	afterTrust     func() // what to do once trusted
-	feedback       feedbackState
+	serverJob     bool
+	serverJobs    *ui.Signal[int] // bumped as a tool job starts and ends, for the rows showing it
+	serverJobName string          // the tool an installation or a removal is of
+	serverJobErr  string
+	lspState      langserver.State
+	lspErr        error
+}
 
-	symbolHighlights symbolHighlightState
-
-	hover         hoverState
-	signature     signatureState
-	completions   map[int]*completionState
-	task          *taskRun
-	taskList      ui.ListState
-	term          termPanel
-	logs          logs.Store
-	settings      settingsState
-	find          findState
-	problems      problemsState
-	bookmarksUI   bookmarksState
-	quick         quickOpen
-	jumpDate      jumpToDate
-	confirm       *confirmation
-	deleteConfirm *confirmation
-	createEntry   *entryPrompt
-	renameEntry   *renamePrompt
-	allowDirty    bool
-	quitApproved  bool
-
-	navigator             int  // the primary sidebar's navigator
-	rightNavigator        int  // the view moved into the right sidebar, or navNone
-	navigatorDragging     bool // a primary navigator view is being dragged
-	sidebarOff            bool
-	titleButton           ui.Handle // the toolbar's project name, over which its menu shows
-	titleOpen             bool
-	avatars               map[string]*avatarEntry // authors' pictures, by email
-	services              ui.Services             // the window's clipboard and browser, for menus built without a context
-	branchHandle          ui.Handle               // the toolbar's branch, under which the branch picker shows
-	welcomeNote           string
-	clone                 welcomeClone // the welcome window's Clone Repository dialog
-	showWelcome           bool         // the welcome window over an open workspace
-	hasWelcome            bool         // this app owns the welcome window
-	version               string       // the app's, shown on the welcome window
-	sidebarW              float32
-	saveTimer             *time.Timer // a settings save waiting for changes to stop
-	restoringSession      bool
-	ownsStandaloneSession bool                // the primary window alone restores the empty-root session
-	standaloneSessionDocs map[string]struct{} // recovery entries this window owns in the shared empty-root session
-	discardedSessionDocs  map[string]struct{} // documents approved for discard until their workspace is gone
-	theme                 *ui.Theme
-	modifiers             ui.Modifiers  // keyboard modifiers held this frame
-	edTheme               *editor.Theme // a stable object: applyAppearance replaces its contents
-	themeDark             bool
-	themeAccent           ui.Color
-	themeGen              int // bumped when the themes' contents are replaced
-	// setAppearance forces light or dark, or "" the system's; the app's
-	// windows follow it.
+// themeState holds the active UI and editor themes.
+type themeState struct {
+	theme       *ui.Theme
+	edTheme     *editor.Theme // a stable object: applyAppearance replaces its contents
+	themeDark   bool
+	themeAccent style.Color
+	themeGen    int // bumped when the themes' contents are replaced
 }
 
 const navNone = -1
@@ -284,32 +301,33 @@ type dirState struct {
 	loaded  bool
 	err     error
 	seq     int
+	stamp   fileStamp
 }
 
 // doc is an open document, one per path, shared by the groups showing
 // it: its buffer and how loading it went.
 type doc struct {
-	activityOnLoad  bool
-	path, uri, name string
-	untitled        bool
-	cache           *draftCache
-	saving          bool
-	buf             *editor.Buffer
-	colorCache      colorLiteralCache
-	video           bool
-	image           *ui.Bitmap
-	markdownOptions *markdown.Options
-	markdownText    string
-	markdownVersion uint64
-	markdownCached  bool
-	hex             *hexState
+	activityOnLoad       bool
+	path, uri, name      string
+	recoveryFallbackPath string
+	untitled             bool
+	pendingCreate        bool
+	stdinStreamPath      string
+	stdinCancel          context.CancelFunc
+	cache                *draftCache
+	saving               bool
+	buf                  *editor.Buffer
+	colorCache           colorLiteralCache
+	docPreviewState
 
 	previewOpened     bool // previewed open: the editor's birth does not take the keyboard
 	focusOnLoad       bool // the opener asked the keyboard once its editor exists
 	loading           bool
+	pendingReload     bool
+	forceReload       bool
 	loadingVisible    bool
 	loadingSeq        uint64
-	loadingTimer      *time.Timer
+	loadingTimer      stoppableTimer
 	err               error
 	kind              workspace.Kind
 	size              int64
@@ -319,54 +337,105 @@ type doc struct {
 	stamp             fileStamp // the file as last read, to skip reading it again
 	lossy             bool      // invalid UTF-8 shown with replacement characters
 	bom               bool
+	charset           encoding.Charset // resolved encoding for round-trip save
+	syntaxEng         *syntaxhl.Engine // bounded highlighting tracker for large docs
 	diskText          string
+	diskTextOmitted   bool
 	expectation       fileobs.Observation // the on-disk bytes this buffer saves against
 	conflict          bool
+	diskStatus        *ui.Signal[documentDiskStatus]
 	lspVersion        uint64
 	diagnostics       []editor.Diagnostic
 	diagnosticVersion uint64
+	diagnosticServer  *langserver.Server
+	diagnosticClient  langserver.Client
+	diagnosticsRev    *ui.Signal[uint64]
+	bufVersion        *ui.Signal[uint64]
 	gitBase           *editor.Buffer
 	gitChanges        *editor.DiffState
 	gitBaseSeq        uint64
 	gitBaseKey        string // what the committed version was read for; see loadGitBase
-	blame             []git.BlameLine
-	blameKey          string
-	blameVersion      uint64
-	blameReady        bool
-	blameSeq          uint64
-	blameTimer        *time.Timer
-	blameCancel       context.CancelFunc
-	languageInlays    []editor.Inlay
+	docBlameState
+	docInlayState
+	docLinksState
+	docFoldState
+	baseLang         *editor.Language
+	wrappedLang      *editor.Language
+	wrappedInlays    bool
+	wrappedFold      bool // wrappedLang folds by the server's ranges
+	manualLanguage   *editor.Language
+	languageManual   bool
+	languageRevision *ui.Signal[uint64]
+	detectedVersion  uint64
+	detectedName     string
+	languageChecked  bool
+	docLocalHistoryState
+}
+
+type docPreviewState struct {
+	video            bool
+	image            *ui.Bitmap
+	imageZoom        preview.ZoomState
+	livePreview      *preview.LivePreviewState
+	markdownOptions  *markdown.Options
+	markdownPreviews []*markdownPreview
+	markdownText     string
+	markdownVersion  uint64
+	markdownCached   bool
+	hex              *hexState
+	largeDoc         *largedoc.Document
+}
+
+type docBlameState struct {
+	blame            []git.BlameLine
+	blameKey         string
+	blameVersion     uint64
+	blameLineCount   int
+	blameReady       bool
+	blameProvisional bool
+	blameRevision    *ui.Signal[uint64]
+	blameSeq         uint64
+	blameTimer       *time.Timer
+	blameCancel      context.CancelFunc
+}
+
+type docInlayState struct {
+	inlayPanes        map[*editor.State]*paneInlayState
 	readerCache       *readerCache
-	parameterInlays   []editor.Inlay
-	inlayVersion      uint64 // version of the cached hint offsets
-	inlayKey          inlayKey
-	inlaySeq          int
-	inlayTimer        *time.Timer
-	inlayCancel       context.CancelFunc
-	docLinks          []docLink
-	linkBufVer        uint64 // the buffer's version docLinks were built of
-	linkLocal         bool   // docLinks came of the Markdown parser, not a server
-	linkVersion       uint64 // the buffer's version links were last asked for
-	linkSeq           int
-	linkTimer         *time.Timer
-	linkCancel        context.CancelFunc
-	foldRanges        map[int]int // line its range starts on -> last it hides
-	foldBufVer        uint64      // the buffer's version foldRanges came of
-	foldVersion       uint64      // the buffer's version ranges were last asked for
-	foldSeq           int
-	foldTimer         *time.Timer
-	foldCancel        context.CancelFunc
-	foldFolder        *foldFolder // the language's Folder, once wrapped
-	baseLang          *editor.Language
-	wrappedLang       *editor.Language
-	wrappedInlays     bool
-	wrappedFold       bool // wrappedLang folds by the server's ranges
-	manualLanguage    *editor.Language
-	languageManual    bool
-	detectedVersion   uint64
-	detectedName      string
-	languageChecked   bool
+	readerSeq         uint64
+	readerTimer       *time.Timer
+	readerCancel      context.CancelFunc
+	readerPendingVer  uint64
+	readerPendingLang string
+}
+
+type docLinksState struct {
+	docLinks     []docLink
+	linkBufVer   uint64 // the buffer's version docLinks were built of
+	linkLocal    bool   // docLinks came of the Markdown parser, not a server
+	linkRevision *ui.Signal[uint64]
+	linkVersion  uint64 // the buffer's version links were last asked for
+	linkEpoch    uint64 // server epoch links were last asked for
+	linkSeq      int
+	linkTimer    *time.Timer
+	linkCancel   context.CancelFunc
+	linkRetry    lspRetryState
+}
+
+type docFoldState struct {
+	foldRanges  map[int]int // line its range starts on -> last it hides
+	foldBufVer  uint64      // the buffer's version foldRanges came of
+	foldVersion uint64      // the buffer's version ranges were last asked for
+	foldEpoch   uint64      // server epoch ranges were last asked for
+	foldSeq     int
+	foldTimer   *time.Timer
+	foldCancel  context.CancelFunc
+	foldRetry   lspRetryState
+	foldFolder  *foldFolder          // the language's Folder, once wrapped
+	semantic    *semanticHighlighter // stable semantic highlighter reused across re-wraps
+}
+
+type docLocalHistoryState struct {
 	localHistoryTimer *time.Timer
 	localHistoryVer   uint64
 	localHistorySaved time.Time
@@ -411,32 +480,49 @@ type target struct {
 func newApp(cfg *config.Config) *App {
 	localHistoryStore, localHistoryErr := localhistory.NewCacheStore()
 	a := &App{
-		cfg:                   cfg,
-		docs:                  map[string]*doc{},
-		localHistoryStore:     localHistoryStore,
-		localHistoryErr:       localHistoryErr,
-		dirs:                  map[string]*dirState{},
-		post:                  newPoster(platform.SchedulerFunc(func(fn func()) { fn() })),
-		host:                  platform.NoDesktop{},
-		startLSP:              languages.StartGopls,
-		logf:                  log.Printf,
-		treeRow:               -1,
-		sidebarW:              260,
-		rightNavigator:        navNone,
-		ownsStandaloneSession: true,
-		standaloneSessionDocs: make(map[string]struct{}),
-		discardedSessionDocs:  make(map[string]struct{}),
+		cfg:                    cfg,
+		docs:                   map[string]*doc{},
+		localHistoryStore:      localHistoryStore,
+		localHistoryErr:        localHistoryErr,
+		dirs:                   map[string]*dirState{},
+		dirsRevision:           ui.NewSignal(uint64(0)),
+		scopeEdit:              scopeEditState{revision: ui.NewSignal(uint64(0))},
+		editorSettingsRevision: ui.NewSignal(uint64(0)),
+		post:                   newPoster(nil),
+		host:                   platform.NoDesktop{},
+		startLSP:               languages.StartGopls,
+		treeRow:                -1,
+		sidebarW:               ui.NewSignal[float32](260),
+		navigator:              ui.NewSignal(navFiles),
+		workspace:              ui.NewSignal(""),
+		recentRev:              ui.NewSignal(uint64(0)),
+		welcomeNote:            ui.NewSignal(""),
+		lspPoolState:           lspPoolState{serverJobs: ui.NewSignal(0)},
+		clone:                  newWelcomeClone(),
+		sidebarOff:             ui.NewSignal(false),
+		titleOpen:              ui.NewSignal(false),
+		showWelcome:            ui.NewSignal(false),
+		confirm:                ui.NewSignal[*confirmation](nil),
+		deleteConfirm:          ui.NewSignal[*confirmation](nil),
+		treeOpen:               ui.NewSet[string](),
+		quick:                  newQuickOpen(),
+		taskList:               ui.NewSignal(-1),
+		rightNavigator:         navNone,
+		mobile:                 newMobileState(),
+		ownsStandaloneSession:  true,
+		standaloneSessionDocs:  make(map[string]struct{}),
+		discardedSessionDocs:   make(map[string]struct{}),
+	}
+	if cfg != nil {
+		a.removeRecentHook = cfg.AddRecentHook(func() { a.recentRev.Set(a.recentRev.Peek() + 1) })
 	}
 	if cfg.SidebarWidth >= 160 {
-		a.sidebarW = cfg.SidebarWidth
+		a.sidebarW.Set(cfg.SidebarWidth)
 	}
-	a.logf = func(format string, args ...any) {
-		message := fmt.Sprintf(format, args...)
-		a.logs.Add(slog.LevelInfo, "app", message)
-		log.Print(message)
-	}
-	a.tree.List.Selected = &a.treeRow
+	a.initLogs()
 	a.resetLayout()
+	a.mobile.appearance.Set(cfg.Appearance)
+	a.mobile.wrap.Set(cfg.SoftWrap)
 	a.find.init()
 	a.callsInit()
 	return a
@@ -465,7 +551,7 @@ func (a *App) activeEditor() *editor.State {
 // openFolderDialog asks for a folder, off the UI thread, and opens it.
 func (a *App) openFolderDialog() {
 	pick := a.host.PickFolder
-	go func() {
+	a.safeGo("app/app/openFolderDialog", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -475,7 +561,7 @@ func (a *App) openFolderDialog() {
 				a.openProject(p)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) addWorkspaceFolderDialog() {
@@ -483,7 +569,7 @@ func (a *App) addWorkspaceFolderDialog() {
 		return
 	}
 	pick := a.host.PickFolder
-	go func() {
+	a.safeGo("app/app/addWorkspaceFolderDialog", func() {
 		p, err := pick()
 		a.post.Post(func() {
 			switch {
@@ -493,7 +579,7 @@ func (a *App) addWorkspaceFolderDialog() {
 				a.addWorkspaceFolder(p)
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) addWorkspaceFolder(path string) {
@@ -584,6 +670,7 @@ func (a *App) adoptCodeWorkspace(workspaceFile string) {
 	}
 	old := a.workspaceID
 	a.workspaceID = workspaceFile
+	a.moveWindowSessionSlot(old, workspaceFile)
 	a.workspaceChanged = false
 	if a.cfg.Workspaces != nil {
 		if session, ok := a.cfg.Workspaces[old]; ok {
@@ -648,16 +735,21 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			cancel()
 			delete(a.watchCancels, root)
 		}
+		a.watchers.remove(watchKindWorkspace, root)
 		delete(a.ignored, root)
-		a.tree.Open.Remove(root)
+		a.treeOpen.Delete(root)
 	}
 	a.workspaceFolders = slices.Clone(folders)
+	a.reloadFolderSettings()
+	a.reloadProjectGrammars()
 	a.workspaceChanged = !a.isCodeWorkspace()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if resolved, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = resolved
 	}
+	a.refreshDiscoveredTasks()
 	for dir := range a.dirs {
 		if a.workspaceRootForPath(dir) == "" {
 			delete(a.dirs, dir)
@@ -672,7 +764,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 			a.startWatchFolder(folder.Path)
 		}
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.workspaceRootsEpoch++
@@ -683,10 +775,12 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 	if !a.workspaceTrusted() {
 		a.enforceTrust()
 	} else {
+		a.trustState.knownTrusted = true
+		a.syncTrustBanner()
 		a.stopLanguageServers()
 		a.initLanguageServers()
 		a.openServerDocuments(nil)
-		if a.navigator == navProblems && !a.sidebarOff {
+		if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 			a.problems.started, a.problems.starting = false, 0
 			a.startProjectDiagnostics()
 		}
@@ -700,7 +794,7 @@ func (a *App) syncWorkspaceFolders(folders []workspace.Folder) {
 func (a *App) openWorkspace(dir string) {
 	workspaceID, err := filepath.Abs(dir)
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		return
 	}
 	workspaceID = filepath.Clean(workspaceID)
@@ -725,10 +819,13 @@ func (a *App) openWorkspace(dir string) {
 			folders = []workspace.Folder{{Path: root, Name: filepath.Base(root)}}
 		}
 	}
+	var skippedFolders []skippedWorkspaceFolder
 	if err == nil && !isCodeWorkspace {
 		if saved := a.cfg.Workspaces[workspaceID]; a.multiRootWorkspacesEnabled() && len(saved.Folders) > 0 {
-			if persisted, folderErr := loadSavedWorkspaceFolders(saved.Folders); folderErr == nil && len(persisted) > 0 {
-				folders = persisted
+			persisted, skipped := loadSavedWorkspaceFolders(saved.Folders)
+			skippedFolders = skipped
+			if len(persisted) > 0 {
+				folders = ensurePrimaryWorkspaceFolder(persisted, workspaceID)
 			}
 		}
 		if len(folders) == 0 {
@@ -736,53 +833,73 @@ func (a *App) openWorkspace(dir string) {
 		}
 	}
 	if err != nil {
-		a.welcomeNote = locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)})
+		a.welcomeNote.Set(locales.Catalog.Format(i18n.Locale(), "msgCouldNotOpenSPath", map[string]any{"path": dir, "reason": describeErr(err)}))
 		if errors.Is(err, fs.ErrNotExist) && slices.Contains(a.cfg.Recent, dir) {
 			a.cfg.RemoveRecent(dir)
 			a.saveConfig()
 		}
 		return
 	}
-	if a.guardDirty(a.dirtyDocs(), func() { a.openWorkspace(workspaceID) }) {
+	if a.guardDirtyAll(func() { a.openWorkspace(workspaceID) }) {
 		return
 	}
 	a.closeWorkspace()
 	a.workspaceID = workspaceID
 	a.workspaceFolders = folders
+	a.reloadFolderSettings()
 	a.workspaceSettings = normalizedWorkspaceSettings(settings)
-	a.workspaceChanged = !isCodeWorkspace && a.multiRootWorkspacesEnabled() && len(a.cfg.Workspaces[workspaceID].Folders) > 0
+	a.workspaceChanged = !isCodeWorkspace && a.multiRootWorkspacesEnabled() && len(a.cfg.Workspaces[workspaceID].Folders) > 0 && len(skippedFolders) == 0
 	a.workspaceRootsEpoch++
 	a.invalidateQuickFiles()
 	a.root = folders[0].Path
+	a.workspace.Set(a.root)
 	a.realRoot = a.root
 	if r, err := filepath.EvalSymlinks(a.root); err == nil {
 		a.realRoot = r
 	}
-	a.welcomeNote = ""
-	a.showWelcome = false
+	a.refreshDiscoveredTasks()
+	a.welcomeNote.Set("")
+	a.showWelcome.Set(false)
 	a.wsCtx, a.wsCancel = context.WithCancel(context.Background())
+	a.trustState.knownTrusted = a.workspaceTrusted()
+	a.syncTrustBanner()
 	a.initLanguageServers()
 	for _, folder := range folders {
 		a.loadDir(folder.Path)
 		if len(folders) > 1 || a.isCodeWorkspace() {
-			a.tree.Open.Add(folder.Path)
+			a.treeOpen.Add(folder.Path)
 		}
 	}
 	a.startWatch()
-	a.startGit()
+	if a.cfg == nil || a.cfg.Modules.GitEnabled() {
+		a.startGit()
+	}
+	a.claimWindowSessionSlot()
 	a.restoreSession()
-	if a.navigator == navProblems && !a.sidebarOff {
+	if a.navigator.Get() == navProblems && !a.sidebarOff.Get() {
 		a.startProjectDiagnostics()
 	}
-	a.windowWidth, a.windowHeight = config.WorkspaceSize(a.cfg.Workspaces[workspaceID])
+	a.windowWidth, a.windowHeight = a.workspaceSizeForWindow()
 	a.host.SetWorkspaceSize(a.windowWidth, a.windowHeight)
 	a.cfg.LastWorkspace = workspaceID
 	a.cfg.AddRecent(workspaceID)
 	a.saveConfig()
+	if len(skippedFolders) > 0 {
+		a.warnSkippedWorkspaceFolders(skippedFolders)
+	}
 	a.host.SetTitle(a.workspaceTitle())
+	if mobileUI {
+		a.mobile.reset(a.root)
+	}
 }
 
 func (a *App) initLanguageServers() {
+	defer a.bumpActivity()
+	if mobileUI || (a.cfg != nil && !a.cfg.Modules.LSPEnabled()) {
+		a.lsp = nil
+		a.lspState, a.lspErr = langserver.Off, nil
+		return
+	}
 	a.serverEpoch++
 	gen, epoch, root := a.gen, a.serverEpoch, a.root
 	folders := lspWorkspaceFolders(a.workspaceFolders)
@@ -794,40 +911,40 @@ func (a *App) initLanguageServers() {
 		OnState: func(s langserver.State, err error) {
 			a.post.Post(func() {
 				if a.gen == gen && a.serverEpoch == epoch {
-					a.lspState, a.lspErr = s, err
-					a.serverStateLog("gopls", s, err)
+					a.onServerState(a.lsp, "gopls", s, err, true)
 				}
 			})
 		},
 		OnDiagnostics: a.diagnosticsHandler(gen),
 		Logf:          a.serverLog("gopls"),
 	})
+	a.serverEpochSignal(a.lsp)
 	a.wireApplyEdit(a.lsp)
 	a.resetTypeScriptServer()
 	a.clangLSP = languages.NewClangdServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.clangState, a.clangErr = s, err
-				a.serverStateLog("clangd", s, err)
+				a.onServerState(a.clangLSP, "clangd", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("clangd"))
 	a.swiftLSP = languages.NewSwiftServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.swiftState, a.swiftErr = s, err
-				a.serverStateLog("sourcekit-lsp", s, err)
+				a.onServerState(a.swiftLSP, "sourcekit-lsp", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("sourcekit-lsp"))
 	a.cmakeLSP = languages.NewCMakeServer(root, folders, func(s langserver.State, err error) {
 		a.post.Post(func() {
 			if a.gen == gen && a.serverEpoch == epoch {
-				a.cmakeState, a.cmakeErr = s, err
-				a.serverStateLog("cmake-language-server", s, err)
+				a.onServerState(a.cmakeLSP, "cmake-language-server", s, err, true)
 			}
 		})
 	}, a.diagnosticsHandler(gen), a.serverLog("cmake-language-server"))
+	a.serverEpochSignal(a.clangLSP)
+	a.serverEpochSignal(a.swiftLSP)
+	a.serverEpochSignal(a.cmakeLSP)
 	a.wireApplyEdit(a.clangLSP)
 	a.wireApplyEdit(a.swiftLSP)
 	a.wireApplyEdit(a.cmakeLSP)
@@ -840,19 +957,8 @@ func (a *App) initLanguageServers() {
 	}{}
 	for i, spec := range a.customLSPSpecs {
 		a.customCovers[i] = languages.ConfiguredCovers(spec)
-		idx, name := i, spec.Name
-		a.customLSPs[i] = languages.NewConfiguredServer(spec, root, folders, func(s langserver.State, err error) {
-			a.post.Post(func() {
-				if a.gen == gen && a.serverEpoch == epoch {
-					a.customStates[idx] = struct {
-						state langserver.State
-						err   error
-					}{s, err}
-					a.serverStateLog(name, s, err)
-				}
-			})
-		}, a.diagnosticsHandler(gen), a.serverLog(name))
-		a.wireApplyEdit(a.customLSPs[i])
+		a.customLSPs[i] = a.newCustomLanguageServer(spec, root, folders, gen, epoch)
+		a.serverEpochSignal(a.customLSPs[i])
 	}
 }
 
@@ -862,12 +968,24 @@ func (a *App) closeWorkspace() {
 	a.createEntry = nil
 	a.renameEntry = nil
 	a.cancelRename()
-	a.deleteConfirm = nil
-	// Persist the session before throwing its documents away. In particular,
-	// a standalone window may own entries in the shared empty-root session.
-	a.saveConfig()
+	a.deleteConfirm.Set(nil)
+	// Persist the session before throwing its documents away. When a sibling
+	// window remains open on the same workspace, drop only this window's slot
+	// so active siblings keep their layouts intact.
+	if a.root != "" && a.hasSiblingWindowOnWorkspace() {
+		a.closeWorkspaceSessionSlot()
+	} else {
+		a.saveConfig()
+		releaseWindowSessionSlot(a)
+		a.windowSessionID = ""
+	}
 	a.regexPlayground = nil
+	bumpGitView(a.regexToolRevision)
 	a.regexToolWindow.resetWorkspace()
+	a.rightSidebar.stopFollowing()
+	a.rightSidebar = rightSidebarState{}
+	a.setRightNavigator(navNone)
+	bumpGitView(a.rightSidebarLayoutRev)
 	for _, g := range a.groups() {
 		a.cancelPendingPreview(g)
 	}
@@ -879,9 +997,7 @@ func (a *App) closeWorkspace() {
 	}
 	a.cancelNav()
 	a.endTabCycle()
-	a.stopGoTask()
-	a.task = nil
-	a.taskList = ui.ListState{}
+	a.taskCoordinator.resetForBoundary(a.taskList)
 	a.closeTerminals()
 	for _, g := range a.groups() {
 		for path := range g.videos {
@@ -890,43 +1006,56 @@ func (a *App) closeWorkspace() {
 	}
 	a.stopLanguageServers()
 	a.root, a.realRoot, a.workspaceID = "", "", ""
+	a.workspace.Set("")
 	a.workspaceFolders, a.workspaceChanged = nil, false
 	a.workspaceSettings = workspace.Settings{}
+	a.folderSettings = nil
+	a.offeredNests = nil
 	a.watchCancels = nil
+	a.workspaceFileStamp = fileStamp{}
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
-	a.tree = ui.OutlineState[string]{}
+	a.treeOpen.Clear()
 	a.treeRow = -1
-	a.tree.List.Selected = &a.treeRow
 	a.callsStop()
-	a.calls.tree = ui.OutlineState[int]{}
-	a.calls.row = -1
-	a.calls.tree.List.Selected = &a.calls.row
+	a.callsInit()
 	a.reveal = ""
 	a.filter = treeFilter{}
+	for _, d := range a.docs {
+		a.closeDocResources(d)
+	}
 	a.docs = map[string]*doc{}
 	a.closed = nil
 	a.resetLayout()
+	a.releaseWaitApp()
 	a.hist.Clear()
-	a.choices = nil
-	a.peek = nil
-	a.trustAsk, a.afterTrust = false, nil
-	a.trustDismissed = false
+	a.setChoices(nil)
+	a.setPeek(nil)
+	a.setCodeActions(nil)
+	a.resetTrustStateForWorkspace()
 	a.lspState, a.lspErr = langserver.Off, nil
-	a.watchErr, a.watching = nil, false
+	a.watchers.clearWorkspace()
+	a.closeBranchPicker()
+	a.stopWorkspaceAsyncState()
+	pickerVisible := a.git.picker.visible
 	a.git = gitState{}
+	a.git.picker.visible = pickerVisible
 	a.ignored = nil
-	a.feedback = feedbackState{}
+	a.feedback.events = nil
 	a.hover = hoverState{}
 	a.find.reset()
-	a.quick = quickOpen{}
+	a.closeQuickOpen()
+	a.quick = quickOpen{open: a.quick.open, input: a.quick.input, revision: a.quick.revision}
 	a.problems = problemsState{}
 	a.bookmarksUI = bookmarksState{}
 	a.bookmarks = nav.Bookmarks{}
 	releaseStandalonePaths(a)
 	a.standaloneSessionDocs = make(map[string]struct{})
 	a.discardedSessionDocs = make(map[string]struct{})
-	a.host.SetTitle("See")
+	a.host.SetTitle(appName())
+	if mobileUI {
+		a.mobile.reset("")
+	}
 }
 
 // saveConfigSoon saves the settings once they stop changing for a
@@ -947,7 +1076,6 @@ func (a *App) saveConfig() {
 	// All windows share Config. Keep capture-and-save atomic so standalone
 	// windows can merge their recovery entries without losing one another's.
 	configSaveMu.Lock()
-	defer configSaveMu.Unlock()
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 		a.saveTimer = nil
@@ -955,8 +1083,10 @@ func (a *App) saveConfig() {
 	if !a.restoringSession {
 		a.captureSession()
 	}
-	if err := a.cfg.Save(); err != nil {
-		a.logf("saving settings: %v", err)
+	err := a.cfg.Save()
+	configSaveMu.Unlock()
+	if err != nil {
+		a.logErrorf("saving settings: %v", err)
 		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
 	}
 }
@@ -974,21 +1104,32 @@ func (a *App) loadDir(dir string) {
 	d.loading = true
 	d.seq++
 	seq, gen, ctx := d.seq, a.gen, a.wsCtx
-	go func() {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a.safeGo("app/app/loadDir", func() {
 		es, err := workspace.ReadDir(ctx, dir)
+		var stamp fileStamp
+		if err == nil {
+			if fi, serr := os.Stat(dir); serr == nil {
+				stamp = fileStamp{fi.Size(), fi.ModTime()}
+			}
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.dirs[dir] != d || d.seq != seq {
 				return
 			}
 			d.loading = false
+			defer a.filter.refreshView()
+			defer bumpGitView(a.dirsRevision)
 			if err != nil {
 				d.err = err
 				return
 			}
-			d.entries, d.err, d.loaded = es, nil, true
-			a.computeNested(d)
+			d.entries, d.err, d.loaded, d.stamp = es, nil, true, stamp
+			a.computeNested(d, dir)
 		})
-	}()
+	})
 }
 
 // children lists a tree item's children: nil for a file, an empty list
@@ -1015,7 +1156,7 @@ func (a *App) children(p string) []string {
 		return nil
 	}
 	d := a.dirs[p]
-	if !a.tree.Open.Has(p) {
+	if !a.treeOpen.Has(p) {
 		if d != nil && d.loaded {
 			return a.entryPaths(d)
 		}
@@ -1060,10 +1201,9 @@ func (a *App) entryPaths(d *dirState) []string {
 	return out
 }
 
-// computeNested groups the directory's files under their parents, by
-// vscode-file-nesting-config's rules: a component's tests and styles,
-// a config's sibling dotfiles.
-func (a *App) computeNested(d *dirState) {
+// computeNested groups the directory's files under their parents, by the
+// rules in force: a component's tests and styles, a manifest's lockfile.
+func (a *App) computeNested(d *dirState, dir string) {
 	names := make([]string, 0, len(d.entries))
 	byName := map[string]workspace.Entry{}
 	for _, e := range d.entries {
@@ -1073,14 +1213,138 @@ func (a *App) computeNested(d *dirState) {
 		names = append(names, e.Name)
 		byName[e.Name] = e
 	}
+	mode, expand, patterns := a.nestingSettings(dir)
 	d.nested = map[string][]string{}
-	for child, parent := range filenesting.Parents(names) {
+	for child, parent := range a.nestedFiles(names, mode, patterns) {
 		pe, ce := byName[parent], byName[child]
 		if pe.Path == "" || ce.Path == "" {
 			continue
 		}
 		d.nested[pe.Path] = append(d.nested[pe.Path], ce.Path)
 	}
+	if a.nestExpands(expand) {
+		a.openNests(d)
+	}
+	if filepath.Dir(a.reveal) == dir {
+		a.expandRevealNest(a.reveal)
+	}
+}
+
+// nestedFiles groups a directory's filenames under their parents with the
+// rules in force. A project's explorer.fileNesting.patterns win over the
+// setting's tier, and an explicit off on either side wins over both: hiding a
+// file the project meant to see is the mistake worth guarding against.
+func (a *App) nestedFiles(names []string, mode filenesting.Mode, patterns map[string]string) map[string]string {
+	if mode == filenesting.Off {
+		return nil
+	}
+	if len(patterns) > 0 {
+		return filenesting.FromPatterns(names, patterns)
+	}
+	return filenesting.Parents(names, mode)
+}
+
+// nestingSettings resolves the rules in force in dir: the tier the setting
+// picks, a project's say on whether files nest at all and whether nests open,
+// and its own patterns where it lists any. A folder's own .vscode settings
+// come over the workspace file's, as VS Code resolves its settings.
+func (a *App) nestingSettings(dir string) (filenesting.Mode, *bool, map[string]string) {
+	folder := a.folderSettings[a.workspaceRootForPath(dir)]
+	enabled, expand, patterns := folder.FileNestingEnabled, folder.FileNestingExpand, folder.FileNestingPatterns
+	if enabled == nil {
+		enabled = a.workspaceSettings.FileNestingEnabled
+	}
+	if expand == nil {
+		expand = a.workspaceSettings.FileNestingExpand
+	}
+	if len(patterns) == 0 {
+		patterns = a.workspaceSettings.FileNestingPatterns
+	}
+	mode := filenesting.Related
+	switch a.cfg.FileNesting {
+	case "off":
+		mode = filenesting.Off
+	case "full":
+		mode = filenesting.Full
+	}
+	if enabled != nil && !*enabled {
+		mode = filenesting.Off
+	}
+	return mode, expand, patterns
+}
+
+// nestExpands reports whether a nest opens as it appears, the project's say
+// over the setting's.
+func (a *App) nestExpands(project *bool) bool {
+	if project != nil {
+		return *project
+	}
+	return a.cfg.FileNestingExpanded()
+}
+
+// openNests shows the nests of a directory the first time it lists them, so a
+// nested file is in the tree rather than a chevron away. A nest the user
+// closed stays closed: only one never offered opens.
+func (a *App) openNests(d *dirState) {
+	if len(d.nested) == 0 {
+		return
+	}
+	if a.offeredNests == nil {
+		a.offeredNests = map[string]bool{}
+	}
+	for parent := range d.nested {
+		if a.offeredNests[parent] {
+			continue
+		}
+		a.offeredNests[parent] = true
+		a.treeOpen.Add(parent)
+	}
+}
+
+// reloadFolderSettings reads each workspace folder's own .vscode settings. A
+// project carries its nesting rules with it, and its silence about them stays
+// See's to fill.
+func hasFolderSettings(s workspace.Settings) bool {
+	return s.FileNestingEnabled != nil || s.FileNestingExpand != nil || len(s.FileNestingPatterns) > 0 ||
+		len(s.FilesExclude) > 0 || len(s.FilesExcludeWhen) > 0 ||
+		len(s.SearchExclude) > 0 || len(s.SearchExcludeWhen) > 0 ||
+		len(s.FilesWatcherExclude) > 0 || len(s.FilesWatcherExcludeWhen) > 0 ||
+		s.SearchUseIgnoreFiles != nil || s.SearchUseGlobalIgnoreFiles != nil || s.SearchUseParentIgnoreFiles != nil ||
+		s.ExplorerExcludeGitIgnore || len(s.DisallowedFields) > 0
+}
+
+func (a *App) reloadFolderSettings() {
+	a.folderSettings = map[string]workspace.Settings{}
+	a.repoSettingDiagnostics = nil
+	for _, folder := range a.workspaceFolders {
+		s := workspace.ReadFolderSettings(folder.Path)
+		if len(s.DisallowedFields) > 0 {
+			diag := fmt.Sprintf("security: ignored disallowed repository configuration keys in %s: %s",
+				filepath.Join(folder.Path, ".vscode", "settings.json"),
+				strings.Join(s.DisallowedFields, ", "))
+			a.repoSettingDiagnostics = append(a.repoSettingDiagnostics, diag)
+			a.logf("%s", diag)
+		}
+		if hasFolderSettings(s) {
+			a.folderSettings[folder.Path] = s
+		}
+	}
+}
+
+// regroup works out the nesting of every directory listed again, so a rule
+// that changed shows without reading the folders from disk.
+func (a *App) regroup() {
+	for dir, d := range a.dirs {
+		if d.loaded {
+			a.computeNested(d, dir)
+		}
+	}
+}
+
+// nestingSettingChanged applies a new nesting setting to what is on screen.
+func (a *App) nestingSettingChanged() {
+	a.regroup()
+	a.settingsChanged()
 }
 
 func (a *App) hiddenPath(p string) bool {
@@ -1106,15 +1370,18 @@ func (a *App) hiddenPath(p string) bool {
 		}
 	}
 	slashRel := filepath.ToSlash(rel)
-	filesRules := workspaceExcludeRules{patterns: a.workspaceSettings.FilesExclude, clauses: a.workspaceSettings.FilesExcludeWhen}
+	settings := a.settingsForRoot(root)
+	filesRules := workspaceExcludeRules{patterns: settings.FilesExclude, clauses: settings.FilesExcludeWhen}
 	excepted := workspace.ExceptedWithSiblings(filesRules.patterns, filesRules.clauses, slashRel, siblingChecker(root))
+	info, statErr := os.Stat(p)
+	isDir := statErr == nil && info.IsDir()
 	if root != "" && excludedByRules(filesRules, root, slashRel) {
-		if info, err := os.Stat(p); err == nil && info.IsDir() && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
+		if isDir && workspace.ExceptionMayReveal(exceptionRevealPatterns(filesRules), slashRel) {
 			return false
 		}
 		return true
 	}
-	return a.workspaceSettings.ExplorerExcludeGitIgnore && !excepted && a.gitIgnores(p)
+	return settings.ExplorerExcludeGitIgnore && !excepted && (a.gitIgnores(p) || nestedGitIgnored(root, slashRel, isDir))
 }
 
 const (
@@ -1151,6 +1418,7 @@ func (a *App) retryDir(dir string) {
 		d.loading = false
 	}
 	a.loadDir(dir)
+	a.filter.refreshView()
 }
 
 // refreshDir reads a loaded directory again, as after a change on disk.
@@ -1162,8 +1430,9 @@ func (a *App) refreshDir(dir string) {
 }
 
 // refreshAll reads every loaded directory and open document again, for
-// when watching is not possible.
+// when watching is not possible, and restarts any failed watchers.
 func (a *App) refreshAll() {
+	a.retryFailedWatchers()
 	a.refreshGitForUser()
 	a.invalidateHover()
 	for dir := range a.dirs {
@@ -1181,15 +1450,34 @@ func (a *App) refreshAll() {
 
 // revealInTree opens the directories above p and chooses its row.
 func (a *App) revealInTree(p string) {
+	if a.suppressReveal > 0 {
+		return
+	}
 	if a.root == "" || !a.withinWorkspace(p) || a.isWorkspaceFolder(p) {
 		return
 	}
 	root := a.workspaceRootForPath(p)
-	a.tree.Open.Add(root)
+	a.treeOpen.Add(root)
 	for dir := filepath.Dir(p); dir != root && workspace.Within(root, dir); dir = filepath.Dir(dir) {
-		a.tree.Open.Add(dir)
+		a.treeOpen.Add(dir)
 	}
 	a.reveal = p
+	a.expandRevealNest(p)
+	a.filter.refreshView()
+}
+
+func (a *App) expandRevealNest(path string) {
+	if a.filtering() {
+		return
+	}
+	if d := a.dirs[filepath.Dir(path)]; d != nil {
+		for parent, children := range d.nested {
+			if slices.Contains(children, path) {
+				a.treeOpen.Add(parent)
+				return
+			}
+		}
+	}
 }
 
 // ----- Documents -----
@@ -1328,13 +1616,21 @@ func (a *App) openIn(g *group, path string, to goTo) *doc {
 	return a.openInMode(g, path, to, true)
 }
 
+func (a *App) openRestoredIn(g *group, path, priorPath string, to goTo) *doc {
+	return a.openInModeWithPrior(g, path, priorPath, to, true)
+}
+
 func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
+	return a.openInModeWithPrior(g, path, "", to, addTab)
+}
+
+func (a *App) openInModeWithPrior(g *group, path, priorPath string, to goTo, addTab bool) *doc {
 	if a.root == "" && len(a.docs) == 0 {
 		a.host.SetWorkspaceSize(config.DefaultWindowWidth, config.DefaultWindowHeight)
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	path = a.docPath(path)
 	// However the path reached here — typed, dragged, restored or reported
 	// by a server — its identity is the disk's spelling, so that case and
@@ -1350,6 +1646,9 @@ func (a *App) openInMode(g *group, path string, to goTo, addTab bool) *doc {
 	}
 	if d == nil {
 		d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+		if priorPath != "" && priorPath != path {
+			d.recoveryFallbackPath = priorPath
+		}
 		if a.root == "" && !claimStandalonePath(a, d, path) {
 			a.host.RevealOpenFile(path)
 			a.fail(locales.MsgThatFileIsAlreadyOpen())
@@ -1394,6 +1693,7 @@ func (a *App) showLoaded(g *group, d *doc) {
 	}
 	st := g.eds[d.path]
 	if st == nil {
+		defer g.touch()
 		st = a.newEditor(g, d)
 		g.eds[d.path] = st
 		if d.focusOnLoad {
@@ -1406,10 +1706,13 @@ func (a *App) showLoaded(g *group, d *doc) {
 			st.FoldImports()
 		}
 		if m := a.serverFor(d.path); m != nil && !a.workspaceTrusted() && !a.trustDismissed {
-			a.trustAsk = true
+			a.setTrustAsk(true)
 		}
 		if m := a.serverFor(d.path); m != nil && a.workspaceTrusted() {
-			go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+			wsCtx, docURI := a.wsCtx, d.uri
+			a.safeGo("app/lsp-open", func() {
+				a.openLanguageDocument(m, wsCtx, d, docURI)
+			})
 		}
 	}
 	to, ok := g.pending[d.path]
@@ -1436,10 +1739,14 @@ func (a *App) showLoaded(g *group, d *doc) {
 			}
 		}
 	}
-	if to.selLen > 0 {
+	if to.endLine > 0 {
+		end := d.buf.Snapshot().LineEnd(min(to.endLine, d.buf.LineCount()) - 1)
+		st.Select(end, d.buf.Offset(p))
+	} else if to.selLen > 0 {
 		off := d.buf.Offset(p)
 		st.Select(off, min(off+to.selLen, d.buf.Len()))
 	}
+	st.Refresh()
 	if g == a.focus {
 		a.focusEditor = st
 	}
@@ -1447,18 +1754,25 @@ func (a *App) showLoaded(g *group, d *doc) {
 
 // loadDoc reads a document's file in the background.
 func (a *App) loadDoc(d *doc) {
-	d.loading, d.err = true, nil
+	d.loading, d.pendingReload, d.err = true, false, nil
 	d.seq++
 	seq, gen := d.seq, a.gen
 	a.scheduleLoadingIndicator(d, seq, documentLoadingIndicatorDelay)
+	force := d.forceReload
 	lossy, needBuf, stamp, untitled := d.lossy, d.buf == nil, d.stamp, d.untitled
-	checkStamp := !needBuf || d.video
+	checkStamp := !force && (!needBuf || d.video)
 	path, root, name := d.path, a.root, d.name
+	fallbackPath := d.recoveryFallbackPath
+	langHint := ""
+	if a.cfg != nil {
+		langHint = a.cfg.Language
+	}
 	var snap editor.Snapshot
 	if !needBuf {
 		snap = d.buf.Snapshot() // cheap: a version of the rope
 	}
-	go func() {
+	readDoc := readDocumentFile
+	a.safeGo("app/app/loadDoc", func() {
 		if checkStamp {
 			// A reload: skip files whose size and time are as they were,
 			// without reading them.
@@ -1466,26 +1780,44 @@ func (a *App) loadDoc(d *doc) {
 				a.post.Post(func() {
 					if a.gen == gen && a.docs[d.path] == d && d.seq == seq {
 						a.finishDocLoading(d)
-						d.gone, d.err = false, nil
+						d.setDiskStatus(d.conflict, false)
+						d.err = nil
+						a.drainPendingReload(d)
 					}
 				})
 				return
 			}
 		}
-		f, err := readDocumentFile(path)
+		f, err := readDoc(path)
 		var recovery *recoveryRecord
+		var recoveryFrom string
 		if needBuf && !untitled {
-			recovery = readRecovery(root, path)
+			recovery, recoveryFrom = readRecoveryWithFallback(root, path, fallbackPath)
 		}
 		var picture *ui.Bitmap
 		if err == nil && f.Kind != workspace.TooLarge && isImagePath(path) {
 			picture, err = readImage(path)
 		}
 		var buf *editor.Buffer
-		if err == nil && f.Kind == workspace.BadEncoding && lossy {
+		var decodedCharset encoding.Charset
+		var openedLargeDoc *largedoc.Document
+		if err == nil && f.Kind == workspace.TooLarge {
+			if ld, cs := openLargeTextDoc(path, langHint); ld != nil {
+				openedLargeDoc, decodedCharset = ld, cs
+				f.Kind, f.Plain = workspace.Text, true
+			}
+		}
+		if err == nil && f.Kind == workspace.BadEncoding && !lossy {
+			if df, cs, ok := readEncodedDocument(path, f, langHint); ok {
+				f = df
+				decodedCharset = cs
+			}
+		}
+		if err == nil && picture == nil && (f.Kind == workspace.BadEncoding || f.Kind == workspace.Binary) && lossy {
 			f = readLossy(path, f)
 		}
-		if err == nil && picture == nil && f.Kind == workspace.Text && needBuf {
+		var initialReader *readerCache
+		if err == nil && picture == nil && openedLargeDoc == nil && f.Kind == workspace.Text && needBuf {
 			// Build the buffer here, off the UI thread: it is safe from
 			// any goroutine, and a big file takes a while.
 			buf = editor.NewBuffer(f.Text)
@@ -1494,17 +1826,32 @@ func (a *App) loadDoc(d *doc) {
 				buf.Set(f.Text)
 			}
 			if !f.Plain {
-				buf.SetLanguage(languageFor(name, f.Text))
+				lang := languageFor(name, f.Text)
+				buf.SetLanguage(lang)
+				if lang != nil {
+					initialReader = &readerCache{
+						version:  buf.Version(),
+						language: lang.Name,
+						blocks:   parseDocComments(f.Text, lang.Name),
+					}
+				}
 			}
 		}
 		// Compare with what is shown here, off the UI thread, so the UI
 		// thread replaces the text only when it changed.
-		same := err == nil && f.Kind == workspace.Text && !needBuf && snapEquals(snap, f.Text)
+		same := err == nil && openedLargeDoc == nil && f.Kind == workspace.Text && !needBuf && snapEquals(snap, f.Text)
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d || d.seq != seq {
+				if openedLargeDoc != nil {
+					_ = openedLargeDoc.Close()
+				}
 				return
 			}
+			d.recoveryFallbackPath = ""
 			if d.buf != nil && d.buf.Version() != snap.Version() {
+				if openedLargeDoc != nil {
+					_ = openedLargeDoc.Close()
+				}
 				a.finishDocLoading(d)
 				a.reloadDoc(d)
 				return
@@ -1515,35 +1862,45 @@ func (a *App) loadDoc(d *doc) {
 			if picture != nil {
 				f.Kind = workspace.Binary
 			}
+			if openedLargeDoc != nil {
+				a.applyLargeDocLoaded(d, openedLargeDoc, decodedCharset, f)
+				return
+			}
+			if d.largeDoc != nil {
+				_ = d.largeDoc.Close()
+				d.largeDoc = nil
+			}
 			if recovery != nil && err == nil && f.Kind == workspace.Text && recovery.Text == f.Text {
 				a.removeRecovery(d)
+				if recoveryFrom != "" && recoveryFrom != d.path {
+					removeRecoveryAt(root, recoveryFrom)
+				}
 				recovery = nil
 			}
-			if recovery != nil && (err == nil && f.Kind == workspace.Text || errors.Is(err, fs.ErrNotExist)) {
-				if err != nil {
-					f = workspace.File{Kind: workspace.Text, Text: recovery.Base, BOM: recovery.BOM}
-					buf = editor.NewBuffer(f.Text)
-				}
-				if recovery.Text != f.Text || err != nil {
-					buf.Set(recovery.Text)
-				}
-				if !f.Plain {
-					buf.SetLanguage(languageFor(name, recovery.Text))
-				}
-				a.loaded(d, f, buf, false, nil)
-				d.diskText, d.bom = recovery.Base, recovery.BOM
-				expectOnDisk(d)
-				d.conflict = err == nil && (f.Text != recovery.Base || f.BOM != recovery.BOM)
-				d.gone = errors.Is(err, fs.ErrNotExist)
+			if recovery != nil {
+				a.applyRecoveredDoc(d, name, f, buf, decodedCharset, err, recovery, recoveryFrom)
 			} else {
+				if d.buf == nil || !d.buf.Modified() || force {
+					d.charset = decodedCharset
+				}
 				a.loaded(d, f, buf, same, err)
 			}
+			if err == nil && f.Kind == workspace.Text && f.Plain && d.syntaxEng == nil {
+				d.syntaxEng = syntaxhl.New(f.Size, syntaxhl.DefaultExactLimit)
+			}
+			if initialReader != nil && d.buf != nil && d.buf.Version() == initialReader.version && d.buf.Language() != nil && d.buf.Language().Name == initialReader.language {
+				d.readerCache = initialReader
+			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
-				d.hex = nil
+				a.resetHexView(d)
 				d.image = picture
 			}
 		})
-	}()
+	})
+}
+
+type stoppableTimer interface {
+	Stop() bool
 }
 
 const documentLoadingIndicatorDelay = 800 * time.Millisecond
@@ -1552,13 +1909,24 @@ func (a *App) scheduleLoadingIndicator(d *doc, seq int, delay time.Duration) {
 	stopLoadingIndicator(d)
 	indicator := d.loadingSeq
 	gen := a.gen
-	d.loadingTimer = time.AfterFunc(delay, func() {
+	afterFunc := a.loadingAfterFunc
+	if afterFunc == nil {
+		afterFunc = func(wait time.Duration, fn func()) stoppableTimer {
+			return time.AfterFunc(wait, fn)
+		}
+	}
+	d.loadingTimer = afterFunc(delay, func() {
 		a.post.Post(func() {
 			if a.gen != gen || a.docs[d.path] != d || d.seq != seq || d.loadingSeq != indicator || !d.loading {
 				return
 			}
 			d.loadingVisible = true
 			d.loadingTimer = nil
+			for _, g := range a.groups() {
+				if p := g.pendingPreview; p != nil && p.doc == d {
+					g.touch()
+				}
+			}
 		})
 	})
 }
@@ -1577,14 +1945,38 @@ func (a *App) finishDocLoading(d *doc) {
 	stopLoadingIndicator(d)
 }
 
+type documentDiskStatus struct {
+	conflict, gone bool
+}
+
+func (d *doc) diskStatusSignal() *ui.Signal[documentDiskStatus] {
+	if d.diskStatus == nil {
+		d.diskStatus = ui.NewSignal(documentDiskStatus{d.conflict, d.gone})
+	}
+	return d.diskStatus
+}
+
+func (d *doc) setDiskStatus(conflict, gone bool) {
+	d.conflict, d.gone = conflict, gone
+	if d.diskStatus != nil {
+		d.diskStatus.Set(documentDiskStatus{conflict, gone})
+	}
+}
+
 // loaded takes a document's file as read.
 func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, err error) {
+	if a.quick.filePath == d.path {
+		defer a.quick.refreshView()
+	}
 	requested := d.activityOnLoad
 	d.activityOnLoad = false
+	force := d.forceReload
+	d.forceReload = false
 	a.finishDocLoading(d)
+	defer a.drainPendingReload(d)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && d.buf != nil {
-			d.gone = true // keep showing what it was
+			d.setDiskStatus(d.conflict, true) // keep showing what it was
 			a.failPendingPreview(d)
 			return
 		}
@@ -1592,25 +1984,32 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 		a.failPendingPreview(d)
 		return
 	}
-	if d.buf != nil && d.buf.Modified() {
-		if f.Kind != workspace.Text || f.Text != d.diskText || f.BOM != d.bom {
-			d.conflict = true
+	if !force && d.buf != nil && d.buf.Modified() {
+		if f.Kind != workspace.Text || (d.diskTextOmitted && loadedDiskChanged(d, f)) || (!d.diskTextOmitted && (f.Text != d.diskText || f.BOM != d.bom)) {
+			d.setDiskStatus(true, false)
+		} else if d.gone {
+			d.setDiskStatus(d.conflict, false)
 		}
 		return
 	}
-	d.err, d.gone, d.conflict = nil, false, false
-	d.bom, d.diskText = f.BOM, f.Text
+	wasModified := d.buf != nil && d.buf.Modified()
+	d.err = nil
+	d.setDiskStatus(false, false)
+	d.bom, d.diskText, d.diskTextOmitted = f.BOM, f.Text, false
 	expectOnDisk(d)
 	d.kind, d.size, d.plain = f.Kind, f.Size, f.Plain
 	d.video = isVideoPath(d.path) && f.Kind == workspace.Binary
 	d.stamp = fileStamp{f.Size, f.ModTime}
 	if f.Kind != workspace.Text {
+		if force && wasModified {
+			a.removeRecovery(d)
+		}
 		a.finishPendingPreview(d)
 		return
 	}
 	if d.buf == nil {
 		d.buf = buf
-	} else if !same {
+	} else if !same || wasModified {
 		// Changed on disk: show the new text, each editor keeping its
 		// place.
 		type place struct {
@@ -1624,9 +2023,15 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 			}
 		}
 		d.buf.Reset(f.Text)
+		d.lspVersion = d.buf.Version()
+		d.notifyBufVersion(d.buf.Version())
 		for st, p := range places {
 			st.GoTo(clampPos(d.buf, p.pos))
 			st.SetScrollY(p.y)
+		}
+		a.resetModalSessionsForDoc(d.path)
+		if force && wasModified {
+			a.removeRecovery(d)
 		}
 		if m := a.serverFor(d.path); m != nil {
 			m.Changed(d.uri, d.buf.Snapshot())
@@ -1661,23 +2066,79 @@ func snapEquals(s editor.Snapshot, text string) bool {
 	return eq
 }
 
-// readLossy reads a file that is not valid UTF-8 with its invalid bytes
-// shown as replacement characters. UTF-16 stays unsupported.
+// readEncodedDocument runs the deterministic SPEC-010 encoding chain when a
+// file fails strict UTF-8 validation. Only full-file lossless decodes become
+// writable Text documents; mostly-UTF-8 damaged files remain BadEncoding until
+// the user requests read-only lossy replacement mode.
+func readEncodedDocument(path string, base workspace.File, localeHint string) (workspace.File, encoding.Charset, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || int64(len(data)) > workspace.MaxSize {
+		return base, "", false
+	}
+	res := encoding.DetectAndDecode(data, localeHint)
+	if res.Binary {
+		base.Kind = workspace.Binary
+		return base, encoding.CharsetBinary, true
+	}
+	if res.Lossy || !res.Writable {
+		return base, res.Spec.Charset, false
+	}
+	return workspace.File{
+		Text:    res.Text,
+		BOM:     res.Spec.BOM,
+		Kind:    workspace.Text,
+		Size:    base.Size,
+		ModTime: base.ModTime,
+		Plain:   base.Size > workspace.PlainLimit,
+	}, res.Spec.Charset, true
+}
+
+// readLossy reads a file that is not valid UTF-8 (or contains NUL bytes) with
+// invalid and NUL bytes shown as replacement characters. UTF-16 stays unsupported.
 func readLossy(path string, f workspace.File) workspace.File {
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) > workspace.MaxSize || bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		return f
 	}
-	f.Text, f.Kind = strings.ToValidUTF8(string(data), "�"), workspace.Text
+	text := strings.ReplaceAll(strings.ToValidUTF8(string(data), "\uFFFD"), "\x00", "\uFFFD")
+	f.Text, f.Kind = text, workspace.Text
 	f.Plain = len(data) > workspace.PlainLimit
 	return f
 }
 
-// reloadDoc reads an open document's file again.
+// reloadDoc reads an open document's file again, coalescing concurrent reload
+// requests while a load is already in flight into a single follow-up pass.
 func (a *App) reloadDoc(d *doc) {
-	if !d.loading {
-		a.loadDoc(d)
+	if d == nil {
+		return
 	}
+	if d.loading {
+		d.pendingReload = true
+		return
+	}
+	a.loadDoc(d)
+}
+
+// reloadDocFromDisk discards unsaved edits on a conflicted document and loads
+// the current on-disk contents.
+func (a *App) reloadDocFromDisk(d *doc) {
+	if d == nil {
+		return
+	}
+	d.forceReload = true
+	if d.loading {
+		d.pendingReload = true
+		return
+	}
+	a.loadDoc(d)
+}
+
+func (a *App) drainPendingReload(d *doc) {
+	if d == nil || !d.pendingReload || d.loading || a.docs[d.path] != d {
+		return
+	}
+	d.pendingReload = false
+	a.loadDoc(d)
 }
 
 func clampPos(b *editor.Buffer, p editor.Pos) editor.Pos {
@@ -1694,41 +2155,98 @@ func clampPos(b *editor.Buffer, p editor.Pos) editor.Pos {
 // newEditor makes an editor of a document in a group.
 func (a *App) newEditor(g *group, d *doc) *editor.State {
 	st := &editor.State{
-		Buffer:   d.buf,
-		ReadOnly: d.lossy,
-		Label:    d.name,
-		Bindings: editorBindings(),
-		Theme:    a.edTheme,
-		DiffBase: d.gitBase,
+		Buffer:       d.buf,
+		ReadOnly:     d.lossy,
+		Label:        d.name,
+		Bindings:     editorBindings(),
+		Theme:        a.edTheme,
+		DiffBase:     d.gitBase,
+		ChangeColumn: true,
 	}
 	a.applyEditorPrefs(st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
 	}
-	st.OnDefinition = func(offset int) { a.goToDefinition(g, d, offset) }
-	st.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(g, d, st, req) }
+	a.bindEditor(g, d, st)
 	a.loadGitBase(d)
-	st.ReplaceContextMenu = true
+	return st
+}
+
+// bindEditor points an editor's callbacks at g, the group that shows it.
+// An editor travels with its tab when the tab moves to another group, so
+// the callbacks must be bound again there: otherwise Cmd+click, the
+// context menu and completions act on the group the tab came from.
+func (a *App) bindEditor(g *group, d *doc, st *editor.State) {
+	st.OnDefinition = func(offset int) {
+		a.observeFocusedGroup(g)
+		a.goToDefinition(g, d, offset)
+	}
+	st.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(g, d, st, req) }
 	st.ContextMenu = func(menu *ui.Menu) { a.editorContextMenu(menu, g, d, st) }
 	st.OnHover = func(r editor.HoverRequest) { a.hoverAt(d, st, r) }
-	st.RenderHover = func(c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-		a.renderHover(st, c, panel, h)
+	st.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
+		a.renderHover(st, panel, h)
 	}
-	return st
+	pinHeight := g.pinHeightSignal()
+	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
+		editor.DefaultFindBar(bar, f)
+		bar.Style(style.MarginTop(func() float32 { return pinHeight.Get() }))
+	}
+	a.attachModalToEditor(g, d, st)
 }
 
 // ----- Navigation -----
 
+// overlayRevision is the signal that remakes the editor's peeks: its
+// definition peek and the choices of definitions, references or callers.
+func (a *App) overlayRevision() *ui.Signal[uint64] {
+	if a.overlayRev == nil {
+		a.overlayRev = ui.NewSignal(uint64(0))
+	}
+	return a.overlayRev
+}
+
+// setChoices shows a list of definitions, references or callers over the
+// editor, or none, and remakes the peek that shows it.
+func (a *App) setChoices(ch *defChoices) {
+	if a.choices != ch {
+		a.choices = ch
+		bumpGitView(a.overlayRevision())
+	}
+}
+
+// setPeek shows or closes the definition peek in the editor.
+func (a *App) setPeek(p *peekState) {
+	if a.peek != p {
+		a.peek = p
+		bumpGitView(a.overlayRevision())
+	}
+}
+
+// touchOverlay remakes the editor's peeks for a list's content that
+// changed in place, as its previews arriving or its chosen row moving.
+func (a *App) touchOverlay() {
+	bumpGitView(a.overlayRevision())
+}
+
 // cancelNav makes the navigation on its way, if any, stale.
 func (a *App) cancelNav() {
 	a.navSeq++
+	if a.navTimer != nil {
+		a.navTimer.Stop()
+		a.navTimer = nil
+	}
 	if a.navCancel != nil {
 		a.navCancel()
 		a.navCancel = nil
 	}
-	a.finding = false
-	a.choices = nil
-	a.peek = nil
+	a.setFinding(false, "")
+	if a.references.loading {
+		a.references.loading = false
+		a.references.refreshView()
+	}
+	a.setChoices(nil)
+	a.setPeek(nil)
 }
 
 // here is the reading position of the focused group's document.
@@ -1753,9 +2271,9 @@ func (a *App) userOpen(path string) {
 	if d != nil {
 		d.previewOpened, d.focusOnLoad = false, false
 	}
-	a.focusImage = ""
+	a.focusPreview = ""
 	if isImagePath(a.activePath()) {
-		a.focusImage = a.activePath()
+		a.focusPreview = a.activePath()
 	}
 	if st := a.activeEditor(); st != nil {
 		a.focusEditor = st
@@ -1789,7 +2307,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			a.activateIn(g, path)
 			a.recordSourceOpen(a.docs[path])
 		}
-		a.focusImage = ""
+		a.focusPreview = ""
 		return
 	}
 	for _, other := range a.groups() {
@@ -1799,7 +2317,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 			} else {
 				a.recordSourceOpen(a.openIn(other, path, goTo{}))
 			}
-			a.focusImage = ""
+			a.focusPreview = ""
 			return
 		}
 	}
@@ -1819,7 +2337,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	outgoing := g.active
 	a.cancelNav()
 	d := a.openInMode(g, path, goTo{}, false)
-	a.focusImage = "" // a single-click preview keeps focus in the tree
+	a.focusPreview = "" // a single-click preview keeps focus in the tree
 	if a.focus != g {
 		return
 	}
@@ -1829,7 +2347,7 @@ func (a *App) previewOpen(path string, focus ...bool) {
 	path = d.path
 	if d.loading && d.buf == nil && g.has(outgoing) {
 		a.recordSourceOpen(d)
-		g.pendingPreview = &previewTransition{doc: d, outgoing: outgoing, replaced: old, replaceable: replaceable, focusSeq: g.focusSeq, focusEditor: focusEditor}
+		g.pendingPreview = &previewTransition{doc: d, outgoing: outgoing, replaced: old, replaceable: replaceable, focusSeq: g.focusSeq, focusEditor: focusEditor, fromTree: a.suppressReveal > 0}
 		if !focusEditor {
 			d.previewOpened = true
 		}
@@ -1867,9 +2385,9 @@ func (a *App) userActivateIn(g *group, path string) {
 	if p := g.pendingPreview; p != nil && p.doc.path == path && !g.has(path) {
 		return
 	}
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.git.diffSeq++
-	a.git.peek = nil
+	a.setGitPeek(nil)
 	if p := g.pendingPreview; p != nil {
 		if p.doc.path == path {
 			g.pendingPreview = nil
@@ -1885,9 +2403,9 @@ func (a *App) userActivateIn(g *group, path string) {
 	a.cancelNav()
 	a.activateIn(g, path)
 	a.recordActiveTab(g)
-	a.focusImage = ""
+	a.focusPreview = ""
 	if isImagePath(path) {
-		a.focusImage = path
+		a.focusPreview = path
 	}
 	if st := g.eds[path]; st != nil {
 		a.focusEditor = st
@@ -1895,7 +2413,7 @@ func (a *App) userActivateIn(g *group, path string) {
 }
 
 func (a *App) goBack() {
-	a.peek = nil
+	a.setPeek(nil)
 	cur, ok := a.here()
 	if !ok {
 		return
@@ -1907,7 +2425,7 @@ func (a *App) goBack() {
 }
 
 func (a *App) goForward() {
-	a.peek = nil
+	a.setPeek(nil)
 	cur, ok := a.here()
 	if !ok {
 		return
@@ -1959,42 +2477,95 @@ func (a *App) goToLocation(g *group, d *doc, offset int, kind string) {
 		return
 	}
 	a.observeFocusedGroup(g)
+	snap := d.buf.Snapshot()
+	pos := snap.Pos(offset)
+	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
+	version := snap.Version()
+	goal := staticnav.QueryDefinition
+	if kind == "references" {
+		goal = staticnav.QueryReferences
+	}
 	m := a.serverFor(d.path)
 	if m == nil {
+		if staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, 0, a.gen, nil)
+			return
+		}
 		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.goToLocation(g, d, offset, kind) }
+		a.requestTrust(func() { a.goToLocation(g, d, offset, kind) })
+		if staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, 0, a.gen, nil)
+		}
 		return
 	}
 	a.cancelNav()
-	snap := d.buf.Snapshot()
-	pos := snap.Pos(offset)
-	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 	line := snap.Line(pos.Line)
 	seq, gen := a.navSeq, a.gen
+	flipToUsages := kind == "definition" && isStaticDeclaration(d.path, snap, pos)
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = "Finding definition…"
+	label := "Finding definition…"
 	if kind != "definition" && kind != "peek" {
-		a.findingLabel = navigationText(kind, "Finding")
+		label = navigationText(kind, "Finding")
 	}
-	go func() {
+	a.setFinding(true, label)
+	a.safeGo("app/app/goToLocation", func() {
 		defer cancel()
-		locs, enc, err := locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+		var locs []lsp.Location
+		var enc string
+		var err error
+		effKind := kind
+		if flipToUsages {
+			var c langserver.Client
+			c, err = m.Get(ctx)
+			if err == nil {
+				err = m.Sync(ctx, c, d.uri, snap)
+			}
+			if err == nil {
+				enc = c.Encoding()
+				if refClient, ok := c.(interface {
+					References(context.Context, string, lsp.Position) ([]lsp.Location, error)
+				}); ok {
+					at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
+					locs, err = refClient.References(ctx, d.uri, at)
+					effKind = "references"
+				}
+			}
+			if err != nil || len(locs) == 0 {
+				effKind = kind
+				locs, enc, err = locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+			}
+		} else {
+			locs, enc, err = locationRequest(ctx, m, d.uri, snap, pos, line, kind)
+		}
 		targets, skipped := targetsOf(locs)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq {
 				return // the user has moved on
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
+			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
+				return // discard stale navigation result after edits
+			}
+			if (err != nil || (len(targets) == 0 && skipped == 0)) && !errors.Is(err, context.Canceled) &&
+				(kind == "definition" || kind == "peek" || kind == "references") && staticnav.SupportsLanguage(d.path) {
+				a.startStaticNavigation(g, from, d.path, snap, pos, goal, kind, seq, gen, err)
+				return
+			}
+			if effKind == "references" && len(targets) > 0 {
+				ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "references"}
+				a.setChoices(ch)
+				a.setGitPeek(nil)
+				a.loadRelatedPreviews(ch)
+				return
+			}
 			a.locationFound(g, from, targets, enc, skipped, err, kind)
 		})
-	}()
+	})
 }
 
 func targetsOf(locs []lsp.Location) (targets []target, skipped int) {
@@ -2044,10 +2615,6 @@ func locationRequest(ctx context.Context, m *langserver.Server, docURI string, s
 	return locs, enc, err
 }
 
-func (a *App) definitionFound(g *group, from nav.Entry, targets []target, enc string, skipped int, err error) {
-	a.locationFound(g, from, targets, enc, skipped, err, "definition")
-}
-
 func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc string, skipped int, err error, kind string) {
 	if kind == "peek" {
 		a.peekFound(g, from, targets, enc, skipped, err)
@@ -2071,13 +2638,14 @@ func (a *App) locationFound(g *group, from nav.Entry, targets []target, enc stri
 	case len(targets) == 1:
 		a.jump(g, from, targets[0], enc)
 	default:
-		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
+		ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
 		if kind != "definition" {
-			a.choices.title = navigationText(kind, "Results")
-			a.choices.navigation = kind
+			ch.title = navigationText(kind, "Results")
+			ch.navigation = kind
 		}
-		a.git.peek = nil
-		a.loadRelatedPreviews(a.choices)
+		a.setChoices(ch)
+		a.setGitPeek(nil)
+		a.loadRelatedPreviews(ch)
 	}
 }
 
@@ -2117,42 +2685,15 @@ func (a *App) lspFailure(err error) {
 
 // jump goes to a definition in g, recording where it came from.
 func (a *App) jump(g *group, from nav.Entry, t target, enc string) {
-	a.choices = nil
+	a.setChoices(nil)
 	a.hist.Push(from)
 	pos := t.pos
 	a.recordSourceOpen(a.openIn(g, t.path, goTo{lsp: &pos, enc: enc}))
 }
 
-// trust records that the user trusts the workspace to run language servers in.
-func (a *App) trust() {
-	if len(a.workspaceFolders) == 0 {
-		a.cfg.Trust(a.root)
-	} else {
-		for _, folder := range a.workspaceFolders {
-			a.cfg.Trust(folder.Path)
-		}
-	}
-	a.saveConfig()
-	a.trustAsk = false
-	if a.lsp == nil {
-		a.initLanguageServers()
-	}
-	a.openServerDocuments(nil)
-	if a.navigator == navProblems {
-		a.startProjectDiagnostics()
-	}
-	if fn := a.afterTrust; fn != nil {
-		a.afterTrust = nil
-		fn()
-	}
-}
-
 func (a *App) retryLSP() {
 	if a.lsp != nil {
-		a.invalidateHover()
-		a.lsp.Retry()
-		a.lspState, a.lspErr = a.lsp.Status()
-		a.openServerDocuments(a.lsp)
+		a.retryServer(a.lsp, "gopls")
 		if a.problems.started {
 			a.startProblemServer(filepath.Join(a.root, "go.mod"))
 		}
@@ -2226,6 +2767,9 @@ func (a *App) configuredServerFor(path string) *langserver.Server {
 
 // customIndex finds a configured server's index by its Server.
 func (a *App) customIndex(m *langserver.Server) int {
+	if m == nil {
+		return -1
+	}
 	for i, s := range a.customLSPs {
 		if s == m {
 			return i
@@ -2239,42 +2783,11 @@ func (a *App) retryCustomLSP(idx int) {
 	if m == nil {
 		return
 	}
-	a.invalidateHover()
-	m.Retry()
-	s, err := m.Status()
-	a.customStates[idx] = struct {
-		state langserver.State
-		err   error
-	}{s, err}
-	a.openServerDocuments(m)
-}
-
-func (a *App) retryTypeScriptLSP() {
-	if a.tsLSP != nil {
-		a.invalidateHover()
-		a.tsLSP.Retry()
-		a.tsState, a.tsErr = a.tsLSP.Status()
-		a.openServerDocuments(a.tsLSP)
+	name := ""
+	if idx >= 0 && idx < len(a.customLSPSpecs) {
+		name = a.customLSPSpecs[idx].Name
 	}
-}
-
-func (a *App) resetTypeScriptServer() {
-	a.tsEpoch++
-	a.tsState, a.tsErr = langserver.Off, nil
-	a.tsLSP = nil
-	if a.root == "" {
-		return
-	}
-	gen, epoch := a.gen, a.tsEpoch
-	a.tsLSP = languages.NewTypeScriptServer(a.root, lspWorkspaceFolders(a.workspaceFolders), languages.StartTypeScript(a.serverLog("tsrs")), func(s langserver.State, err error) {
-		a.post.Post(func() {
-			if a.gen == gen && a.tsEpoch == epoch {
-				a.tsState, a.tsErr = s, err
-				a.serverStateLog("tsrs", s, err)
-			}
-		})
-	}, a.diagnosticsHandler(gen), a.serverLog("tsrs"))
-	a.wireApplyEdit(a.tsLSP)
+	a.retryServer(m, name)
 }
 
 func (a *App) openLanguageDocument(m *langserver.Server, ctx context.Context, d *doc, docURI string) {
@@ -2310,28 +2823,28 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 	if d.wrappedLang == lang {
 		baseLang = d.baseLang
 	}
+	orig, parsed := baseLang.Tokenizer.(editor.HighlighterFunc)
 	sem, fold, inlays := false, false, false
 	if sc, ok := client.(semanticTokensClient); ok && sc.HasSemanticTokens() &&
-		baseLang.Tokenizer != nil && baseLang.Highlighter == nil {
+		baseLang.Tokenizer != nil && !parsed {
 		sem = true // the semantic layer needs a tokenizer to build on
 	}
 	// The fold layer goes on once ranges are in; until then the
 	// language's own highlighter keeps the gutter's indentation guess.
 	if fc, ok := client.(foldingRangeClient); ok && fc.HasFoldingRange() &&
-		d.foldRanges != nil && (baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		d.foldRanges != nil && baseLang.Tokenizer != nil {
 		fold = true
 	}
 	if ic, ok := client.(inlayHintClient); ok && ic.HasInlayHints() &&
-		(baseLang.Tokenizer != nil || baseLang.Highlighter != nil) {
+		baseLang.Tokenizer != nil {
 		inlays = true
 	}
 	if !sem && !fold && !inlays || d.wrappedLang == lang && (!fold || d.wrappedFold) && (!inlays || d.wrappedInlays) {
 		return // nothing to add, or already wrapped with all it gets
 	}
 	ctx, gen := a.wsCtx, a.gen
-	orig := baseLang.Highlighter
 	wrapped := *baseLang
-	wrapped.Highlighter = func(text editor.Snapshot, invalidate func()) editor.Highlighter {
+	wrapped.Tokenizer = editor.HighlighterFunc(func(text editor.Snapshot, invalidate func()) editor.Highlighter {
 		var base editor.Highlighter
 		if orig != nil {
 			base = orig(text, invalidate)
@@ -2339,20 +2852,26 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = editor.NewTokenHighlighter(baseLang.Tokenizer, text)
 		}
 		if sem {
-			h := &semanticHighlighter{
-				base:       base,
-				app:        a,
-				doc:        d,
-				server:     m,
-				gen:        gen,
-				uri:        d.uri,
-				ctx:        ctx,
-				invalidate: invalidate,
-			}
-			base = h
-			h.wake(text)
-			if hook := semanticHighlighterHook; hook != nil {
-				hook(h)
+			if h := d.semantic; h != nil && h.server == m && h.gen == gen && h.uri == d.uri && h.ctx == ctx {
+				h.rebind(base, invalidate, text)
+				base = h
+			} else {
+				h := &semanticHighlighter{
+					base:       base,
+					app:        a,
+					doc:        d,
+					server:     m,
+					gen:        gen,
+					uri:        d.uri,
+					ctx:        ctx,
+					invalidate: invalidate,
+				}
+				d.semantic = h
+				base = h
+				h.wake(text)
+				if hook := semanticHighlighterHook; hook != nil {
+					hook(h)
+				}
 			}
 		}
 		if fold {
@@ -2360,20 +2879,22 @@ func (a *App) upgradeLanguage(d *doc, m *langserver.Server, client langserver.Cl
 			base = d.foldFolder
 		}
 		if inlays {
-			if d.inlayVersion != text.Version() {
-				a.clearInlayHints(d)
+			for st, p := range d.inlayPanes {
+				if p != nil && p.version != text.Version() {
+					a.clearPaneInlayHints(d, st)
+				}
 			}
 			base = trackInlayEdits(base, d)
 		}
 		return base
-	}
+	})
 	d.wrappedInlays = inlays
 	d.baseLang, d.wrappedLang, d.wrappedFold = baseLang, &wrapped, fold
 	d.buf.SetLanguage(&wrapped)
 }
 
 func (a *App) openServerDocuments(only *langserver.Server) {
-	if a.wsCtx == nil || !a.workspaceTrusted() {
+	if a.wsCtx == nil || !a.workspaceTrusted() || (a.cfg != nil && !a.cfg.Modules.LSPEnabled()) {
 		return
 	}
 	for _, d := range a.docs {
@@ -2384,7 +2905,10 @@ func (a *App) openServerDocuments(only *langserver.Server) {
 		if m == nil || (only != nil && only != m) {
 			continue
 		}
-		go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+		wsCtx, docURI := a.wsCtx, d.uri
+		a.safeGo("app/lsp-open", func() {
+			a.openLanguageDocument(m, wsCtx, d, docURI)
+		})
 	}
 }
 
@@ -2398,39 +2922,51 @@ func (a *App) findUsages(callers bool) {
 }
 
 func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
-	g := a.focus
-	if g == nil {
+	g, d, path, buf, pos, ok := a.activeNavContext()
+	if !ok || g == nil || buf == nil {
 		return
 	}
-	d := a.docs[g.active]
-	st := g.eds[g.active]
-	if d == nil || d.buf == nil || st == nil {
+	if d == nil {
+		// Active diff view uses in-process static navigation
+		if !callers && staticnav.SupportsLanguage(path) {
+			snap := buf.Snapshot()
+			from := nav.Entry{Path: path, Line: pos.Line, ByteColumn: pos.Col}
+			a.startStaticNavigation(g, from, path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+		}
 		return
 	}
+	st := a.activeEditor()
 	m := a.serverFor(d.path)
+	snap := d.buf.Snapshot()
+	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
+	version := snap.Version()
 	if m == nil {
+		if !callers && staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+			return
+		}
 		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.findUsagesAt(callers, anchor, validAnchor) }
+		a.requestTrust(func() { a.findUsagesAt(callers, anchor, validAnchor) })
+		if !callers && staticnav.SupportsLanguage(d.path) {
+			a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", 0, a.gen, nil)
+		}
 		return
 	}
-	a.term.maximized = false
+	_ = st
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.cancelNav()
-	snap := d.buf.Snapshot()
-	pos := st.CursorPos()
-	from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = "Finding references…"
+	label := "Finding references…"
 	if callers {
-		a.findingLabel = "Finding callers…"
+		label = "Finding callers…"
 	}
+	a.setFinding(true, label)
 	seq, gen := a.navSeq, a.gen
-	go func() {
+	a.safeGo("app/app/findUsagesAt", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		var locations []lsp.Location
@@ -2464,8 +3000,15 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 			if a.gen != gen || a.navSeq != seq {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
+			if a.docs[d.path] != d || d.buf == nil || d.buf.Version() != version {
+				return
+			}
+			if (err != nil || (len(targets) == 0 && skipped == 0)) && !callers && !errors.Is(err, context.Canceled) && staticnav.SupportsLanguage(d.path) {
+				a.startStaticNavigation(g, from, d.path, snap, pos, staticnav.QueryReferences, "references", seq, gen, err)
+				return
+			}
 			if err != nil {
 				a.lspFailure(err)
 				return
@@ -2483,11 +3026,12 @@ func (a *App) findUsagesAt(callers bool, anchor ui.Point, validAnchor bool) {
 				}
 				return
 			}
-			a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
-			a.git.peek = nil
-			a.loadRelatedPreviews(a.choices)
+			ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: name}
+			a.setChoices(ch)
+			a.setGitPeek(nil)
+			a.loadRelatedPreviews(ch)
 		})
-	}()
+	})
 }
 
 func (a *App) loadRelatedPreviews(ch *defChoices) {
@@ -2501,7 +3045,7 @@ func (a *App) loadRelatedPreviews(ch *defChoices) {
 	}
 	targets := slices.Clone(ch.locs)
 	ctx, gen := a.wsCtx, a.gen
-	go func() {
+	a.safeGo("app/app/loadRelatedPreviews", func() {
 		files := make(map[string][]string)
 		buffers := make(map[string]*editor.Buffer)
 		for i := range targets {
@@ -2550,14 +3094,22 @@ func (a *App) loadRelatedPreviews(ch *defChoices) {
 			ch.locs = targets
 			ch.buffers = buffers
 			a.selectRelated(ch, ch.selected)
+			if a.choices == ch {
+				a.touchOverlay()
+			}
 		})
-	}()
+	})
 }
 
 func (a *App) selectRelated(ch *defChoices, index int) {
 	if index < 0 || index >= len(ch.locs) {
 		return
 	}
+	defer func() {
+		if a.choices == ch {
+			a.touchOverlay()
+		}
+	}()
 	ch.selected = index
 	t := ch.locs[index]
 	buf := ch.buffers[t.path]
@@ -2588,51 +3140,4 @@ func (a *App) selectRelated(ch *defChoices, index int) {
 	} else {
 		ch.previewEditor.TextBackgrounds = nil
 	}
-}
-
-func (a *App) openProject(path string) {
-	if a.root != "" && a.host.OpenProjectWindow(path) {
-		return
-	}
-	a.openWorkspace(path)
-}
-
-func (a *App) retryClangd() {
-	if a.clangLSP != nil {
-		a.invalidateHover()
-		a.clangLSP.Retry()
-		a.clangState, a.clangErr = a.clangLSP.Status()
-		a.openServerDocuments(a.clangLSP)
-	}
-}
-func (a *App) retrySwiftLSP() {
-	if a.swiftLSP != nil {
-		a.invalidateHover()
-		a.swiftLSP.Retry()
-		a.swiftState, a.swiftErr = a.swiftLSP.Status()
-		a.openServerDocuments(a.swiftLSP)
-	}
-}
-
-func (a *App) retryCMake() {
-	if a.cmakeLSP != nil {
-		a.invalidateHover()
-		a.cmakeLSP.Retry()
-		a.cmakeState, a.cmakeErr = a.cmakeLSP.Status()
-		a.openServerDocuments(a.cmakeLSP)
-	}
-}
-
-// configLoadNote is what the startup tells the user when the settings
-// file degraded on load, or nothing when it loaded cleanly.
-func configLoadNote(cfg *config.Config) string {
-	issues := cfg.Issues()
-	if len(issues) == 0 {
-		return ""
-	}
-	details := make([]string, len(issues))
-	for i, issue := range issues {
-		details[i] = issue.Error()
-	}
-	return locales.Catalog.Format(i18n.Locale(), "msgConfigLoadProblem", map[string]any{"detail": strings.Join(details, "; ")})
 }

@@ -19,8 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
+	"see/internal/datadir"
 	"see/internal/langserver"
 	"see/internal/languages"
 	"see/internal/proc"
@@ -56,11 +55,7 @@ const downloadLimit = 64 << 20
 // appDataDir is See's folder in the user's application data, holding the
 // tools and language servers it manages.
 func appDataDir() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "See")
+	return datadir.ConfigDir()
 }
 
 func managedToolsDir() string {
@@ -279,7 +274,7 @@ func goplsInstallCommand() string {
 
 // installGopls builds gopls into a stage with the Go toolchain, which is
 // what ships gopls: installing Go alone does not bring it.
-func installGopls(ctx context.Context, dest string) error {
+func installGopls(ctx context.Context, dest string, roots []string) error {
 	if err := shellpath.Wait(ctx); err != nil {
 		return err
 	}
@@ -294,6 +289,14 @@ func installGopls(ctx context.Context, dest string) error {
 	gocmd, err := exec.LookPath("go")
 	if err != nil {
 		return errors.New("install Go first: gopls is built by the Go toolchain")
+	}
+	if !filepath.IsAbs(gocmd) {
+		if abs, absErr := filepath.Abs(gocmd); absErr == nil {
+			gocmd = abs
+		}
+	}
+	if err := proc.ValidateExecutableRoots(roots, gocmd); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
@@ -341,6 +344,21 @@ func regularFile(path string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+type downloadError struct {
+	msg   string
+	cause error
+}
+
+func (e *downloadError) Error() string { return e.msg }
+func (e *downloadError) Unwrap() error { return e.cause }
+
+func wrapDownloadError(err error) error {
+	return &downloadError{
+		msg:   fmt.Sprintf("download failed: %s", shortErr(err)),
+		cause: err,
+	}
+}
+
 // fetch reads url, which may be a release or its checksum.
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -349,7 +367,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("download failed: %s", shortErr(err))
+		return nil, wrapDownloadError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -357,7 +375,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	}
 	b, err := readLimited(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("download failed: %s", shortErr(err))
+		return nil, wrapDownloadError(err)
 	}
 	if int64(len(b)) > limit {
 		return nil, errors.New("the download is larger than expected")
@@ -422,12 +440,13 @@ func isSHA256(s string) bool {
 
 // runInstallJob runs fn off the UI thread, marks the tool's row as working,
 // and hands the result back on it.
-func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Context) error, done func()) {
+func (a *App) runInstallJob(id string, fn func(context.Context) error, done func()) {
 	if a.serverJob {
 		return
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
-	go func() {
+	a.serverJobs.Set(a.serverJobs.Peek() + 1)
+	a.safeGo("app/tools/runInstallJob", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
 		defer cancel()
 		err := fn(ctx)
@@ -440,19 +459,20 @@ func (a *App) runInstallJob(id string, services ui.Services, fn func(context.Con
 			if done != nil {
 				done()
 			}
-			services.Invalidate()
+			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
-	}()
+	})
 }
 
 // removeManagedTool deletes one of See's installations, keeping the folder
 // when it cannot be deleted so its row stays honest.
-func (a *App) removeManagedTool(id string, services ui.Services, dir string, done func()) {
+func (a *App) removeManagedTool(id string, dir string, done func()) {
 	if a.serverJob {
 		return
 	}
 	a.serverJob, a.serverJobName, a.serverJobErr = true, id, ""
-	go func() {
+	a.serverJobs.Set(a.serverJobs.Peek() + 1)
+	a.safeGo("app/tools/removeManagedTool", func() {
 		var err error
 		if dir == "" {
 			err = errors.New("cannot locate the application data folder")
@@ -467,15 +487,15 @@ func (a *App) removeManagedTool(id string, services ui.Services, dir string, don
 			if done != nil {
 				done()
 			}
-			services.Invalidate()
+			a.serverJobs.Set(a.serverJobs.Peek() + 1)
 		})
-	}()
+	})
 }
 
 // ----- The tools in the app -----
 
-func (a *App) installManagedRipgrep(services ui.Services) {
-	a.runInstallJob("ripgrep", services, func(ctx context.Context) error {
+func (a *App) installManagedRipgrep() {
+	a.runInstallJob("ripgrep", func(ctx context.Context) error {
 		return installRipgrep(ctx, managedRipgrepDir())
 	}, func() {
 		// The next find, and the file list, use the new binary.
@@ -487,8 +507,8 @@ func (a *App) installManagedRipgrep(services ui.Services) {
 	})
 }
 
-func (a *App) removeManagedRipgrep(services ui.Services) {
-	a.removeManagedTool("ripgrep", services, managedRipgrepDir(), func() {
+func (a *App) removeManagedRipgrep() {
+	a.removeManagedTool("ripgrep", managedRipgrepDir(), func() {
 		if a.find.cancel != nil {
 			a.find.cancel()
 		}
@@ -498,9 +518,13 @@ func (a *App) removeManagedRipgrep(services ui.Services) {
 	})
 }
 
-func (a *App) installManagedGopls(services ui.Services) {
-	a.runInstallJob("gopls", services, func(ctx context.Context) error {
-		return installGopls(ctx, managedGoplsDir())
+func (a *App) installManagedGopls() {
+	roots := a.workspaceFolderPaths()
+	if len(roots) == 0 && a.root != "" {
+		roots = []string{a.root}
+	}
+	a.runInstallJob("gopls", func(ctx context.Context) error {
+		return installGopls(ctx, managedGoplsDir(), roots)
 	}, func() {
 		if a.serverJobErr == "" {
 			a.retryLSP()
@@ -508,8 +532,8 @@ func (a *App) installManagedGopls(services ui.Services) {
 	})
 }
 
-func (a *App) removeManagedGopls(services ui.Services) {
-	a.removeManagedTool("gopls", services, managedGoplsDir(), func() {
+func (a *App) removeManagedGopls() {
+	a.removeManagedTool("gopls", managedGoplsDir(), func() {
 		if a.lsp != nil {
 			a.lsp.StopWait(2 * time.Second)
 		}

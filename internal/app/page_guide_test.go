@@ -66,7 +66,7 @@ func TestPageGuideSettings(t *testing.T) {
 	if !ok {
 		t.Fatal("page guide column field not found")
 	}
-	settings.ClickAt(r.X+16, r.Y+r.H/2)
+	settings.ClickAt(ui.Point{X: r.X + 16, Y: r.Y + r.H/2})
 	settings.Key(ui.Cmd, ui.KeyA)
 	settings.Type("48")
 	h.tt.Frame()
@@ -101,7 +101,7 @@ func TestPageGuideSettings(t *testing.T) {
 	if !ok {
 		t.Fatal("page guide column field not found after reset")
 	}
-	settings.ClickAt(r.X+16, r.Y+r.H/2)
+	settings.ClickAt(ui.Point{X: r.X + 16, Y: r.Y + r.H/2})
 	settings.Key(0, ui.KeyUp)
 	h.tt.Frame()
 	wantGuide(81)

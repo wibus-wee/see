@@ -29,16 +29,16 @@ Infrastructure: `docs/specs/conformance/lane-e-fuzzing.md`; targets in
 
 | Req ID | Status | Behavioral evidence | Gap |
 | --- | --- | --- | --- |
-| REQ-FUZZ-010 | implemented | All nine targets decode raw bytes into near-valid shapes (matches pointing at real lines, newline path lists, structured capture triples) — documented per target in lane-e-fuzzing.md | — |
+| REQ-FUZZ-010 | implemented | All eight targets decode raw bytes into near-valid shapes (matches pointing at real lines, newline path lists, structured capture triples) — documented per target in lane-e-fuzzing.md | — |
 | REQ-FUZZ-020 | implemented | Every target clamps input sizes before work; budgets derive from real-caller magnitudes (table in lane-e-fuzzing.md) | — |
 | REQ-FUZZ-030 | implemented | Budgets compose multiplicatively-bounded: worst case FuzzFiles is 512 paths × limit 500 with constant work per pair; no input parameter controls iteration count independently of clamped size | — |
-| REQ-FUZZ-040 | implemented | Three real defects found in the first fuzzing minutes (preview slice-out-of-range, preview window invariant, unflip out-of-bounds hits); each became a committed regression input in `internal/search/testdata/fuzz/FuzzPreview/` and is pinned forever by `go test` | — |
+| REQ-FUZZ-040 | implemented | Three real defects found in the first fuzzing minutes (preview slice-out-of-range, preview window invariant, unflip out-of-bounds hits); the preview regressions are committed inputs pinned by `go test`, and the retired unflip mapping has been removed with the path-reordering bug it served | — |
 | REQ-FUZZ-050 | implemented | No target touches network or processes; all are pure functions of input bytes | — |
 | REQ-FUZZ-060 | implemented | Oracles assert caller-visible contracts (coordinates inside text, bounded output, no-op identity), never internal structure — see target table | — |
 
-Fuzz run evidence (this revision): 20s per search target, 15s per
-regexplayground target, all PASS, zero new failures after the three initial
-defects were fixed:
+Fuzz run evidence from the introducing revision: 20s per search target,
+15s per regexplayground target, all PASS, zero new failures after the three
+initial defects were fixed:
 
 ```
 FuzzPreview PASS 21.4s · FuzzUnflip PASS 21.2s · FuzzFiles PASS 20.3s

@@ -14,7 +14,15 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/netproxy"
+	"see/internal/datadir"
 )
+
+// downloadClient answers through the proxy of the system's settings, as
+// heartbeats do: a machine that reaches GitHub only through a proxy can
+// otherwise never install the CLI.
+var downloadClient = &http.Client{Timeout: 2 * time.Minute, Transport: netproxy.Transport()}
 
 // CLIMissing checks the pinned executable without installing it or creating
 // the cache directory. An inaccessible cache does not establish absence.
@@ -28,18 +36,18 @@ func CLIMissing() bool {
 }
 
 func cliPath() (string, error) {
-	dir, err := os.UserCacheDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(dir) {
+	if r.Cache == "" || !filepath.IsAbs(r.Cache) {
 		return "", errors.New("expected absolute cache directory")
 	}
 	name := "wakatime-cli-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(dir, "see", "wakatime", version, name), nil
+	return filepath.Join(r.WakaTimeDir(), version, name), nil
 }
 
 func install(ctx context.Context) (string, error) {
@@ -68,7 +76,7 @@ func downloadCLI(ctx context.Context, url, digest, dst string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return err
 	}

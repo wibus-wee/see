@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"see/internal/langserver"
 	"see/internal/lsp"
+	"see/internal/staticnav"
 	"see/locales"
 )
 
@@ -18,14 +22,21 @@ import (
 const outlineDebounce = 350 * time.Millisecond
 
 type outlineKey struct {
-	path    string
-	doc     *doc
-	version uint64
-	server  *langserver.Server
+	path     string
+	doc      *doc
+	buf      *editor.Buffer
+	version  uint64
+	server   *langserver.Server
+	editable bool
+	static   bool
+	trusted  bool
+	trustGen uint64
 }
 
 type outlineState struct {
 	query       string
+	input       *ui.Signal[string]
+	revision    *ui.Signal[int]
 	groupByType bool
 	files       map[string]*outlineFileState
 	viewPath    string
@@ -35,6 +46,7 @@ type outlineState struct {
 	requested, shown outlineKey
 	seq              int
 	cancel           context.CancelFunc
+	afterFunc        func(time.Duration, func()) stoppableTimer
 	loading          bool
 	err              error
 	symbols          []lsp.DocumentSymbol
@@ -43,15 +55,17 @@ type outlineState struct {
 }
 
 type outlineFileState struct {
-	tree, filteredTree ui.OutlineState[string]
-	row, filteredRow   int
-	knownBranches      map[string]bool
-	filterActive       bool
-	filterVersion      uint64
-	filterQuery        string
-	filterGroupByType  bool
-	suppressFollow     bool
-	visited            bool
+	tree                       *ui.TreeElement[string, string]
+	expanded, filteredExpanded *ui.Set[string]
+	selected, filteredSelected *ui.Signal[string]
+	knownBranches              map[string]bool
+	filterActive               bool
+	filterVersion              uint64
+	filterQuery                string
+	filterGroupByType          bool
+	suppressFollow             bool
+	visited                    bool
+	scrollRow                  int
 }
 
 type outlineWidgetKey struct {
@@ -60,12 +74,11 @@ type outlineWidgetKey struct {
 }
 
 func newOutlineFileState() *outlineFileState {
-	state := &outlineFileState{row: -1, filteredRow: -1, knownBranches: make(map[string]bool)}
-	state.tree.List.Selected = &state.row
-	state.filteredTree.List.Selected = &state.filteredRow
-	state.tree.Indent = 14
-	state.filteredTree.Indent = 14
-	return state
+	return &outlineFileState{
+		knownBranches: make(map[string]bool),
+		expanded:      ui.NewSet[string](), filteredExpanded: ui.NewSet[string](),
+		selected: ui.NewSignal(""), filteredSelected: ui.NewSignal(""),
+	}
 }
 
 func (o *outlineState) file(path string) *outlineFileState {
@@ -82,10 +95,8 @@ func (o *outlineState) file(path string) *outlineFileState {
 }
 
 func (state *outlineFileState) resetFiltered() {
-	state.filteredTree = ui.OutlineState[string]{}
-	state.filteredTree.Indent = 14
-	state.filteredRow = -1
-	state.filteredTree.List.Selected = &state.filteredRow
+	state.filteredExpanded.Clear()
+	state.filteredSelected.Set("")
 	state.filterQuery = ""
 }
 
@@ -95,7 +106,7 @@ func (state *outlineFileState) openNewBranches(tree outlineTree) {
 			continue
 		}
 		if !state.knownBranches[key] {
-			state.tree.Open.Add(key)
+			state.expanded.Add(key)
 			state.knownBranches[key] = true
 		}
 	}
@@ -109,90 +120,151 @@ func (a *App) refreshOutline() {
 	o := &a.outline
 	path := a.activePath()
 	d := a.docs[path]
-	key := outlineKey{path: path, doc: d}
+	var buf *editor.Buffer
+	editable := a.activeEditor() != nil
 	if d != nil && d.buf != nil {
-		key.version = d.buf.Version()
+		buf = d.buf
+	} else if _, navDoc, navPath, navBuf, _, ok := a.activeNavContext(); ok {
+		path = navPath
+		d = navDoc
+		buf = navBuf
+		editable = true
 	}
-	if d != nil && d.buf != nil && a.activeEditor() != nil {
+	key := outlineKey{
+		path:     path,
+		doc:      d,
+		buf:      buf,
+		editable: editable,
+		static:   staticnav.SupportsLanguage(path),
+		trusted:  a.workspaceTrusted(),
+		trustGen: a.trustGeneration(),
+	}
+	if buf != nil {
+		key.version = buf.Version()
+	}
+	if buf != nil && key.editable {
 		key.server = a.serverFor(path)
 	}
 	if key == o.requested {
 		return
 	}
+	defer o.refreshView()
 	if o.cancel != nil {
 		o.cancel()
 		o.cancel = nil
 	}
 	o.requested, o.seq = key, o.seq+1
-	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server {
+	if o.shown.path != path || o.shown.doc != d || o.shown.server != key.server || o.shown.buf != key.buf || o.shown.trusted != key.trusted {
 		o.shown, o.symbols, o.err, o.followed = outlineKey{}, nil, nil, -1
 	}
-	// Asking for symbols would start the server: only a trusted
-	// workspace runs one, as hoverAt's check does.
-	if d == nil || d.buf == nil || a.activeEditor() == nil || key.server == nil || a.wsCtx == nil || !a.workspaceTrusted() {
+	// Static fallback runs in-process without starting any language server
+	// when workspace is untrusted or no LSP is configured (`REQ-NAV-010`, `REQ-NAV-020`).
+	if buf == nil || !key.editable {
+		o.loading = false
+		return
+	}
+	useLSP := key.server != nil && a.wsCtx != nil && a.workspaceTrusted()
+	if !useLSP && !key.static {
 		o.loading = false
 		return
 	}
 	delay := time.Duration(0)
-	if o.shown.doc == d {
+	if o.shown.doc == d && o.shown.buf == buf {
 		delay = outlineDebounce
 	}
-	m, snap, docURI, gen, seq := key.server, d.buf.Snapshot(), d.uri, a.gen, o.seq
-	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
+	m, snap, docURI, gen, seq := key.server, buf.Snapshot(), "", a.gen, o.seq
+	if d != nil {
+		docURI = d.uri
+	}
+	parentCtx := a.wsCtx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 20*time.Second)
 	o.cancel, o.loading = cancel, true
 	unsupported := outlineText("fileSymbolsUnsupported")
-	go func() {
+	run := func() {
 		defer cancel()
 		var symbols []lsp.DocumentSymbol
 		var enc string
 		err := ctx.Err()
-		if delay > 0 {
-			select {
-			case <-ctx.Done():
+		if !useLSP {
+			if err == nil {
+				symbols = staticnav.ExtractSymbols(key.path, snapshotLines(snap))
+				enc = "utf-8"
 				err = ctx.Err()
-			case <-time.After(delay):
+			}
+		} else {
+			var client langserver.Client
+			if err == nil && docURI != "" {
+				client, err = m.Get(ctx)
+			}
+			if err == nil && docURI != "" {
+				err = m.Sync(ctx, client, docURI, snap)
+			}
+			if err == nil && docURI != "" {
+				enc = client.Encoding()
+				if provider, ok := client.(interface {
+					DocumentSymbols(context.Context, string) ([]lsp.DocumentSymbol, error)
+				}); ok {
+					symbols, err = provider.DocumentSymbols(ctx, docURI)
+				} else {
+					err = errors.New(unsupported)
+				}
+			}
+			if (err != nil || len(symbols) == 0) && !errors.Is(err, context.Canceled) && key.static {
+				if staticSyms := staticnav.ExtractSymbols(key.path, snapshotLines(snap)); len(staticSyms) > 0 || err != nil {
+					symbols = staticSyms
+					enc = "utf-8"
+					err = nil
+				}
 			}
 		}
-		var client langserver.Client
-		if err == nil {
-			client, err = m.Get(ctx)
-		}
-		if err == nil {
-			err = m.Sync(ctx, client, docURI, snap)
-		}
-		if err == nil {
-			enc = client.Encoding()
-			if provider, ok := client.(interface {
-				DocumentSymbols(context.Context, string) ([]lsp.DocumentSymbol, error)
-			}); ok {
-				symbols, err = provider.DocumentSymbols(ctx, docURI)
-			} else {
-				err = errors.New(unsupported)
-			}
-		}
+		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if a.gen != gen || o.seq != seq || o.requested != key || errors.Is(err, context.Canceled) {
+			if a.gen != gen || o.seq != seq || o.requested != key || errors.Is(err, context.Canceled) || (!useLSP && ctxErr != nil) {
 				return
 			}
+			defer o.refreshView()
 			o.cancel, o.loading = nil, false
 			o.shown, o.err = key, err
 			if err == nil {
 				o.symbols, o.enc = symbols, enc
 			}
 		})
-	}()
+	}
+	if delay > 0 {
+		af := o.afterFunc
+		if af == nil {
+			af = func(d time.Duration, fn func()) stoppableTimer { return time.AfterFunc(d, fn) }
+		}
+		var timer stoppableTimer
+		o.cancel = func() {
+			if timer != nil {
+				timer.Stop()
+			}
+			cancel()
+		}
+		timer = af(delay, func() {
+			if ctx.Err() != nil {
+				cancel()
+				return
+			}
+			a.safeGo("app/outline/refreshOutline", run)
+		})
+		return
+	}
+	a.safeGo("app/outline/refreshOutline", run)
 }
 
 // currentSymbol is the innermost symbol around the active editor's cursor.
 func (a *App) currentSymbol() int {
 	o := &a.outline
-	st := a.activeEditor()
-	d := a.docs[a.activePath()]
-	if st == nil || d == nil || o.shown.doc != d || len(o.symbols) == 0 {
+	_, d, _, buf, pos, ok := a.activeNavContext()
+	if !ok || buf == nil || (o.shown.doc != d && o.shown.buf != buf) || len(o.symbols) == 0 {
 		return -1
 	}
-	pos := st.CursorPos()
-	at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(st.Buffer.Line(pos.Line), pos.Col, o.enc)}
+	at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(buf.Line(pos.Line), pos.Col, o.enc)}
 	current := -1
 	for i, s := range o.symbols {
 		if !positionBefore(at, s.Range.Start) && positionBefore(at, s.Range.End) && (current < 0 || s.Depth >= o.symbols[current].Depth) {
@@ -219,10 +291,87 @@ func (a *App) openOutlineSymbol(i int) {
 	a.openIn(a.focus, o.shown.path, goTo{lsp: &pos, enc: o.enc})
 }
 
-func (a *App) outlineNavigator(c *ui.Context) {
-	a.refreshOutline()
+func (a *App) outlineNavigator() {
 	o := &a.outline
-	path := a.activePath()
+	if o.input == nil {
+		o.input = ui.NewSignal(o.query)
+	}
+	revision := o.viewRevision()
+	ui.Column().Style(style.Width(style.Fill), style.Padding(navigatorContentTop, 10), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.SearchField(o.input).OnChange(func() { o.setQuery(o.input.Peek()) }).
+				Placeholder(outlineText("filterSymbols")).Label(outlineText("filterSymbols")).Style(style.Grow(1), style.MinWidth(0))
+			ui.Dynamic(func() {
+				revision.Get()
+				if len(o.symbols) > 0 {
+					text := fmt.Sprint(len(o.symbols))
+					if o.loading {
+						text = outlineText("outlineUpdating")
+					}
+					ui.Text(text).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
+				}
+			})
+			a.outlineOptions()
+		})
+	})
+	type resultsKey struct {
+		query    string
+		revision int
+	}
+	results := ui.NewSignal((*outlineResultsModel)(nil))
+	ui.Watch(func() resultsKey {
+		return resultsKey{o.input.Get(), revision.Get()}
+	}, func(_, _ resultsKey) {
+		model := a.prepareOutlineResults()
+		results.Set(&model)
+	})
+	ui.Dynamic(func() {
+		if model := results.Get(); model != nil {
+			a.outlineResults(*model)
+		}
+	})
+}
+
+func (o *outlineState) setQuery(query string) {
+	o.query = query
+	if o.input != nil {
+		o.input.Set(query)
+	}
+}
+
+func (o *outlineState) viewRevision() *ui.Signal[int] {
+	if o.revision == nil {
+		o.revision = ui.NewSignal(0)
+	}
+	return o.revision
+}
+
+func (o *outlineState) refreshView() {
+	if o.revision != nil {
+		o.revision.Set(o.revision.Peek() + 1)
+	}
+}
+
+type outlineResultsModel struct {
+	path      string
+	view      *outlineFileState
+	display   outlineTree
+	filtering bool
+}
+
+func (a *App) outlineActivePath() string {
+	if path := a.activePath(); path != "" {
+		return path
+	}
+	if _, _, navPath, _, _, ok := a.activeNavContext(); ok {
+		return navPath
+	}
+	return ""
+}
+
+func (a *App) prepareOutlineResults() outlineResultsModel {
+	o := &a.outline
+	path := a.outlineActivePath()
 	view := o.file(path)
 	if path != o.viewPath {
 		if view != nil {
@@ -257,120 +406,128 @@ func (a *App) outlineNavigator(c *ui.Context) {
 			view.suppressFollow = true
 		}
 	}
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.SearchField(c, &o.query).Label(outlineText("filterSymbols")).Placeholder(outlineText("filterSymbols")).Grow(1).MinWidth(0)
-			if o.loading && len(o.symbols) > 0 {
-				ui.Text(c, outlineText("outlineUpdating")).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
-			} else if len(o.symbols) > 0 {
-				ui.Text(c, fmt.Sprint(len(o.symbols))).FontSize(11).TextColor(colors(c).Dim).SingleLine().Shrink(0)
-			}
-			a.outlineOptions(c)
-		})
-	})
-	if len(o.symbols) == 0 {
-		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
-		return
-	}
-	if view == nil {
-		return
+	model := outlineResultsModel{path: path, view: view, filtering: filtering}
+	if len(o.symbols) == 0 || view == nil {
+		return model
 	}
 
 	tree := buildOutlineTree(o.symbols, o.groupByType)
 	view.openNewBranches(tree)
 	display := tree
-	state := &view.tree
-	selected := &view.row
 	if filtering {
 		display = tree.filtered(o.query)
 		if expandFiltered {
 			for _, key := range display.open {
-				if !view.filteredTree.Open.Has(key) {
-					view.filteredTree.Open.Add(key)
+				if !view.filteredExpanded.Has(key) {
+					view.filteredExpanded.Add(key)
 				}
 			}
 		}
-		state = &view.filteredTree
-		selected = &view.filteredRow
 	}
-	state.Indent = 14
-	state.Prefix = outlinePrefix(c, 14)
-	state.List.Selected = selected
+	model.display = display
+	return model
+}
+
+func (a *App) outlineResults(model outlineResultsModel) {
+	o := &a.outline
+	path, view, display, filtering := model.path, model.view, model.display, model.filtering
 	if len(display.roots) == 0 {
-		ui.Text(c, a.outlineEmptyText()).TextColor(colors(c).Muted).FontSize(12).Wrap().Padding(6, 10).FillWidth()
+		ui.Text(a.outlineEmptyText()).Style(style.TextColor(mutedColor), style.FontSize(12), style.Padding(6, 10), style.Width(style.Fill))
 		return
+	}
+	expanded, selected := view.expanded, view.selected
+	if filtering {
+		expanded, selected = view.filteredExpanded, view.filteredSelected
 	}
 
 	current := a.currentSymbol()
-	outline := ui.Outline(c.Key(outlineWidgetKey{path: path, filtered: filtering}), state, display.roots, func(key string) []string {
-		return display.children[key]
-	}, func(key string) {
-		a.outlineTreeRow(c, display, key, current)
-	}).Grow(1).FillWidth().Label(outlineText("outlineTitle"))
-	if outline.Submitted() && *selected >= 0 && *selected < state.Rows() {
-		node := display.nodes[state.Item(*selected)]
-		a.openOutlineSymbol(node.jumpIndex)
-	}
+
+	children := func(key string) []string { return display.children[key] }
+	outline := ui.Tree(display.roots, treeKey[string], children, func(key string, _ ui.TreeRow) {
+		a.outlineTreeRow(display, key, current)
+	}).Expanded(expanded).Prefix(outlinePrefix(14)).Select(selected).OnActivate(func(key string) {
+		a.openOutlineSymbol(display.nodes[key].jumpIndex)
+	}).Style(style.Grow(1), style.Width(style.Fill)).Label(outlineText("outlineTitle"))
+	outline.Element.Key(outlineWidgetKey{path: path, filtered: filtering})
 	suppressFollow := view.suppressFollow
 	view.suppressFollow = false
+	follow := -1
 	if current != o.followed {
 		o.followed = current
 		if !filtering && !suppressFollow && current >= 0 && current < len(display.symbolKeys) {
-			currentKey := display.symbolKeys[current]
-			for row := 0; row < state.Rows(); row++ {
-				if state.Item(row) == currentKey {
-					state.List.ScrollIntoView(row)
-					break
-				}
-			}
+			follow = slices.Index(selectedTreeRows(display.roots, children, expanded), display.symbolKeys[current])
 		}
+	}
+	if !filtering {
+		view.tree = outline
+		if view.scrollRow > 0 {
+			outline.ScrollTo(view.scrollRow, style.Start)
+		}
+		if follow >= 0 {
+			ui.OnFrame(func(ui.Frame) bool {
+				first, last := outline.Visible()
+				if first >= last {
+					return true
+				}
+				view.scrollRow = first
+				if follow < first || follow >= last {
+					outline.ScrollTo(follow, style.Center)
+				}
+				return false
+			})
+		}
+		ui.OnCleanup(func() {
+			if first, last := outline.Visible(); first < last {
+				view.scrollRow = first
+			}
+		})
 	}
 }
 
-func (a *App) outlineOptions(c *ui.Context) {
+func (a *App) outlineOptions() {
 	o := &a.outline
-	button := ui.ButtonBase(c.Key("outline-options")).Size(24, 24).Center().Radius(5).Label(outlineText("outlineOptions"))
-	if button.Hovered() {
-		button.Background(colors(c).Pill)
-	}
+	button := ui.ButtonBase().Key("outline-options").Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(5)).Label(outlineText("outlineOptions"))
+	button.Style(hoverBackground(pillColor))
 	button.Children(func() {
-		symbolIcon(c, icons.Ellipsis, 14, colors(c).Muted)
+		symbolIcon(icons.Ellipsis, 14, colors().Muted)
 	})
 	button.PopoverMenuButton(func(m *ui.Menu) {
 		label := outlineText("outlineGroupByType")
-		if m.Item(label).Checked(o.groupByType).Chosen() {
+
+		m.Item(label).Checked(o.groupByType).OnClick(func() {
 			o.groupByType = !o.groupByType
-		}
-	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Panel: popoverMenuPanel})
+			o.refreshView()
+		})
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.End}, Panel: popoverMenuPanel()})
 }
 
-func (a *App) outlineTreeRow(c *ui.Context, tree outlineTree, key string, current int) {
+func (a *App) outlineTreeRow(tree outlineTree, key string, current int) {
 	node, ok := tree.nodes[key]
 	if !ok {
 		return
 	}
-	kind, color := symbolKind(c, node.kind)
+	kind, color := symbolKind(node.kind)
 	line := fmt.Sprint(node.line)
 	label := node.name + " — " + outlineKindName(node.kind) + ", " + locales.Catalog.Format(i18n.Locale(), "outlineLine", map[string]any{"line": line})
-	row := ui.ButtonBase(c).Grow(1).FillWidth().Padding(4, 6, 4, 6).Radius(5).Label(label).Tooltip(node.name + " " + node.detail)
+	row := ui.ButtonBase().Style(style.Grow(1), style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Padding(0, 6), style.Radius(5)).Label(label).Tooltip(node.name + " " + node.detail)
 	if node.symbolIndex >= 0 && node.symbolIndex == current {
-		row.Background(colors(c).SelectedRow)
-	} else if row.Hovered() {
-		row.Background(colors(c).Pill)
+		row.Style(style.Background(func() style.Color { return colors().SelectedRow }))
+	} else {
+		row.Style(hoverBackground(pillColor))
 	}
 	index := node.jumpIndex
 	row.OnClick(func() { a.openOutlineSymbol(index) })
 	row.Children(func() {
-		ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(16).Height(16).Radius(4).Shrink(0).Background(color.Alpha(0.16)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, kind).FontSize(10).Bold().TextColor(color).SingleLine()
+		ui.Row().Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(a.sidebarIconSize), style.Height(a.sidebarIconSize), style.Radius(4), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(kind).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 			})
-			ui.Text(c, node.name).FontSize(12).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Text(node.name).Style(style.FontSize(a.sidebarFontSize), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			if node.detail != "" && !strings.Contains(node.detail, "\n") && !callableKind(node.kind) {
-				ui.Text(c, node.detail).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").MinWidth(0).Shrink(100)
+				ui.Text(node.detail).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(100))
 			}
-			ui.Box(c).Grow(1)
-			ui.Text(c, line).FontSize(10).TextColor(colors(c).Dim).SingleLine().Shrink(0)
+			ui.Box().Style(style.Grow(1))
+			ui.Text(line).Style(style.FontSize(a.sidebarFontSize), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
 }
@@ -378,9 +535,9 @@ func (a *App) outlineTreeRow(c *ui.Context, tree outlineTree, key string, curren
 func (a *App) outlineEmptyText() string {
 	o := &a.outline
 	switch {
-	case o.requested.doc == nil || o.requested.doc.buf == nil || a.activeEditor() == nil:
+	case o.requested.buf == nil || !o.requested.editable:
 		return outlineText("outlineOpenText")
-	case o.requested.server == nil:
+	case o.requested.server == nil && !o.requested.static:
 		return locales.MsgNoLanguageServerIsConfiguredForThisFile()
 	case len(o.symbols) > 0:
 		return outlineText("noMatchingSymbols")
@@ -393,11 +550,11 @@ func (a *App) outlineEmptyText() string {
 }
 
 // symbolKind gives a symbol kind's badge letter and color.
-func symbolKind(c *ui.Context, kind int) (string, ui.Color) {
-	purple, blue, orange, green, teal := ui.RGB(0xb0, 0x7c, 0xf0), ui.RGB(0x4a, 0x9e, 0xf5), ui.RGB(0xf0, 0x9a, 0x3e), ui.RGB(0x4c, 0xbf, 0x7a), ui.RGB(0x2f, 0xb8, 0xc0)
+func symbolKind(kind int) (string, style.Color) {
+	purple, blue, orange, green, teal := style.RGB(0xb0, 0x7c, 0xf0), style.RGB(0x4a, 0x9e, 0xf5), style.RGB(0xf0, 0x9a, 0x3e), style.RGB(0x4c, 0xbf, 0x7a), style.RGB(0x2f, 0xb8, 0xc0)
 	switch kind {
 	case 2, 3, 4: // module, namespace, package
-		return "M", colors(c).Muted
+		return "M", colors().Muted
 	case 5: // class
 		return "C", orange
 	case 6: // method
@@ -427,9 +584,9 @@ func symbolKind(c *ui.Context, kind int) (string, ui.Color) {
 	case 26: // type parameter
 		return "T", blue
 	case outlineReceiverGroupKind:
-		return "T", colors(c).Muted
+		return "T", colors().Muted
 	}
-	return "•", colors(c).Muted
+	return "•", colors().Muted
 }
 
 func outlineKindName(kind int) string {

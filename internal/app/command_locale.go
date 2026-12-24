@@ -45,7 +45,7 @@ var commandMessages = map[string]string{
 	"help.quick":                       "commandShowQuickHelp",
 	"regex.playground":                 "commandTestRegex",
 	"editor.signatureHelp":             "commandShowSignatureHelp",
-	"help.toggleInspector":             "commandToggleQuickHelpInspector",
+	"view.toggleRightSidebar":          "commandToggleRightSidebar",
 	"outline.show":                     "commandShowOutline",
 	"bookmarks.show":                   "commandShowBookmarks",
 	"bookmark.toggle":                  "commandToggleBookmark",

@@ -2,10 +2,15 @@
 
 Run `./scripts/verify.sh` from a graphical-development machine with Go, Git,
 ripgrep, gopls and Python 3 installed. It runs the Go suite, MyGo's UI lifetime
-checks, and the changelog tests. `SEE_RG` and `SEE_GOPLS` may select absolute tool
+checks, the `dev` and `e2e` build-tag checks (building `-tags dev` and
+`-tags e2e`, and running the `TestDev` suite under `-tags dev` in addition to
+default builds), and the changelog tests. `SEE_RG` and `SEE_GOPLS` may select absolute tool
 paths; otherwise the script resolves them from PATH before the app harness
 isolates its home directory. Missing integration tools fail this command instead
 of silently reducing the checks.
+The verification script runs the app tests in separate processes, one shard per
+available logical CPU, alongside the other Go packages. It checks that every
+app test listed by the test binary runs exactly once.
 
 The PR workflow runs this command on Linux, macOS and Windows with gopls
 v0.24.0. The Python release fixtures run on Linux/macOS because they execute a

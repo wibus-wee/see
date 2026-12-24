@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
+	"see/internal/testutil"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 const outlineSource = "package a\n\ntype Server struct {\n\tName string\n}\n\nfunc (s *Server) Start() {}\n\nfunc Helper() {}\n"
@@ -96,8 +101,8 @@ func outlineNames(tree outlineTree, keys []string) []string {
 func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource, "notes.txt": "plain"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return outlineSymbols(), nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	h.open("a.go")
 	st := h.a.activeEditor()
@@ -109,7 +114,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		}
 	}
 	h.tt.Frame()
-	if h.a.navigator != navOutline || h.a.sidebarOff {
+	if h.a.navigator.Get() != navOutline || h.a.sidebarOff.Get() {
 		t.Fatal("command did not show the outline")
 	}
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 4 })
@@ -125,8 +130,8 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if !slices.Contains(h.tt.Menu(), "Group by type") {
-		t.Fatalf("Outline options menu: %q", h.tt.Menu())
+	if items := drawnMenuItems(h.tt); !slices.Contains(items, "Group by type") {
+		t.Fatalf("Outline options menu: %q", items)
 	}
 	if err := h.tt.Click("Group by type"); err != nil {
 		t.Fatal(err)
@@ -161,12 +166,13 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	}
 	h.a.goBack()
 	h.tt.Frame()
+	h.tt.Frame()
 
 	server, ok := h.tt.Find("Server — struct, line 3")
 	if !ok {
 		t.Fatal("missing Server row")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 4"); ok || st.CursorPos().Line != 3 {
 		t.Fatalf("disclosure click did not only collapse Server: %q %+v", h.tt.Texts(), st.CursorPos())
@@ -175,7 +181,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if !ok {
 		t.Fatal("missing collapsed Server row")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 4"); !ok {
 		t.Fatalf("disclosure click did not expand Server: %q", h.tt.Texts())
@@ -212,7 +218,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if !ok {
 		t.Fatal("missing expanded Server row before filtering")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 4"); ok {
 		t.Fatal("Server did not collapse before filtering")
@@ -231,7 +237,7 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if _, ok := h.tt.Find("Helper — function, line 9"); ok {
 		t.Fatalf("filter did not retain its ancestor: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
 	if _, ok := h.tt.Find("Name — field, line 4"); ok {
 		t.Fatalf("clearing filter expanded the collapsed branch: %q", h.tt.Texts())
@@ -239,12 +245,12 @@ func TestOutlineShowsFollowsAndNavigates(t *testing.T) {
 	if _, ok := h.tt.Find("Server — struct, line 3"); !ok {
 		t.Fatalf("clearing filter did not restore collapsed disclosure: %q", h.tt.Texts())
 	}
-	h.a.outline.query = "zzz"
+	h.a.outline.setQuery("zzz")
 	h.tt.Frame()
 	if !h.tt.HasText("No matching symbols") {
 		t.Fatalf("no matches: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.open("notes.txt")
 	h.tt.Frame()
 	if len(h.a.outline.symbols) != 0 || !h.tt.HasText("No language server is configured for this file.") {
@@ -261,11 +267,12 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	}
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 	view := h.a.outline.files[d.path]
@@ -274,9 +281,9 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Server row before filtering")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 3"); ok || view.tree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 3"); ok || view.expanded.Has(serverKey) {
 		t.Fatalf("could not establish collapsed unfiltered Server state: %q", h.tt.Texts())
 	}
 	if err := h.tt.Click("Filter Symbols"); err != nil {
@@ -296,15 +303,15 @@ func TestOutlineFilterGroupingExpandsSyntheticReceiver(t *testing.T) {
 	}
 	h.tt.Frame()
 	receiverKey := "receiver:Ghost"
-	if !h.a.outline.groupByType || !view.filteredTree.Open.Has(receiverKey) {
+	if !h.a.outline.groupByType || !view.filteredExpanded.Has(receiverKey) {
 		t.Fatalf("grouping did not open the synthetic receiver under the filter: %q", h.tt.Texts())
 	}
 	if _, ok := h.tt.Find("Match — method, line 5"); !ok {
 		t.Fatalf("grouping hid the filtered match: %q", h.tt.Texts())
 	}
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
-	if view.tree.Open.Has(serverKey) || view.filteredTree.Open.Has(receiverKey) {
+	if view.expanded.Has(serverKey) || view.filteredExpanded.Has(receiverKey) {
 		t.Fatalf("clearing the filter did not restore unfiltered disclosure state: %q", h.tt.Texts())
 	}
 	if _, ok := h.tt.Find("Name — field, line 3"); ok {
@@ -338,28 +345,29 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	)
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": source.String(), "notes.txt": "plain"}))
 	h.a.cfg.Trust(h.a.root)
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }}
-	h.a.lsp = serverOf(h.a.root, client)
+	h.fc.documentSymbols = func(context.Context, string) ([]lsp.DocumentSymbol, error) { return symbols, nil }
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
 
 	view := h.a.outline.files[d.path]
 	serverKey := buildOutlineTree(symbols, false).symbolKeys[50]
-	view.tree.List.ScrollIntoView(50)
+	view.tree.ScrollTo(50, style.Center)
 	h.tt.Frame()
 	server, ok := h.tt.Find("Server — struct, line 52")
 	if !ok {
 		t.Fatal("missing Server row after scrolling")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.tree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.expanded.Has(serverKey) {
 		t.Fatalf("Server disclosure did not collapse: %q", h.tt.Texts())
 	}
-	before, _ := view.tree.List.Visible()
+	before, _ := view.tree.Visible()
 	if before == 0 {
 		t.Fatal("test did not scroll the unfiltered outline")
 	}
@@ -379,44 +387,44 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Server row in filtered outline")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("filtered Server disclosure did not collapse: %q", h.tt.Texts())
 	}
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("unchanged filter reopened collapsed Server: %q", h.tt.Texts())
 	}
-	h.a.outline.query = "Na"
+	h.a.outline.setQuery("Na")
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredTree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("query change did not expand matching path: %q", h.tt.Texts())
 	}
 	server, ok = h.tt.Find("Server — struct, line 52")
 	if !ok {
 		t.Fatal("missing Server row after filter query change")
 	}
-	h.tt.ClickAt(server.X-10, server.Y+server.H/2)
+	h.tt.ClickAt(ui.Point{X: server.X - 10, Y: server.Y + server.H/2})
 	h.tt.Frame()
-	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredTree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); ok || view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("filtered Server disclosure did not collapse before results change: %q", h.tt.Texts())
 	}
 	resultVersion := h.a.outline.shown.version
 	d.buf.Set(d.buf.Snapshot().String() + "\n")
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && h.a.outline.shown.version != resultVersion })
-	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredTree.Open.Has(serverKey) {
+	if _, ok := h.tt.Find("Name — field, line 53"); !ok || !view.filteredExpanded.Has(serverKey) {
 		t.Fatalf("results change did not expand matching path: %q", h.tt.Texts())
 	}
 	st := h.a.activeEditor()
 	at := st.Buffer.Offset(editor.Pos{Line: 1, Col: 5})
 	st.Select(at, at)
-	h.a.outline.query = ""
+	h.a.outline.setQuery("")
 	h.tt.Frame()
-	after, _ := view.tree.List.Visible()
-	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.tree.Open.Has(serverKey) || ok {
-		t.Fatalf("filter clear did not restore state: before row %d, after %d, open %v, rows %q", before, after, view.tree.Open.Has(serverKey), h.tt.Texts())
+	after, _ := view.tree.Visible()
+	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.expanded.Has(serverKey) || ok {
+		t.Fatalf("filter clear did not restore state: before row %d, after %d, open %v, rows %q", before, after, view.expanded.Has(serverKey), h.tt.Texts())
 	}
 
 	h.open("notes.txt")
@@ -424,18 +432,18 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	h.open("a.go")
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
-	after, _ = view.tree.List.Visible()
-	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.tree.Open.Has(serverKey) || ok {
-		t.Fatalf("file switch lost outline state: before row %d, after %d, open %v, rows %q", before, after, view.tree.Open.Has(serverKey), h.tt.Texts())
+	after, _ = view.tree.Visible()
+	if _, ok := h.tt.Find("Name — field, line 53"); after != before || view.expanded.Has(serverKey) || ok {
+		t.Fatalf("file switch lost outline state: before row %d, after %d, open %v, rows %q", before, after, view.expanded.Has(serverKey), h.tt.Texts())
 	}
 	current := h.a.currentSymbol()
 	if current < 0 {
 		t.Fatal("missing current symbol before Git diff round trip")
 	}
 	h.a.outline.followed = current
-	view.tree.List.ScrollIntoView(50)
+	view.tree.Reveal(50, 0, 0)
 	h.tt.Frame()
-	beforeDiff, _ := view.tree.List.Visible()
+	beforeDiff, _ := view.tree.Visible()
 	h.a.showRevision(h.a.focus, d, "")
 	if h.a.activePath() != "" {
 		t.Fatalf("Git revision tab active path = %q, want empty", h.a.activePath())
@@ -444,7 +452,7 @@ func TestOutlineFilterRestoresScrollAndPerFileDisclosure(t *testing.T) {
 	h.a.activateIn(h.a.focus, d.path)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == len(symbols) })
-	afterDiff, _ := view.tree.List.Visible()
+	afterDiff, _ := view.tree.Visible()
 	if afterDiff != beforeDiff {
 		t.Fatalf("Git diff round trip changed outline scroll from row %d to %d", beforeDiff, afterDiff)
 	}
@@ -455,18 +463,19 @@ func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {
 	h.a.cfg.Trust(h.a.root)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var calls atomic.Int32
-	client := &fileSymbolClient{fakeClient: h.fc, symbols: func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
+	h.fc.documentSymbols = func(ctx context.Context, _ string) ([]lsp.DocumentSymbol, error) {
 		if calls.Add(1) == 1 {
 			entered <- struct{}{}
 			<-release
 			return []lsp.DocumentSymbol{{Name: "Old", Kind: 12}}, nil
 		}
 		return []lsp.DocumentSymbol{{Name: "New", Kind: 12, Position: lsp.Position{Line: 1, Character: 5}}}, nil
-	}}
-	h.a.lsp = serverOf(h.a.root, client)
+	}
+	h.a.lsp = serverOf(h.a.root, h.fc)
 	defer h.a.lsp.StopWait(time.Second)
 	d := h.open("a.go")
-	h.a.navigator, h.a.sidebarOff = navOutline, false
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
 	h.tt.Frame()
 	select {
 	case <-entered:
@@ -482,5 +491,233 @@ func TestOutlineRefreshesAfterEditsAndDropsStaleResults(t *testing.T) {
 	h.settle(func() bool { return !h.a.outline.loading })
 	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "New" || h.tt.HasText("Old") {
 		t.Fatalf("stale outline: %+v %q", h.a.outline.symbols, h.tt.Texts())
+	}
+}
+
+func TestOutlineStaticRefreshIsAsync(t *testing.T) {
+	// Verify standalone refreshOutline with nil wsCtx does not panic and does
+	// not populate static symbols synchronously on the calling UI thread.
+	buf := editor.NewBuffer("package a\nfunc Standalone() {}\n")
+	d := &doc{path: "/standalone/a.go", buf: buf}
+	a := &App{
+		docs: map[string]*doc{d.path: d},
+		focus: &group{
+			active: d.path,
+			eds:    map[string]*editor.State{d.path: {Buffer: buf}},
+		},
+		post: newPoster(nil),
+	}
+	a.refreshOutline()
+	if !a.outline.loading {
+		t.Fatal("expected static refreshOutline to schedule asynchronous loading")
+	}
+	if len(a.outline.symbols) != 0 {
+		t.Fatalf("expected no synchronous static symbols during refreshOutline, got %+v", a.outline.symbols)
+	}
+	if a.outline.cancel != nil {
+		a.outline.cancel()
+	}
+
+	// Verify in the full app harness that the triggering frame schedules async
+	// static extraction without populating symbols synchronously or starting LSP.
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\nfunc First() {}\n"}))
+	if h.a.workspaceTrusted() {
+		t.Fatal("expected harness workspace to start untrusted")
+	}
+	h.open("a.go")
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	if !h.a.outline.loading || len(h.a.outline.symbols) != 0 {
+		t.Fatalf("expected triggering frame to schedule async static outline without synchronous symbols, loading=%v syms=%+v", h.a.outline.loading, h.a.outline.symbols)
+	}
+	if h.a.lsp.Current() != nil {
+		t.Fatal("LSP started in untrusted workspace")
+	}
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 1 })
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "First" || h.a.outline.enc != "utf-8" || h.a.outline.err != nil {
+		t.Fatalf("unexpected async static outline result: syms=%+v enc=%q err=%v", h.a.outline.symbols, h.a.outline.enc, h.a.outline.err)
+	}
+}
+
+func TestOutlineStaticRefreshDebouncesAndDropsStaleEdits(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\nfunc Initial() {}\n"}))
+	if h.a.workspaceTrusted() {
+		t.Fatal("expected harness workspace to start untrusted")
+	}
+	clock := testutil.NewFakeClock(time.Time{})
+	h.a.outline.afterFunc = func(d time.Duration, fn func()) stoppableTimer {
+		return clock.AfterFunc(d, fn)
+	}
+	d := h.open("a.go")
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) == 1 })
+	if h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("initial static outline = %+v, want Initial", h.a.outline.symbols)
+	}
+
+	// Edit 1: should debounce and keep previous symbols intact without flickering.
+	d.buf.Set("package a\nfunc StaleOne() {}\n")
+	h.tt.Frame()
+	if !h.a.outline.loading {
+		t.Fatal("expected loading state during debounced static edit")
+	}
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" || h.a.outline.shown.doc != d {
+		t.Fatalf("expected existing symbols to stay intact while debouncing, syms=%+v shown=%+v", h.a.outline.symbols, h.a.outline.shown)
+	}
+
+	// Well before outlineDebounce (350ms), Edit 1 must not have committed yet.
+	clock.Advance(outlineDebounce - time.Millisecond)
+	h.drain()
+	h.tt.Frame()
+	if !h.a.outline.loading || len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("debounced static refresh committed too early: loading=%v syms=%+v", h.a.outline.loading, h.a.outline.symbols)
+	}
+
+	// Consecutive edits cancel pending refreshes and only the final edit commits.
+	d.buf.Set("package a\nfunc StaleTwo() {}\n")
+	h.tt.Frame()
+	d.buf.Set("package a\nfunc FinalSymbol() {}\n")
+	h.tt.Frame()
+	if got := clock.Pending(); got != 1 {
+		t.Fatalf("pending debounce timers = %d, want 1", got)
+	}
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "Initial" {
+		t.Fatalf("expected previous symbols to remain intact until final debounce settles, syms=%+v", h.a.outline.symbols)
+	}
+
+	clock.Advance(outlineDebounce)
+	h.settle(func() bool { return !h.a.outline.loading && h.a.outline.shown.version == d.buf.Version() })
+	if len(h.a.outline.symbols) != 1 || h.a.outline.symbols[0].Name != "FinalSymbol" || h.a.outline.enc != "utf-8" || h.a.outline.err != nil {
+		t.Fatalf("unexpected final debounced static outline: syms=%+v enc=%q err=%v", h.a.outline.symbols, h.a.outline.enc, h.a.outline.err)
+	}
+	if h.a.lsp.Current() != nil {
+		t.Fatal("LSP started in untrusted workspace during static outline debounce")
+	}
+}
+
+func makeLargeOutlineSource(ext string, lines int) string {
+	var b strings.Builder
+	b.Grow(lines * 36)
+	switch ext {
+	case ".go":
+		b.WriteString("package bench\n\n")
+		for i := 0; i < lines-2; i++ {
+			if i%20 == 0 {
+				fmt.Fprintf(&b, "func Fn%05d(x int) int { return x + %d }\n", i, i)
+			} else {
+				fmt.Fprintf(&b, "// comment line %05d\n", i)
+			}
+		}
+	case ".ts":
+		for i := 0; i < lines; i++ {
+			if i%20 == 0 {
+				fmt.Fprintf(&b, "export function fn%05d(x: number): number { return x + %d; }\n", i, i)
+			} else {
+				fmt.Fprintf(&b, "const v%05d = %d;\n", i, i)
+			}
+		}
+	}
+	return b.String()
+}
+
+func BenchmarkRefreshOutlineStaticLargeFiles(b *testing.B) {
+	cases := []struct {
+		name  string
+		file  string
+		ext   string
+		lines int
+	}{
+		{name: "Go_5000", file: "/bench/large.go", ext: ".go", lines: 5000},
+		{name: "Go_20000", file: "/bench/large.go", ext: ".go", lines: 20000},
+		{name: "TS_5000", file: "/bench/large.ts", ext: ".ts", lines: 5000},
+		{name: "TS_20000", file: "/bench/large.ts", ext: ".ts", lines: 20000},
+	}
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			src := makeLargeOutlineSource(tc.ext, tc.lines)
+			buf := editor.NewBuffer(src)
+			st := &editor.State{Buffer: buf}
+			d := &doc{path: tc.file, buf: buf}
+			g := &group{
+				active: tc.file,
+				eds:    map[string]*editor.State{tc.file: st},
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a := &App{
+				wsCtx: ctx,
+				docs:  map[string]*doc{tc.file: d},
+				focus: g,
+				post:  newPoster(nil),
+			}
+			a.outline.shown = outlineKey{
+				path:     tc.file,
+				doc:      d,
+				buf:      buf,
+				editable: true,
+				static:   true,
+			}
+			b.Cleanup(func() {
+				if a.outline.cancel != nil {
+					a.outline.cancel()
+				}
+			})
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				if i%2 == 0 {
+					buf.Edit(editor.Edit{Start: 0, End: 0, Text: " "})
+				} else {
+					buf.Edit(editor.Edit{Start: 0, End: 1, Text: ""})
+				}
+				b.StartTimer()
+				a.refreshOutline()
+			}
+		})
+	}
+}
+
+func TestOutlineRendersSymbolsOnGitDiffTab(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.go": outlineSource}))
+	diffKey := diffTabPrefix + "outline"
+	h.a.focus.diffs = map[string]*gitDiffTab{
+		diffKey: {
+			root:  h.a.root,
+			name:  "a.go",
+			state: &editor.DiffState{Old: editor.NewBuffer("package a\n"), New: editor.NewBuffer(outlineSource)},
+		},
+	}
+	h.a.focus.addTab(diffKey, 0)
+	h.a.activateIn(h.a.focus, diffKey)
+	if got := h.a.activePath(); got != "" {
+		t.Fatalf("activePath() on diff tab = %q, want empty", got)
+	}
+
+	h.a.navigator.Set(navOutline)
+	h.a.sidebarOff.Set(false)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.outline.loading && len(h.a.outline.symbols) > 0 })
+	h.tt.Frame()
+
+	wantPath := filepath.Join(h.a.root, "a.go")
+	model := h.a.prepareOutlineResults()
+	if model.path != wantPath {
+		t.Fatalf("prepareOutlineResults path = %q, want %q", model.path, wantPath)
+	}
+	if model.view == nil {
+		t.Fatal("prepareOutlineResults returned nil view on Git Diff tab")
+	}
+	if len(model.display.roots) == 0 {
+		t.Fatal("prepareOutlineResults returned empty symbol tree on Git Diff tab")
+	}
+	for _, want := range []string{"Server", "Helper"} {
+		if !h.tt.HasText(want) {
+			t.Fatalf("Outline did not render %q on Git Diff tab; texts=%q", want, h.tt.Texts())
+		}
 	}
 }

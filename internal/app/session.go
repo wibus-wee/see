@@ -1,10 +1,15 @@
 package app
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -12,7 +17,295 @@ import (
 	"see/internal/git"
 	"see/internal/nav"
 	"see/internal/workspace"
+	"see/locales"
 )
+
+type windowSlotKey struct {
+	cfg         *config.Config
+	workspaceID string
+}
+
+var windowSessionRegistry = struct {
+	sync.Mutex
+	byApp map[*App]windowSlotBinding
+	slots map[windowSlotKey]map[string]*App
+}{
+	byApp: map[*App]windowSlotBinding{},
+	slots: map[windowSlotKey]map[string]*App{},
+}
+
+type windowSlotBinding struct {
+	key    windowSlotKey
+	slotID string
+}
+
+func newWindowSessionID() string {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "win-default"
+	}
+	return "win-" + hex.EncodeToString(raw[:])
+}
+
+func (a *App) claimWindowSessionSlot() string {
+	if a == nil || a.cfg == nil || a.workspaceID == "" {
+		return ""
+	}
+	releaseWindowSessionSlot(a)
+	key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	active := windowSessionRegistry.slots[key]
+	if active == nil {
+		active = map[string]*App{}
+		windowSessionRegistry.slots[key] = active
+	}
+	var chosen string
+	if ws, ok := a.cfg.Workspaces[a.workspaceID]; ok && len(ws.Windows) > 0 {
+		ids := make([]string, 0, len(ws.Windows))
+		for id := range ws.Windows {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if owner, taken := active[id]; !taken || owner == a {
+				chosen = id
+				break
+			}
+		}
+	}
+	if chosen == "" {
+		for {
+			cand := newWindowSessionID()
+			if _, taken := active[cand]; !taken {
+				chosen = cand
+				break
+			}
+		}
+	}
+	active[chosen] = a
+	windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: chosen}
+	a.windowSessionID = chosen
+	return chosen
+}
+
+func (a *App) ensureWindowSessionSlot() string {
+	if a == nil || a.workspaceID == "" {
+		return ""
+	}
+	if a.windowSessionID != "" {
+		key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+		windowSessionRegistry.Lock()
+		if b, ok := windowSessionRegistry.byApp[a]; !ok || b.key != key || b.slotID != a.windowSessionID {
+			if ok {
+				if prev := windowSessionRegistry.slots[b.key]; prev != nil {
+					delete(prev, b.slotID)
+					if len(prev) == 0 {
+						delete(windowSessionRegistry.slots, b.key)
+					}
+				}
+			}
+			active := windowSessionRegistry.slots[key]
+			if active == nil {
+				active = map[string]*App{}
+				windowSessionRegistry.slots[key] = active
+			}
+			active[a.windowSessionID] = a
+			windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: a.windowSessionID}
+		}
+		windowSessionRegistry.Unlock()
+		return a.windowSessionID
+	}
+	return a.claimWindowSessionSlot()
+}
+
+func (a *App) moveWindowSessionSlot(oldWorkspaceID, newWorkspaceID string) {
+	if a == nil || a.windowSessionID == "" || oldWorkspaceID == newWorkspaceID {
+		return
+	}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	if b, ok := windowSessionRegistry.byApp[a]; ok {
+		if prev := windowSessionRegistry.slots[b.key]; prev != nil {
+			delete(prev, b.slotID)
+			if len(prev) == 0 {
+				delete(windowSessionRegistry.slots, b.key)
+			}
+		}
+		delete(windowSessionRegistry.byApp, a)
+	}
+	if newWorkspaceID == "" {
+		return
+	}
+	key := windowSlotKey{cfg: a.cfg, workspaceID: newWorkspaceID}
+	active := windowSessionRegistry.slots[key]
+	if active == nil {
+		active = map[string]*App{}
+		windowSessionRegistry.slots[key] = active
+	}
+	active[a.windowSessionID] = a
+	windowSessionRegistry.byApp[a] = windowSlotBinding{key: key, slotID: a.windowSessionID}
+}
+
+func releaseWindowSessionSlot(a *App) {
+	if a == nil {
+		return
+	}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	if b, ok := windowSessionRegistry.byApp[a]; ok {
+		if active := windowSessionRegistry.slots[b.key]; active != nil {
+			if active[b.slotID] == a {
+				delete(active, b.slotID)
+			}
+			if len(active) == 0 {
+				delete(windowSessionRegistry.slots, b.key)
+			}
+		}
+		delete(windowSessionRegistry.byApp, a)
+	}
+}
+
+func (a *App) hasSiblingWindowOnWorkspace() bool {
+	if a == nil || a.cfg == nil || a.workspaceID == "" {
+		return false
+	}
+	key := windowSlotKey{cfg: a.cfg, workspaceID: a.workspaceID}
+	windowSessionRegistry.Lock()
+	defer windowSessionRegistry.Unlock()
+	active := windowSessionRegistry.slots[key]
+	for _, owner := range active {
+		if owner != a {
+			return true
+		}
+	}
+	return false
+}
+
+// closeWorkspaceSessionSlot removes this window's session slot when a sibling
+// window remains open on the same workspaceID, without wiping sibling layouts.
+func (a *App) closeWorkspaceSessionSlot() {
+	configSaveMu.Lock()
+	if a.saveTimer != nil {
+		a.saveTimer.Stop()
+		a.saveTimer = nil
+	}
+	wsID := a.workspaceID
+	slotID := a.windowSessionID
+	releaseWindowSessionSlot(a)
+	a.windowSessionID = ""
+	if a.cfg == nil || wsID == "" || slotID == "" {
+		configSaveMu.Unlock()
+		return
+	}
+	if ws, ok := a.cfg.Workspaces[wsID]; ok && len(ws.Windows) > 0 {
+		if _, exists := ws.Windows[slotID]; exists {
+			nextWindows := make(map[string]config.WindowSession, len(ws.Windows)-1)
+			maps.Copy(nextWindows, ws.Windows)
+			delete(nextWindows, slotID)
+			ws.Windows = nextWindows
+			if len(nextWindows) > 0 {
+				ids := make([]string, 0, len(nextWindows))
+				for id := range nextWindows {
+					ids = append(ids, id)
+				}
+				sort.Strings(ids)
+				ws.ApplyWindowSession(nextWindows[ids[0]])
+			}
+			a.cfg.Workspaces[wsID] = ws
+		}
+	}
+	err := a.cfg.Save()
+	configSaveMu.Unlock()
+	if err != nil {
+		a.logErrorf("saving settings: %v", err)
+		a.fail(locales.MsgCouldNotSaveSettings() + err.Error())
+	}
+}
+
+func (a *App) stopWorkspaceAsyncState() {
+	for root, timer := range a.git.refreshTimers {
+		if timer != nil {
+			timer.Stop()
+		}
+		delete(a.git.refreshTimers, root)
+	}
+	if a.symbolHighlights.timer != nil {
+		a.symbolHighlights.timer.Stop()
+		a.symbolHighlights.timer = nil
+	}
+	if a.symbolHighlights.cancel != nil {
+		a.symbolHighlights.cancel()
+		a.symbolHighlights.cancel = nil
+	}
+	a.symbolHighlights.target = symbolHighlightTarget{}
+	a.symbolHighlights.backgrounds = nil
+	a.symbolHighlights.seq++
+	bumpGitView(a.symbolHighlights.revision)
+	if a.outline.cancel != nil {
+		a.outline.cancel()
+		a.outline.cancel = nil
+	}
+	a.outline.loading = false
+	a.outline.requested = outlineKey{}
+	a.outline.shown = outlineKey{}
+	a.outline.symbols = nil
+	a.outline.err = nil
+	a.outline.followed = -1
+	a.outline.seq++
+	a.outline.refreshView()
+}
+
+func (a *App) workspaceSessionForWindow() (config.Workspace, bool) {
+	if a.cfg == nil {
+		return config.Workspace{}, false
+	}
+	s, ok := a.cfg.Workspaces[a.workspaceID]
+	if !ok {
+		return config.Workspace{}, false
+	}
+	if a.root == "" || len(s.Windows) == 0 {
+		return s, true
+	}
+	if a.windowSessionID != "" {
+		if slot, found := s.Windows[a.windowSessionID]; found {
+			out := config.Workspace{Folders: s.Folders, Windows: s.Windows}
+			out.ApplyWindowSession(slot)
+			return out, true
+		}
+	}
+	// When no saved slot matches this window's ID (for example, a newly opened
+	// duplicate window whose sibling already holds the saved slot(s)), fall back
+	// to the workspace's top-level session so it starts with the saved workspace
+	// state while persisting future changes into its own windowSessionID slot.
+	return s, true
+}
+
+// saveProjectsOnQuit persists every open project window's session slot during
+// OnWillQuit so duplicate windows on the same workspace keep all active layouts.
+func saveProjectsOnQuit(projects []*projectWindow) {
+	for _, p := range projects {
+		if p == nil || p.app == nil {
+			continue
+		}
+		if p.win != nil && p.win.IsDestroyed() {
+			continue
+		}
+		p.app.saveConfig()
+	}
+}
+
+func (a *App) workspaceSizeForWindow() (int, int) {
+	if s, ok := a.workspaceSessionForWindow(); ok {
+		return config.WorkspaceSize(s)
+	}
+	if a.cfg != nil {
+		return config.WorkspaceSize(a.cfg.Workspaces[a.workspaceID])
+	}
+	return config.DefaultWindowWidth, config.DefaultWindowHeight
+}
+
+var diskSpelling = workspace.DiskSpelling
 
 func (a *App) resizedWorkspace(width, height int) {
 	if a.root == "" || width < 480 || height < 320 || width > 10000 || height > 10000 {
@@ -93,7 +386,7 @@ func (a *App) captureSession() {
 		n := a.rightNavigator
 		rightNavigator = &n
 	}
-	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff, Navigator: a.navigator, RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
+	workspace := config.Workspace{Layout: snapshot(a.layout), SidebarHidden: a.sidebarOff.Get(), Navigator: a.navigator.Get(), RightNavigator: rightNavigator, ChangesClosed: a.git.changesClosed, StashesClosed: a.git.stashesClosed, HistoryClosed: a.git.historyClosed, GitSplit: a.git.split, GitLogSplit: a.git.logSplit, WindowWidth: a.windowWidth, WindowHeight: a.windowHeight, Bookmarks: a.sessionBookmarks()}
 	if a.workspaceChanged {
 		workspace.Folders = savedWorkspaceFolders(a.workspaceFolders)
 	}
@@ -106,9 +399,17 @@ func (a *App) captureSession() {
 		a.mergeStandaloneSession(workspace)
 		return
 	}
+	rightSidebar := a.rightSidebar.layout
+	workspace.RightSidebar = &rightSidebar
+	existing := a.cfg.Workspaces[a.workspaceID]
 	if len(workspace.Folders) == 0 && !a.workspaceChanged && !a.isCodeWorkspace() {
-		workspace.Folders = slices.Clone(a.cfg.Workspaces[a.workspaceID].Folders)
+		workspace.Folders = slices.Clone(existing.Folders)
 	}
+	slotID := a.ensureWindowSessionSlot()
+	nextWindows := make(map[string]config.WindowSession, len(existing.Windows)+1)
+	maps.Copy(nextWindows, existing.Windows)
+	nextWindows[slotID] = workspace.ToWindowSession()
+	workspace.Windows = nextWindows
 	a.cfg.Workspaces[a.workspaceID] = workspace
 }
 
@@ -209,23 +510,29 @@ func (a *App) restoreSession() {
 	if a.root == "" && !a.ownsStandaloneSession {
 		return
 	}
-	s, ok := a.cfg.Workspaces[a.workspaceID]
+	s, ok := a.workspaceSessionForWindow()
 	if !ok {
 		return
 	}
 	a.restoreRegexToolWindow(s)
+	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
+		a.setRightNavigator(*s.RightNavigator)
+	}
+	if s.RightSidebar != nil {
+		a.rightSidebar.layout = *s.RightSidebar
+	} else if a.rightNavigator != navNone {
+		a.rightSidebar.layout.Open = true
+		a.rightSidebar.layout.Tab = rightSidebarNavigatorTab
+	}
+	bumpGitView(a.rightSidebarLayoutRev)
 	if s.Layout == nil {
 		return
 	}
 	a.restoringSession = true
 	defer func() { a.restoringSession = false }()
-	a.sidebarOff = s.SidebarHidden
+	a.sidebarOff.Set(s.SidebarHidden)
 	if s.Navigator >= navFiles && s.Navigator <= navBookmarks {
-		a.navigator = s.Navigator
-	}
-	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
-		a.rightNavigator = *s.RightNavigator
-		a.cfg.QuickHelpInspector = true
+		a.navigator.Set(s.Navigator)
 	}
 	a.git.changesClosed, a.git.stashesClosed, a.git.historyClosed, a.git.split, a.git.logSplit = s.ChangesClosed, s.StashesClosed, s.HistoryClosed, s.GitSplit, s.GitLogSplit
 	a.openRestoredTerminals(s)
@@ -269,7 +576,7 @@ func (a *App) restoreSession() {
 			// their synthetic path: nothing on disk spells it.
 			path := tab.Path
 			if !tab.Untitled {
-				path = workspace.DiskSpelling(tab.Path)
+				path = diskSpelling(tab.Path)
 			}
 			key := path
 			if tab.PreviewTab {
@@ -280,11 +587,12 @@ func (a *App) restoreSession() {
 			}
 			if a.root == "" {
 				a.standaloneSessionDocs[tab.Path] = struct{}{}
+				a.standaloneSessionDocs[path] = struct{}{}
 			}
 			// Saved standalone tabs exist only to reach their recovery record.
 			// If a save removed that record before the session update made it
 			// to disk, do not turn the stale entry into a recent-files reopen.
-			if a.root == "" && !tab.Untitled && pendingStandaloneRecovery(tab.Path) == nil {
+			if a.root == "" && !tab.Untitled && pendingStandaloneRecovery(path, tab.Path) == nil {
 				continue
 			}
 			pos := editor.Pos{Line: max(tab.Line, 0), Col: max(tab.Column, 0)}
@@ -303,6 +611,9 @@ func (a *App) restoreSession() {
 				d := a.docs[path]
 				if d == nil {
 					d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+					if tab.Path != path {
+						d.recoveryFallbackPath = tab.Path
+					}
 					a.docs[path] = d
 					a.loadDoc(d)
 				}
@@ -310,9 +621,9 @@ func (a *App) restoreSession() {
 				a.activateIn(g, key)
 				a.showLoaded(g, d)
 			} else {
-				a.openIn(g, path, goTo{pos: &pos, folds: tab.Folds})
+				a.openRestoredIn(g, path, tab.Path, goTo{pos: &pos, folds: tab.Folds})
 			}
-			if tab.MarkdownPreview {
+			if tab.MarkdownPreview && isMarkdown(path) {
 				if g.markdownPreview == nil {
 					g.markdownPreview = map[string]bool{}
 				}
@@ -324,7 +635,7 @@ func (a *App) restoreSession() {
 		// keys, not paths, and stand as stored.
 		active := saved.Active
 		if active != "" && !isDiffTab(active) {
-			active = workspace.DiskSpelling(active)
+			active = diskSpelling(active)
 		}
 		if saved.ActivePreview {
 			active = markdownTab(active)
@@ -335,9 +646,9 @@ func (a *App) restoreSession() {
 		preview := saved.Preview
 		if preview != "" && !isDiffTab(preview) {
 			if isMarkdownTab(preview) {
-				preview = markdownTab(workspace.DiskSpelling(tabPath(preview)))
+				preview = markdownTab(diskSpelling(tabPath(preview)))
 			} else {
-				preview = workspace.DiskSpelling(preview)
+				preview = diskSpelling(preview)
 			}
 		}
 		if g.has(preview) {
@@ -452,7 +763,7 @@ func (a *App) loadPendingTabs(repo bool) {
 			continue
 		}
 		v := p.v
-		gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.wsCtx, a.git.root
+		gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
 		change := git.Change{Path: v.name, Index: ' ', Work: ' '}
 		if v.untracked {
 			change.Index = '?'
@@ -463,13 +774,15 @@ func (a *App) loadPendingTabs(repo bool) {
 				break
 			}
 		}
-		go func() {
+		a.safeGo("app/session/loadPendingTabs", func() {
 			var (
 				cm      git.Commit
 				details git.CommitDetails
 				message git.Message
 				out     []byte
 				view    gitChangeView
+				state   *editor.DiffState
+				patch   editor.FilePatch
 				err     error
 			)
 			switch {
@@ -484,12 +797,17 @@ func (a *App) loadPendingTabs(repo bool) {
 				if err == nil && view.file.OldName == "" && view.file.NewName == "" {
 					err = errors.New("no text diff")
 				}
+				if err == nil {
+					state = prepareGitChangeState(view)
+				}
 			}
-			var patches []editor.FilePatch
 			if err == nil && v.hash != "" && v.commit == nil {
+				var patches []editor.FilePatch
 				patches, err = editor.ParsePatch(string(out))
 				if err == nil && (len(patches) == 0 || patches[0].Binary) {
 					err = errors.New("no text diff")
+				} else if err == nil {
+					patch = patches[0]
 				}
 			}
 			a.post.Post(func() {
@@ -506,20 +824,24 @@ func (a *App) loadPendingTabs(repo bool) {
 					v.commit.commit, v.commit.details, v.commit.loading = cm, details, false
 					v.commit.message = message
 				} else if v.change {
-					a.setGitChangeView(v, view, 0)
+					a.setGitChangeViewState(v, view, state, 0)
 				} else {
-					nv := a.newGitDiffTab(patches[0], v.name, v.staged)
+					nv := a.newGitDiffTab(patch, v.name, v.staged)
 					v.state, v.patch = nv.state, nv.patch
 				}
 				for _, g := range a.groups() {
-					if g == a.focus && g.diffs[p.key] == v && g.active == p.key {
+					if g.diffs[p.key] != v {
+						continue
+					}
+					g.touch()
+					if g == a.focus && g.active == p.key {
 						if f := a.tabFile(g, p.key); f != "" {
 							a.revealInTree(f)
 						}
 					}
 				}
 			})
-		}()
+		})
 	}
 }
 

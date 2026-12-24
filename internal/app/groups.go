@@ -9,7 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/ipc"
 	"see/internal/lsp"
+	"see/internal/modal"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -27,34 +29,46 @@ type group struct {
 	cycleMod        ui.Modifiers // the modifier the walk began under; letting it go lands the walk
 	cycleActive     bool         // Ctrl+Tab is walking cycle: activating does not touch mru
 	focusSeq        uint64
+	revision        *ui.Signal[uint64]
 	colorPreview    *colorPreviewState
 	preview         string
 	pendingPreview  *previewTransition
 	eds             map[string]*editor.State
+	modalSessions   map[string]*modal.Engine
 	minimaps        map[string]*minimap
 	pending         map[string]goTo // where to go once a document loads
 	markdownPreview map[string]bool
 	hexPreview      map[string]bool
-	hexLists        map[string]*ui.ListState
+	hexLists        map[string]*ui.ScrollState
 	hexControls     map[string]*hexControl
+	largeControls   map[string]*largeDocControl
+	inFileFinds     map[string]*inFileFindControl
 	diffs           map[string]*gitDiffTab
-	tabSel          int
-	focusHandle     ui.Handle
-	relatedHandle   ui.Handle
+	tabSel          *ui.Signal[int]
+	tabScroll       *ui.ScrollState
+	tabRevealValid  bool
+	tabRevealIndex  int
+	tabRevealWidth  int
+	tabRevealPath   string
+	focusHandle     ui.Element
+	textFocusHandle ui.Element
+	relatedHandle   ui.Element
 	relatedBounds   ui.Rect
-	relatedOpen     bool
+	relatedOpen     *ui.Signal[bool]
 	counterpartMenu *counterpartMenu
 	// jumpFiles opens the file menu; jumpSymbols opens the symbol picker.
-	jumpFiles, jumpSymbols  bool
-	jumpSymbolFilter        string
-	jumpSymbolSelection     int
-	jumpSymbolList          ui.ListState
-	jumpSymbolListQuery     string
-	jumpSymbolListSelection int
-	jumpFilesDirect         bool
-	closing                 bool // its tabs are going away with the group
-	pointerAnchor           ui.Point
-	pointerInEditor         bool
+	jumpFiles, jumpSymbols         bool
+	jumpFilesMenu, jumpSymbolsMenu *ui.Signal[bool]
+	jumpSymbolFilter               string
+	jumpSymbolSelection            int
+	jumpSymbolList                 *ui.ListElement[int, int]
+
+	jumpFilesDirect bool
+	jumpPathMenu    bool
+	jumpSymbolPath  []jumpSegment
+	closing         bool // its tabs are going away with the group
+	pointerAnchor   ui.Point
+	pointerInEditor bool
 	// changeBars are the Git change bars the editor shows, in the window,
 	// and changeBarPress is whether a press on one is being taken.
 	changeBars     []changeBar
@@ -62,7 +76,8 @@ type group struct {
 	caretAnchor    ui.Point
 	regexAction    regexActionCache
 	// pin is the reading-position pin of the editor's top line.
-	pin readingPin
+	pin       readingPin
+	pinHeight *ui.Signal[float32]
 }
 
 type previewTransition struct {
@@ -72,17 +87,18 @@ type previewTransition struct {
 	replaceable bool
 	focusSeq    uint64
 	focusEditor bool // the opener asked the keyboard for it, as Open Quickly
+	fromTree    bool // the opener came from an already visible tree row
 }
 
 // goTo is a place to show in a document: a position of the buffer, or
-// a server's, converted once the text is there, and how many bytes to
-// select from it.
+// a server's, converted once the text is there, and what to select from it.
 type goTo struct {
-	folds  []int
-	pos    *editor.Pos
-	lsp    *lsp.Position
-	enc    string
-	selLen int
+	folds   []int
+	pos     *editor.Pos
+	lsp     *lsp.Position
+	enc     string
+	selLen  int
+	endLine int // inclusive, 1-based; zero for no line range
 }
 
 func (g *group) has(path string) bool { return slices.Contains(g.order, path) }
@@ -126,12 +142,29 @@ func (a *App) tabFile(g *group, tab string) string {
 }
 func (g *group) hasDocument(path string) bool { return g.has(path) || g.has(markdownTab(path)) }
 
+func (a *App) focusSignal() *ui.Signal[uint64] {
+	if a.focusRev == nil {
+		a.focusRev = ui.NewSignal(uint64(0))
+	}
+	return a.focusRev
+}
+
+func (a *App) bumpFocus() {
+	sig := a.focusSignal()
+	sig.Set(sig.Peek() + 1)
+}
+
 func (a *App) observeFocusedGroup(g *group) {
 	if a.focus != g {
 		if a.focus != nil {
 			a.focus.focusSeq++
 		}
 		a.focus = g
+		a.bumpFocus()
+		if a.scopeEdit.pendingState != nil || a.scopeEdit.modeState != nil {
+			bumpGitView(a.scopeEdit.revision)
+		}
+		a.syncFocusedModalVisualState()
 	}
 }
 
@@ -145,6 +178,7 @@ func (a *App) setFocusedGroup(g *group) {
 func (a *App) pinPreview(g *group, path string) {
 	if g.preview == path {
 		g.preview = ""
+		g.touch()
 	}
 	if p := g.pendingPreview; p != nil && p.doc.path == path {
 		a.cancelPendingPreview(g)
@@ -157,6 +191,9 @@ func (a *App) cancelPendingPreview(g *group) {
 		return
 	}
 	g.pendingPreview = nil
+	if p.doc.loadingVisible {
+		g.touch()
+	}
 	a.releaseIfUnused(p.doc.path)
 }
 
@@ -186,6 +223,10 @@ func (a *App) finishPendingPreview(d *doc) {
 		if a.docs[d.path] != d || g.has(d.path) || !g.has(p.outgoing) || g.active != p.outgoing || a.focus != g || g.focusSeq != p.focusSeq {
 			a.cancelPendingPreview(g)
 			return
+		}
+		if p.fromTree {
+			a.suppressReveal++
+			defer func() { a.suppressReveal-- }()
 		}
 		replace := p.replaceable && g.preview == p.replaced && g.has(p.replaced)
 		at := -1
@@ -250,8 +291,37 @@ type layout struct {
 	g        *group
 	vertical bool
 	pct      float32
+	percent  *ui.Signal[float32]
+	revision *ui.Signal[uint64]
 	a, b     *layout
 	parent   *layout
+}
+
+func (n *layout) revisionSignal() *ui.Signal[uint64] {
+	if n.revision == nil {
+		n.revision = ui.NewSignal(uint64(0))
+	}
+	return n.revision
+}
+
+func (n *layout) touch() {
+	rev := n.revisionSignal()
+	rev.Set(rev.Peek() + 1)
+}
+
+func (g *group) revisionSignal() *ui.Signal[uint64] {
+	if g.revision == nil {
+		g.revision = ui.NewSignal(uint64(0))
+	}
+	return g.revision
+}
+
+func (g *group) touch() {
+	if g.tabSel != nil {
+		g.tabSel.Set(slices.Index(g.order, g.active))
+	}
+	rev := g.revisionSignal()
+	rev.Set(rev.Peek() + 1)
 }
 
 func (n *layout) leaves(out []*group) []*group {
@@ -294,7 +364,7 @@ func (a *App) hasTabs() bool {
 
 func (a *App) newGroup() *group {
 	a.nextGroup++
-	return &group{id: a.nextGroup, eds: map[string]*editor.State{}, pending: map[string]goTo{}, tabSel: -1}
+	return &group{id: a.nextGroup, eds: map[string]*editor.State{}, pending: map[string]goTo{}, tabSel: ui.NewSignal(-1), relatedOpen: ui.NewSignal(false)}
 }
 
 // resetLayout leaves one empty group.
@@ -304,8 +374,13 @@ func (a *App) resetLayout() {
 		a.releaseCompletionGroup(g)
 	}
 	g := a.newGroup()
+	prev := a.layout
 	a.layout = &layout{g: g}
 	a.observeFocusedGroup(g)
+	if prev != nil {
+		a.layout.revision = prev.revision
+		a.layout.touch()
+	}
 }
 
 // splitBeside puts a new, empty group at s of g.
@@ -320,12 +395,13 @@ func (a *App) splitBeside(g *group, s side) *group {
 	nw := &layout{g: ng, parent: leaf}
 	leaf.g = nil
 	leaf.vertical = s == sideTop || s == sideBottom
-	leaf.pct = 50
+	leaf.pct, leaf.percent = 50, nil
 	if s == sideLeft || s == sideTop {
 		leaf.a, leaf.b = nw, old
 	} else {
 		leaf.a, leaf.b = old, nw
 	}
+	a.layout.touch()
 	return ng
 }
 
@@ -343,13 +419,18 @@ func (a *App) removeGroup(g *group) {
 	for path := range g.videos {
 		g.closeVideo(path)
 	}
+	for path, st := range g.eds {
+		if d := a.docs[path]; d != nil {
+			a.clearPaneInlayHints(d, st)
+		}
+	}
 	p := leaf.parent
 	sib := p.a
 	if sib == leaf {
 		sib = p.b
 	}
 	// The parent becomes the sibling.
-	p.g, p.vertical, p.pct, p.a, p.b = sib.g, sib.vertical, sib.pct, sib.a, sib.b
+	p.g, p.vertical, p.pct, p.a, p.b, p.percent = sib.g, sib.vertical, sib.pct, sib.a, sib.b, sib.percent
 	if p.a != nil {
 		p.a.parent, p.b.parent = p, p
 	}
@@ -360,6 +441,7 @@ func (a *App) removeGroup(g *group) {
 		}
 	}
 	a.closeRegexPlaygroundForSource(g, "")
+	a.layout.touch()
 }
 
 // addTab puts path in g at index at (its end when out of range), or
@@ -373,6 +455,7 @@ func (g *group) addTab(path string, at int) {
 	}
 	at = min(max(at, 0), len(g.order))
 	g.order = slices.Insert(g.order, at, path)
+	g.touch()
 }
 
 // activateIn makes path the active tab of g, and g the focused group.
@@ -380,6 +463,7 @@ func (a *App) activateIn(g *group, path string) {
 	if !g.has(path) {
 		return
 	}
+	defer g.touch()
 	if p := g.pendingPreview; p != nil {
 		if p.doc.path == path {
 			g.pendingPreview = nil
@@ -387,8 +471,9 @@ func (a *App) activateIn(g *group, path string) {
 			a.cancelPendingPreview(g)
 		}
 	}
-	if a.maximized != g {
+	if a.maximized != nil && a.maximized != g {
 		a.maximized = nil
+		a.layout.touch()
 	}
 	if a.focus != nil && a.focus != g {
 		a.focus.dismissColorPreview()
@@ -401,6 +486,10 @@ func (a *App) activateIn(g *group, path string) {
 	}
 	a.setFocusedGroup(g)
 	g.active = path
+	a.onTabVisibilityChanged()
+	if v := g.diffs[path]; v != nil && v.commit != nil && !v.commit.loading && v.commit.err == "" {
+		a.loadCommitFilesView(v.commit)
+	}
 	if !g.cycleActive {
 		g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
 		g.mru = append(g.mru, path)
@@ -415,6 +504,7 @@ func (a *App) activateIn(g *group, path string) {
 	if p := a.tabFile(g, path); p != "" {
 		a.revealInTree(p)
 	}
+	a.syncFocusedModalVisualState()
 	a.saveConfigSoon()
 }
 
@@ -526,7 +616,7 @@ func (a *App) noteRecent(path string) {
 // settleTabCycles lands the walks whose modifier is no longer held.
 func (a *App) settleTabCycles() {
 	for _, g := range a.groups() {
-		if g.cycleActive && a.modifiers&g.cycleMod == 0 {
+		if g.cycleActive && a.ctx.Modifiers()&g.cycleMod == 0 {
 			a.landTabCycle(g)
 		}
 	}
@@ -562,7 +652,7 @@ func (a *App) cycleTab(dir int) {
 			a.userActivate(g.order[(i+dir+len(g.order))%len(g.order)])
 			return
 		}
-		g.cycleMod = a.modifiers & (ui.Ctrl | ui.Cmd)
+		g.cycleMod = a.ctx.Modifiers() & (ui.Ctrl | ui.Cmd)
 		g.cycleActive = true
 	}
 	// The walk moves dir through cycle, past tabs closed since it began.
@@ -599,9 +689,41 @@ func mruOrder(g *group) []string {
 	return out
 }
 
+// detachTab removes path from g's tab state, selects the next active tab
+// from MRU if needed, notifies g's observers, and removes g from the layout
+// when it has no tabs left and another group exists.
+func (a *App) detachTab(g *group, path string) {
+	if g.preview == path {
+		g.preview = ""
+	}
+	g.order = slices.DeleteFunc(g.order, func(p string) bool { return p == path })
+	g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
+	g.cycle = slices.DeleteFunc(g.cycle, func(p string) bool { return p == path })
+	if g.active == path {
+		g.active = ""
+		if n := len(g.mru); n > 0 {
+			g.active = g.mru[n-1]
+		}
+	}
+	g.touch()
+	if len(g.order) == 0 && len(a.groups()) > 1 {
+		a.removeGroup(g)
+	}
+}
+
 // closeTab closes a tab of g. A document no group shows any more is let
 // go; a group left without tabs goes, unless it is the last.
 func (a *App) closeTab(g *group, path string) {
+	a.closeTabWithForce(g, path, false)
+}
+
+// forceCloseTab closes a tab of g without prompting to save. Unsaved changes
+// are discarded only when closing the last open tab for that document.
+func (a *App) forceCloseTab(g *group, path string) {
+	a.closeTabWithForce(g, path, true)
+}
+
+func (a *App) closeTabWithForce(g *group, path string, force bool) {
 	if p := g.pendingPreview; p != nil {
 		switch path {
 		case p.doc.path:
@@ -613,6 +735,7 @@ func (a *App) closeTab(g *group, path string) {
 	if !g.has(path) {
 		return
 	}
+	defer g.touch()
 	docPath := tabPath(path)
 	if g.colorPreview != nil && (g.colorPreview.path == docPath || g.active == path) {
 		g.dismissColorPreview()
@@ -624,18 +747,23 @@ func (a *App) closeTab(g *group, path string) {
 		v.search.note, v.search.noteErr = searchEditText("searchEditCloseDirty"), true
 		return
 	}
+	var closedDiff *gitDiffTab
 	if isDiffTab(path) {
-		if d := g.diffs[path]; d != nil && d.review != nil {
-			if d.review.mutating {
-				return
+		if d := g.diffs[path]; d != nil {
+			if d.review != nil {
+				if d.review.mutating {
+					return
+				}
+				if d.review.cancel != nil {
+					d.review.cancel()
+					d.review.cancel = nil
+				}
 			}
-			if d.review.cancel != nil {
-				d.review.cancel()
-			}
+			closedDiff = d
 		}
 		delete(g.diffs, path)
 	}
-	if d := a.docs[docPath]; d != nil && d.buf != nil && d.buf.Modified() {
+	if d := a.docs[docPath]; d != nil && d.buf != nil && d.buf.Modified() && d.stdinStreamPath == "" {
 		last := true
 		for _, other := range a.groups() {
 			if (other != g && other.hasDocument(docPath)) || (other == g && ((path != docPath && other.has(docPath)) || (path == docPath && other.has(markdownTab(docPath))))) {
@@ -643,19 +771,28 @@ func (a *App) closeTab(g *group, path string) {
 				break
 			}
 		}
-		if last && a.guardDirty([]*doc{d}, func() { a.closeTab(g, path) }) {
-			return
+		if last {
+			if force {
+				a.discardDocs([]*doc{d})
+			} else {
+				isPreview := path != docPath
+				if a.guardDirty([]*doc{d}, func() {
+					closePath := d.path
+					if isPreview {
+						closePath = markdownTab(d.path)
+					}
+					a.closeTab(g, closePath)
+				}) {
+					return
+				}
+			}
 		}
 	}
 	if !g.closing {
 		a.recordClosedTab(g, path)
 	}
-	if g.preview == path {
-		g.preview = ""
-	}
-	g.order = slices.DeleteFunc(g.order, func(p string) bool { return p == path })
-	g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
-	g.cycle = slices.DeleteFunc(g.cycle, func(p string) bool { return p == path })
+	a.detachTab(g, path)
+	delete(g.hexPreview, path)
 	if !g.hasDocument(docPath) {
 		if cs := a.completions[g.id]; cs != nil && cs.path == docPath {
 			a.cancelCompletions(g, cs.editor)
@@ -665,33 +802,38 @@ func (a *App) closeTab(g *group, path string) {
 			g.pin = readingPin{seq: g.pin.seq + 1}
 		}
 		g.closeVideo(docPath)
+		if st := g.eds[docPath]; st != nil {
+			if d := a.docs[docPath]; d != nil {
+				a.clearPaneInlayHints(d, st)
+			}
+		}
 		delete(g.eds, docPath)
+		delete(g.modalSessions, docPath)
 		delete(g.minimaps, docPath)
 		delete(g.pending, docPath)
 		delete(g.markdownPreview, docPath)
-		delete(g.hexPreview, docPath)
 		delete(g.hexLists, docPath)
 		if v := g.hexControls[docPath]; v != nil && v.cancel != nil {
 			v.cancel()
 		}
 		delete(g.hexControls, docPath)
-	}
-	if g.active == path {
-		g.active = ""
-		if n := len(g.mru); n > 0 {
-			g.active = g.mru[n-1]
-		}
+		a.clearInFileFindForPath(g, docPath)
+		delete(g.largeControls, docPath)
 	}
 	a.releaseIfUnused(docPath)
+	if closedDiff != nil && !a.hasDiffTab(closedDiff) {
+		a.releaseWaitDiff(closedDiff)
+	}
 	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
-		a.host.SetTitle("See")
+		a.host.SetTitle(appName())
 	}
-	if len(g.order) == 0 && len(a.groups()) > 1 {
-		a.removeGroup(g)
-	}
+	a.onTabVisibilityChanged()
 	a.closeRegexPlaygroundForSource(g, docPath)
 	if p := a.tabFile(g, g.active); a.focus == g && p != "" {
 		a.revealInTree(p)
+	}
+	if a.focus == g {
+		a.syncFocusedModalVisualState()
 	}
 	a.saveConfigSoon()
 }
@@ -707,9 +849,18 @@ func (a *App) releaseIfUnused(path string) {
 	if d == nil {
 		return
 	}
+	if d.stdinCancel != nil {
+		d.stdinCancel()
+		d.stdinCancel = nil
+	}
+	if d.stdinStreamPath != "" {
+		_ = ipc.SignalStdinCancel(d.stdinStreamPath)
+		d.stdinStreamPath = ""
+	}
 	stopLoadingIndicator(d)
 	a.captureCurrentLocalHistory(d)
 	delete(a.docs, path)
+	a.releaseWaitDoc(d)
 	if a.root == "" && !d.untitled {
 		releaseStandalonePathIfIdle(a, d, path)
 	}
@@ -719,8 +870,8 @@ func (a *App) releaseIfUnused(path string) {
 		a.removeRecovery(d)
 	}
 	d.seq++ // drop a load on its way
-	a.clearDocumentLinks(d)
-	a.clearFoldingRanges(d)
+	a.clearDocAnnotations(d)
+	a.closeDocResources(d)
 	if a.outline.requested.doc == d && a.outline.cancel != nil {
 		a.outline.cancel()
 		a.outline.cancel = nil
@@ -733,6 +884,9 @@ func (a *App) releaseIfUnused(path string) {
 // moveTab moves a tab from one group to another, at index at, or into a
 // new group at s of to. Its editor goes with it, keeping its place.
 func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
+	if from != nil {
+		defer from.touch()
+	}
 	if from != nil && from.preview == path {
 		from.preview = ""
 	}
@@ -763,18 +917,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 		}
 		to.addTab(path, at)
 		delete(from.diffs, path)
-		from.order = slices.DeleteFunc(from.order, func(p string) bool { return p == path })
-		from.mru = slices.DeleteFunc(from.mru, func(p string) bool { return p == path })
-		from.cycle = slices.DeleteFunc(from.cycle, func(p string) bool { return p == path })
-		if from.active == path {
-			from.active = ""
-			if n := len(from.mru); n > 0 {
-				from.active = from.mru[n-1]
-			}
-		}
-		if len(from.order) == 0 && len(a.groups()) > 1 {
-			a.removeGroup(from)
-		}
+		a.detachTab(from, path)
 		a.activateIn(to, path)
 		return
 	}
@@ -784,27 +927,18 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 		if d := a.docs[underlying]; d != nil {
 			a.showLoaded(to, d)
 		}
-		from.order = slices.DeleteFunc(from.order, func(p string) bool { return p == path })
-		from.mru = slices.DeleteFunc(from.mru, func(p string) bool { return p == path })
-		from.cycle = slices.DeleteFunc(from.cycle, func(p string) bool { return p == path })
+		a.detachTab(from, path)
 		if !from.hasDocument(underlying) {
 			delete(from.eds, underlying)
+			delete(from.modalSessions, underlying)
 			delete(from.minimaps, underlying)
 			delete(from.pending, underlying)
-		}
-		if from.active == path {
-			from.active = ""
-			if n := len(from.mru); n > 0 {
-				from.active = from.mru[n-1]
-			}
-		}
-		if len(from.order) == 0 && len(a.groups()) > 1 {
-			a.removeGroup(from)
 		}
 		a.activateIn(to, path)
 		return
 	}
 	ed := from.eds[path]
+	sess := from.modalSessions[path]
 	previewMarkdown := from.markdownPreview[path]
 	previewHex := from.hexPreview[path]
 	hexList := from.hexLists[path]
@@ -840,7 +974,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	}
 	if !alreadyOpen && hexList != nil {
 		if to.hexLists == nil {
-			to.hexLists = map[string]*ui.ListState{}
+			to.hexLists = map[string]*ui.ScrollState{}
 		}
 		to.hexLists[path] = hexList
 	}
@@ -856,36 +990,36 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 				to.eds[path] = a.newEditor(to, d)
 			}
 		} else {
-			to.eds[path] = ed
-		}
-		if d := a.docs[path]; d != nil {
-			ed.OnCompletion = func(req editor.CompletionRequest) { a.requestCompletions(to, d, ed, req) }
+			targetEd := ed
+			to.eds[path] = targetEd
+			if !alreadyOpen && sess != nil {
+				if to.modalSessions == nil {
+					to.modalSessions = map[string]*modal.Engine{}
+				}
+				to.modalSessions[path] = sess
+			}
+			if d := a.docs[path]; d != nil {
+				// The editor goes with the tab, so its callbacks must name the
+				// group it shows in now: Cmd+click and the context menu would
+				// otherwise act where the tab came from.
+				a.bindEditor(to, d, targetEd)
+			}
 		}
 	}
 	if hasPend {
 		to.pending[path] = pend
 	}
 	// Close it in from without letting the document go.
-	from.order = slices.DeleteFunc(from.order, func(p string) bool { return p == path })
-	from.mru = slices.DeleteFunc(from.mru, func(p string) bool { return p == path })
-	from.cycle = slices.DeleteFunc(from.cycle, func(p string) bool { return p == path })
+	a.detachTab(from, path)
 	if !from.hasDocument(path) {
 		delete(from.eds, path)
+		delete(from.modalSessions, path)
 	}
 	delete(from.pending, path)
 	delete(from.markdownPreview, path)
 	delete(from.hexPreview, path)
 	delete(from.hexLists, path)
 	delete(from.hexControls, path)
-	if from.active == path {
-		from.active = ""
-		if n := len(from.mru); n > 0 {
-			from.active = from.mru[n-1]
-		}
-	}
-	if len(from.order) == 0 && len(a.groups()) > 1 {
-		a.removeGroup(from)
-	}
 	a.activateIn(to, path)
 	a.closeRegexPlaygroundForSource(from, tabPath(path))
 }
@@ -895,6 +1029,11 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 func (a *App) splitActive(s side) {
 	g := a.focus
 	path := g.active
+	if isDiffTab(path) {
+		if v := g.diffs[path]; v != nil && (v.search != nil || v.review != nil) && len(g.order) == 1 {
+			return
+		}
+	}
 	ng := a.splitBeside(g, s)
 	if path == "" {
 		a.setFocusedGroup(ng)
@@ -906,9 +1045,11 @@ func (a *App) splitActive(s side) {
 		if v := g.diffs[path]; v != nil && v.pending {
 			ng.diffs = map[string]*gitDiffTab{path: v} // filled where it is when read
 		} else if v != nil && v.log != nil {
-			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, log: &gitLogView{query: v.log.query}}}
+			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, log: &gitLogView{query: ui.NewSignal(v.log.query.Peek())}}}
 		} else if v != nil && v.branch != nil {
 			branch := &branchDiffView{
+				scroll:       *ui.NewScrollState(),
+				viewed:       cloneBoolMap(v.branch.viewed),
 				baseRef:      v.branch.baseRef,
 				baseName:     v.branch.baseName,
 				shown:        max(v.branch.shown, branchDiffFilesAtOnce),
@@ -938,14 +1079,7 @@ func (a *App) splitActive(s side) {
 		} else if v != nil && (v.search != nil || v.review != nil) {
 			ng.diffs = map[string]*gitDiffTab{path: v}
 			delete(g.diffs, path)
-			g.order = slices.DeleteFunc(g.order, func(p string) bool { return p == path })
-			g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == path })
-			if g.active == path {
-				g.active = ""
-				if len(g.mru) > 0 {
-					g.active = g.mru[len(g.mru)-1]
-				}
-			}
+			a.detachTab(g, path)
 		} else if v != nil && v.localHistory != nil {
 			clone := a.cloneLocalHistoryTab(v)
 			ng.diffs = map[string]*gitDiffTab{path: clone}

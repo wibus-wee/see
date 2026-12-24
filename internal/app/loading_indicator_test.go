@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"see/internal/testutil"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -19,11 +20,16 @@ func TestDocumentLoadingIndicatorDelayAndCompletion(t *testing.T) {
 	}
 	h, d := newLoadingDoc(t, "pending.go")
 	defer stopLoadingIndicator(d)
+	clock := testutil.NewFakeClock(time.Time{})
+	h.a.loadingAfterFunc = func(wait time.Duration, fn func()) stoppableTimer {
+		return clock.AfterFunc(wait, fn)
+	}
 
 	h.tt.Frame()
 	baseProgress := loadingProgressCount(h.tt)
 	h.a.scheduleLoadingIndicator(d, d.seq, documentLoadingIndicatorDelay)
-	time.Sleep(100 * time.Millisecond)
+	clock.Advance(documentLoadingIndicatorDelay - time.Millisecond)
+	drainHarnessPosts(h)
 	h.tt.Frame()
 	if h.tt.HasText(loadingText(d)) {
 		t.Fatal("loading label appeared before its delay")
@@ -31,6 +37,7 @@ func TestDocumentLoadingIndicatorDelayAndCompletion(t *testing.T) {
 	if got := loadingProgressCount(h.tt); got != baseProgress {
 		t.Fatalf("progress indicators appeared before their delay: %d, want %d", got, baseProgress)
 	}
+	clock.Advance(time.Millisecond)
 	waitForLoadingIndicator(t, h, d)
 	h.tt.Frame()
 	if !h.tt.HasText(loadingText(d)) {
@@ -80,9 +87,17 @@ func TestFastDocumentLoadDoesNotShowDelayedIndicator(t *testing.T) {
 func TestClosingDocumentCancelsDelayedLoadingIndicator(t *testing.T) {
 	h, d := newLoadingDoc(t, "closed.go")
 	defer stopLoadingIndicator(d)
+	clock := testutil.NewFakeClock(time.Time{})
+	h.a.loadingAfterFunc = func(wait time.Duration, fn func()) stoppableTimer {
+		return clock.AfterFunc(wait, fn)
+	}
 	h.a.scheduleLoadingIndicator(d, d.seq, 40*time.Millisecond)
 	h.a.closeTab(h.a.focus, d.path)
-	time.Sleep(60 * time.Millisecond)
+	if got := clock.Pending(); got != 0 {
+		t.Fatalf("closing document left %d pending loading timer(s)", got)
+	}
+	clock.Advance(60 * time.Millisecond)
+	drainHarnessPosts(h)
 	h.tt.Frame()
 	if h.a.docs[d.path] != nil || d.loadingVisible {
 		t.Fatalf("closed document's loading indicator survived: document=%v visible=%v", h.a.docs[d.path], d.loadingVisible)

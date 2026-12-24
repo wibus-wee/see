@@ -44,6 +44,6 @@ func (a *App) discardChange() {
 
 func (a *App) discardChangeAt(d *doc, st *editor.State, line int) {
 	if st != nil && !st.ReadOnly && a.hasCurrentGitBase(d) && discardBufferChange(d.gitChanges, line) {
-		a.git.peek = nil
+		a.setGitPeek(nil)
 	}
 }

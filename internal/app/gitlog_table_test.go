@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +15,7 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 	root := historyRepo(t)
 	gitRun(t, root, "tag", "release-preview")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -31,6 +32,9 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 	header, headerOK := h.tt.Find("Graph")
 	if !ok || !headerOK || graph.X != header.X || graph.W != header.W {
 		t.Fatalf("graph/header alignment: %v / %v", graph, header)
+	}
+	if graph.H != 30 {
+		t.Fatalf("commit row height = %v, want 30", graph.H)
 	}
 	if !h.tt.HasText("release-preview") {
 		t.Fatal("missing tag column")
@@ -59,7 +63,7 @@ func TestGitLogTableColumnsFilterAndNavigation(t *testing.T) {
 		t.Fatal("selection did not preserve commit diff")
 	}
 	// Clear through the model because the click moved keyboard focus to the row.
-	v.query = ""
+	v.query.Set("")
 	h.tt.Frame()
 	if h.tt.HasText(logText("gitLogFilteredGraph")) || !h.tt.HasText("Graph "+head.Short) {
 		t.Fatal("clearing filter did not restore graph")
@@ -94,7 +98,7 @@ func TestGitLogRefsColumnFitsLongBranchNames(t *testing.T) {
 	const name = "feat/commit-detail-shared-preview"
 	gitRun(t, root, "branch", name, "HEAD~2")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -118,7 +122,7 @@ func TestGitLogAuthorAndHashColumnsFitTheirText(t *testing.T) {
 	gitRun(t, root, "commit", "--allow-empty", "--author", author+" <alex@example.com>",
 		"-qm", "A long author", "-m", "Co-authored-by: "+coAuthor+" <bea@example.com>")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -150,7 +154,7 @@ func TestGitLogDateColumnFitsTheWidestStamp(t *testing.T) {
 	// at may be, and the column must hold both without changing size.
 	gitRun(t, root, "commit", "--allow-empty", "--date", "2026-11-27 08:08:08", "-qm", "A wide stamp")
 	h := newHarness(t, root)
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -164,8 +168,8 @@ func TestGitLogDateColumnFitsTheWidestStamp(t *testing.T) {
 	// Compare against the font's own measurement: a fixed pixel width
 	// only fits the fonts of the machines that ran the test first.
 	var measured float32
-	measure := ui.NewTester(func(c *ui.Context) {
-		measured, _ = c.MeasureText(0, ui.Span{Text: want, Size: 11})
+	measure := ui.NewTester(func() {
+		measured = ui.ShapeText(want, s.FontSize(11), 0).Width
 	}, harnessWidth, harnessHeight)
 	measure.Frame()
 	if stamp.W+0.5 < measured {
@@ -183,7 +187,7 @@ func TestGitLogFilteredHistoryCanLoadMore(t *testing.T) {
 	// Simulate a page ending before the only matching commit.
 	h.a.git.history.commits = h.a.git.history.commits[:1]
 	h.a.git.history.done = false
-	v.query = "first"
+	v.query.Set("first")
 	h.tt.Frame()
 	if err := h.tt.Click(logText("gitLogLoadMore")); err != nil {
 		t.Fatal(err)
@@ -196,7 +200,7 @@ func TestGitLogFilteredHistoryCanLoadMore(t *testing.T) {
 
 func TestGitLogDenseGraphScrollsWithoutCollapsingColumns(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.readGit()
 	h.a.openGitLog()
 	h.settle(func() bool { return !h.a.git.history.loading })
@@ -210,7 +214,7 @@ func TestGitLogDenseGraphScrollsWithoutCollapsingColumns(t *testing.T) {
 	if !ok {
 		t.Fatal("missing scrollable commit table")
 	}
-	h.tt.Scroll(table.X+100, table.Y+15, 1200, 0)
+	h.tt.Scroll(ui.Point{X: table.X + 100, Y: table.Y + 15}, 1200, 0)
 	h.tt.Frame()
 	date, ok := h.tt.Find("Date")
 	if !ok || date.W < 80 || date.X < 0 || date.X+date.W > 600 {

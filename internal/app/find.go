@@ -20,6 +20,7 @@ import (
 	"see/internal/git"
 	"see/internal/lsp"
 	"see/internal/nav"
+	"see/internal/proc"
 	"see/internal/search"
 	uriutil "see/internal/uri"
 	"see/internal/workspace"
@@ -32,39 +33,83 @@ import (
 // findState is the find navigator's: its query and options, and the
 // results streaming in from ripgrep.
 type findState struct {
-	opts        search.Options
-	field       ui.Handle
-	focus       bool
-	showFilters bool
-	showReplace bool
-	replacement string
-	replacing   bool
-	confirm     bool
-	replaceNote string
-	replaceErr  bool
-	running     bool
-	seq         int
-	cancel      context.CancelFunc
-	timer       *time.Timer
-	ran         search.Options // what the results are of
-	results     []search.File  // by path
-	stats       search.Stats
-	err         error
-	rg          string // ripgrep's path, found once per workspace
-	rgErr       error
-	tree        ui.OutlineState[findKey]
-	row         int
+	opts                                               search.Options
+	field                                              *ui.TextInputElement
+	query, include, exclude, replaceText               *ui.Signal[string]
+	caseSensitive, wholeWord, regexp, filters, replace *ui.Signal[bool]
+	compactTree                                        *ui.Signal[bool]
+	revision                                           *ui.Signal[int]
+	focus                                              bool
+	showFilters                                        bool
+	showReplace                                        bool
+	replacement                                        string
+	replacing                                          bool
+	confirm                                            bool
+	replaceNote                                        string
+	replaceErr                                         bool
+	running                                            bool
+	seq                                                int
+	cancel                                             context.CancelFunc
+	timer                                              *time.Timer
+	ran                                                search.Options // what the results are of
+	results                                            []search.File  // by path
+	stats                                              search.Stats
+	err                                                error
+	walkFallbackNote                                   string
+	rg                                                 string // ripgrep's path, found once per workspace
+	rgErr                                              error
+	expanded                                           *ui.Set[findKey]
+	manualFolded                                       map[findKey]bool
+	selected                                           *ui.Signal[findKey]
+	list                                               *ui.TreeElement[findKey, findKey]
+	modalNav                                           PanelModalNavigator
+	collapseNew                                        bool // files a search in progress finds stay folded
+	compactCache                                       *findCompactTree
 }
 
-// findKey is a row of the results: a file, or one of its matches.
+// findKey is a row of the results: a directory, a file, or one of its matches.
 type findKey struct {
 	path  string
-	match int // -1 for the file's row
+	match int // -2 for compact directory row, -1 for file row, >= 0 for match
+	dir   bool
 }
 
 func (f *findState) init() {
-	f.row = -1
-	f.tree.List.Selected = &f.row
+	f.expanded = ui.NewSet[findKey]()
+	f.manualFolded = make(map[findKey]bool)
+	f.selected = ui.NewSignal(findKey{})
+	f.query, f.include, f.exclude = ui.NewSignal(f.opts.Query), ui.NewSignal(f.opts.Include), ui.NewSignal(f.opts.Exclude)
+	f.replaceText = ui.NewSignal(f.replacement)
+	f.caseSensitive, f.wholeWord, f.regexp = ui.NewSignal(f.opts.CaseSensitive), ui.NewSignal(f.opts.WholeWord), ui.NewSignal(f.opts.Regexp)
+	f.filters, f.replace = ui.NewSignal(f.showFilters), ui.NewSignal(f.showReplace)
+	f.compactTree = ui.NewSignal(false)
+	f.revision = ui.NewSignal(0)
+}
+
+func (f *findState) refreshView() {
+	if f.revision != nil {
+		f.revision.Set(f.revision.Peek() + 1)
+	}
+}
+
+func (f *findState) syncInputs() {
+	f.query.Set(f.opts.Query)
+	f.include.Set(f.opts.Include)
+	f.exclude.Set(f.opts.Exclude)
+	f.caseSensitive.Set(f.opts.CaseSensitive)
+	f.wholeWord.Set(f.opts.WholeWord)
+	f.regexp.Set(f.opts.Regexp)
+	f.filters.Set(f.showFilters)
+	f.replace.Set(f.showReplace)
+	f.replaceText.Set(f.replacement)
+}
+
+func (f *findState) focusField() {
+	if f.field != nil && f.field.Valid() {
+		f.focus = false
+		f.field.Focus()
+		f.field.SetTextSelection(0, len(f.opts.Query))
+	}
 }
 
 func (f *findState) reset() {
@@ -74,16 +119,31 @@ func (f *findState) reset() {
 	if f.timer != nil {
 		f.timer.Stop()
 	}
-	opts := f.opts
-	*f = findState{opts: opts}
-	f.init()
+	opts, field := f.opts, f.field
+	query, include, exclude, replaceText := f.query, f.include, f.exclude, f.replaceText
+	caseSensitive, wholeWord, regexp, filters, replace := f.caseSensitive, f.wholeWord, f.regexp, f.filters, f.replace
+	revision, expanded, selected, compactTree := f.revision, f.expanded, f.selected, f.compactTree
+	*f = findState{
+		opts: opts, field: field, query: query, include: include, exclude: exclude, replaceText: replaceText,
+		caseSensitive: caseSensitive, wholeWord: wholeWord, regexp: regexp, filters: filters, replace: replace,
+		compactTree: compactTree, revision: revision, expanded: expanded, manualFolded: make(map[findKey]bool), selected: selected,
+	}
+	f.expanded.Clear()
+	f.selected.Set(findKey{})
+	f.syncInputs()
+	f.refreshView()
 }
 
 func (f *findState) currentQuery() config.SavedFindQuery {
 	opts := f.opts
+	repl := ""
+	if f.showReplace {
+		repl = f.replacement
+	}
 	return config.SavedFindQuery{
 		Query: opts.Query, CaseSensitive: opts.CaseSensitive, WholeWord: opts.WholeWord,
 		Regexp: opts.Regexp, Include: opts.Include, Exclude: opts.Exclude,
+		Replacement: repl,
 	}
 }
 
@@ -122,14 +182,69 @@ func (a *App) rerunSavedFindQuery(query config.SavedFindQuery) {
 		MaxMatches: f.opts.MaxMatches,
 	}
 	f.showFilters = query.Include != "" || query.Exclude != ""
-	f.showReplace = false
-	f.replacement, f.replaceNote, f.replaceErr = "", "", false
+	f.showReplace = query.Replacement != ""
+	f.replacement, f.replaceNote, f.replaceErr = query.Replacement, "", false
+	f.syncInputs()
 	a.runFind()
+}
+
+// openFindNavigator shows the Find navigator, as Cmd+Shift+F. The text
+// the editor has selected, or the word the caret is on when nothing is
+// selected, seeds the query — but only as the panel is revealed, or
+// when a selection is there to seed from: the query of a panel already
+// open is the user's, and revealing it does not retype it, as VS Code
+// seeds only on reveal.
+func (a *App) openFindNavigator() {
+	reveal := a.sidebarOff.Get() || a.navigator.Get() != navFind
+	a.sidebarOff.Set(false)
+	a.navigator.Set(navFind)
+	a.find.focus = true
+	seed := ""
+	if reveal || a.hasSelection() {
+		seed = a.findQuerySeed()
+	}
+	if seed != "" && seed != a.find.opts.Query {
+		a.find.opts.Query = seed
+		a.find.query.Set(seed)
+		a.findSoon()
+	}
+	a.find.focusField()
+}
+
+// hasSelection reports whether the active editor has text selected.
+func (a *App) hasSelection() bool {
+	st := a.activeEditor()
+	return st != nil && !st.Selection().Empty()
+}
+
+// findQuerySeed is the text a workspace search starts from: the first
+// line of the editor's selection, or the word at the caret when nothing
+// is selected; "" when neither exists. A selection of whitespace seeds
+// nothing — and keeps the caret's word out of it, as VS Code's seeding
+// of an empty selection does.
+func (a *App) findQuerySeed() string {
+	st := a.activeEditor()
+	if st == nil {
+		return ""
+	}
+	if sel := st.Selection(); !sel.Empty() {
+		text := st.SelectedText()
+		first, _, _ := strings.Cut(text, "\n")
+		return strings.TrimSpace(first)
+	}
+	pos := st.CursorPos()
+	if pos.Line < 0 || pos.Line >= st.Buffer.LineCount() {
+		return ""
+	}
+	line := st.Buffer.Line(pos.Line)
+	start, end := wordAt(line, pos.Col)
+	return line[start:end]
 }
 
 // findSoon searches once typing stops for a moment.
 func (a *App) findSoon() {
 	a.find.confirm = false
+	a.find.refreshView()
 	if a.find.timer != nil {
 		a.find.timer.Stop()
 	}
@@ -140,6 +255,7 @@ func (a *App) findSoon() {
 // its way; results come in batches as ripgrep finds them.
 func (a *App) runFind() {
 	f := &a.find
+	defer f.refreshView()
 	if f.timer != nil {
 		f.timer.Stop()
 		f.timer = nil
@@ -152,10 +268,19 @@ func (a *App) runFind() {
 		f.cancel()
 		f.cancel = nil
 	}
+	sameQuery := f.ran == f.opts && len(f.results) > 0
 	f.seq++
-	f.results, f.stats, f.err = nil, search.Stats{}, nil
-	f.tree.Open = ui.Selection[findKey]{}
-	f.row = -1
+	f.results, f.stats, f.err, f.walkFallbackNote = nil, search.Stats{}, nil, ""
+	f.compactCache = nil
+
+	if !sameQuery {
+		f.expanded.Clear()
+		f.manualFolded = make(map[findKey]bool)
+		f.collapseNew = false
+	} else if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	f.selected.Set(findKey{})
 	f.ran = f.opts
 	if strings.TrimSpace(f.opts.Query) == "" || a.root == "" {
 		f.running = false
@@ -164,20 +289,90 @@ func (a *App) runFind() {
 	if f.rg == "" && f.rgErr == nil {
 		f.rg, f.rgErr = findRipgrep(a.root)
 	}
+	forceWalk := false
+	fallbackNote := ""
 	if f.rgErr != nil {
-		f.err = f.rgErr
-		f.running = false
-		return
+		switch {
+		case errors.Is(f.rgErr, search.ErrNoRipgrep):
+			forceWalk = true
+			fallbackNote = "Built-in search active (ripgrep not found)"
+		case errors.Is(f.rgErr, proc.ErrUntrustedExecutable):
+			forceWalk = true
+			fallbackNote = "Built-in safe search active (workspace ripgrep ignored)"
+		default:
+			f.err = f.rgErr
+			f.running = false
+			return
+		}
+	}
+	if opts := f.opts; opts.Regexp && (search.NeedsBacktrackingEngine(opts.Query) || search.IsMultilineQuery(opts.Query, true)) {
+		forceWalk = true
 	}
 	seq, gen, opts, rg := f.seq, a.gen, f.opts, f.rg
+	if forceWalk {
+		rg = ""
+	}
 	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
-	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
-	excludeArgs := ripgrepExcludeGlobsForRules(excludePatterns)
-	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
+	type findRootConfig struct {
+		root            string
+		excludePatterns workspaceExcludeRules
+		excludeArgs     []string
+		ignoreFiles     search.IgnoreFileOptions
+	}
+	rootConfigs := make([]findRootConfig, 0, len(roots))
+	rootConfigMap := make(map[string]findRootConfig, len(roots))
+	for _, root := range roots {
+		settings := a.settingsForRoot(root)
+		ep := mergedSearchExcludes(settings)
+		rc := findRootConfig{
+			root:            root,
+			excludePatterns: ep,
+			excludeArgs:     ripgrepExcludeGlobsForRules(ep),
+			ignoreFiles:     ignoreFileOptions(settings),
+		}
+		rootConfigs = append(rootConfigs, rc)
+		rootConfigMap[root] = rc
+	}
+	type dirtySnapshot struct {
+		path, canon, rel, root string
+		snap                   editor.Snapshot
+		excludes               workspaceExcludeRules
+		ignoreFiles            search.IgnoreFileOptions
+	}
+	var dirtyDocs []dirtySnapshot
+	dirtyPaths := make(map[string]bool)
+	hiddenNames := ""
+	if a.cfg != nil {
+		hiddenNames = a.cfg.HiddenNames
+	}
+	for docPath, d := range a.docs {
+		if d == nil || d.buf == nil || !d.buf.Modified() || docPath == "" {
+			continue
+		}
+		canon := canonicalDiskPath(docPath)
+		root := a.workspaceRootForPath(docPath)
+		rel := ""
+		if root != "" {
+			if r, err := filepath.Rel(root, docPath); err == nil {
+				rel = filepath.ToSlash(r)
+			}
+		}
+		rc := rootConfigMap[root]
+		dirtyPaths[canon] = true
+		dirtyDocs = append(dirtyDocs, dirtySnapshot{
+			path:        docPath,
+			canon:       canon,
+			rel:         rel,
+			root:        root,
+			snap:        d.buf.Snapshot(),
+			excludes:    rc.excludePatterns,
+			ignoreFiles: rc.ignoreFiles,
+		})
+	}
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	f.cancel = cancel
 	f.running = true
-	go func() {
+	a.safeGo("app/find/runFind", func() {
 		defer cancel()
 		var mu sync.Mutex
 		var batch []search.File
@@ -200,15 +395,61 @@ func (a *App) runFind() {
 		}
 		var total search.Stats
 		var searchErr error
-		for _, root := range roots {
+		if len(dirtyDocs) > 0 {
+			if m, err := search.CompileMatcher(opts); err == nil {
+				for _, ds := range dirtyDocs {
+					if ctx.Err() != nil || total.Matches >= limit {
+						break
+					}
+					if ds.rel != "" {
+						if excludedByRules(ds.excludes, ds.root, ds.rel) ||
+							search.MatchFilter(ds.rel, opts.Include, opts.Exclude) ||
+							matchHiddenPart(ds.rel, hiddenNames) ||
+							(!ds.ignoreFiles.All && nestedGitIgnored(ds.root, ds.rel, false)) {
+							continue
+						}
+					}
+					ms, hitCap := searchDirtySnapshot(m, ds.snap, limit-total.Matches)
+					if hitCap {
+						total.BacktrackCappedFiles++
+					}
+					if len(ms) > 0 {
+						mu.Lock()
+						batch = append(batch, search.File{Path: ds.path, Matches: ms, FromUnsaved: true})
+						mu.Unlock()
+						total.Files++
+						total.Matches += len(ms)
+						if total.Matches >= limit {
+							total.Truncated = true
+						}
+					}
+				}
+			}
+		}
+		for _, rc := range rootConfigs {
+			if total.Truncated || ctx.Err() != nil {
+				break
+			}
 			rootOpts := opts
-			rootOpts.NoIgnoreFiles = ignoreFiles
+			rootOpts.NoIgnoreFiles = rc.ignoreFiles
 			rootOpts.MaxMatches = limit - total.Matches
 			if rootOpts.MaxMatches <= 0 {
 				break
 			}
-			st, err := search.Run(ctx, rg, root, rootOpts, append(slices.Clone(excludeArgs), nestedWorkspaceRootGlobs(root, roots)...), func(file search.File) {
-				if rel, relErr := filepath.Rel(root, file.Path); relErr == nil && excludedByRules(excludePatterns, root, filepath.ToSlash(rel)) {
+			extra := append(slices.Clone(rc.excludeArgs), nestedWorkspaceRootGlobs(rc.root, roots)...)
+			run := func(emit func(search.File)) (search.Stats, error) {
+				return search.Run(ctx, rg, rc.root, rootOpts, extra, emit)
+			}
+			if rg == "" {
+				run = func(emit func(search.File)) (search.Stats, error) {
+					return search.RunWalk(ctx, rc.root, rootOpts, extra, emit)
+				}
+			}
+			st, err := run(func(file search.File) {
+				if dirtyPaths[canonicalDiskPath(file.Path)] {
+					return
+				}
+				if rel, relErr := filepath.Rel(rc.root, file.Path); relErr == nil && excludedByRules(rc.excludePatterns, rc.root, filepath.ToSlash(rel)) {
 					return
 				}
 				mu.Lock()
@@ -222,6 +463,8 @@ func (a *App) runFind() {
 			total.Files += st.Files
 			total.Matches += st.Matches
 			total.Truncated = total.Truncated || st.Truncated
+			total.BacktrackCappedFiles += st.BacktrackCappedFiles
+			total.WalkErrors += st.WalkErrors
 			if err != nil {
 				searchErr = errors.Join(searchErr, err)
 				if errors.Is(err, context.Canceled) {
@@ -237,6 +480,7 @@ func (a *App) runFind() {
 			if !a.findResultCurrent(gen, seq) {
 				return
 			}
+			defer a.find.refreshView()
 			a.find.running, a.find.cancel = false, nil
 			a.find.stats.Files = len(a.find.results)
 			a.find.stats.Matches = 0
@@ -244,11 +488,61 @@ func (a *App) runFind() {
 				a.find.stats.Matches += len(file.Matches)
 			}
 			a.find.stats.Truncated = total.Truncated
+			a.find.stats.BacktrackCappedFiles = total.BacktrackCappedFiles
+			a.find.stats.WalkErrors = total.WalkErrors
+			a.find.walkFallbackNote = fallbackNote
 			if searchErr != nil && !errors.Is(searchErr, context.Canceled) {
 				a.find.err = searchErr
 			}
 		})
-	}()
+	})
+}
+
+func matchHiddenPart(slashRel, hiddenNames string) bool {
+	if hiddenNames == "" || slashRel == "" {
+		return false
+	}
+	for _, part := range strings.Split(slashRel, "/") {
+		for _, name := range strings.Split(hiddenNames, ",") {
+			if name = strings.TrimSpace(name); name != "" && part == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func searchDirtySnapshot(matcher *search.Matcher, snap editor.Snapshot, limit int) ([]search.Match, bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	if matcher.Multiline() {
+		const maxMultilineDirtyBytes = 4 << 20
+		if snap.Len() > maxMultilineDirtyBytes {
+			return nil, false
+		}
+		var sb strings.Builder
+		sb.Grow(snap.Len())
+		snap.Chunks(0, snap.Len(), func(chunk string) bool {
+			sb.WriteString(chunk)
+			return true
+		})
+		return matcher.SearchText(sb.String(), limit)
+	}
+	lineCount := snap.LineCount()
+	var out []search.Match
+	capped := false
+	for i := 0; i < lineCount; i++ {
+		if len(out) >= limit {
+			break
+		}
+		found, hitCap := matcher.SearchLine(i, snap.Line(i), limit-len(out))
+		out = append(out, found...)
+		if hitCap {
+			capped = true
+		}
+	}
+	return out, capped
 }
 
 func (a *App) findResultCurrent(gen int, seq int) bool {
@@ -261,23 +555,95 @@ func (a *App) addFindResultsForSearch(gen int, seq int, files []search.File) {
 	}
 }
 
+type findMatchDelta struct {
+	path  string
+	delta int
+}
+
 // addFindResults puts files of results in path order, open. Overlapping
 // workspace roots can find the same file twice; its matches merge into one
 // file identity instead of becoming two replace targets.
 func (a *App) addFindResults(files []search.File) {
 	f := &a.find
-	for _, file := range files {
-		i, found := slices.BinarySearchFunc(f.results, file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
+	defer f.refreshView()
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	if len(files) == 0 {
+		return
+	}
+	incoming := slices.Clone(files)
+	slices.SortFunc(incoming, func(x, y search.File) int { return strings.Compare(x.Path, y.Path) })
+	n := 0
+	for _, file := range incoming {
+		if n > 0 && incoming[n-1].Path == file.Path {
+			incoming[n-1].Matches = mergeFindMatches(incoming[n-1].Matches, file.Matches)
+			incoming[n-1].FromUnsaved = incoming[n-1].FromUnsaved || file.FromUnsaved
+			continue
+		}
+		incoming[n] = file
+		n++
+	}
+	incoming = incoming[:n]
+
+	var added []search.File
+	var updated []findMatchDelta
+	lo := 0
+	for _, file := range incoming {
+		rel, found := slices.BinarySearchFunc(f.results[lo:], file.Path, func(r search.File, p string) int { return strings.Compare(r.Path, p) })
+		i := lo + rel
 		if found {
 			before := len(f.results[i].Matches)
 			f.results[i].Matches = mergeFindMatches(f.results[i].Matches, file.Matches)
-			f.stats.Matches += len(f.results[i].Matches) - before
+			f.results[i].FromUnsaved = f.results[i].FromUnsaved || file.FromUnsaved
+			if delta := len(f.results[i].Matches) - before; delta != 0 {
+				f.stats.Matches += delta
+				updated = append(updated, findMatchDelta{path: file.Path, delta: delta})
+			}
+			lo = i + 1
 			continue
 		}
-		f.results = slices.Insert(f.results, i, file)
-		f.tree.Open.Add(findKey{path: file.Path, match: -1})
+		lo = i
+		added = append(added, file)
+		fileKey := findKey{path: file.Path, match: -1}
+		if !f.collapseNew && !f.manualFolded[fileKey] {
+			f.expanded.Add(fileKey)
+		}
 		f.stats.Files++
 		f.stats.Matches += len(file.Matches)
+	}
+	if len(added) > 0 {
+		oldLen := len(f.results)
+		f.results = slices.Grow(f.results, len(added))[:oldLen+len(added)]
+		for i, j, k := oldLen-1, len(added)-1, len(f.results)-1; j >= 0; k-- {
+			if i >= 0 && f.results[i].Path > added[j].Path {
+				f.results[k] = f.results[i]
+				i--
+			} else {
+				f.results[k] = added[j]
+				j--
+			}
+		}
+	}
+	if f.compactTree == nil || !f.compactTree.Peek() {
+		f.compactCache = nil
+		return
+	}
+	if f.compactCache != nil {
+		newDirs := f.compactCache.applyBatch(a, added, updated)
+		if !f.collapseNew {
+			for _, k := range newDirs {
+				if !f.manualFolded[k] {
+					f.expanded.Add(k)
+				}
+			}
+		}
+		return
+	}
+	if !f.collapseNew {
+		a.expandCompactFindDirs()
+	} else {
+		a.ensureCompactFindTree()
 	}
 }
 
@@ -310,8 +676,60 @@ func (a *App) findFile(path string) *search.File {
 	return &a.find.results[i]
 }
 
-// findChildren lists a result row's children: a file's matches.
+func (f *findState) toggleFindKey(key findKey) {
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	if f.expanded.Has(key) {
+		f.expanded.Delete(key)
+		f.manualFolded[key] = true
+	} else {
+		f.expanded.Add(key)
+		delete(f.manualFolded, key)
+	}
+}
+
+// collapseAll folds every file and directory row, and any new items arriving while searching.
+func (f *findState) collapseAll() {
+	if f.manualFolded == nil {
+		f.manualFolded = make(map[findKey]bool)
+	}
+	for _, r := range f.results {
+		f.manualFolded[findKey{path: r.Path, match: -1}] = true
+	}
+	if f.compactCache != nil {
+		for k := range f.compactCache.nodes {
+			f.manualFolded[k] = true
+		}
+	}
+	f.expanded.Clear()
+	f.collapseNew = true
+}
+
+// expandAll shows every file's matches and compact directory, clearing manual folds.
+func (f *findState) expandAll() {
+	f.manualFolded = make(map[findKey]bool)
+	for _, r := range f.results {
+		f.expanded.Add(findKey{path: r.Path, match: -1})
+	}
+	if f.compactCache != nil {
+		for k := range f.compactCache.nodes {
+			f.expanded.Add(k)
+		}
+	}
+	f.collapseNew = false
+}
+
+// findChildren lists a result row's children: a compact directory's children,
+// or a file's matches.
 func (a *App) findChildren(k findKey) []findKey {
+	if k.dir {
+		tree := a.ensureCompactFindTree()
+		if node := tree.nodes[k]; node != nil {
+			return node.childrenKeys()
+		}
+		return nil
+	}
 	if k.match >= 0 {
 		return nil
 	}
@@ -324,6 +742,27 @@ func (a *App) findChildren(k findKey) []findKey {
 		out[i] = findKey{path: k.path, match: i}
 	}
 	return out
+}
+
+func (a *App) findRoots() []findKey {
+	f := &a.find
+	if f.compactTree != nil && f.compactTree.Get() {
+		return a.ensureCompactFindTree().roots
+	}
+	roots := make([]findKey, len(f.results))
+	for i, r := range f.results {
+		roots[i] = findKey{path: r.Path, match: -1}
+	}
+	return roots
+}
+
+// activateFindRow folds a file or directory row, or opens the match a match row names.
+func (a *App) activateFindRow(k findKey) {
+	if k.dir || k.match < 0 {
+		a.find.toggleFindKey(k)
+		return
+	}
+	a.openMatch(k)
 }
 
 // openMatch shows a match in the focused group, selected.
@@ -341,36 +780,52 @@ func (a *App) openMatch(k findKey) {
 // ----- Open Quickly: files by name, ranked by sahilm/fuzzy -----
 
 type quickOpen struct {
-	open            bool
-	query           string
-	ranked          string // the query results are of
-	files           []string
-	listing         bool
-	scanGen         int // invalidations observed by the in-flight scan
-	filesSeq        uint64
-	filesCancel     context.CancelFunc
-	fileMatchLabels map[string]string
-	truncated       bool
-	err             error
-	results         []search.Scored
-	commands        []command // palette rows results indexes, command mode only
-	list            ui.ListState
-	sel             int
-	line            int // line to open, from a trailing :N in the query
-	col             int // column to open, from a trailing :N:N
-	gen             int
-	symbols         []quickSymbol
-	symbolCancel    context.CancelFunc
-	symbolLoading   bool
-	symbolErr       error
-	filePath        string
-	fileVersion     uint64
-	fileSymbols     []quickSymbol
-	fileLoaded      bool
-	targetQuery     string
-	targetFiles     []string
-	targetPath      string
-	targetLoading   bool
+	open             *ui.Signal[bool]
+	input            *ui.Signal[string]
+	revision         *ui.Signal[int]
+	query            string
+	ranked           string // the query results are of
+	files            []string
+	listing          bool
+	scanGen          int // invalidations observed by the in-flight scan
+	filesSeq         uint64
+	filesCancel      context.CancelFunc
+	fileMatchLabels  map[string]string
+	truncated        bool
+	err              error
+	results          []search.Scored
+	commands         []command // palette rows results indexes, command mode only
+	list             *ui.ListElement[int, int]
+	sel              int
+	line             int // line to open, from a trailing :N in the query
+	col              int // column to open, from a trailing :N:N
+	gen              int
+	symbols          []quickSymbol
+	symbolCancel     context.CancelFunc
+	symbolLoading    bool
+	symbolErr        error
+	filePath         string
+	fileVersion      uint64
+	fileSymbols      []quickSymbol
+	fileLoaded       bool
+	targetQuery      string
+	targetFiles      []string
+	targetPath       string
+	targetLoading    bool
+	transientDocPath string
+	returnFocus      overlayFocusTarget
+	modalNav         PanelModalNavigator
+	modalListMode    bool
+}
+
+func newQuickOpen() quickOpen {
+	return quickOpen{open: ui.NewSignal(false), input: ui.NewSignal(""), revision: ui.NewSignal(0)}
+}
+
+func (q *quickOpen) refreshView() {
+	if q.revision != nil {
+		q.revision.Set(q.revision.Peek() + 1)
+	}
 }
 
 type quickSymbol struct {
@@ -382,28 +837,57 @@ type quickSymbol struct {
 // maxQuickFiles bounds the files Open Quickly lists.
 const maxQuickFiles = 200000
 
-func (a *App) openQuickly() {
-	a.openQuickPanel("")
+func (a *App) releaseQuickTransientDoc() {
+	q := &a.quick
+	if q.transientDocPath == "" {
+		return
+	}
+	path := q.transientDocPath
+	q.transientDocPath = ""
+	a.releaseIfUnused(path)
 }
 
-func (a *App) openQuickPanel(query string) {
+func (a *App) closeQuickOpen() {
 	q := &a.quick
 	q.gen++
 	if q.symbolCancel != nil {
 		q.symbolCancel()
 		q.symbolCancel = nil
 	}
-	q.open, q.query, q.ranked, q.sel = true, query, "\x00", 0
+	q.symbolLoading = false
+	a.releaseQuickTransientDoc()
+	q.open.Set(false)
+}
+
+func (a *App) openQuickly() {
+	a.openQuickPanel("")
+}
+
+func (a *App) openQuickPanel(query string) {
+	q := &a.quick
+	if !q.open.Peek() {
+		q.returnFocus = a.captureOverlayFocus()
+	}
+	q.modalListMode = false
+	q.modalNav.Reset()
+	q.gen++
+	if q.symbolCancel != nil {
+		q.symbolCancel()
+		q.symbolCancel = nil
+	}
+	q.query, q.ranked, q.sel = query, "\x00", 0
 	q.line, q.col = 0, 0
 	q.fileLoaded = false
 	q.fileSymbols = nil
 	// Opening the panel is the user's retry after a scan failure: the
 	// sticky error clears here, so the scan below can run again.
 	q.err = nil
-	q.list.Selected = &q.sel
 	if !strings.HasPrefix(query, ":") && !strings.HasPrefix(query, "@") {
 		a.ensureFiles()
 	}
+	q.input.Set(query)
+	q.open.Set(true)
+	q.refreshView()
 }
 
 // ensureFiles lists the workspace's files for Open Quickly and the tree's
@@ -428,8 +912,13 @@ func (a *App) ensureFiles() {
 	seq := q.filesSeq
 	logicalMultiRoot := len(a.workspaceFolderPaths()) > 1
 	roots := existingWorkspaceRoots(a.workspaceFolderPaths())
-	excludePatterns := mergedSearchExcludes(a.workspaceSettings)
-	ignoreFiles := ignoreFileOptions(a.workspaceSettings)
+	rootExcludes := make(map[string]workspaceExcludeRules, len(roots))
+	rootIgnores := make(map[string]search.IgnoreFileOptions, len(roots))
+	for _, root := range roots {
+		settings := a.settingsForRoot(root)
+		rootExcludes[root] = mergedSearchExcludes(settings)
+		rootIgnores[root] = ignoreFileOptions(settings)
+	}
 	rg, _ := findRipgrep(a.root) // "" lists by walking
 	ctx, cancel := context.WithCancel(a.wsCtx)
 	q.filesCancel = cancel
@@ -441,7 +930,7 @@ func (a *App) ensureFiles() {
 	for _, root := range roots {
 		nested[root] = nestedWorkspaceRootPrefixes(root, roots)
 	}
-	go func() {
+	a.safeGo("app/find/ensureFiles", func() {
 		var files []string
 		seenFiles := map[string]bool{}
 		var truncated bool
@@ -452,18 +941,23 @@ func (a *App) ensureFiles() {
 				truncated = true
 				break
 			}
+			excludePatterns := rootExcludes[root]
+			ignoreFiles := rootIgnores[root]
 			ig := ignored[root]
 			if !ignoreFiles.All && (ignoreFiles.Global || ignoreFiles.Parent) {
 				ig, _ = git.ReadIgnoredSources(ctx, root, !ignoreFiles.Global, !ignoreFiles.Parent)
 			}
 			nestedPrefixes := nested[root]
 			skipDir := func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || !ignoreFiles.All && ig != nil && ig.Dir(rel)
+				return withinNestedWorkspaceRoot(rel, nestedPrefixes) ||
+					(!ignoreFiles.All && ((ig != nil && ig.Dir(rel)) || nestedGitIgnored(root, rel, true)))
 			}
 			var rootFiles []string
 			var rootTruncated bool
 			rootFiles, rootTruncated, err = search.ListFiles(ctx, rg, root, limit, skipDir, func(rel string) bool {
-				return withinNestedWorkspaceRoot(rel, nestedPrefixes) || excludedByRules(excludePatterns, root, rel)
+				return withinNestedWorkspaceRoot(rel, nestedPrefixes) ||
+					excludedByRules(excludePatterns, root, rel) ||
+					(!ignoreFiles.All && nestedGitIgnored(root, rel, false))
 			}, ignoreFiles)
 			if err != nil {
 				break
@@ -485,7 +979,7 @@ func (a *App) ensureFiles() {
 			}
 		}
 		a.post.Post(func() { a.finishQuickFileListing(gen, rootsEpoch, seq, scanGen, files, truncated, err, cancel) })
-	}()
+	})
 }
 
 func (a *App) finishQuickFileListing(gen int, rootsEpoch, seq uint64, scanGen int, files []string, truncated bool, err error, cancel context.CancelFunc) {
@@ -493,6 +987,8 @@ func (a *App) finishQuickFileListing(gen int, rootsEpoch, seq uint64, scanGen in
 	if a.gen != gen || a.workspaceRootsEpoch != rootsEpoch || q.filesSeq != seq {
 		return
 	}
+	defer a.filter.refreshView()
+	defer q.refreshView()
 	cancel()
 	q.filesCancel = nil
 	q.listing = false
@@ -539,6 +1035,7 @@ func (a *App) invalidateQuickFiles() {
 	q.fileMatchLabels = nil
 	q.targetQuery, q.targetFiles, q.targetPath = "", nil, ""
 	q.ranked = "\x00"
+	q.refreshView()
 }
 
 func (a *App) searchWorkspaceFiles(files []string, query string, limit int) []search.Scored {
@@ -602,6 +1099,9 @@ func (a *App) searchWorkspaceFiles(files []string, query string, limit int) []se
 func (a *App) rankCommands(query string) ([]command, []search.Scored) {
 	var visible []command
 	for _, cmd := range commands() {
+		if !a.commandModuleEnabled(cmd.id) {
+			continue
+		}
 		switch cmd.id {
 		case "git.revealLineCommit":
 			if !a.canRevealLineCommit() {
@@ -659,6 +1159,9 @@ func (a *App) rankCommands(query string) ([]command, []search.Scored) {
 func (a *App) rankQuick() {
 	q := &a.quick
 	fileQuery, _, targeted := splitQuickFileSymbol(q.query)
+	if !targeted {
+		a.releaseQuickTransientDoc()
+	}
 	if targeted {
 		a.ensureFiles()
 		if fileQuery != q.targetQuery || len(q.files) != len(q.targetFiles) || len(q.files) > 0 && &q.files[0] != &q.targetFiles[0] {
@@ -667,6 +1170,9 @@ func (a *App) rankQuick() {
 				q.targetPath = a.docPath(a.workspaceFilePath(files[0].Path))
 			}
 		}
+		if q.transientDocPath != "" && (q.transientDocPath != q.targetPath || !a.workspaceTrusted()) {
+			a.releaseQuickTransientDoc()
+		}
 		path, version, loading := q.targetPath, uint64(0), false
 		if path != "" {
 			if a.workspaceTrusted() {
@@ -674,6 +1180,7 @@ func (a *App) rankQuick() {
 				if d == nil {
 					d = &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
 					a.docs[path] = d
+					q.transientDocPath = path
 					a.loadDoc(d)
 				}
 				if d.buf != nil {
@@ -715,7 +1222,7 @@ func (a *App) rankQuick() {
 	if strings.HasPrefix(q.query, ":") {
 		q.results = nil
 		q.line, q.col = 0, 0
-		if path, line, col, ok := splitQuickPosition(q.query); ok && path == "" && a.activeEditor() != nil {
+		if path, line, col, ok := splitQuickPosition(q.query); ok && path == "" && a.canGoToLine() {
 			q.line, q.col = line, col
 			q.results = []search.Scored{{Path: fmt.Sprintf("%s %d:%d", commandLabel("line.goto"), line, max(col, 1))}}
 		}
@@ -723,7 +1230,7 @@ func (a *App) rankQuick() {
 		q.commands, q.results = a.rankCommands(strings.TrimSpace(q.query[1:]))
 	} else if strings.HasPrefix(q.query, "@") || targeted {
 		q.results = nil
-		if q.filePath != "" && a.workspaceTrusted() {
+		if q.filePath != "" {
 			if d := a.docs[q.filePath]; targeted && d != nil && d.loading {
 				q.symbolLoading = true
 			} else if targeted && a.docs[q.filePath] != nil && a.docs[q.filePath].err != nil {
@@ -773,7 +1280,7 @@ func (a *App) searchSymbols(query string) {
 			active = append(active, c)
 		}
 	}
-	go func() {
+	a.safeGo("app/find/searchSymbols", func() {
 		defer cancel()
 		select {
 		case <-time.After(200 * time.Millisecond):
@@ -804,14 +1311,14 @@ func (a *App) searchSymbols(query string) {
 		}
 		count := len(active)
 		for _, c := range active {
-			go queryClient(c, nil)
+			a.safeGo("app/workspace-symbols", func() { queryClient(c, nil) })
 		}
 		for _, m := range servers {
 			if m == nil {
 				continue
 			}
 			count++
-			go func() { queryClient(m.Get(ctx)) }()
+			a.safeGo("app/workspace-symbols", func() { queryClient(m.Get(ctx)) })
 		}
 		var symbols []quickSymbol
 		var firstErr error
@@ -831,16 +1338,17 @@ func (a *App) searchSymbols(query string) {
 			if len(result.symbols) > 0 {
 				partial := append([]quickSymbol(nil), symbols...)
 				a.post.Post(func() {
-					if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+					if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 						return
 					}
 					q.symbols = partial
 					q.results = make([]search.Scored, len(partial))
+					q.refreshView()
 				})
 			}
 		}
 		a.post.Post(func() {
-			if a.gen != gen || !q.open || q.query != ranked || q.ranked != ranked || q.gen != request {
+			if a.gen != gen || !q.open.Peek() || q.query != ranked || q.ranked != ranked || q.gen != request {
 				return
 			}
 			q.symbolLoading, q.symbolCancel = false, nil
@@ -850,8 +1358,9 @@ func (a *App) searchSymbols(query string) {
 			}
 			q.results = make([]search.Scored, len(symbols))
 			q.sel = 0
+			q.refreshView()
 		})
-	}()
+	})
 }
 
 func (a *App) chooseQuick(i int) {
@@ -860,24 +1369,35 @@ func (a *App) chooseQuick(i int) {
 	if i < 0 || i >= len(q.results) {
 		return
 	}
+	q.returnFocus = overlayFocusTarget{}
+	q.modalListMode = false
+	q.modalNav.Reset()
 	if strings.HasPrefix(q.query, ":") {
-		st := a.activeEditor()
-		if st == nil {
+		if st := a.activeEditor(); st != nil {
+			if here, ok := a.here(); ok {
+				a.hist.Push(here)
+			}
+			a.cancelNav()
+			offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
+			st.Select(offset, offset)
+			st.Refresh()
+			a.recordActiveTab(a.focus)
+			a.focusEditor = st
+			a.closeQuickOpen()
 			return
 		}
-		if here, ok := a.here(); ok {
-			a.hist.Push(here)
+		if g, d := a.activeLargeDoc(); d != nil {
+			a.cancelNav()
+			ctrl := a.largeDocControlFor(g, d)
+			ctrl.scrollToLine(int64(q.line-1), d.largeDoc.LineCount())
+			a.recordActiveTab(g)
+			a.focusGroupTarget = g
+			a.closeQuickOpen()
+			return
 		}
-		a.cancelNav()
-		offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
-		st.Select(offset, offset)
-		a.recordActiveTab(a.focus)
-		a.focusEditor = st
-		q.open = false
 		return
 	}
 	p := q.results[i].Path
-	q.open = false
 	_, _, targeted := splitQuickFileSymbol(q.query)
 	if strings.HasPrefix(q.query, "#") || strings.HasPrefix(q.query, "@") || targeted {
 		s := q.symbols[i]
@@ -890,8 +1410,10 @@ func (a *App) chooseQuick(i int) {
 			pos := s.target.pos
 			a.recordSourceOpen(a.openIn(a.focus, s.target.path, goTo{lsp: &pos, enc: s.enc}))
 		}
+		a.closeQuickOpen()
 		return
 	}
+	a.closeQuickOpen()
 	if strings.HasPrefix(q.query, ">") {
 		if i < len(q.commands) {
 			cmd := q.commands[i]

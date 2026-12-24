@@ -9,31 +9,6 @@ import (
 	"time"
 )
 
-func (f *fakeClient) HasTypeHierarchy() bool { return !f.noCalls }
-func (f *fakeClient) PrepareTypeHierarchy(ctx context.Context, uri string, pos lsp.Position) ([]lsp.TypeHierarchyItem, error) {
-	items, err := f.PrepareCallHierarchy(ctx, uri, pos)
-	out := make([]lsp.TypeHierarchyItem, len(items))
-	for i, item := range items {
-		out[i] = lsp.TypeHierarchyItem(item)
-	}
-	return out, err
-}
-func (f *fakeClient) Supertypes(ctx context.Context, item lsp.TypeHierarchyItem) ([]lsp.TypeHierarchyItem, error) {
-	edges, err := f.IncomingCalls(ctx, lsp.CallItem(item))
-	return testTypes(edges), err
-}
-func (f *fakeClient) Subtypes(ctx context.Context, item lsp.TypeHierarchyItem) ([]lsp.TypeHierarchyItem, error) {
-	edges, err := f.OutgoingCalls(ctx, lsp.CallItem(item))
-	return testTypes(edges), err
-}
-func testTypes(edges []lsp.CallEdge) []lsp.TypeHierarchyItem {
-	out := make([]lsp.TypeHierarchyItem, len(edges))
-	for i, edge := range edges {
-		out[i] = lsp.TypeHierarchyItem(edge.Item)
-	}
-	return out
-}
-
 func TestTypeHierarchyDirections(t *testing.T) {
 	h, _ := callHierarchyHarness(t)
 	h.a.showTypeHierarchyAt(h.a.focus)
@@ -49,7 +24,7 @@ func TestTypeHierarchyDirections(t *testing.T) {
 			if len(h.a.callsChildren(k)) == 0 {
 				t.Fatal("unfetched type has no expansion affordance")
 			}
-			h.a.calls.tree.Open.Add(k)
+			h.a.calls.expanded.Add(k)
 			h.tt.Frame()
 			h.settle(func() bool { return h.a.calls.nodes[k].fetched })
 		}
@@ -107,8 +82,9 @@ func TestTypeHierarchyAnchorAfterNavigationAndReinvocation(t *testing.T) {
 	label := hierarchyTypeName(root) + " · a.go"
 	h.a.switchCallDir(callsOutgoing)
 	callRootReady(t, h, "helper")
-	child := h.a.calls.nodes[1].item
-	h.a.openCallRow(1)
+	childIndex := h.a.calls.nodes[0].children[0]
+	child := h.a.calls.nodes[childIndex].item
+	h.a.openCallRow(childIndex)
 	h.settle(func() bool { return h.a.activePath() == filepath.Join(h.a.root, "b.go") && h.a.activeEditor() != nil })
 	if got := h.a.callAnchorLabel(); got != label || h.a.calls.items[0].URI != d.uri {
 		t.Fatalf("navigation changed root: label=%q items=%+v", got, h.a.calls.items)

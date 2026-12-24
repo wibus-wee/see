@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -14,14 +15,23 @@ import (
 // Network runs git in dir as Command does, for a command that talks to a
 // remote: it gives up after five minutes rather than thirty seconds.
 func Network(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if IsUntrusted(ctx) {
+		return nil, ErrUntrustedWorkspace
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
-	cmd := proc.CommandContext(ctx, "git", args...)
+	gitArgs := append(baseGitArgs(), "-C", dir)
+	gitArgs = append(gitArgs, args...)
+	cmd := proc.CommandContext(ctx, "git", gitArgs...)
+	if cmd.Err == nil && filepath.IsAbs(cmd.Path) {
+		if err := proc.ValidateExecutable(dir, cmd.Path); err != nil {
+			return nil, err
+		}
+	}
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return out, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		return out, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return out, nil
 }
@@ -112,15 +122,11 @@ func orderRemotes(names []string) []string {
 	return remotes
 }
 
-// remoteInfo reads remote -v once for the repository's remotes, origin
-// first, and the web page of the remote upstream names (or of the first
-// remote without one). It is the one remote call a refresh needs: a
-// remote's fetch URL is its web page's source.
-func remoteInfo(ctx context.Context, root, upstream string) (remotes []string, web string) {
-	out, err := Command(ctx, root, "remote", "-v")
-	if err != nil {
-		return nil, ""
-	}
+func readRemotesVerbose(ctx context.Context, root string) ([]byte, error) {
+	return Command(ctx, root, "remote", "-v")
+}
+
+func parseRemoteInfo(out []byte, upstream string) (remotes []string, web string) {
 	// remote -v lists name, fetch URL and push URL; the fetch URL serves.
 	urls := map[string]string{}
 	var names []string
@@ -143,6 +149,18 @@ func remoteInfo(ctx context.Context, root, upstream string) (remotes []string, w
 		remote = remotes[0]
 	}
 	return remotes, WebURL(urls[remote])
+}
+
+// remoteInfo reads remote -v once for the repository's remotes, origin
+// first, and the web page of the remote upstream names (or of the first
+// remote without one). It is the one remote call a refresh needs: a
+// remote's fetch URL is its web page's source.
+func remoteInfo(ctx context.Context, root, upstream string) (remotes []string, web string) {
+	out, err := readRemotesVerbose(ctx, root)
+	if err != nil {
+		return nil, ""
+	}
+	return parseRemoteInfo(out, upstream)
 }
 
 // WebURL is the web page of a remote's repository, as GitHub, GitLab and

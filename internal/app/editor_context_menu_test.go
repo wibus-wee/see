@@ -27,7 +27,7 @@ func focusEditorForContextMenu(h *harness) {
 	if !ok {
 		h.t.Fatal("editor is not accessible")
 	}
-	h.tt.ClickAt(field.Bounds.X+139, field.Bounds.Y+5)
+	h.tt.ClickAt(ui.Point{X: field.Bounds.X + 139, Y: field.Bounds.Y + 5})
 	h.tt.Frame()
 }
 
@@ -50,9 +50,9 @@ func TestSeeEditorContextMenuRootOrderAndDepth(t *testing.T) {
 	focusEditorForContextMenu(h)
 	menu := openEditorContextMenuFromKeyboard(t, h)
 	want := []string{
-		"Go to Definition", "Find References", "Go to Implementation", "Go to Type Definition", "Show Call Hierarchy", "Peek Definition", "-",
-		"Rename Symbol", "Show Code Actions", "Edit All in Scope", "Format Document", "Toggle Comment", "-",
-		"Cut", "Copy", "Paste", "-", "History & Compare", "Copy & Share",
+		"Go to Definition", "-", "Cut", "Copy", "Paste", "-", "Select All", "Toggle Comment", "Selection", "Transform", "Folding", "-",
+		"Find References", "Go to Implementation", "Go to Type Definition", "Show Call Hierarchy", "Peek Definition", "-",
+		"Rename Symbol", "Show Code Actions", "Edit All in Scope", "Format Document", "-", "History & Compare", "Copy & Share",
 	}
 	if !slices.Equal(menu, want) {
 		t.Fatalf("context-menu root = %q, want %q", menu, want)

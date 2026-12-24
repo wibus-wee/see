@@ -31,6 +31,15 @@ type Settings struct {
 	SearchUseGlobalIgnoreFiles *bool             `json:"search.useGlobalIgnoreFiles"`
 	SearchUseParentIgnoreFiles *bool             `json:"search.useParentIgnoreFiles"`
 	ExplorerExcludeGitIgnore   bool              `json:"explorer.excludeGitIgnore"`
+	// FileNestingEnabled is explorer.fileNesting.enabled, nil when the
+	// project does not say. FileNestingPatterns is its nesting rules, which
+	// replace the ones See bundles, as they replace VS Code's.
+	FileNestingEnabled  *bool             `json:"explorer.fileNesting.enabled"`
+	FileNestingExpand   *bool             `json:"explorer.fileNesting.expand"`
+	FileNestingPatterns map[string]string `json:"explorer.fileNesting.patterns"`
+	// DisallowedFields records any execution/injection keys found inside a
+	// repository configuration file (`REQ-RUN-010`) so callers can report clear diagnostics.
+	DisallowedFields []string `json:"-"`
 }
 
 // UnmarshalJSON reads VS Code exclusion expressions. Their values are either
@@ -44,6 +53,9 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 		SearchUseGlobalIgnoreFiles *bool           `json:"search.useGlobalIgnoreFiles"`
 		SearchUseParentIgnoreFiles *bool           `json:"search.useParentIgnoreFiles"`
 		ExplorerExcludeGitIgnore   bool            `json:"explorer.excludeGitIgnore"`
+		FileNestingEnabled         *bool           `json:"explorer.fileNesting.enabled"`
+		FileNestingExpand          *bool           `json:"explorer.fileNesting.expand"`
+		FileNestingPatterns        json.RawMessage `json:"explorer.fileNesting.patterns"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -55,7 +67,65 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	s.SearchUseGlobalIgnoreFiles = raw.SearchUseGlobalIgnoreFiles
 	s.SearchUseParentIgnoreFiles = raw.SearchUseParentIgnoreFiles
 	s.ExplorerExcludeGitIgnore = raw.ExplorerExcludeGitIgnore
+	s.FileNestingEnabled = raw.FileNestingEnabled
+	s.FileNestingExpand = raw.FileNestingExpand
+	s.FileNestingPatterns = parseStringMap(raw.FileNestingPatterns)
+	s.DisallowedFields = detectDisallowedRepoFields(data)
 	return nil
+}
+
+func detectDisallowedRepoFields(data []byte) []string {
+	var rawMap map[string]json.RawMessage
+	if json.Unmarshal(data, &rawMap) != nil {
+		return nil
+	}
+	var disallowed []string
+	for k := range rawMap {
+		if isDisallowedRepoSettingKey(k) {
+			disallowed = append(disallowed, k)
+		}
+	}
+	slices.Sort(disallowed)
+	return disallowed
+}
+
+func isDisallowedRepoSettingKey(k string) bool {
+	lk := strings.ToLower(strings.TrimSpace(k))
+	switch lk {
+	case "lsp", "customlsp", "command", "commands", "executable", "executables",
+		"args", "shellargs", "env",
+		"formatter.command", "formatter.executable", "formatter.path",
+		"tasks.command", "task.command", "tasks.args",
+		"terminal.env", "terminalenv", "terminal.shell", "terminalshell":
+		return true
+	}
+	return strings.HasPrefix(lk, "terminal.integrated.env") ||
+		strings.HasPrefix(lk, "terminal.integrated.shell") ||
+		strings.HasPrefix(lk, "lsp.") ||
+		strings.HasPrefix(lk, "formatter.custom")
+}
+
+// parseStringMap reads the string values of an object, dropping the rest: one
+// malformed pattern must not cost the project the rest of its settings.
+func parseStringMap(data json.RawMessage) map[string]string {
+	if len(data) == 0 {
+		return nil
+	}
+	var values map[string]json.RawMessage
+	if json.Unmarshal(data, &values) != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for key, raw := range values {
+		var value string
+		if json.Unmarshal(raw, &value) == nil {
+			out[key] = value
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func parseExcludeExpression(data json.RawMessage) (map[string]bool, map[string]string) {
@@ -102,6 +172,31 @@ func (s Settings) UseGlobalIgnoreFiles() bool {
 
 func (s Settings) UseParentIgnoreFiles() bool {
 	return s.SearchUseParentIgnoreFiles == nil || *s.SearchUseParentIgnoreFiles
+}
+
+// ReadFolderSettings reads a folder's .vscode/settings.json, the settings VS
+// Code applies to that folder alone. A file it cannot read is no settings,
+// as VS Code falls back to the workspace's while the file is broken.
+func ReadFolderSettings(root string) Settings {
+	data, err := os.ReadFile(filepath.Join(root, ".vscode", "settings.json"))
+	if err != nil {
+		return Settings{}
+	}
+	return ParseSettings(data)
+}
+
+// ParseSettings reads a settings object, with the comments and trailing
+// commas .vscode/settings.json allows.
+func ParseSettings(data []byte) Settings {
+	clean, err := cleanWorkspaceJSON(data)
+	if err != nil {
+		return Settings{}
+	}
+	var s Settings
+	if json.Unmarshal(clean, &s) != nil {
+		return Settings{}
+	}
+	return s
 }
 
 // CodeWorkspace is a VS Code .code-workspace file.

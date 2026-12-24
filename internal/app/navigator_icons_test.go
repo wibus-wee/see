@@ -13,3 +13,16 @@ func TestNavigatorIconsUseTheSolidArtwork(t *testing.T) {
 		}
 	}
 }
+
+func TestXcodeRestoresNavigatorSymbols(t *testing.T) {
+	preserveIconThemeSignals(t)
+	nativeProductIcons.Set(true)
+	for nav, want := range map[int]string{
+		navFind: "magnifyingglass", navGit: "arrow.triangle.branch", navBookmarks: "bookmark",
+	} {
+		icon, label := navigatorViewSpec(nav)
+		if got := symbolName(icon); got != want {
+			t.Errorf("%s uses %q, want %q", label, got, want)
+		}
+	}
+}

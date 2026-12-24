@@ -1,238 +1,31 @@
 package app
 
 import (
+	"context"
 	"regexp"
+	"sort"
 	"strings"
+	"time"
 
+	"see/internal/doccomment"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
-type readerLine struct {
-	start, end int
-	text       string
-	hidden     bool
-}
-
-type readerBlock struct {
-	first, last int
-	lines       []readerLine
-}
+var (
+	parseDocComments    = doccomment.Parse
+	readerParseDebounce = 40 * time.Millisecond
+)
 
 type readerCache struct {
 	version       uint64
 	language      string
-	offsets       []int
-	blocks        []readerBlock
-	font          ui.Font
-	muted, accent ui.Color
-	layouts       map[int]readerLayout
-}
-
-type readerLayout struct {
-	spans []ui.Span
-	width float32
-}
-
-func readerDirective(s string) bool {
-	s = strings.ToLower(strings.TrimSpace(strings.TrimLeft(s, "/!")))
-	for _, prefix := range []string{"go:", "nolint", "lint:", "+build", "export ", "#region", "#endregion", "region", "endregion"} {
-		if strings.HasPrefix(s, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func readerBlocks(text, language string) []readerBlock {
-	language = strings.ToLower(language)
-	if language == "python" {
-		return pythonReaderBlocks(text)
-	}
-	switch language {
-	case "go", "c", "c++", "objective-c", "objective-c++", "javascript", "typescript", "javascriptreact", "typescriptreact", "java", "kotlin", "swift", "c#", "rust", "scala", "dart", "php":
-	default:
-		return nil
-	}
-	lines := strings.Split(text, "\n")
-	offsets := readerOffsets(lines)
-	// The lexer keeps comment-shaped text inside strings out of reader mode.
-	comments := make([]bool, len(lines))
-	lang := editor.LanguageNamed(language)
-	if lang == nil || lang.Tokenizer == nil {
-		return nil
-	}
-	var state uint64
-	for i, line := range lines {
-		var tokens []editor.Token
-		tokens, state = lang.Tokenizer.Tokenize(line, state, nil)
-		indent := len(line) - len(strings.TrimLeft(line, " \t"))
-		start := 0
-		for _, token := range tokens {
-			if start <= indent && indent < token.End {
-				comments[i] = token.Kind == editor.TokenComment
-				break
-			}
-			start = token.End
-		}
-	}
-	var blocks []readerBlock
-	for i := 0; i < len(lines); {
-		s := strings.TrimSpace(lines[i])
-		if !comments[i] {
-			i++
-			continue
-		}
-		if strings.HasPrefix(s, "//") {
-			first, always := i, false
-			var rendered []readerLine
-			for i < len(lines) && comments[i] && strings.HasPrefix(strings.TrimSpace(lines[i]), "//") {
-				raw := strings.TrimLeft(lines[i], " \t")
-				if !readerDirective(raw) {
-					marker := 2
-					if strings.HasPrefix(raw, "///") || strings.HasPrefix(raw, "//!") {
-						marker = 3
-						always = true
-					}
-					body := strings.TrimPrefix(raw[marker:], " ")
-					if strings.HasPrefix(raw[marker:], "    ") {
-						body = raw[marker:]
-					}
-					rendered = append(rendered, readerSourceLine(lines, offsets, i, body))
-				}
-				i++
-			}
-			if len(rendered) > 0 && (always || i < len(lines) && strings.TrimSpace(lines[i]) != "" && !comments[i]) {
-				blocks = append(blocks, readerBlock{first, i - 1, rendered})
-			}
-			continue
-		}
-		if strings.HasPrefix(s, "/**") && !strings.HasPrefix(s, "/**/") {
-			first := i
-			indent := len(lines[i]) - len(strings.TrimLeft(lines[i], " \t"))
-			var rendered []readerLine
-			closed := false
-			for ; i < len(lines); i++ {
-				body := strings.TrimSpace(lines[i])
-				if i == first {
-					body = strings.TrimPrefix(body, "/**")
-				} else {
-					body = strings.TrimPrefix(body, "*")
-				}
-				if end := strings.Index(body, "*/"); end >= 0 {
-					if strings.TrimSpace(body[end+2:]) != "" {
-						break
-					}
-					body = body[:end]
-					closed = true
-				} else if strings.TrimSpace(lines[i]) == "*/" {
-					body = ""
-					closed = true
-				}
-				line := readerSourceLine(lines, offsets, i, strings.TrimSpace(body))
-				line.start = min(line.start, offsets[i]+indent)
-				if line.text == "" && (i == first || closed) {
-					line = readerHiddenLine(lines, offsets, i)
-				}
-				rendered = append(rendered, line)
-				if closed {
-					i++
-					break
-				}
-			}
-			if closed {
-				blocks = append(blocks, readerBlock{first, i - 1, rendered})
-			}
-			if i == first {
-				i++
-			}
-			continue
-		}
-		i++
-	}
-	return blocks
-}
-
-func readerOffsets(lines []string) []int {
-	offsets := make([]int, len(lines))
-	for i := 1; i < len(lines); i++ {
-		offsets[i] = offsets[i-1] + len(lines[i-1]) + 1
-	}
-	return offsets
-}
-
-func readerSourceLine(lines []string, offsets []int, i int, body string) readerLine {
-	indent := len(lines[i]) - len(strings.TrimLeft(lines[i], " \t"))
-	return readerLine{start: offsets[i] + indent, end: offsets[i] + len(strings.TrimSuffix(lines[i], "\r")), text: body}
-}
-
-func readerHiddenLine(lines []string, offsets []int, i int) readerLine {
-	end := offsets[i] + len(lines[i])
-	if i+1 < len(offsets) {
-		end = offsets[i+1]
-	}
-	return readerLine{start: offsets[i], end: end, hidden: true}
-}
-
-func pythonReaderBlocks(text string) []readerBlock {
-	lines := strings.Split(text, "\n")
-	offsets := readerOffsets(lines)
-	continuation := make([]bool, len(lines))
-	var state uint64
-	for i, line := range lines {
-		continuation[i] = state != 0
-		_, state = editor.LanguageNamed("Python").Tokenizer.Tokenize(line, state, nil)
-	}
-	var blocks []readerBlock
-	expect, parentIndent := true, -1
-	for i := 0; i < len(lines); i++ {
-		if continuation[i] {
-			continue
-		}
-		s := strings.TrimSpace(lines[i])
-		if s == "" || strings.HasPrefix(s, "#") {
-			continue
-		}
-		indent := len(lines[i]) - len(strings.TrimLeft(lines[i], " \t"))
-		quote := ""
-		if strings.HasPrefix(s, `"""`) {
-			quote = `"""`
-		} else if strings.HasPrefix(s, "'''") {
-			quote = "'''"
-		}
-		if quote != "" {
-			first, eligible := i, expect && indent > parentIndent
-			var rendered []readerLine
-			closed := false
-			for ; i < len(lines); i++ {
-				body := strings.TrimSpace(lines[i])
-				if i == first {
-					body = strings.TrimPrefix(body, quote)
-				}
-				if end := strings.Index(body, quote); end >= 0 {
-					eligible = eligible && strings.TrimSpace(body[end+3:]) == ""
-					body = body[:end]
-					closed = true
-				}
-				line := readerSourceLine(lines, offsets, i, body)
-				if strings.TrimSpace(body) == "" && (i == first || closed) {
-					line = readerHiddenLine(lines, offsets, i)
-				}
-				rendered = append(rendered, line)
-				if closed {
-					break
-				}
-			}
-			if eligible && closed {
-				blocks = append(blocks, readerBlock{first, i, rendered})
-			}
-			expect = false
-			continue
-		}
-		expect = (strings.HasPrefix(s, "def ") || strings.HasPrefix(s, "async def ") || strings.HasPrefix(s, "class ")) && strings.HasSuffix(s, ":")
-		parentIndent = indent
-	}
-	return blocks
+	blocks        []doccomment.Block
+	font          editor.Font
+	muted, accent s.Color
+	spans         map[int][]ui.Span
 }
 
 type readerSpan struct {
@@ -311,99 +104,251 @@ func readerSpans(text string) []readerSpan {
 	return out
 }
 
-func readerBlockRaw(block readerBlock, selections []editor.Selection, offsets []int) bool {
-	start := offsets[block.first]
-	end := offsets[block.last+1] - 1
+func readerBlockRaw(block doccomment.Block, selections []editor.Selection) bool {
 	for _, sel := range selections {
-		if min(sel.Anchor, sel.Head) <= end && max(sel.Anchor, sel.Head) >= start {
+		if min(sel.Anchor, sel.Head) <= block.End && max(sel.Anchor, sel.Head) >= block.Start {
 			return true
 		}
 	}
 	return false
 }
 
-func mergeReaderReplacements(colors, reader []editor.Replacement) []editor.Replacement {
-	out := append([]editor.Replacement(nil), colors...)
-	for _, r := range reader {
-		overlap := false
-		for _, c := range colors {
-			if r.Start < c.End && c.Start < r.End {
-				overlap = true
-				break
-			}
-		}
-		if !overlap {
-			out = append(out, r)
-		}
-	}
-	return out
+func snapshotText(snap editor.Snapshot) string {
+	var b strings.Builder
+	b.Grow(snap.Len())
+	snap.Chunks(0, snap.Len(), func(chunk string) bool {
+		b.WriteString(chunk)
+		return true
+	})
+	return b.String()
 }
 
-func (a *App) readerReplacements(c *ui.Context, d *doc, st *editor.State) []editor.Replacement {
-	if a.cfg.HideDocComments || d.buf.Language() == nil {
-		return nil
+func (a *App) cancelReaderParse(d *doc) {
+	if d == nil {
+		return
+	}
+	d.readerSeq++
+	if d.readerTimer != nil {
+		d.readerTimer.Stop()
+		d.readerTimer = nil
+	}
+	if d.readerCancel != nil {
+		d.readerCancel()
+		d.readerCancel = nil
+	}
+	d.readerPendingVer = 0
+	d.readerPendingLang = ""
+}
+
+func (a *App) scheduleReaderParse(d *doc, language string) {
+	if d == nil || d.buf == nil || language == "" {
+		return
+	}
+	ver := d.buf.Version()
+	if d.readerPendingVer == ver && d.readerPendingLang == language && (d.readerTimer != nil || d.readerCancel != nil) {
+		return
+	}
+	a.cancelReaderParse(d)
+	seq := d.readerSeq
+	gen := a.gen
+	d.readerPendingVer = ver
+	d.readerPendingLang = language
+	delay := readerParseDebounce
+	start := func() {
+		if a.gen != gen || a.docs[d.path] != d || d.readerSeq != seq || d.buf == nil {
+			return
+		}
+		if d.buf.Version() != ver || d.buf.Language() == nil || d.buf.Language().Name != language {
+			return
+		}
+		d.readerTimer = nil
+		snap := d.buf.Snapshot()
+		parentCtx := a.wsCtx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		ctx, cancel := context.WithCancel(parentCtx)
+		d.readerCancel = cancel
+		a.safeGo("app/doc_reader/parse", func() {
+			if ctx.Err() != nil {
+				return
+			}
+			blocks := parseDocComments(snapshotText(snap), language)
+			if ctx.Err() != nil {
+				return
+			}
+			a.post.Post(func() {
+				if a.gen != gen || a.docs[d.path] != d || d.readerSeq != seq || d.buf == nil {
+					return
+				}
+				if d.buf.Version() != snap.Version() || d.buf.Language() == nil || d.buf.Language().Name != language {
+					return
+				}
+				d.readerCancel = nil
+				d.readerPendingVer = 0
+				d.readerPendingLang = ""
+				d.readerCache = &readerCache{
+					version:  snap.Version(),
+					language: language,
+					blocks:   blocks,
+				}
+				for _, g := range a.groups() {
+					if st := g.eds[d.path]; st != nil {
+						st.Refresh()
+					}
+				}
+			})
+		})
+	}
+	if delay <= 0 {
+		start()
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		a.post.Post(func() {
+			if d.readerTimer != timer {
+				return
+			}
+			start()
+		})
+	})
+	d.readerTimer = timer
+}
+
+func (a *App) paintReader(p *ui.Painter, bounds ui.Rect, d *doc, st *editor.State, colors []editor.Replacement) {
+	if a.cfg.HideDocComments || d.buf == nil || d.buf.Language() == nil {
+		return
 	}
 	language := d.buf.Language().Name
-	if d.readerCache == nil || d.readerCache.version != d.buf.Version() || d.readerCache.language != language {
-		text := d.buf.String()
-		offsets := readerOffsets(strings.Split(text, "\n"))
-		offsets = append(offsets, len(text)+1)
-		d.readerCache = &readerCache{version: d.buf.Version(), language: language, offsets: offsets, blocks: readerBlocks(text, language)}
-	}
-	blocks := d.readerCache.blocks
 	cache := d.readerCache
-	muted := c.Theme().Text.Alpha(0.72)
-	if cache.layouts == nil || cache.font != st.Font || cache.muted != muted || cache.accent != c.Theme().Accent {
-		cache.font, cache.muted, cache.accent = st.Font, muted, c.Theme().Accent
-		cache.layouts = make(map[int]readerLayout)
+	if cache == nil || cache.version != d.buf.Version() || cache.language != language {
+		a.scheduleReaderParse(d, language)
 	}
+	if cache == nil || cache.language != language || len(cache.blocks) == 0 {
+		return
+	}
+	if count, _ := st.FindMatches(); count > 0 {
+		return // Keep matches on the original text visible during Find.
+	}
+	muted, accent := s.Palette.Text.Alpha(0.72), s.Palette.Accent
+	if cache.spans == nil || cache.font != st.Font || cache.muted != muted || cache.accent != accent {
+		cache.font, cache.muted, cache.accent = st.Font, muted, accent
+		cache.spans = make(map[int][]ui.Span)
+	}
+	fontSize, lineHeight := st.Font.Size, st.LineHeight
+	if fontSize <= 0 {
+		fontSize = 13
+	}
+	if lineHeight <= 0 {
+		lineHeight = 1.5
+	}
+	attrs := s.Of(s.FontSize(fontSize), s.LineHeight(lineHeight))
+	track := float32(0)
+	if !st.NoScrollbars {
+		track = st.Scrollbar.Resolve(p.Theme()).TrackWidth
+	}
+	textX := bounds.X + st.TextX()
+	clip := ui.Rect{X: textX - 4, Y: bounds.Y, W: bounds.X + bounds.W - track - textX + 4, H: bounds.H}
+	if clip.W <= 0 {
+		return
+	}
+	scroll, snap := st.ScrollY(), d.buf.Snapshot()
+	snapLen := snap.Len()
+	first, last := st.VisibleLines()
+	offset := snap.LineStart(first)
 	sels := st.Selections()
-	var replacements []editor.Replacement
-	for _, block := range blocks {
-		if readerBlockRaw(block, sels, d.readerCache.offsets) {
+	if !st.Focused() && len(sels) == 1 && sels[0].Anchor == sels[0].Head {
+		sels = nil
+	}
+	for _, block := range cache.blocks[sort.Search(len(cache.blocks), func(i int) bool { return cache.blocks[i].End >= offset }):] {
+		if block.Start < 0 || block.Start > snapLen {
+			break
+		}
+		startLine := snap.LineOf(block.Start)
+		if startLine > last {
+			break
+		}
+		if readerBlockRaw(block, sels) {
 			continue
 		}
-		for _, line := range block.lines {
-			if line.end <= line.start {
-				continue
+		lineText := snap.Line(startLine)
+		indent := len(lineText) - len(strings.TrimLeft(lineText, " \t"))
+		railX := textX - st.ScrollX()
+		if indent > 0 && block.Start+indent <= snapLen {
+			if caret, ok := st.Rect(block.Start + indent); ok {
+				railX = bounds.X + caret.X
 			}
-			if line.hidden {
-				replacements = append(replacements, editor.Replacement{Start: line.start, End: line.end})
-				continue
-			}
-			layout, ok := cache.layouts[line.start]
-			if !ok {
-				var spans []ui.Span
-				for _, part := range readerSpans(line.text) {
-					span := ui.Span{Text: part.text, Size: st.Font.Size, Color: muted, Italic: part.italic}
-					if span.Size <= 0 {
-						span.Size = 13
-					}
-					if part.bold {
-						span.Weight = 600
-					}
-					if part.link {
-						span.Color = c.Theme().Accent
-					}
-					if part.code {
-						span.Font = st.Font.Family
-						if span.Font == "" {
-							span.Font = "monospace"
-						}
-						span.Background = c.Theme().Text.Alpha(0.06)
-						span.Radius = 2
-					}
-					spans = append(spans, span)
-				}
-				width, _ := ui.ShapeRichText(spans, ui.Font{Size: st.Font.Size}, 0).Size()
-				layout = readerLayout{spans: spans, width: max(1, width)}
-				cache.layouts[line.start] = layout
-			}
-			start := line.start
-			replacements = append(replacements, editor.Replacement{Start: start, End: line.end, Width: layout.width, Interactive: true, Label: strings.TrimSpace(line.text), Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
-				e.Cursor(ui.CursorText).OnClick(func() { st.SetSelections(editor.Selection{Anchor: r.Start, Head: r.Start}) }).Children(func() { ui.RichText(c, layout.spans...).FontSize(st.Font.Size) })
-			}})
 		}
+		p.Clip(clip, 0, func() {
+			for _, line := range block.Lines {
+				if line.Start < 0 || line.Start > snapLen {
+					continue
+				}
+				row := snap.LineOf(line.Start)
+				if row < first || row > last {
+					continue
+				}
+				y := bounds.Y + float32(st.LineTop(row)-scroll)
+				height := float32(st.LineTop(row+1) - st.LineTop(row))
+				if height <= 0 {
+					continue
+				}
+				// A swatch is an interactive element on top of the source row.
+				color := sort.Search(len(colors), func(i int) bool { return colors[i].Start >= line.Start })
+				if color == len(colors) || colors[color].Start >= line.End {
+					p.Fill(ui.Rect{X: clip.X, Y: y, W: clip.W, H: height}, st.Theme.Background, 0)
+					if line.Text != "" {
+						x := railX + 10
+						width := float32(0)
+						if st.SoftWrap {
+							width = max(fontSize*4, clip.X+clip.W-4-x)
+							if st.WrapColumn > 0 {
+								width = min(width, float32(st.WrapColumn)*fontSize*0.6)
+							}
+						}
+						spans := cache.lineSpans(line, fontSize)
+						layout := ui.ShapeRichText(spans, attrs, width)
+						if layout.Height > height {
+							// The source owns the row heights, including when it wraps.
+							p.Transform(ui.Matrix{A: 1, D: height / layout.Height, Y: y}, func() {
+								p.TextSpans(layout, spans, x, 0, muted)
+							})
+						} else {
+							p.TextSpans(layout, spans, x, y+(min(height, fontSize*lineHeight)-layout.Lines[0].Height)/2, muted)
+						}
+					}
+				}
+				p.Fill(ui.Rect{X: railX, Y: y, W: 2, H: height}, s.Palette.Text.Alpha(0.42), 0)
+			}
+		})
 	}
-	return replacements
+}
+
+func (c *readerCache) lineSpans(line doccomment.Line, fontSize float32) []ui.Span {
+	if spans, ok := c.spans[line.Start]; ok {
+		return spans
+	}
+	parts := readerSpans(line.Text)
+	spans := make([]ui.Span, 0, len(parts))
+	for _, part := range parts {
+		color := c.muted
+		if part.link {
+			color = c.accent
+		}
+		look := s.Of(s.FontSize(fontSize), s.TextColor(color), s.Italic(part.italic))
+		if part.bold {
+			look = s.Of(look, s.FontWeight(600))
+		}
+		if part.code {
+			family := c.font.Family
+			if family == "" {
+				family = "monospace"
+			}
+			look = s.Of(look, s.Font(family), s.Background(s.Palette.Text.Alpha(0.06)), s.Radius(2))
+		}
+		spans = append(spans, ui.Span{Text: part.text, Style: look})
+	}
+	c.spans[line.Start] = spans
+	return spans
 }

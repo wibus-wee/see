@@ -7,15 +7,17 @@ import (
 
 	"see/internal/git"
 	"see/internal/workspace"
+	"see/locales"
 
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// The right-side pane is an inspector like Xcode's: a segmented strip of
-// tabs at its top picks the page — file details, the file's history, or
-// the Quick Help of the caret's symbol — and the divider and its width
-// are shared by all of them.
+// The right sidebar is a secondary sidebar like VS Code's: a segmented
+// strip at its top picks the view — file details, the file's history,
+// Quick Help, or a navigator moved from the primary sidebar — and the
+// divider and its width are shared by all of them.
 
 // inspectorFileHistory is the History page's commits of the file the
 // focused editor shows, read once per path.
@@ -23,52 +25,56 @@ type inspectorFileHistory struct {
 	path    string // relative to git.root
 	head    string // HEAD when the page was read
 	commits []git.Commit
+	root    string
 	loading bool
+	loaded  bool
 	err     string
 	seq     uint64
-	scroll  ui.ScrollState
+	scroll  *ui.ScrollState // made as the page first shows
 }
 
 const inspectorHistoryPage = 50
-const inspectorNavigatorTab = "navigator"
+const rightSidebarNavigatorTab = "navigator"
 
-// inspectorTabIDs are the strip's pages. A moved navigator adds its own
+// rightSidebarTabIDs are the strip's pages. A moved navigator adds its own
 // page after the three inspectors rather than replacing them.
-func (a *App) inspectorTabIDs() []string {
+func (a *App) rightSidebarTabIDs() []string {
 	ids := []string{"file", "history", "quickhelp"}
 	if a.rightNavigator != navNone {
-		ids = append(ids, inspectorNavigatorTab)
+		ids = append(ids, rightSidebarNavigatorTab)
 	}
 	return ids
 }
 
-// inspectorTab is the page the strip selects, kept over restarts.
-func (a *App) inspectorTab() string {
-	switch a.cfg.InspectorTab {
+// rightSidebarTab is the page the strip selects, kept over restarts.
+func (a *App) rightSidebarTab() string {
+	tab := a.rightSidebar.layout.Tab
+	switch tab {
 	case "file", "history":
-		return a.cfg.InspectorTab
-	case inspectorNavigatorTab:
+		return tab
+	case rightSidebarNavigatorTab:
 		if a.rightNavigator != navNone {
-			return a.cfg.InspectorTab
+			return tab
 		}
 	}
 	return "quickhelp"
 }
 
-// setInspectorTab switches the pane's page, as clicking one of Xcode's
-// inspector icons does.
-func (a *App) setInspectorTab(tab string) {
-	if a.cfg.InspectorTab == tab {
+// setRightSidebarTab switches the sidebar's view, as clicking one of the
+// strip's icons does.
+func (a *App) setRightSidebarTab(tab string) {
+	if a.rightSidebar.layout.Tab == tab {
 		return
 	}
-	a.cfg.InspectorTab = tab
-	a.saveConfigSoon()
+	a.rightSidebar.layout.Tab = tab
+	bumpGitView(a.rightSidebarLayoutRev)
+	a.saveRightSidebarSoon()
 }
 
-// inspectorTabIdx is the strip's index of the page's name.
-func (a *App) inspectorTabIdx() int {
-	tab := a.inspectorTab()
-	for i, id := range a.inspectorTabIDs() {
+// rightSidebarTabIdx is the strip's index of the page's name.
+func (a *App) rightSidebarTabIdx() int {
+	tab := a.rightSidebarTab()
+	for i, id := range a.rightSidebarTabIDs() {
 		if id == tab {
 			return i
 		}
@@ -76,82 +82,87 @@ func (a *App) inspectorTabIdx() int {
 	return 2
 }
 
-// setInspectorTabIdx persists the strip's selection as its page's name.
-func (a *App) setInspectorTabIdx(i int) {
-	ids := a.inspectorTabIDs()
+// setRightSidebarTabIdx persists the strip's selection as its page's name.
+func (a *App) setRightSidebarTabIdx(i int) {
+	ids := a.rightSidebarTabIDs()
 	if i >= 0 && i < len(ids) {
-		a.setInspectorTab(ids[i])
+		a.setRightSidebarTab(ids[i])
 		return
 	}
-	a.setInspectorTab("quickhelp")
+	a.setRightSidebarTab("quickhelp")
 }
 
-type inspectorSegment struct {
-	icon  *ui.SVG
-	short string
-	label string
+type rightSidebarSegment struct {
+	icon      *ui.SVG
+	label     string
+	navigator int // the moved navigator, or navNone for an inspector page
 }
 
-// inspectorTabs switches the pane's pages, the same segmented control
-// the navigator bar uses, over a thumb that slides to the choice.
-func (a *App) inspectorTabs(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(8, 10, 10, 10).Children(func() {
-		// The pane is narrow, so the segments share the track equally; the
-		// thumb's pitch is the share the layout gives them.
-		const segGap = 2
-		ids := a.inspectorTabIDs()
-		count := len(ids)
-		// Row padding 10+10, track padding 3+3, and the gaps between segments.
-		segW := (a.inspectorW() - 26 - float32((count-1)*segGap)) / float32(count)
-		in := &a.inspector
-		in.tab = a.inspectorTabIdx()
-		parts := ui.SegmentedBase(c, &in.tab, count)
-		parts.Track.FillWidth().Height(30).Padding(3).Gap(segGap).Radius(15).
-			Background(t.Text.Alpha(0.06)).Label(inspectorText("inspectorTabs"))
-		if c.Preferences().HighContrast {
-			parts.Track.Border(1, t.Border)
-		}
-		segments := []inspectorSegment{
-			{icons.Page, inspectorText("inspectorFileShort"), inspectorText("inspectorFileTip")},
-			{icons.Clock, inspectorText("inspectorHistoryShort"), inspectorText("inspectorHistoryTip")},
-			{icons.Question, inspectorText("inspectorQuickHelpShort"), inspectorText("inspectorQuickHelpTip")},
+// rightSidebarTabs switches the pane's pages with the same icon-only glass
+// segmented track the primary navigator bar uses. A thumb of glass slides
+// to the page chosen.
+func (a *App) rightSidebarTabs() {
+	c := ui.Current()
+	const segGap = 2
+	tab := ui.NewSignal(a.rightSidebarTabIdx())
+	ui.Watch(func() int {
+		a.rightSidebarLayoutRev.Get()
+		return a.rightSidebarTabIdx()
+	}, func(value, _ int) { tab.Set(value) })
+	thumb := ui.AnimateTo(func() float32 { return float32(tab.Get()) }, thumbSpring)
+	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10, 10, 10)).Children(func() {
+		segments := []rightSidebarSegment{
+			{icon: icons.Page, label: rightSidebarText("inspectorFileTip"), navigator: navNone},
+			{icon: icons.Clock, label: rightSidebarText("inspectorHistoryTip"), navigator: navNone},
+			{icon: icons.Question, label: rightSidebarText("inspectorQuickHelpTip"), navigator: navNone},
 		}
 		if a.rightNavigator != navNone {
 			icon, label := navigatorViewSpec(a.rightNavigator)
-			segments = append(segments, inspectorSegment{icon: icon, short: label, label: label})
+			segments = append(segments, rightSidebarSegment{icon: icon, label: label, navigator: a.rightNavigator})
 		}
-		at := parts.Track.AnimateTo("thumb", float32(in.tab), thumbSpring)
-		parts.Track.Children(func() {
-			ui.Box(c).Width(segW).Height(24).Radius(12).Shrink(0).MarginEnd(-(segW + segGap)).Start(at * (segW + segGap)).
-				Material(glass.Glass{Interactive: true}).PassThrough()
-			for i, s := range segments {
-				i, s := i, s
-				seg := parts.Segment(i).Grow(1).Height(24).Radius(12).Label(s.label).Tooltip(s.label)
-				seg.Children(func() {
-					color := colors(c).Muted
-					if i == in.tab {
-						color = colors(c).Text
+		count := float32(len(segments))
+		segW := func() float32 { return (a.reactiveRightSidebarW() - 26 - (count-1)*segGap) / count }
+		parts := ui.SegmentedBase(tab)
+		parts.Group.Label(rightSidebarText("rightSidebarTabs")).OnChange(func() { a.setRightSidebarTabIdx(tab.Peek()) }).
+			Style(style.Width(style.Fill), style.Height(30), style.Padding(3), style.Gap(segGap), style.Radius(15), style.Background(style.Palette.Text.Alpha(0.06)),
+				style.Dynamic(func() style.Attr {
+					if c.Preferences().HighContrast {
+						return style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Border))
 					}
-					ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-						symbolIcon(c, s.icon, 13, color)
-						ui.Text(c, s.short).FontSize(10).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					return style.Of()
+				}))
+		parts.Group.Children(func() {
+			ui.Box().Style(style.Width(segW), style.Height(24), style.Radius(12), style.NoShrink(true),
+				style.MarginEnd(func() float32 { return -(segW() + segGap) }),
+				style.InsetStart(func() float32 { return thumb.Get() * (segW() + segGap) })).
+				Material(glass.Glass{Interactive: true}).PassThrough(true)
+			for i, seg := range segments {
+				segEl := parts.Segment().Label(seg.label).Tooltip(seg.label).
+					Style(style.Grow(1), style.Height(24), style.Radius(12), style.Align(style.Center), style.Justify(style.Center))
+				if seg.navigator != navNone {
+					segEl.Drag(&navigatorDrag{navigator: seg.navigator, fromRight: true}).OnDragging(func(dragging bool) {
+						a.navigatorDragging = dragging
+						bumpGitView(a.rightSidebarLayoutRev)
 					})
+					segEl.ContextMenu(func(m *ui.Menu) {
+						m.Item(locales.MsgMoveLeft()).OnClick(func() { a.moveNavigatorLeft(seg.navigator) })
+					})
+				}
+				segEl.Children(func() {
+					symbolIcon(seg.icon, 14, colors().Text).Hidden(func() bool { return tab.Get() != i })
+					symbolIcon(seg.icon, 14, colors().Muted).Hidden(func() bool { return tab.Get() == i })
 				})
 			}
 		})
-		if parts.Track.Changed() {
-			a.setInspectorTabIdx(in.tab)
-		}
 	})
 }
 
 // inspectorPlaceholder is a page's empty state, as inspectorEmpty is for
 // the Quick Help page but with the icon of the page's own.
-func (a *App) inspectorPlaceholder(c *ui.Context, icon *ui.SVG, text string) {
-	ui.Column(c).FillWidth().Grow(1).Center().Padding(0, 20).Gap(8).Children(func() {
-		symbolIcon(c, icon, 32, colors(c).Dim)
-		ui.Text(c, text).FontSize(12).TextColor(colors(c).Muted).TextAlign(ui.Center).FillWidth()
+func (a *App) inspectorPlaceholder(icon *ui.SVG, text string) {
+	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 20), style.Gap(8)).Children(func() {
+		symbolIcon(icon, 32, colors().Dim)
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(mutedColor), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
 
@@ -173,37 +184,71 @@ func (a *App) inspectorFileDoc() *doc {
 	return a.docs[tabPath(g.active)]
 }
 
+// fileRevision is the signal that remakes the File and History pages as
+// the file they inspect changes.
+func (in *rightSidebarState) fileRevision() *ui.Signal[uint64] {
+	if in.fileRev == nil {
+		in.fileRev = ui.NewSignal(uint64(0))
+	}
+	return in.fileRev
+}
+
+// syncInspectorFilePage notices the focused file changing, or the commit
+// it is read against, and remakes the File and History pages for it.
+func (a *App) syncInspectorFilePage() {
+	in := &a.rightSidebar
+	key := ""
+	if d := a.inspectorFileDoc(); d != nil {
+		key = d.path + "\x00" + a.git.root + "\x00" + a.git.head
+	}
+	if key == in.inspected {
+		return
+	}
+	in.inspected = key
+	bumpGitView(in.fileRevision())
+}
+
 // inspectorFilePage is Xcode's File inspector: what the file is, where
 // it is, and how it is read — name, type, size and modified, the path
 // that opens the file manager, encoding and line endings, and the file's
 // source control status.
-func (a *App) inspectorFilePage(c *ui.Context) {
+func (a *App) inspectorFilePage() {
+	ui.Dynamic(func() {
+		a.rightSidebar.fileRevision().Get()
+		a.inspectorFilePageContent()
+	})
+}
+
+func (a *App) inspectorFilePageContent() {
 	d := a.inspectorFileDoc()
 	if d == nil || d.untitled || strings.HasPrefix(d.path, diffTabPrefix) {
-		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, rightSidebarText("inspectorNoFile"))
 		return
 	}
-	ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&a.inspector.fileScroll).
-		Label(inspectorText("inspectorFilePane")).Children(func() {
-		ui.Column(c).FillWidth().Padding(6, 6, 14, 6).Gap(20).Children(func() {
-			inspectorSection(c, inspectorText("inspectorIdentity"), func() {
-				row := ui.Row(c).FillWidth().Padding(10).Gap(10).AlignItems(ui.Center)
+	if a.rightSidebar.fileScroll == nil {
+		a.rightSidebar.fileScroll = ui.NewScrollState()
+	}
+	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(a.rightSidebar.fileScroll).
+		Label(rightSidebarText("inspectorFilePane")).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
+			inspectorSection(rightSidebarText("inspectorIdentity"), func() {
+				row := ui.Row().Style(style.Width(style.Fill), style.Padding(10), style.Gap(10), style.Align(style.Center))
 				row.Children(func() {
-					fileIcon(c, d.name, 30)
-					ui.Column(c).Shrink(1).Gap(1).Children(func() {
-						ui.Text(c, d.name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
-						ui.Text(c, inspectorFileType(d)).FontSize(11).TextColor(colors(c).Muted).SingleLine()
+					fileIcon(d.name, 30)
+					ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
+						ui.Text(d.name).Style(style.FontSize(13), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
+						ui.Text(inspectorFileType(d)).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
 					})
 				})
 			})
-			inspectorSection(c, inspectorText("inspectorInfo"), func() {
-				inspectorField(c, inspectorText("inspectorSize"), size(d.size))
+			inspectorSection(rightSidebarText("inspectorInfo"), func() {
+				inspectorField(rightSidebarText("inspectorSize"), size(d.size))
 				if !d.stamp.modTime.IsZero() {
-					inspectorHairline(c)
-					inspectorField(c, inspectorText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
+					inspectorHairline()
+					inspectorField(rightSidebarText("inspectorModified"), d.stamp.modTime.Local().Format("Jan 2, 2006 15:04"))
 				}
 			})
-			inspectorSection(c, inspectorText("inspectorLocation"), func() {
+			inspectorSection(rightSidebarText("inspectorLocation"), func() {
 				loc := filepath.ToSlash(filepath.Dir(d.path))
 				if rel, err := filepath.Rel(a.realRoot, filepath.Dir(d.path)); err == nil && a.realRoot != "" && !strings.HasPrefix(rel, "..") {
 					loc = filepath.ToSlash(rel)
@@ -211,40 +256,38 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 						loc = filepath.Base(a.realRoot)
 					}
 				}
-				row := ui.ButtonBase(c).Label(loc).Tooltip(d.path).FillWidth().Padding(7, 10)
-				if row.Hovered() {
-					row.Background(colors(c).Pill)
-				}
+				row := ui.ButtonBase().Label(loc).Tooltip(d.path).Style(style.Width(style.Fill), style.Padding(7, 10))
+				row.Style(hoverBackground(pillColor))
 				row.Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						symbolIcon(c, icons.Folder, 13, colors(c).Muted)
-						ui.Text(c, loc).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-						ui.Box(c).Grow(1)
-						symbolIcon(c, icons.External, 9, colors(c).Dim)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						symbolIcon(icons.Folder, 13, colors().Muted)
+						ui.Text(loc).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+						ui.Box().Style(style.Grow(1))
+						symbolIcon(icons.External, 9, colors().Dim)
 					})
 				})
 				row.OnClick(func() {
-					a.services.OpenURL("file://" + filepath.Dir(d.path))
+					a.ctx.OpenURL("file://" + filepath.Dir(d.path))
 				})
 			})
 			if d.kind == workspace.Text || d.plain {
-				inspectorSection(c, inspectorText("inspectorTextSettings"), func() {
+				inspectorSection(rightSidebarText("inspectorTextSettings"), func() {
 					enc := "UTF-8"
 					if d.bom {
-						enc = inspectorText("inspectorEncodingBOM")
+						enc = rightSidebarText("inspectorEncodingBOM")
 					}
 					if d.lossy {
-						enc += inspectorText("inspectorEncodingLossy")
+						enc += rightSidebarText("inspectorEncodingLossy")
 					}
-					inspectorField(c, inspectorText("inspectorEncoding"), enc)
-					inspectorHairline(c)
-					inspectorField(c, inspectorText("inspectorLineEndings"), inspectorLineEndings(d))
+					inspectorField(rightSidebarText("inspectorEncoding"), enc)
+					inspectorHairline()
+					inspectorField(rightSidebarText("inspectorLineEndings"), inspectorLineEndings(d))
 				})
 			}
 			if a.git.root != "" {
 				if status, key := inspectorGitStatus(a, d); status != "" {
-					inspectorSection(c, inspectorText("inspectorSourceControl"), func() {
-						inspectorField(c, inspectorText("inspectorStatus"), inspectorText(key))
+					inspectorSection(rightSidebarText("inspectorSourceControl"), func() {
+						inspectorField(rightSidebarText("inspectorStatus"), rightSidebarText(key))
 					})
 				}
 			}
@@ -254,19 +297,19 @@ func (a *App) inspectorFilePage(c *ui.Context) {
 
 // inspectorField is one label–value row of a section, as Xcode's
 // property rows: the name muted, its value at the end.
-func inspectorField(c *ui.Context, label, value string) {
-	ui.Row(c).FillWidth().Padding(4, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(colors(c).Muted).SingleLine().Shrink(0)
-		ui.Box(c).Grow(1)
-		ui.Text(c, value).FontSize(12).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+func inspectorField(label, value string) {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(mutedColor), style.SingleLine(true), style.NoShrink(true))
+		ui.Box().Style(style.Grow(1))
+		ui.Text(value).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 	})
 }
 
 // inspectorHairline is the separator between a section's rows, fainter
 // than the pane's dividers.
-func inspectorHairline(c *ui.Context) {
-	ui.Row(c).FillWidth().Padding(0, 0, 0, 10).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(colors(c).Hairline.Alpha(0.6))
+func inspectorHairline() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 10)).Children(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return colors().Hairline.Alpha(0.6) }))
 	})
 }
 
@@ -275,9 +318,9 @@ func inspectorHairline(c *ui.Context) {
 func inspectorFileType(d *doc) string {
 	switch d.kind {
 	case workspace.Binary:
-		return inspectorText("inspectorTypeBinary")
+		return rightSidebarText("inspectorTypeBinary")
 	case workspace.BadEncoding:
-		return inspectorText("inspectorTypeUnknown")
+		return rightSidebarText("inspectorTypeUnknown")
 	}
 	names := map[string]string{
 		".go": "Go source", ".mod": "Go module file", ".sum": "Go checksum file",
@@ -300,11 +343,11 @@ func inspectorFileType(d *doc) string {
 	}
 	if ext == "" {
 		if d.kind == workspace.Text || d.plain {
-			return inspectorText("inspectorTypeText")
+			return rightSidebarText("inspectorTypeText")
 		}
-		return inspectorText("inspectorTypeUnknown")
+		return rightSidebarText("inspectorTypeUnknown")
 	}
-	return inspectorText("inspectorTypeText")
+	return rightSidebarText("inspectorTypeText")
 }
 
 // inspectorLineEndings is the file's dominant line ending, read from its
@@ -355,52 +398,57 @@ func inspectorGitStatus(a *App, d *doc) (string, string) {
 // inspectorHistoryPage is Xcode's History inspector: the commits that
 // touched the file the focused editor shows, newest first, each opening
 // its commit view.
-func (a *App) inspectorHistoryPage(c *ui.Context) {
-	h := &a.inspector.history
+func (a *App) inspectorHistoryPage() {
+	ui.Dynamic(func() {
+		a.rightSidebar.fileRevision().Get()
+		a.inspectorHistoryPageContent()
+	})
+}
+
+func (a *App) inspectorHistoryPageContent() {
+	h := &a.rightSidebar.history
 	a.syncInspectorHistory()
+	if h.scroll == nil {
+		h.scroll = ui.NewScrollState()
+	}
 	switch {
 	case a.git.root == "":
-		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNotRepo"))
+		a.inspectorPlaceholder(icons.Clock, rightSidebarText("inspectorNotRepo"))
 	case a.inspectorFileDoc() == nil:
-		a.inspectorPlaceholder(c, icons.Page, inspectorText("inspectorNoFile"))
+		a.inspectorPlaceholder(icons.Page, rightSidebarText("inspectorNoFile"))
 	case h.loading && len(h.commits) == 0:
-		ui.Column(c).Grow(1).FillWidth().Center().Children(func() { ui.Spinner(c) })
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 	case h.err != "":
-		a.inspectorPlaceholder(c, icons.Clock, h.err)
+		a.inspectorPlaceholder(icons.Clock, h.err)
 	case len(h.commits) == 0:
-		a.inspectorPlaceholder(c, icons.Clock, inspectorText("inspectorNoHistory"))
+		a.inspectorPlaceholder(icons.Clock, rightSidebarText("inspectorNoHistory"))
 	default:
-		ui.Scroll(c).Grow(1).FillWidth().TrackScroll(&h.scroll).
-			Label(inspectorText("inspectorHistoryPane")).Children(func() {
-			ui.Column(c).FillWidth().Padding(6, 6, 14, 6).Gap(20).Children(func() {
-				inspectorSection(c, inspectorText("inspectorRecent"), func() {
+		ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(h.scroll).
+			Label(rightSidebarText("inspectorHistoryPane")).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(6, 6, 14, 6), style.Gap(20)).Children(func() {
+				inspectorSection(rightSidebarText("inspectorRecent"), func() {
 					for i, cm := range h.commits {
 						cm := cm
 						if i > 0 {
-							inspectorHairline(c)
+							inspectorHairline()
 						}
-						row := ui.ButtonBase(c).Label(cm.Subject).
-							FillWidth().Padding(7, 10)
-						if row.Hovered() {
-							row.Background(colors(c).Pill)
-						}
+						row := ui.ButtonBase().Label(cm.Subject).
+							Style(style.Width(style.Fill), style.Padding(7, 10))
+						row.Style(hoverBackground(pillColor))
 						row.Children(func() {
-							ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-								a.commitAvatars(c, cm, avatarSize)
-								ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-									commitSubject(c, cm.Subject, commitSubjectRow)
-									ui.Text(c, a.commitByline(cm)+" · "+cm.Short).FontSize(11).
-										TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+							ui.Row().Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+								a.commitAvatars(cm, avatarSize)
+								ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
+									commitSubject(cm.Subject, commitSubjectRow)
+									ui.Text(a.commitByline(cm)+" · "+cm.Short).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 								})
-								compare := ui.ButtonBase(c).Size(22, 22).Padding(0).Radius(4).Center().KeepFocus().
+								compare := ui.ButtonBase().Style(style.Width(22), style.Height(22), style.Padding(0), style.Radius(4), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
 									Label(commandLabel("history.compare")).Tooltip(commandLabel("history.compare"))
-								if compare.Hovered() {
-									compare.Background(colors(c).Pill)
-								}
-								compare.Children(func() { symbolIcon(c, icons.ReplaceMatch, 12, colors(c).Muted) })
-								if compare.Clicked() {
+								compare.Style(hoverBackground(pillColor))
+								compare.Children(func() { symbolIcon(icons.ReplaceMatch, 12, colors().Muted) })
+								compare.OnClick(func() {
 									a.compareInspectorRevision(cm.Hash)
-								}
+								})
 							})
 						})
 						row.OnClick(func() { a.openCommit(cm) })
@@ -414,39 +462,40 @@ func (a *App) inspectorHistoryPage(c *ui.Context) {
 // syncInspectorHistory keeps the History page's commits of the focused
 // file: it reads them when the file, HEAD, or the page changed.
 func (a *App) syncInspectorHistory() {
-	h := &a.inspector.history
-	var rel string
+	h := &a.rightSidebar.history
+	var root, rel string
 	if d := a.inspectorFileDoc(); d != nil && !d.untitled && !strings.HasPrefix(d.path, diffTabPrefix) && a.git.root != "" {
-		if r, err := filepath.Rel(a.git.root, d.path); err == nil && !strings.HasPrefix(r, "..") {
-			rel = r
+		if r, ok := a.gitRelPath(d.path); ok {
+			root, rel = a.git.root, r
 		}
 	}
-	if h.path == rel && h.head == a.git.head && (h.loading || h.err != "" || h.commits != nil || rel == "") {
+	if h.path == rel && h.root == root && h.head == a.git.head && h.loaded {
 		return
 	}
 	h.seq++
-	h.path, h.head, h.err = rel, a.git.head, ""
+	h.path, h.root, h.head, h.err, h.loaded = rel, root, a.git.head, "", false
 	h.commits = nil
 	if rel == "" {
-		h.loading = false
+		h.loading, h.loaded = false, true
 		return
 	}
 	h.loading = true
-	seq, gen, scopeSeq, ctx, root, path := h.seq, a.gen, a.git.scopeSeq, a.wsCtx, a.git.root, rel
-	go func() {
+	seq, gen, scopeSeq, ctx, path := h.seq, a.gen, a.git.scopeSeq, a.gitCtx(), rel
+	a.safeGo("app/inspector/syncInspectorHistory", func() {
 		commits, err := git.LogFile(ctx, root, false, 0, inspectorHistoryPage, path)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || h.seq != seq {
 				return
 			}
-			h.loading = false
+			h.loading, h.loaded = false, true
 			if err != nil {
 				h.err = gitErrLine(err)
-				return
+			} else {
+				h.commits = commits
 			}
-			h.commits = commits
+			bumpGitView(a.rightSidebar.fileRevision())
 		})
-	}()
+	})
 }
 
 // docURL is the first web address of a doc comment's markdown, the one

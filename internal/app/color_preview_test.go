@@ -36,7 +36,7 @@ func TestColorPreviewColorKeepsAlpha(t *testing.T) {
 
 func TestColorPreviewWithoutLiteral(t *testing.T) {
 	h, _, _ := colorPreviewHarness(t, map[string]string{"colors.css": "body { color: rebeccapurple; }\n"})
-	if _, ok := h.tt.Access(colorPreviewButton("rebeccapurple")); ok {
+	if _, ok := h.tt.AccessNamed(colorPreviewButton("rebeccapurple")); ok {
 		t.Fatal("a named color was incorrectly treated as a literal")
 	}
 }
@@ -48,14 +48,14 @@ func TestColorPreviewPopoverAndTabSwitch(t *testing.T) {
 	})
 	g := h.a.focus
 	label := colorPreviewButton("#0000")
-	if _, ok := h.tt.Access(label); !ok {
+	if _, ok := h.tt.AccessNamed(label); !ok {
 		t.Fatalf("color swatch %q is not accessible", label)
 	}
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{fmt.Sprintf(locales.ColorPreviewButton(), "#0000"), locales.ColorPreviewLight(), locales.ColorPreviewDark()} {
-		if _, ok := h.tt.Access(name); !ok {
+		if _, ok := h.tt.AccessNamed(name); !ok {
 			t.Errorf("preview does not expose accessible name %q", name)
 		}
 	}
@@ -70,7 +70,7 @@ func TestColorPreviewPopoverAndTabSwitch(t *testing.T) {
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	h.tt.ClickAt(1000, 650)
+	h.tt.ClickAt(ui.Point{X: 1000, Y: 650})
 	h.tt.Frame()
 	if g.colorPreview != nil {
 		t.Fatal("an outside click left the color preview open")
@@ -113,7 +113,7 @@ func TestColorPreviewPreservesLiteralEditingAndCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("replacement did not render the literal's # glyph")
 	}
-	h.tt.ClickAt(glyph.X+glyph.W/2, glyph.Y+glyph.H/2)
+	h.tt.ClickAt(ui.Point{X: glyph.X + glyph.W/2, Y: glyph.Y + glyph.H/2})
 	h.tt.Frame()
 	caret := d.buf.Offset(st.CursorPos())
 	if caret < start || caret > start+1 {
@@ -154,13 +154,14 @@ func TestColorPreviewDismissesAfterEditAndWithTypeInlay(t *testing.T) {
 		return []lsp.InlayHint{{Position: lsp.Position{Line: 3, Character: 11}, Label: ": string"}}, nil
 	}
 	d := h.open("main.go")
+	st := h.a.activeEditor()
 	h.settle(func() bool {
 		h.tt.Frame()
-		return len(d.languageInlays) > 0
+		p := d.paneInlays(st)
+		return p != nil && len(p.languageInlays) > 0
 	})
-	st := h.a.activeEditor()
 	g := h.a.focus
-	if got := len(d.languageInlays); got != 1 {
+	if got := len(d.paneInlays(st).languageInlays); got != 1 {
 		t.Fatalf("got %d type inlays, want 1", got)
 	}
 	label := colorPreviewButton("#0000")
@@ -210,5 +211,33 @@ func TestColorPreviewScreenshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("wrote %s", path)
+	}
+}
+
+func TestViewSpecSingleUndoGroupColorPicker(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"colors.css": "/* comment #ff0000 ignored */\nbody { color: #112233; }\n",
+	})
+	h := newHarness(t, root)
+
+	// Viewport lex-filtered color scanning + 100-drag single-undo-group picker.
+	dCSS := h.open("colors.css")
+	lits := dCSS.colorLiterals()
+	if len(lits) != 1 || lits[0].Raw != "#112233" {
+		t.Fatalf("expected comment #ff0000 filtered out, leaving #112233, got %+v", lits)
+	}
+	picker := h.a.BeginColorPicker(h.a.focus, dCSS, lits[0])
+	for i := 0; i < 100; i++ {
+		picker.UpdateColor(dCSS, colorliteral.Color{R: uint8(10 + i), G: 100, B: 200, A: 255}, colorliteral.FormatRGB)
+	}
+	picker.Commit(dCSS)
+	if !strings.Contains(dCSS.buf.String(), "rgb(109 100 200)") {
+		t.Fatalf("after color picker Commit: %q", dCSS.buf.String())
+	}
+	if !dCSS.buf.Undo() {
+		t.Fatal("expected color picker commit to undo")
+	}
+	if !strings.Contains(dCSS.buf.String(), "#112233") || strings.Contains(dCSS.buf.String(), "rgb(") {
+		t.Fatalf("single Undo did not restore original literal #112233: %q", dCSS.buf.String())
 	}
 }

@@ -119,8 +119,8 @@ func TestPreviewSwitchKeepsPathAndFirstLinePositions(t *testing.T) {
 	type positions struct{ path, firstLine float32 }
 	position := func(d *doc) positions {
 		t.Helper()
-		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); !ok {
-			t.Fatal("single-file tab bar is not visible")
+		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); ok {
+			t.Fatal("single-file tab bar should stay hidden")
 		}
 		path, ok := h.tt.AccessByRole(ui.RoleMenuButton, d.name)
 		if !ok {
@@ -167,6 +167,81 @@ func TestPreviewSwitchKeepsPathAndFirstLinePositions(t *testing.T) {
 	}
 }
 
+func TestPreviewSwitchBesidePinnedTabKeepsEditorGeometry(t *testing.T) {
+	h, a := newPreviewHarness(t)
+	g := h.a.focus
+	h.open("c.txt")
+	h.a.userActivate(a.path)
+	g.preview = a.path
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+
+	// Tabs size to their label, so replacing a.txt with b.txt may change
+	// the tab's width by a font-dependent pixel; the slot's position and
+	// height must still stay put with the rest of the geometry.
+	type positions struct {
+		tabX, tabY, tabH    float32
+		field               ui.Rect
+		pathX, pathY, pathH float32
+		firstLine           float32
+	}
+	position := func(d *doc) positions {
+		t.Helper()
+		if _, ok := h.tt.AccessByRole(ui.RoleTabList, ""); !ok {
+			t.Fatal("tab bar should stay visible beside the pinned tab")
+		}
+		tab, ok := h.tt.AccessByRole(ui.RoleTab, d.name)
+		if !ok {
+			t.Fatalf("tab %q is not accessible", d.name)
+		}
+		path, ok := h.tt.AccessByRole(ui.RoleMenuButton, d.name)
+		if !ok {
+			t.Fatalf("path bar crumb %q is not accessible", d.name)
+		}
+		field, ok := h.tt.AccessByRole(ui.RoleTextField, d.name)
+		if !ok {
+			t.Fatalf("editor %q is not accessible", d.name)
+		}
+		st := g.eds[d.path]
+		if st == nil {
+			t.Fatalf("editor state for %q is missing", d.name)
+		}
+		return positions{
+			tabX:      tab.Bounds.X,
+			tabY:      tab.Bounds.Y,
+			tabH:      tab.Bounds.H,
+			field:     field.Bounds,
+			pathX:     path.Bounds.X,
+			pathY:     path.Bounds.Y,
+			pathH:     path.Bounds.H,
+			firstLine: field.Bounds.Y + float32(st.LineTop(0)-st.ScrollY()),
+		}
+	}
+
+	before := position(a)
+	b := pendingPreviewDoc(h, "b.txt")
+	h.a.previewOpen(b.path)
+	h.tt.Frame()
+	if g.pendingPreview == nil || g.active != a.path {
+		t.Fatalf("test did not exercise the deferred preview path: active=%q pending=%+v", g.active, g.pendingPreview)
+	}
+	during := position(a)
+	h.a.scheduleLoadingIndicator(b, b.seq, 40*time.Millisecond)
+	waitForLoadingIndicator(t, h, b)
+	h.tt.Frame()
+	loading := position(a)
+
+	const ready = "B-ready-marker"
+	h.a.loaded(b, workspace.File{Kind: workspace.Text, Text: ready}, editor.NewBuffer(ready), false, nil)
+	h.tt.Frame()
+	after := position(b)
+	for phase, got := range map[string]positions{"during": during, "loading": loading, "after": after} {
+		if got != before {
+			t.Errorf("%s preview switch shifted editor geometry: before=%+v got=%+v", phase, before, got)
+		}
+	}
+}
+
 func TestDirectActivationCannotSelectHiddenPendingPreview(t *testing.T) {
 	h, a := newPreviewHarness(t)
 	g := h.a.focus
@@ -208,7 +283,10 @@ func TestExplicitOpenPinsPendingPreviewWithoutDroppingOldPreview(t *testing.T) {
 func TestClickingActiveTabCancelsPendingPreview(t *testing.T) {
 	h, a := newPreviewHarness(t)
 	g := h.a.focus
-	h.a.sidebarOff = true
+	h.open("c.txt")
+	h.a.userActivate(a.path)
+	g.preview = a.path
+	h.a.sidebarOff.Set(true)
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
 	b := pendingPreviewDoc(h, "b.txt")
@@ -218,9 +296,11 @@ func TestClickingActiveTabCancelsPendingPreview(t *testing.T) {
 		t.Fatalf("preview was not pending before clicking active tab: active=%q pending=%+v tabs=%v", g.active, g.pendingPreview, g.order)
 	}
 
-	if err := h.tt.Click("a.txt"); err != nil {
-		t.Fatal(err)
+	tab, ok := h.tt.AccessByRole(ui.RoleTab, "a.txt")
+	if !ok {
+		t.Fatalf("active tab is missing: %q", h.tt.Texts())
 	}
+	clickAccess(t, h.tt, tab)
 	h.tt.Frame()
 	if g.active != a.path || g.pendingPreview != nil || g.has(b.path) || h.a.docs[b.path] != nil || h.a.activeEditor() != g.eds[a.path] {
 		t.Fatalf("clicking active tab did not cancel pending preview: active=%q pending=%+v tabs=%v", g.active, g.pendingPreview, g.order)
@@ -323,7 +403,7 @@ func TestClosingDirtyOutgoingPreviewCancelsPendingTarget(t *testing.T) {
 	a.buf.Set("A-dirty-marker")
 	h.host.confirm = func(string) (int, error) { return 2, nil }
 	h.a.closeTab(g, a.path)
-	h.settle(func() bool { return h.a.confirm == nil })
+	h.settle(func() bool { return h.a.confirm.Get() == nil })
 	h.tt.Frame()
 	if !g.has(a.path) || !a.buf.Modified() || a.buf.String() != "A-dirty-marker" || g.pendingPreview != nil || g.has(b.path) || h.a.docs[b.path] != nil {
 		t.Fatalf("closing a dirty outgoing tab lost it or retained the pending target: tabs=%v pending=%+v docs=%v", g.order, g.pendingPreview, h.a.docs)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"see/internal/proc"
+	"see/internal/safego"
 )
 
 // ready is set before any windows or workers start. A nil channel means
@@ -29,14 +30,14 @@ func Start() {
 	done := make(chan struct{})
 	ready = done
 	shell, inherited := os.Getenv("SHELL"), os.Getenv("PATH")
-	go func() {
+	safego.Go("shellpath/login", func() {
 		defer close(done)
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		if path, err := loginShellPath(ctx, shell, inherited); err == nil {
 			_ = os.Setenv("PATH", path)
 		}
-	}()
+	})
 }
 
 // Wait waits until PATH is set, if a lookup started.

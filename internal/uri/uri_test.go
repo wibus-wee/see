@@ -89,8 +89,8 @@ func TestRealFileRoundTrip(t *testing.T) {
 		"what?.go",
 		"hash#x.go",
 		"文件 源码%.go",
-		"%25.go",   // the name IS the encoding of '%'
-		"%20.go",   // the name IS the encoding of a space
+		"%25.go", // the name IS the encoding of '%'
+		"%20.go", // the name IS the encoding of a space
 		"plus+&.go",
 	}
 	seen := map[string]bool{}
@@ -150,9 +150,9 @@ func TestToPathDoesNotDecodeTwice(t *testing.T) {
 
 func TestOpaqueAndMalformedURIsRejected(t *testing.T) {
 	for _, u := range []string{
-		"file:///tmp/%zz.go",     // invalid escape
-		"file:relative.go",       // opaque, not a path
-		"file:///tmp/%",          // truncated escape
+		"file:///tmp/%zz.go", // invalid escape
+		"file:relative.go",   // opaque, not a path
+		"file:///tmp/%",      // truncated escape
 		"not a uri at all %",
 	} {
 		if _, err := ToPath(u); err == nil {

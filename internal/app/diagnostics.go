@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/langserver"
@@ -11,10 +12,26 @@ import (
 	"see/internal/workspace"
 )
 
+func (d *doc) diagnosticsRevision() *ui.Signal[uint64] {
+	if d.diagnosticsRev == nil {
+		d.diagnosticsRev = ui.NewSignal(uint64(0))
+	}
+	return d.diagnosticsRev
+}
+
+func (d *doc) notifyDiagnostics() {
+	if d == nil {
+		return
+	}
+	sig := d.diagnosticsRevision()
+	sig.Set(sig.Peek() + 1)
+}
+
 func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 	return func(m *langserver.Server, report langserver.DiagnosticReport) {
 		path, err := uri.ToPath(report.URI)
 		if err != nil {
+			a.logLSPWorkerError(m, "diagnostics", err)
 			return
 		}
 		// A server spells a path as it was given it, which need not be the
@@ -43,6 +60,7 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 					}
 					a.problems.disk[path] = &diskProblems{server: m, client: report.Client, encoding: encoding, items: report.Items}
 				}
+				a.problems.refreshView()
 				return
 			}
 			d := a.docs[path]
@@ -50,6 +68,10 @@ func (a *App) diagnosticsHandler(gen int) langserver.DiagnosticsHandler {
 				return
 			}
 			d.diagnostics, d.diagnosticVersion = out, report.Buffer.Version()
+			d.diagnosticServer, d.diagnosticClient = m, report.Client
+			d.notifyDiagnostics()
+			bumpGitView(d.blameRevision)
+			a.problems.refreshView()
 			for _, g := range a.groups() {
 				if st := g.eds[path]; st != nil {
 					st.SetDiagnostics(d.diagnosticVersion, out)
@@ -137,5 +159,6 @@ func (a *App) goToProblem(dir int) {
 	}
 	a.cancelNav()
 	st.GoTo(d.buf.Pos(next))
+	st.Refresh()
 	a.focusEditor = st
 }

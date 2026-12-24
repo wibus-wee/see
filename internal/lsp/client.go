@@ -11,10 +11,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"see/internal/operr"
 	"see/internal/proc"
+	"see/internal/safego"
+	"see/internal/uri"
 )
 
 // WorkspaceFolder is one root a server knows.
@@ -96,10 +99,13 @@ type Client struct {
 	earlyDiagnostics    map[string]publishedDiagnostics
 	applyEdit           func(*WorkspaceEdit) error
 
-	cmd    *exec.Cmd
-	stdin  io.Closer
-	abort  chan struct{}
-	stdout io.Closer
+	cmd      *exec.Cmd
+	stdin    io.Closer
+	abort    chan struct{}
+	stdout   io.Closer
+	reapMu   sync.Mutex
+	reaped   atomic.Bool
+	killOnce sync.Once
 
 	mu       sync.Mutex
 	stopping bool
@@ -123,7 +129,16 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	if cmd.Err != nil {
 		return nil, launchError(cmd.Err)
 	}
-	if err := proc.ValidateExecutable(opts.RootPath, cmd.Path); err != nil {
+	denyRoots := make([]string, 0, len(opts.WorkspaceFolders)+1)
+	if opts.RootPath != "" {
+		denyRoots = append(denyRoots, opts.RootPath)
+	}
+	for _, wf := range opts.WorkspaceFolders {
+		if p, perr := uri.ToPath(wf.URI); perr == nil && p != "" {
+			denyRoots = append(denyRoots, p)
+		}
+	}
+	if err := proc.ValidateExecutableRoots(denyRoots, cmd.Path); err != nil {
 		return nil, launchError(err)
 	}
 	configureServer(cmd)
@@ -157,17 +172,32 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	c := newClient(stdin, stdout, opts)
 	c.cmd, c.stdin, c.stdout, c.abort = cmd, stdin, stdout, make(chan struct{})
 	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
-	go func() {
+	safego.Go("lsp/wait", func() {
+		werr := cmd.Wait()
+		c.reapMu.Lock()
+		c.reaped.Store(true)
+		c.reapMu.Unlock()
+		waited <- werr
+	})
+	killSafe := func() {
+		c.killOnce.Do(func() {
+			c.reapMu.Lock()
+			if !c.reaped.Load() {
+				killServer(cmd)
+			}
+			c.reapMu.Unlock()
+		})
+	}
+	safego.Go("lsp/monitor", func() {
 		var err error
 		select {
 		case err = <-waited:
-			killServer(cmd) // descendants may still hold the protocol pipes
+			// Process already exited and was reaped; never signal a reaped/reused PID.
 		case <-c.conn.Done():
-			killServer(cmd)
+			killSafe()
 			err = <-waited
 		case <-c.abort:
-			killServer(cmd)
+			killSafe()
 			err = <-waited
 		}
 		// Drain bytes already written, but never wait indefinitely for EOF
@@ -183,7 +213,7 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 			err = c.conn.Err()
 		}
 		c.finish(withStderr(err, stderr))
-	}()
+	})
 	if err := c.initialize(ctx); err != nil {
 		c.Kill()
 		<-c.exited
@@ -249,10 +279,10 @@ func Connect(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) (
 	c := newClient(w, r, opts)
 	c.stdin = w
 	c.stdout, _ = r.(io.Closer)
-	go func() {
+	safego.Go("lsp/connect-done", func() {
 		<-c.conn.Done()
 		c.finish(c.conn.Err())
-	}()
+	})
 	if err := c.initialize(ctx); err != nil {
 		c.Kill()
 		return nil, err
@@ -263,7 +293,9 @@ func Connect(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) (
 func newClient(w io.Writer, r io.Reader, opts Options) *Client {
 	c := &Client{opts: opts, exited: make(chan struct{})}
 	c.conn = NewConn(w, (*handler)(c), opts.Logf)
-	go c.conn.Run(r)
+	safego.Go("lsp/read", func() {
+		_ = c.conn.Run(r)
+	})
 	return c
 }
 
@@ -805,14 +837,15 @@ func (c *Client) CompletionItemResolve(ctx context.Context, item CompletionItem)
 // SetDiagnosticsHandler receives published diagnostics from the server.
 func (c *Client) SetDiagnosticsHandler(fn func(string, *int, []Diagnostic)) {
 	c.diagMu.Lock()
-	defer c.diagMu.Unlock()
 	c.onDiagnostics = fn
+	early := c.earlyDiagnostics
+	c.earlyDiagnostics = nil
+	c.diagMu.Unlock()
 	if fn != nil {
-		for _, p := range c.earlyDiagnostics {
+		for _, p := range early {
 			fn(p.URI, p.Version, p.Diagnostics)
 		}
 	}
-	c.earlyDiagnostics = nil
 }
 
 type publishedDiagnostics struct {
@@ -1040,14 +1073,14 @@ func (c *Client) Shutdown(timeout time.Duration) {
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	go func() {
+	safego.Go("lsp/shutdown", func() {
 		if err := c.conn.Call(ctx, "shutdown", nil, nil); err == nil {
 			_ = c.conn.Notify("exit", nil)
 		}
 		if c.stdin != nil {
 			c.stdin.Close()
 		}
-	}()
+	})
 	select {
 	case <-c.exited:
 	case <-ctx.Done():

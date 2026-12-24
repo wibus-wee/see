@@ -77,6 +77,7 @@ const BetaTerminalPanel = "terminal-panel"
 var betaFeatures = map[string]betaFeatureSpec{
 	BetaMultiRootWorkspaces: {},
 	BetaTerminalPanel:       {},
+	"mermaid-preview":       {retired: true},
 	BetaSidebarVibrancy: {settings: map[string]betaSettingSpec{
 		"material": {
 			kind:         BetaChoiceSetting,
@@ -355,11 +356,6 @@ func (c *Config) BetaInt(feature, key string) int {
 	value, _ := c.betaValue(feature, key)
 	v, _ := value.(int)
 	return v
-}
-
-func betaBoolValue(settings map[string]any, key string) (bool, bool) {
-	v, ok := settings[key].(bool)
-	return v, ok
 }
 
 func betaNumberValue(settings map[string]any, key string) (float64, bool) {

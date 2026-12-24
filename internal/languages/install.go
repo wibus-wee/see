@@ -9,17 +9,22 @@ import (
 	"path/filepath"
 	"strings"
 
+	"see/internal/datadir"
 	"see/internal/proc"
 	"see/internal/shellpath"
 )
 
 // ManagedTypeScriptDir contains only See's TypeScript server installation.
 func ManagedTypeScriptDir() string {
-	dir, err := os.UserConfigDir()
+	r, err := datadir.Resolve()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "See", "language-servers", "tsrs")
+	base := r.LanguageServersDir()
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "tsrs")
 }
 
 func ManagedTypeScriptEntry() string {
@@ -49,7 +54,7 @@ func ManagedTypeScriptInstalled() bool {
 }
 
 // InstallTypeScript stages the packages before exposing an installation.
-func InstallTypeScript(ctx context.Context, dest string) error {
+func InstallTypeScript(ctx context.Context, dest string, roots []string) error {
 	if err := shellpath.Wait(ctx); err != nil {
 		return err
 	}
@@ -66,6 +71,18 @@ func InstallTypeScript(ctx context.Context, dest string) error {
 	if bunErr != nil && npmErr != nil {
 		return errors.New("install Bun or Node.js with npm first")
 	}
+	exe := npm
+	if bunErr == nil {
+		exe = bun
+	}
+	if !filepath.IsAbs(exe) {
+		if abs, absErr := filepath.Abs(exe); absErr == nil {
+			exe = abs
+		}
+	}
+	if err := proc.ValidateExecutableRoots(roots, exe); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
 	}
@@ -79,9 +96,9 @@ func InstallTypeScript(ctx context.Context, dest string) error {
 	}
 	var cmd *exec.Cmd
 	if bunErr == nil {
-		cmd = proc.CommandContext(ctx, bun, "add", "--no-cache", "tsrs@0.20.1-ts7.1.0-beta")
+		cmd = proc.CommandContext(ctx, exe, "add", "--no-cache", "--ignore-scripts", "tsrs@0.20.1-ts7.1.0-beta")
 	} else {
-		cmd = proc.CommandContext(ctx, npm, "install", "--no-audit", "--no-fund", "--ignore-scripts", "tsrs@0.20.1-ts7.1.0-beta")
+		cmd = proc.CommandContext(ctx, exe, "install", "--no-audit", "--no-fund", "--ignore-scripts", "tsrs@0.20.1-ts7.1.0-beta")
 		cmd.Env = append(os.Environ(), "npm_config_cache="+filepath.Join(stage, ".npm-cache"))
 	}
 	cmd.Dir = stage

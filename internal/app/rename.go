@@ -11,11 +11,13 @@ import (
 	"see/internal/nav"
 	"see/internal/workspace"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type renamePrompt struct {
 	path, name, err string
+	nameSig         *ui.Signal[string]
 	selected        bool
 }
 
@@ -23,12 +25,19 @@ func (a *App) beginRename(path string) {
 	if a.isWorkspaceFolder(path) || !a.withinWorkspace(path) || isPlaceholder(path) {
 		return
 	}
-	a.renameEntry = &renamePrompt{path: path, name: filepath.Base(path)}
+	name := filepath.Base(path)
+	a.renameEntry = &renamePrompt{path: path, name: name, nameSig: ui.NewSignal(name)}
+	a.filter.refreshView()
 }
 
-func (a *App) renameField(c *ui.Context, q *renamePrompt) {
-	ui.Column(c).Grow(1).Children(func() {
-		field := ui.TextInput(c, &q.name).Label(locales.MsgRename()+filepath.Base(q.path)).Grow(1).Height(20).Padding(0, 4).FontSize(12).TextColor(colors(c).Text).AutoFocus()
+func (a *App) renameField(q *renamePrompt) {
+	ui.Effect(func() {
+		q.name = q.nameSig.Get()
+	})
+	ui.Column().Style(s.Grow(1)).Children(func() {
+		field := ui.TextInput(q.nameSig).OnSubmit(func() {
+			a.submitRename(q)
+		})
 		if !q.selected {
 			q.selected = true
 			stem := strings.TrimSuffix(q.name, filepath.Ext(q.name))
@@ -37,40 +46,39 @@ func (a *App) renameField(c *ui.Context, q *renamePrompt) {
 			}
 			field.SetTextSelection(0, utf8.RuneCountInString(stem))
 		}
-		if field.Submitted() {
-			a.submitRename(c, q)
-		}
-		if field.Shortcut(0, ui.KeyEscape) {
-			a.endRename(c)
-		}
+		field.Label(locales.MsgRename()+filepath.Base(q.path)).Style(s.Grow(1), s.Height(20), s.Padding(0, 4), s.FontSize(12), s.TextColor(textColor)).AutoFocus().OnShortcut(0, ui.KeyEscape, func() {
+			a.endRename()
+		})
 		if q.err != "" {
-			ui.Text(c, q.err).TextColor(colors(c).Err).FontSize(11).Wrap()
+			ui.Text(q.err).Style(s.TextColor(errColor), s.FontSize(11))
 		}
 	})
 }
 
-func (a *App) endRename(c *ui.Context) {
+func (a *App) endRename() {
 	a.renameEntry = nil
-	a.tree.List.Handle.Focus(c)
+	a.filter.focusTree = true
+	a.filter.refreshView()
 }
 
-func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
+func (a *App) submitRename(q *renamePrompt) {
 	if a.renameEntry != q {
 		return
 	}
 	name := q.name
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 		q.err = "Enter a file name without path separators."
+		a.filter.refreshView()
 		return
 	}
 	dst := filepath.Join(filepath.Dir(q.path), name)
 	if dst == q.path {
-		a.endRename(c)
+		a.endRename()
 		return
 	}
 	gen := a.gen
-	a.endRename(c)
-	go func() {
+	a.endRename()
+	a.safeGo("app/rename/submitRename", func() {
 		target, err := os.Lstat(dst)
 		if err == nil {
 			source, sourceErr := os.Lstat(q.path)
@@ -89,11 +97,12 @@ func (a *App) submitRename(c *ui.Context, q *renamePrompt) {
 			if err != nil {
 				q.err = "Could not rename: " + err.Error()
 				a.renameEntry = q
+				a.filter.refreshView()
 				return
 			}
 			a.renamed(q.path, dst)
 		})
-	}()
+	})
 }
 
 func (a *App) renamed(old, dst string) {
@@ -102,6 +111,7 @@ func (a *App) renamed(old, dst string) {
 			delete(a.problems.disk, path)
 		}
 	}
+	a.problems.refreshView()
 	for _, entries := range [][]nav.Entry{a.hist.Back, a.hist.Forward} {
 		for i := range entries {
 			if workspace.Within(old, entries[i].Path) {
@@ -110,6 +120,13 @@ func (a *App) renamed(old, dst string) {
 			}
 		}
 	}
+	type renamedDoc struct {
+		next          string
+		d             *doc
+		pendingTarget bool
+		mediaChanged  bool
+	}
+	var movedDocs []renamedDoc
 	for path, d := range a.docs {
 		if !workspace.Within(old, path) {
 			continue
@@ -129,85 +146,49 @@ func (a *App) renamed(old, dst string) {
 		mediaChanged := isVideoPath(path) != isVideoPath(next)
 		a.closeDocumentVideos(path)
 		d.path, d.uri, d.name = next, uriOf(next), filepath.Base(next)
-		d.gone = false
+		d.setDiskStatus(d.conflict, false)
 		d.markdownOptions = nil
-		d.hex = nil
+		a.updateMarkdownPreviewPaths(d)
+		a.resetHexView(d)
 		if d.buf != nil {
 			a.setDocumentLanguage(d)
 		}
-		a.docs[next] = d
 		if mediaChanged && (d.buf == nil || !d.buf.Modified()) {
 			d.stamp = fileStamp{}
 		}
-		for _, g := range a.groups() {
-			for i, p := range g.order {
-				if p == path {
-					g.order[i] = next
-				} else if p == markdownTab(path) {
-					g.order[i] = markdownTab(next)
-				}
-			}
-			for i, p := range g.mru {
-				if p == path {
-					g.mru[i] = next
-				} else if p == markdownTab(path) {
-					g.mru[i] = markdownTab(next)
-				}
-			}
-			if g.active == path {
-				g.active = next
-			} else if g.active == markdownTab(path) {
-				g.active = markdownTab(next)
-			}
-			if g.preview == path {
-				g.preview = next
-			}
-			if st := g.eds[path]; st != nil {
-				delete(g.eds, path)
-				g.eds[next] = st
-				st.Label = d.name
-			}
-			if v, ok := g.pending[path]; ok {
-				delete(g.pending, path)
-				g.pending[next] = v
-			}
-			if v, ok := g.hexPreview[path]; ok {
-				delete(g.hexPreview, path)
-				g.hexPreview[next] = v
-			}
-			if v, ok := g.hexControls[path]; ok {
-				if v.cancel != nil {
-					v.cancel()
-					v.cancel = nil
-					v.searching = false
-					v.seq++
-				}
-				delete(g.hexControls, path)
-				g.hexControls[next] = v
-			}
-			if v, ok := g.hexLists[path]; ok {
-				delete(g.hexLists, path)
-				g.hexLists[next] = v
-			}
-			if v, ok := g.markdownPreview[path]; ok {
-				delete(g.markdownPreview, path)
-				g.markdownPreview[next] = v
-			}
-		}
-		if pendingTarget {
+		movedDocs = append(movedDocs, renamedDoc{
+			next:          next,
+			d:             d,
+			pendingTarget: pendingTarget,
+			mediaChanged:  mediaChanged,
+		})
+	}
+	for _, mv := range movedDocs {
+		a.docs[mv.next] = mv.d
+	}
+	if a.localHistoryStore != nil {
+		_ = a.localHistoryStore.Rename(old, dst)
+	}
+	a.rebindPath(old, dst, false, false)
+	for _, mv := range movedDocs {
+		d, next := mv.d, mv.next
+		if mv.pendingTarget {
 			a.releaseIfUnused(next)
 			if a.docs[next] != d {
 				continue
 			}
 		}
-		if d.buf == nil || mediaChanged && !d.buf.Modified() {
+		if d.buf == nil || mv.mediaChanged && !d.buf.Modified() {
 			a.loadDoc(d)
 		} else {
 			if d.buf.Modified() {
 				a.cacheRecovery(d)
 			}
 			if m := a.serverFor(next); m != nil && a.workspaceTrusted() {
-				go a.openLanguageDocument(m, a.wsCtx, d, d.uri)
+				wsCtx, docURI := a.wsCtx, d.uri
+				a.safeGo("app/lsp-open", func() {
+					a.openLanguageDocument(m, wsCtx, d, docURI)
+				})
 			}
 		}
 	}

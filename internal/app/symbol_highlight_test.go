@@ -22,12 +22,16 @@ func TestCaretSymbolHighlights(t *testing.T) {
 	})
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(offsets[1]))
+	st.Refresh()
 	h.tt.Frame()
 	s := &h.a.symbolHighlights
 	if s.timer == nil || s.cancel != nil {
 		t.Fatal("expected a debounced request")
 	}
 	h.settle(func() bool { return len(s.backgrounds) == len(outer) })
+	if len(st.TextBackgrounds) != len(outer) {
+		t.Fatalf("editor has %d text backgrounds, want %d", len(st.TextBackgrounds), len(outer))
+	}
 	for i, bg := range s.backgrounds {
 		if bg.Start != outer[i] || bg.End != outer[i]+len("名字") {
 			t.Fatalf("background %d = %+v", i, bg)
@@ -37,15 +41,18 @@ func TestCaretSymbolHighlights(t *testing.T) {
 		t.Fatalf("occurrence tint alpha: write = %d, read = %d; want read at least 20%% and write stronger", write, read)
 	}
 	st.Select(offsets[1], offsets[1]+len("名字"))
+	st.Refresh()
 	h.tt.Frame()
-	if s.target.editor != nil || len(s.backgrounds) != 0 {
+	if s.target.editor != nil || len(s.backgrounds) != 0 || len(st.TextBackgrounds) != 0 {
 		t.Fatal("semantic highlighting remained over a lexical selection")
 	}
 	st.GoTo(d.buf.Pos(offsets[1]))
+	st.Refresh()
 	h.tt.Frame()
 	h.settle(func() bool { return len(s.backgrounds) == len(outer) })
 	st.GoTo(d.buf.Pos(0))
 	h.a.cfg.HideSymbolHighlights = true
+	h.a.settingsChanged()
 	h.tt.Frame()
 	if s.target.editor != nil || s.timer != nil || len(s.backgrounds) != 0 {
 		t.Fatal("disabling the setting did not clear highlighting")
@@ -66,6 +73,7 @@ func TestCaretSymbolHighlightsDropStaleReply(t *testing.T) {
 	defer close(release)
 	st := h.a.activeEditor()
 	st.GoTo(d.buf.Pos(offsets[1]))
+	st.Refresh()
 	h.tt.Frame()
 	h.settle(func() bool { return h.a.symbolHighlights.cancel != nil })
 	select {
@@ -74,6 +82,7 @@ func TestCaretSymbolHighlightsDropStaleReply(t *testing.T) {
 		t.Fatal("document highlight request did not start")
 	}
 	st.GoTo(d.buf.Pos(len("package demo\n")))
+	st.Refresh()
 	h.tt.Frame()
 	s := &h.a.symbolHighlights
 	if s.cancel != nil || len(s.backgrounds) != 0 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -293,6 +294,20 @@ func TestParseNumstatRename(t *testing.T) {
 	}
 }
 
+func TestParseNumstatIgnoresLeadingWarningLines(t *testing.T) {
+	out := []byte("warning: in the working copy of 'a.txt', LF will be replaced by CRLF the next time Git touches it\n1\t0\ta.txt\x00-\t-\tbin.dat\x00")
+	files := ParseNumstat(out)
+	if len(files) != 2 {
+		t.Fatalf("got %d files, want 2: %+v", len(files), files)
+	}
+	if files[0].Path != "a.txt" || files[0].Added != 1 || files[0].Deleted != 0 {
+		t.Fatalf("unexpected first file: %+v", files[0])
+	}
+	if files[1].Path != "bin.dat" || files[1].Added != -1 || files[1].Deleted != -1 {
+		t.Fatalf("unexpected binary file: %+v", files[1])
+	}
+}
+
 func TestCoAuthorsFromTheLog(t *testing.T) {
 	root, run := newRepo(t)
 	run("commit", "-q", "--allow-empty", "-m", "pair\n\nCo-authored-by: Ada <ada@x.org>\nCo-Authored-By: Bob <bob@x.org>\nco-authored-by: Ada again <ADA@x.org>\nCo-authored-by: See <see@example.com>")
@@ -376,5 +391,43 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	}
 	if out := run("ls-remote", "--heads", "origin"); strings.Contains(out, "feature") {
 		t.Fatalf("remote branch remains:\n%s", out)
+	}
+}
+
+// Trusted repositories keep configured textconv output; the no-textconv
+// safeguard applies only when the context is marked untrusted.
+func TestTrustedDiffKeepsConfiguredTextconv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("textconv driver is a POSIX script")
+	}
+	root, run := newRepo(t)
+	ctx := context.Background()
+	write(t, root, "a.txt", "one\n")
+	write(t, root, ".gitattributes", "*.txt diff=upper\n")
+	run("add", ".")
+	run("commit", "-qm", "base")
+	write(t, root, "a.txt", "two\n")
+	run("commit", "-qam", "change")
+	head := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	script := filepath.Join(t.TempDir(), "upper.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsed 's/^/textconv: /' \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("config", "diff.upper.textconv", script)
+
+	patch, err := CommitFileDiff(ctx, root, head, FileStat{Path: "a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(patch), "+textconv: two") {
+		t.Fatalf("trusted CommitFileDiff lost configured textconv:\n%s", patch)
+	}
+	summary, err := CommitPatchSummary(ctx, root, head, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(summary, "+textconv: two") {
+		t.Fatalf("trusted CommitPatchSummary lost configured textconv:\n%s", summary)
 	}
 }

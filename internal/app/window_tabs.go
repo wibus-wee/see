@@ -13,8 +13,16 @@ type projectWindowTabGroup interface {
 	selectWindow(window uintptr)
 }
 
-func projectWindowMenu(isDarwin, canMerge bool, merge func()) *mygo.MenuItem {
-	if !isDarwin {
+func projectWindowMenu(goos string, canMerge bool, merge func()) *mygo.MenuItem {
+	if goos == "windows" {
+		return &mygo.MenuItem{
+			Role: mygo.RoleWindowMenu,
+			Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleMinimize},
+			},
+		}
+	}
+	if goos != "darwin" {
 		return &mygo.MenuItem{Role: mygo.RoleWindowMenu}
 	}
 

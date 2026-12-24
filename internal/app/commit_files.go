@@ -2,9 +2,10 @@ package app
 
 import (
 	"context"
-	"fmt"
+
 	"path/filepath"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -84,9 +85,7 @@ func (a *App) commitFilesFromPatches(stats []git.FileStat, patches []editor.File
 	for _, f := range stats {
 		cf := commitFile{path: f.Path, oldPath: f.OldPath, commit: f.Commit, added: f.Added, deleted: f.Deleted}
 		if p, ok := byName[f.Path]; ok && !p.Binary && len(p.Hunks) > 0 {
-			d := &editor.DiffState{Theme: a.edTheme, FitContent: true}
-			a.setDiffPatch(d, p, false)
-			a.applyDiffPrefs(d)
+			d := a.newEmbeddedPatchDiff(p, false)
 			cf.diff = d
 			cf.patch = p
 		}
@@ -97,7 +96,7 @@ func (a *App) commitFilesFromPatches(stats []git.FileStat, patches []editor.File
 
 // commitFilesBlock is a commit's files: a summary line, then each file
 // under a head that folds its diff away, the first ones unfolded.
-func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
+func (a *App) commitFilesBlock(g *group, v *commitView) {
 	files, cm := v.files, v.commit
 	type fileStat struct{ add, del int }
 	stats := make([]fileStat, len(files))
@@ -108,10 +107,10 @@ func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
 		added += max(plus, 0)
 		deleted += max(minus, 0)
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.MsgDFileSChanged(len(files))).FontSize(13).Bold()
-		ui.Text(c, fmt.Sprintf("+%d", added)).FontSize(12).TextColor(a.gitStatusColor('A'))
-		ui.Text(c, fmt.Sprintf("−%d", deleted)).FontSize(12).TextColor(a.gitStatusColor('D'))
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.MsgDFileSChanged(len(files))).Style(s.FontSize(13), s.FontWeight(s.Bold))
+		ui.Textf("+%d", added).Style(s.FontSize(12), s.TextColor(a.gitStatusColor('A')))
+		ui.Textf("−%d", deleted).Style(s.FontSize(12), s.TextColor(a.gitStatusColor('D')))
 	})
 	if v.collapsed == nil {
 		v.collapsed = map[string]bool{}
@@ -119,44 +118,46 @@ func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
 	if v.shown <= 0 {
 		v.shown = commitFilesAtOnce
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, f := range files {
 		if i >= v.shown {
 			rest := len(files) - v.shown
-			if ui.Button(c, locales.MsgShowDMoreFileS(rest)).FontSize(12).Clicked() {
+			// TODO(mygo 1.0): this handler changes v.shown, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(locales.MsgShowDMoreFileS(rest)).Style(s.FontSize(12)).OnClick(func() {
 				v.shown += commitFilesAtOnce
-			}
+				bumpGitView(v.viewRevision)
+			})
 			return
 		}
 		folded, stat := v.collapsed[f.path], stats[i]
-		a.activityRegion(ui.Column(c.Key(f.path)), filepath.Join(v.root, f.path), true).FillWidth().Radius(6).BorderWidth(1).BorderColor(colors(c).Separator).Children(func() {
-			head := ui.Row(c).FillWidth().Height(30).Padding(0, 10).Gap(8).AlignItems(ui.Center).Background(colors(c).Pill).
-				Cursor(ui.CursorPointer).Label(f.path).Tooltip(commitFileHint(folded))
-			head.OnClick(func() { v.collapsed[f.path] = !v.collapsed[f.path] })
+		a.activityRegion(ui.Column().Key(f.path), filepath.Join(v.root, f.path), true).Style(s.Width(s.Fill), s.Radius(6), s.BorderWidth(1), s.BorderColor(separatorColor)).Children(func() {
+			head := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(pillColor), s.Cursor(s.CursorPointer)).Label(f.path).Tooltip(commitFileHint(folded))
+			head.OnClick(func() { v.collapsed[f.path] = !v.collapsed[f.path]; bumpGitView(v.viewRevision) })
 			head.ContextMenu(func(m *ui.Menu) {
-				if m.Item(locales.MsgCommitFileOpenDiff()).Chosen() {
+				m.Item(locales.MsgCommitFileOpenDiff()).OnClick(func() {
 					a.openCommitFile(g, cm, git.FileStat{
 						Path: f.path, OldPath: f.oldPath, Added: f.added, Deleted: f.deleted, Commit: f.commit,
 					})
-				}
+				})
 			})
 			head.Children(func() {
-				fileIcon(c, filepath.Base(f.path), 14)
+				fileIcon(filepath.Base(f.path), 14)
 				name := filepath.ToSlash(f.path)
 				if f.oldPath != "" {
 					name = filepath.ToSlash(f.oldPath) + " → " + name
 				}
-				ui.Text(c, name).FontSize(12).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				ui.Box(c).Grow(1)
+				ui.Text(name).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				ui.Box().Style(s.Grow(1))
 				if f.added < 0 {
-					ui.Text(c, locales.MsgBinary()).FontSize(11).TextColor(colors(c).Muted)
+					ui.Text(locales.MsgBinary()).Style(s.FontSize(11), s.TextColor(mutedColor))
 				} else {
-					ui.Text(c, fmt.Sprintf("+%d", stat.add)).FontSize(11).TextColor(a.gitStatusColor('A'))
-					ui.Text(c, fmt.Sprintf("−%d", stat.del)).FontSize(11).TextColor(a.gitStatusColor('D'))
+					ui.Textf("+%d", stat.add).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')))
+					ui.Textf("−%d", stat.del).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')))
 				}
 				if folded {
-					symbolIcon(c, icons.ChangeDown, 10, colors(c).Muted)
+					symbolIcon(icons.ChangeDown, 10, colors().Muted)
 				} else {
-					symbolIcon(c, icons.ChangeUp, 10, colors(c).Muted)
+					symbolIcon(icons.ChangeUp, 10, colors().Muted)
 				}
 			})
 			if folded {
@@ -167,13 +168,13 @@ func (a *App) commitFilesBlock(c *ui.Context, g *group, v *commitView) {
 				if f.added < 0 {
 					what = locales.MsgBinaryFileNotShown()
 				}
-				ui.Text(c, what).FontSize(12).TextColor(colors(c).Muted).Padding(10, 12)
+				ui.Text(what).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(10, 12))
 				return
 			}
 			if a.diffChangesHidden(f.diff) {
-				a.hiddenWhitespaceDiff(c)
+				a.hiddenWhitespaceDiff()
 			} else {
-				editor.DiffView(c, f.diff).FillWidth()
+				embeddedPatchDiffView(f.diff)
 			}
 		})
 	}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,50 +67,50 @@ type termProgram struct {
 	Glyph termGlyph
 	// TileBg and TileFg color the tile the tab shows; TileBorder
 	// outlines tiles too pale for the window.
-	TileBg, TileFg ui.Color
+	TileBg, TileFg style.Color
 	TileBorder     bool
 	Shell          bool
 }
 
 var (
-	tpShellTile = termProgram{Glyph: glyphTerminal, TileBg: ui.Hex("#1d2420"), TileFg: ui.Hex("#5fd38d"), Shell: true}
+	tpShellTile = termProgram{Glyph: glyphTerminal, TileBg: style.Hex("#1d2420"), TileFg: style.Hex("#5fd38d"), Shell: true}
 	tpPrograms  = map[string]termProgram{
-		"vim":       {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"nvim":      {Name: "Neovim", Glyph: glyphCode, TileBg: ui.Hex("#2b7a3d"), TileFg: ui.Hex("#ffffff")},
-		"vi":        {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"view":      {Name: "Vim", Glyph: glyphCode, TileBg: ui.Hex("#019733"), TileFg: ui.Hex("#ffffff")},
-		"emacs":     {Name: "Emacs", Glyph: glyphCode, TileBg: ui.Hex("#7f5ab6"), TileFg: ui.Hex("#ffffff")},
-		"hx":        {Name: "Helix", Glyph: glyphCode, TileBg: ui.Hex("#281733"), TileFg: ui.Hex("#c7a3f5")},
-		"lazygit":   {Name: "Git Changes", Glyph: glyphDiff, TileBg: ui.Hex("#3f8f4f"), TileFg: ui.Hex("#ffffff")},
-		"tig":       {Name: "Git Log", Glyph: glyphGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
-		"git":       {Name: "Git", Glyph: glyphGit, TileBg: ui.Hex("#f05032"), TileFg: ui.Hex("#ffffff")},
-		"node":      {Name: "Node", Glyph: glyphBox, TileBg: ui.Hex("#5fa04e"), TileFg: ui.Hex("#ffffff")},
-		"bun":       {Name: "Bun", Glyph: glyphBox, TileBg: ui.Hex("#fbf0df"), TileFg: ui.Hex("#3b2a20"), TileBorder: true},
-		"deno":      {Name: "Deno", Glyph: glyphBox, TileBg: ui.Hex("#1b1b1b"), TileFg: ui.Hex("#ffffff")},
-		"npm":       {Name: "npm", Glyph: glyphBox, TileBg: ui.Hex("#cb3837"), TileFg: ui.Hex("#ffffff")},
-		"pnpm":      {Name: "pnpm", Glyph: glyphBox, TileBg: ui.Hex("#f69220"), TileFg: ui.Hex("#ffffff")},
-		"yarn":      {Name: "Yarn", Glyph: glyphBox, TileBg: ui.Hex("#2c8ebb"), TileFg: ui.Hex("#ffffff")},
-		"python":    {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"python3":   {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"ipython":   {Name: "Python", Glyph: glyphCode, TileBg: ui.Hex("#3776ab"), TileFg: ui.Hex("#ffd43b")},
-		"ruby":      {Name: "Ruby", Glyph: glyphCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
-		"irb":       {Name: "Ruby", Glyph: glyphCode, TileBg: ui.Hex("#cc342d"), TileFg: ui.Hex("#ffffff")},
-		"go":        {Name: "Go", Glyph: glyphCode, TileBg: ui.Hex("#00add8"), TileFg: ui.Hex("#ffffff")},
-		"cargo":     {Name: "Cargo", Glyph: glyphCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
-		"rustc":     {Name: "Rust", Glyph: glyphCpu, TileBg: ui.Hex("#2b2b2b"), TileFg: ui.Hex("#f4a261")},
-		"make":      {Name: "Make", Glyph: glyphCpu, TileBg: ui.Hex("#6b7280"), TileFg: ui.Hex("#ffffff")},
-		"docker":    {Name: "Docker", Glyph: glyphBox, TileBg: ui.Hex("#2496ed"), TileFg: ui.Hex("#ffffff")},
-		"ssh":       {Name: "SSH", Glyph: glyphGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
-		"mosh":      {Name: "Mosh", Glyph: glyphGlobe, TileBg: ui.Hex("#5b4bd6"), TileFg: ui.Hex("#ffffff")},
-		"htop":      {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"btop":      {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"top":       {Name: "Activity", Glyph: glyphActivity, TileBg: ui.Hex("#1f6f43"), TileFg: ui.Hex("#a7f3c4")},
-		"tmux":      {Name: "tmux", Glyph: glyphTerminal, TileBg: ui.Hex("#1bb91f"), TileFg: ui.Hex("#ffffff")},
-		"psql":      {Name: "PostgreSQL", Glyph: glyphDatabase, TileBg: ui.Hex("#336791"), TileFg: ui.Hex("#ffffff")},
-		"mysql":     {Name: "MySQL", Glyph: glyphDatabase, TileBg: ui.Hex("#00758f"), TileFg: ui.Hex("#ffffff")},
-		"redis-cli": {Name: "Redis", Glyph: glyphDatabase, TileBg: ui.Hex("#d82c20"), TileFg: ui.Hex("#ffffff")},
-		"less":      {Name: "Pager", Glyph: glyphCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
-		"man":       {Name: "Pager", Glyph: glyphCode, TileBg: ui.Hex("#475569"), TileFg: ui.Hex("#ffffff")},
+		"vim":       {Name: "Vim", Glyph: glyphCode, TileBg: style.Hex("#019733"), TileFg: style.Hex("#ffffff")},
+		"nvim":      {Name: "Neovim", Glyph: glyphCode, TileBg: style.Hex("#2b7a3d"), TileFg: style.Hex("#ffffff")},
+		"vi":        {Name: "Vim", Glyph: glyphCode, TileBg: style.Hex("#019733"), TileFg: style.Hex("#ffffff")},
+		"view":      {Name: "Vim", Glyph: glyphCode, TileBg: style.Hex("#019733"), TileFg: style.Hex("#ffffff")},
+		"emacs":     {Name: "Emacs", Glyph: glyphCode, TileBg: style.Hex("#7f5ab6"), TileFg: style.Hex("#ffffff")},
+		"hx":        {Name: "Helix", Glyph: glyphCode, TileBg: style.Hex("#281733"), TileFg: style.Hex("#c7a3f5")},
+		"lazygit":   {Name: "Git Changes", Glyph: glyphDiff, TileBg: style.Hex("#3f8f4f"), TileFg: style.Hex("#ffffff")},
+		"tig":       {Name: "Git Log", Glyph: glyphGit, TileBg: style.Hex("#f05032"), TileFg: style.Hex("#ffffff")},
+		"git":       {Name: "Git", Glyph: glyphGit, TileBg: style.Hex("#f05032"), TileFg: style.Hex("#ffffff")},
+		"node":      {Name: "Node", Glyph: glyphBox, TileBg: style.Hex("#5fa04e"), TileFg: style.Hex("#ffffff")},
+		"bun":       {Name: "Bun", Glyph: glyphBox, TileBg: style.Hex("#fbf0df"), TileFg: style.Hex("#3b2a20"), TileBorder: true},
+		"deno":      {Name: "Deno", Glyph: glyphBox, TileBg: style.Hex("#1b1b1b"), TileFg: style.Hex("#ffffff")},
+		"npm":       {Name: "npm", Glyph: glyphBox, TileBg: style.Hex("#cb3837"), TileFg: style.Hex("#ffffff")},
+		"pnpm":      {Name: "pnpm", Glyph: glyphBox, TileBg: style.Hex("#f69220"), TileFg: style.Hex("#ffffff")},
+		"yarn":      {Name: "Yarn", Glyph: glyphBox, TileBg: style.Hex("#2c8ebb"), TileFg: style.Hex("#ffffff")},
+		"python":    {Name: "Python", Glyph: glyphCode, TileBg: style.Hex("#3776ab"), TileFg: style.Hex("#ffd43b")},
+		"python3":   {Name: "Python", Glyph: glyphCode, TileBg: style.Hex("#3776ab"), TileFg: style.Hex("#ffd43b")},
+		"ipython":   {Name: "Python", Glyph: glyphCode, TileBg: style.Hex("#3776ab"), TileFg: style.Hex("#ffd43b")},
+		"ruby":      {Name: "Ruby", Glyph: glyphCode, TileBg: style.Hex("#cc342d"), TileFg: style.Hex("#ffffff")},
+		"irb":       {Name: "Ruby", Glyph: glyphCode, TileBg: style.Hex("#cc342d"), TileFg: style.Hex("#ffffff")},
+		"go":        {Name: "Go", Glyph: glyphCode, TileBg: style.Hex("#00add8"), TileFg: style.Hex("#ffffff")},
+		"cargo":     {Name: "Cargo", Glyph: glyphCpu, TileBg: style.Hex("#2b2b2b"), TileFg: style.Hex("#f4a261")},
+		"rustc":     {Name: "Rust", Glyph: glyphCpu, TileBg: style.Hex("#2b2b2b"), TileFg: style.Hex("#f4a261")},
+		"make":      {Name: "Make", Glyph: glyphCpu, TileBg: style.Hex("#6b7280"), TileFg: style.Hex("#ffffff")},
+		"docker":    {Name: "Docker", Glyph: glyphBox, TileBg: style.Hex("#2496ed"), TileFg: style.Hex("#ffffff")},
+		"ssh":       {Name: "SSH", Glyph: glyphGlobe, TileBg: style.Hex("#5b4bd6"), TileFg: style.Hex("#ffffff")},
+		"mosh":      {Name: "Mosh", Glyph: glyphGlobe, TileBg: style.Hex("#5b4bd6"), TileFg: style.Hex("#ffffff")},
+		"htop":      {Name: "Activity", Glyph: glyphActivity, TileBg: style.Hex("#1f6f43"), TileFg: style.Hex("#a7f3c4")},
+		"btop":      {Name: "Activity", Glyph: glyphActivity, TileBg: style.Hex("#1f6f43"), TileFg: style.Hex("#a7f3c4")},
+		"top":       {Name: "Activity", Glyph: glyphActivity, TileBg: style.Hex("#1f6f43"), TileFg: style.Hex("#a7f3c4")},
+		"tmux":      {Name: "tmux", Glyph: glyphTerminal, TileBg: style.Hex("#1bb91f"), TileFg: style.Hex("#ffffff")},
+		"psql":      {Name: "PostgreSQL", Glyph: glyphDatabase, TileBg: style.Hex("#336791"), TileFg: style.Hex("#ffffff")},
+		"mysql":     {Name: "MySQL", Glyph: glyphDatabase, TileBg: style.Hex("#00758f"), TileFg: style.Hex("#ffffff")},
+		"redis-cli": {Name: "Redis", Glyph: glyphDatabase, TileBg: style.Hex("#d82c20"), TileFg: style.Hex("#ffffff")},
+		"less":      {Name: "Pager", Glyph: glyphCode, TileBg: style.Hex("#475569"), TileFg: style.Hex("#ffffff")},
+		"man":       {Name: "Pager", Glyph: glyphCode, TileBg: style.Hex("#475569"), TileFg: style.Hex("#ffffff")},
 	}
 )
 
@@ -135,7 +136,7 @@ func termProgramFor(title, shell string) termProgram {
 		p.Name = shell
 		return p
 	}
-	return termProgram{Name: strings.ToValidUTF8(name, ""), Glyph: glyphTerminal, TileBg: termHashColor(name), TileFg: ui.Hex("#ffffff")}
+	return termProgram{Name: strings.ToValidUTF8(name, ""), Glyph: glyphTerminal, TileBg: termHashColor(name), TileFg: style.Hex("#ffffff")}
 }
 
 // titleFields splits a title into the lowercase words a program may name:
@@ -197,14 +198,14 @@ func titleLooksLikeShell(title, shell string) bool {
 }
 
 // termHashColor picks a color for a name, the same every time.
-func termHashColor(s string) ui.Color {
+func termHashColor(s string) style.Color {
 	palette := []string{"#6d5bd0", "#2f80ed", "#0f9d8a", "#d9822b", "#c2417d", "#3a7d44", "#8a5a44", "#4e5d94"}
 	h := uint32(2166136261)
 	for i := 0; i < len(s); i++ {
 		h ^= uint32(s[i])
 		h *= 16777619
 	}
-	return ui.Hex(palette[h%uint32(len(palette))])
+	return style.Hex(palette[h%uint32(len(palette))])
 }
 
 // termShortDir names a directory the way a tab has room for: its home as

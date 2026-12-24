@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -10,6 +11,52 @@ import (
 	"see/locales"
 )
 
+func TestFolderlessToolbarFollowsActiveDocument(t *testing.T) {
+	dir := writeTree(t, map[string]string{"first-file.txt": "first", "second-file.txt": "second"})
+	h := newHarness(t, "")
+	h.tt.Resize(1000, 600)
+	first := h.open(filepath.Join(dir, "first-file.txt"))
+	checkTitle := func(name string) {
+		t.Helper()
+		if title, ok := h.tt.Find(name); !ok || title.Y+title.H > toolbarHeight {
+			t.Fatalf("%q missing from toolbar: bounds=%+v found=%v", name, title, ok)
+		}
+	}
+	checkTitle(first.name)
+	if _, ok := h.tt.Find(locales.MsgOpenFiles()); ok {
+		t.Fatal("one folderless document should not show a tab bar")
+	}
+	for _, label := range []string{locales.MsgNavigator(), locales.MsgSwitchProject(), locales.MsgShowLog()} {
+		if _, ok := h.tt.Find(label); ok {
+			t.Errorf("folderless toolbar shows workspace control %q", label)
+		}
+	}
+	for _, label := range []string{locales.MsgOpenQuickly(), commandLabel("editorGroup.splitRight"), locales.Terminal(), rightSidebarText("rightSidebarPane")} {
+		if _, ok := h.tt.Find(label); !ok {
+			t.Errorf("folderless toolbar is missing %q", label)
+		}
+	}
+	second := h.open(filepath.Join(dir, "second-file.txt"))
+	checkTitle(second.name)
+	if _, ok := h.tt.Find(locales.MsgOpenFiles()); !ok {
+		t.Fatal("two folderless documents should show the tab bar")
+	}
+	h.a.activateTabNumber(1)
+	h.tt.Frame()
+	checkTitle(first.name)
+	if title, ok := h.tt.Find(second.name); ok && title.Y < toolbarHeight {
+		t.Fatal("inactive document is still shown in the toolbar")
+	}
+	h.tt.SetTitleBar(ui.TitleBar{Height: toolbarHeight, Right: 150, Bottom: toolbarHeight})
+	h.tt.Resize(480, 600)
+	if err := h.tt.Click(toolbarMoreLabel()); err != nil {
+		t.Fatal(err)
+	}
+	if items := drawnMenuItems(h.tt); !slices.Contains(items, commandLabel("editorGroup.splitRight")) || slices.Contains(items, locales.MsgShowLog()) {
+		t.Fatalf("unexpected folderless toolbar overflow: %v", items)
+	}
+}
+
 func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	root := writeTree(t, map[string]string{"see/main.go": "package main\n"})
 	h := newHarnessWithConfig(t, filepath.Join(root, "see"), &config.Config{SidebarWidth: 260})
@@ -17,7 +64,7 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 	h.a.git.branch = "b1c4a82"
 	h.tt.SetDark(false)
 	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 207, Bottom: 48})
-	h.tt.SetSize(800, 600)
+	h.tt.Resize(800, 600)
 
 	if divider := alignedWindowToolbarDivider(t, h); divider != 260 {
 		t.Fatalf("expected Files divider at x=260 DIP; got %v", divider)
@@ -29,7 +76,7 @@ func TestWindowToolbarFitsBesideVisibleNavigator(t *testing.T) {
 		t.Errorf("project, branch, and compact Open Quickly should have separate room: project=%+v branch=%+v quick=%+v", project, branch, quick)
 	}
 
-	h.tt.SetSize(1000, 600)
+	h.tt.Resize(1000, 600)
 	wideProject, _ := h.tt.Find(locales.MsgSwitchProject())
 	wideBranch, _ := h.tt.Find(locales.MsgSwitchBranch())
 	wideQuick, _ := h.tt.Find(locales.MsgOpenQuickly())
@@ -44,7 +91,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 	h := newHarnessWithConfig(t, root, cfg)
 	h.open("main.go")
 	h.tt.SetTitleBar(ui.TitleBar{Height: 48, Right: 150, Bottom: 48})
-	h.tt.SetSize(480, 600)
+	h.tt.Resize(480, 600)
 
 	if divider := alignedWindowToolbarDivider(t, h); divider >= 460 {
 		t.Fatalf("oversized sidebar left no room for the toolbar: divider x=%v", divider)
@@ -53,19 +100,19 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 	if !ok || more.W != 32 || more.X+more.W > 480-150 {
 		t.Fatalf("overflow menu must fit before the window controls: %+v (found=%v)", more, ok)
 	}
-	if err := h.tt.Click(locales.MsgOpenQuickly()); err != nil || !h.a.quick.open {
+	if err := h.tt.Click(locales.MsgOpenQuickly()); err != nil || !h.a.quick.open.Peek() {
 		t.Fatalf("compact Open Quickly did not open: %v", err)
 	}
 	h.tt.Key(0, ui.KeyEscape)
-	h.tt.ClickAt(more.X+more.W/2, more.Y+more.H/2)
-	if err := h.tt.ChooseMenuItem(commandLabel("editorGroup.splitRight")); err != nil {
+	h.tt.ClickAt(ui.Point{X: more.X + more.W/2, Y: more.Y + more.H/2})
+	if err := h.tt.Click(commandLabel("editorGroup.splitRight")); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.a.groups()) != 2 {
 		t.Fatal("Split Right in the overflow menu did not open a second pane")
 	}
 
-	h.tt.SetSize(1250, 700)
+	h.tt.Resize(1250, 700)
 	if divider := alignedWindowToolbarDivider(t, h); divider != 460 || cfg.SidebarWidth != 460 {
 		t.Fatalf("widening did not restore the saved sidebar: divider x=%v, saved=%v", divider, cfg.SidebarWidth)
 	}
@@ -79,7 +126,7 @@ func TestWindowToolbarCompactActionsAndSidebarResize(t *testing.T) {
 
 func alignedWindowToolbarDivider(t *testing.T, h *harness) float32 {
 	t.Helper()
-	divider, ok := h.tt.Find("Divider")
+	divider, ok := h.tt.Find(locales.MsgResizePanes())
 	if !ok || divider.X < 4 {
 		t.Fatalf("Files divider missing: %+v (found=%v)", divider, ok)
 	}

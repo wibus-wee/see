@@ -47,18 +47,19 @@ func TestQuickFileSymbolTargetCache(t *testing.T) {
 	h.tt.Frame()
 	first := h.a.quick.targetFiles
 	for _, query := range []string{"util@H", "util@Help", "util@"} {
-		h.a.quick.query = query
+		h.a.quick.input.Set(query)
 		h.tt.Frame()
 		if &h.a.quick.targetFiles[0] != &first[0] || h.a.quick.targetPath != filepath.Join(h.a.root, "pkg/util.go") {
 			t.Fatal("symbol filtering changed the cached target")
 		}
 	}
 	h.a.quick.files = []string{"other/util.go"}
+	h.a.quick.refreshView()
 	h.tt.Frame()
 	if h.a.quick.targetPath != filepath.Join(h.a.root, "other/util.go") {
 		t.Fatal("replacing the file list did not invalidate the target")
 	}
-	h.a.quick.query = "absent@"
+	h.a.quick.input.Set("absent@")
 	h.tt.Frame()
 	if h.a.quick.targetPath != "" {
 		t.Fatal("changing the file query did not invalidate the target")
@@ -109,13 +110,31 @@ func TestQuickFileSymbolUnopenedGoFile(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEnter)
 	h.settle(func() bool { return h.a.activePath() == path && h.a.activeEditor() != nil })
-	if h.a.quick.open || h.a.activeEditor().CursorPos().Line != 2 {
+	if h.a.quick.open.Peek() || h.a.activeEditor().CursorPos().Line != 2 {
 		t.Fatal("did not navigate to Help")
 	}
 	h.a.openQuickPanel("node_modules/@types")
 	h.tt.Frame()
 	if _, _, ok := splitQuickFileSymbol(h.a.quick.query); ok || len(h.a.quick.symbols) != 0 {
 		t.Fatal("scoped package path entered symbol mode")
+	}
+}
+
+func TestQuickOpenRanksContiguousDirectoryTermFirst(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{
+		"plugins/ssh/package.json":     "{}",
+		"plugins/goal/package.json":    "{}",
+		"packages/e2/package.json":     "{}",
+		"packages/acp/package.json":    "{}",
+		"packages/mcp/package.json":    "{}",
+		"packages/schema/package.json": "{}",
+	}))
+	h.a.openQuickly()
+	h.settle(func() bool { return h.a.quick.files != nil })
+	h.tt.Type("package.json acp")
+	h.tt.Frame()
+	if len(h.a.quick.results) == 0 || h.a.quick.results[0].Path != "packages/acp/package.json" {
+		t.Fatalf("package.json acp results: %+v", h.a.quick.results)
 	}
 }
 

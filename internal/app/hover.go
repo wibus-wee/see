@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -32,6 +33,47 @@ type hoverState struct {
 	cmd    bool // Cmd held, as the last frame saw
 	cache  map[hoverKey]hoverResult
 	epoch  uint64
+	blame  map[*editor.State]*blameHover
+}
+
+// quickHelpState tracks the active Quick Help popover, its anchored byte span,
+// delayed dismissal timer, and any in-flight Quick Help request.
+type quickHelpState struct {
+	editor  *editor.State
+	span    [2]int
+	hide    func()
+	request *editor.State
+	seq     uint64
+}
+
+type blameHover struct {
+	end    int
+	cancel func()
+}
+
+func (h *blameHover) stopHide() {
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
+}
+
+func (a *App) moveBlameHover(c *ui.Context, st *editor.State, p ui.Point) {
+	h := a.hover.blame[st]
+	if h == nil {
+		return
+	}
+	r, ok := st.Rect(h.end)
+	if ok && p.X >= r.X && p.Y >= r.Y && p.Y < r.Y+r.H {
+		h.stopHide()
+	} else if h.cancel == nil {
+		h.cancel = c.After(300*time.Millisecond, func() {
+			h.cancel = nil
+			if a.hover.blame[st] == h {
+				st.Run(editor.Cancel)
+			}
+		})
+	}
 }
 
 type hoverKey struct {
@@ -44,13 +86,10 @@ type hoverKey struct {
 type hoverResult struct {
 	start, end int
 	markdown   string
-	location   *hoverLocation
+	declared   *target
+	enc        string
+	from       nav.Entry
 	at         time.Time
-}
-
-type hoverLocation struct {
-	path string
-	line int
 }
 
 const hoverCacheTTL = 10 * time.Second
@@ -65,30 +104,53 @@ func (a *App) invalidateHover() {
 		a.hover.cancel = nil
 	}
 	a.hover.cache = nil
-	if st := a.quickHelp; st != nil {
+	if st := a.quickHelp.editor; st != nil {
 		a.dismissQuickHelp(st)
 	}
-	a.quickHelp = nil
-	a.quickHelpBounds = ui.Rect{}
-	a.quickHelpRequest = nil
-	a.quickHelpSeq = 0
+	a.quickHelp.editor = nil
+	a.quickHelp.request = nil
+	a.quickHelp.seq = 0
 }
 
-func (a *App) showHover(st *editor.State, cmd bool, r hoverResult) {
+func (a *App) groupShowingEditor(path string, st *editor.State) *group {
+	for _, g := range a.groups() {
+		if g.active == path && g.eds[path] == st {
+			return g
+		}
+	}
+	return nil
+}
+
+func (a *App) showHover(d *doc, st *editor.State, cmd bool, r hoverResult) {
 	if cmd && !a.hover.cmd {
 		return // the modifier was let go as the answer came back
 	}
-	st.ShowHover(r.start, r.end, "", func(c *ui.Context) { hoverContent(c, r.markdown, r.location) })
+	var declared *target
+	if cmd {
+		declared = r.declared
+	}
+	st.ShowHover(r.start, r.end, "", func() {
+		popoverDocContent(r.markdown, declared, func() {
+			if declared == nil {
+				return
+			}
+			if g := a.groupShowingEditor(d.path, st); g != nil {
+				st.Run(editor.Cancel)
+				a.jump(g, r.from, *declared, r.enc)
+			}
+		}, a.root, a.openDocLink, 340)
+	})
 }
 
-// hoverAt answers an editor's hover request: with the symbol's
-// documentation from a language server, or with Cmd held its definition.
+// hoverAt answers an editor's hover request with the symbol's signature and
+// documentation from a language server; when Cmd is held and the symbol is
+// declared elsewhere, it appends a compact link to that declaration.
 // It does not query servers in an untrusted workspace.
 func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
-	if a.quickHelp != nil || a.quickHelpRequest == st {
+	if a.quickHelp.editor != nil || a.quickHelp.request == st {
 		return
 	}
-	if a.quickHelpRequest != nil {
+	if a.quickHelp.request != nil {
 		a.cancelQuickHelpRequest()
 	}
 	if d.buf == nil {
@@ -105,7 +167,11 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 		}
 		if b, ok := a.lineBlameAt(d, pos.Line); ok {
 			end := snap.LineStart(pos.Line) + len(line)
-			st.ShowHover(end, end, "", func(c *ui.Context) { a.blameHoverContent(c, b) })
+			if a.hover.blame == nil {
+				a.hover.blame = make(map[*editor.State]*blameHover)
+			}
+			a.hover.blame[st] = &blameHover{end: end}
+			st.ShowHover(end, end, "", func() { a.blameHoverContent(b) })
 		}
 		return
 	}
@@ -128,83 +194,122 @@ func (a *App) hoverAt(d *doc, st *editor.State, r editor.HoverRequest) {
 	lineStart := snap.LineStart(pos.Line)
 	key := hoverKey{path: d.path, version: snap.Version(), offset: lineStart + ws, cmd: cmd}
 	if cached, ok := a.hover.cache[key]; ok && r.Offset >= cached.start && r.Offset < cached.end && time.Since(cached.at) < hoverCacheTTL {
-		a.showHover(st, cmd, cached)
+		a.showHover(d, st, cmd, cached)
 		return
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
-	go func() {
+	a.safeGo("app/hover/hoverAt", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
+			a.logLSPWorkerError(m, "hover", err)
 			return
 		}
-		if m.Sync(ctx, c, d.uri, snap) != nil {
+		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
+			a.logLSPWorkerError(m, "hover", err)
 			return
 		}
 		enc := c.Encoding()
 		at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
 		start, end := lineStart+ws, lineStart+we
-		var md string
-		var location *hoverLocation
-		if cmd {
-			locs, err := c.Definition(ctx, d.uri, at)
-			targets, _ := targetsOf(locs)
-			if err != nil || len(targets) == 0 {
-				return
-			}
-			location = &hoverLocation{path: targets[0].path, line: targets[0].pos.Line + 1}
-			md = definitionPreview(targets[0])
+		text, rng, err := c.Hover(ctx, d.uri, at)
+		md := ""
+		if err != nil {
+			a.logLSPWorkerError(m, "hover", err)
 		} else {
-			text, rng, err := c.Hover(ctx, d.uri, at)
-			if err != nil || strings.TrimSpace(text) == "" {
-				return
-			}
-			md = text
+			md = strings.TrimSpace(text)
 			if rng != nil && rng.Start.Line == pos.Line && rng.End.Line == pos.Line {
 				start = lineStart + lsp.ColumnFromLSP(line, rng.Start.Character, enc)
 				end = lineStart + lsp.ColumnFromLSP(line, rng.End.Character, enc)
 			}
 		}
+		var declared *target
+		if cmd && c.HasDefinition() {
+			defCtx := ctx
+			var cancelDef context.CancelFunc
+			if md != "" {
+				defCtx, cancelDef = context.WithTimeout(ctx, quickHelpDefinitionTimeout)
+			}
+			locs, defErr := c.Definition(defCtx, d.uri, at)
+			if cancelDef != nil {
+				cancelDef()
+			}
+			if defErr == nil {
+				targets, _ := targetsOf(locs)
+				if len(targets) > 0 && (targets[0].path != d.path || targets[0].pos.Line != pos.Line) {
+					declared = &targets[0]
+				}
+			}
+			if md == "" && declared != nil {
+				md = declarationLineFence(*declared)
+			}
+		}
+		if md == "" && declared == nil {
+			return
+		}
+		from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 		a.post.Post(func() {
 			if a.gen != gen || a.hover.seq != seq || a.hover.epoch != epoch || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != key.version {
 				return // the pointer has moved on
 			}
-			visible := false
-			for _, g := range a.groups() {
-				if g.active == d.path && g.eds[d.path] == st {
-					visible = true
-					break
-				}
-			}
-			if !visible {
+			if a.groupShowingEditor(d.path, st) == nil {
 				return
 			}
 			if a.hover.cache == nil || len(a.hover.cache) >= hoverCacheLimit {
 				a.hover.cache = make(map[hoverKey]hoverResult)
 			}
-			result := hoverResult{start: start, end: end, markdown: md, location: location, at: time.Now()}
+			result := hoverResult{start: start, end: end, markdown: md, declared: declared, enc: enc, from: from, at: time.Now()}
 			a.hover.cache[key] = result
-			a.showHover(st, cmd, result)
+			a.showHover(d, st, cmd, result)
 		})
-	}()
+	})
 }
 
 // renderHover keeps the editor's selectable hover and gives it the app's
-// popover colors and a subtle elevation.
-func (a *App) renderHover(st *editor.State, c *ui.Context, panel ui.Element, h *editor.HoverCard) {
-	editor.DefaultHover(c, panel, h)
-	if a.quickHelp == st {
-		a.quickHelpRendered = true
-		a.quickHelpBounds = panel.LayoutBounds()
-		panel.Label(quickHelpText("quickHelp"))
-		panel.Width(500).MaxWidth(500).MaxWidthPercent(100).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.1))
-	} else {
-		panel.MaxWidth(620).Padding(10).
-			Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.08))
+// glass material and popover elevation.
+func (a *App) renderHover(st *editor.State, panel ui.Element, h *editor.HoverCard) {
+	c := ui.Current()
+	editor.DefaultHover(panel, h)
+	near, far := style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.16)
+	if c.Theme().Dark {
+		near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 	}
-	panel.Radius(8).Background(colors(c).Popover).Border(1, colors(c).PopoverEdge)
+	if a.quickHelp.editor == st {
+		panel.Label(quickHelpText("quickHelp")).Style(
+			style.Width(480),
+			style.MaxWidth(style.Percent(100)),
+		)
+		panel.OverlayShortcut(0, ui.KeyEscape, func() { a.dismissQuickHelp(st) })
+		panel.OnPointerMove(func(_, _ float32) { a.cancelQuickHelpHide() })
+		ui.OnCleanup(func() {
+			if a.quickHelp.editor == st {
+				a.cancelQuickHelpHide()
+				a.quickHelp.editor = nil
+			}
+		})
+	} else {
+		if blame := a.hover.blame[st]; blame != nil {
+			panel.OnPointerMove(func(_, _ float32) { blame.stopHide() })
+			ui.OnCleanup(func() {
+				blame.stopHide()
+				if a.hover.blame[st] == blame {
+					delete(a.hover.blame, st)
+				}
+			})
+		}
+		panel.Style(style.MaxWidth(520))
+	}
+	panel.Material(popoverGlass()).Style(
+		style.Padding(10, 12),
+		style.Radius(10),
+		style.BorderWidth(1),
+		style.BorderColor(colors().PopoverEdge),
+		style.Shadow(
+			style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near},
+			style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: far},
+		),
+	)
 }
 
 type quickHelpSections struct {
@@ -318,16 +423,16 @@ func (a *App) showQuickHelpAtCaret() {
 	}
 	d, st := a.docs[g.active], a.activeEditor()
 	if d != nil && st != nil {
-		a.focusEditor = st
+		g.textFocusHandle.Focus()
 		a.quickHelpAt(g, d, st, st.Cursor())
 	}
 }
 
 func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
-	if a.quickHelp != nil {
-		a.dismissQuickHelp(a.quickHelp)
+	if a.quickHelp.editor != nil {
+		a.dismissQuickHelp(a.quickHelp.editor)
 	}
-	if a.quickHelpRequest != nil {
+	if a.quickHelp.request != nil {
 		a.cancelQuickHelpRequest()
 	}
 	m := a.serverFor(d.path)
@@ -351,30 +456,39 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 	}
 	a.hover.seq++
 	seq, gen, epoch := a.hover.seq, a.gen, a.hover.epoch
-	a.quickHelpRequest, a.quickHelpSeq = st, seq
+	a.quickHelp.request, a.quickHelp.seq = st, seq
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.hover.cancel = cancel
-	go func() {
+	a.safeGo("app/hover/quickHelpAt", func() {
 		defer cancel()
 		posted := false
 		defer func() {
 			if !posted {
 				a.post.Post(func() {
-					if a.quickHelpSeq == seq {
-						a.quickHelpRequest = nil
-						a.quickHelpSeq = 0
+					if a.quickHelp.seq == seq {
+						a.quickHelp.request = nil
+						a.quickHelp.seq = 0
 					}
 				})
 			}
 		}()
 		client, err := m.Get(ctx)
-		if err != nil || m.Sync(ctx, client, d.uri, snap) != nil {
+		if err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
+			return
+		}
+		if err := m.Sync(ctx, client, d.uri, snap); err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
 			return
 		}
 		enc := client.Encoding()
 		at := lsp.Position{Line: pos.Line, Character: lsp.ColumnToLSP(line, pos.Col, enc)}
 		md, rng, err := client.Hover(ctx, d.uri, at)
-		if err != nil || strings.TrimSpace(md) == "" {
+		if err != nil {
+			a.logLSPWorkerError(m, "quick-help", err)
+			return
+		}
+		if strings.TrimSpace(md) == "" {
 			return
 		}
 		if rng != nil && rng.Start.Line == pos.Line && rng.End.Line == pos.Line {
@@ -394,9 +508,9 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 		from := nav.Entry{Path: d.path, Line: pos.Line, ByteColumn: pos.Col}
 		posted = true
 		a.post.Post(func() {
-			if a.quickHelpSeq == seq {
-				a.quickHelpRequest = nil
-				a.quickHelpSeq = 0
+			if a.quickHelp.seq == seq {
+				a.quickHelp.request = nil
+				a.quickHelp.seq = 0
 			}
 			if a.gen != gen || a.hover.seq != seq || a.hover.epoch != epoch || a.docs[d.path] != d || d.buf == nil || d.buf.Version() != snap.Version() {
 				return
@@ -404,67 +518,120 @@ func (a *App) quickHelpAt(g *group, d *doc, st *editor.State, offset int) {
 			if g.active != d.path || g.eds[d.path] != st {
 				return
 			}
-			a.quickHelp = st
-			st.ShowHover(start, end, "", func(c *ui.Context) {
-				quickHelpContent(c, md, declared, func() {
+			a.quickHelp.editor = st
+			a.quickHelp.span = [2]int{start, end}
+			st.ShowHover(start, end, "", func() {
+				quickHelpContent(md, declared, func() {
 					if declared != nil {
+						a.dismissQuickHelp(st)
 						a.jump(g, from, *declared, enc)
 					}
 				}, a.root, a.openDocLink)
 			})
 		})
-	}()
+	})
 }
 
-func quickHelpContent(c *ui.Context, md string, declared *target, open func(), root string, onLink func(string)) {
+func quickHelpContent(md string, declared *target, open func(), root string, onLink func(string)) {
+	popoverDocContent(md, declared, open, root, onLink, 380)
+}
+
+func popoverDeclarationOptions() *markdown.Options {
+	return &markdown.Options{
+		WrapCode:       true,
+		ShareSelection: true,
+		Theme: &markdown.Theme{
+			FontSize:         12,
+			CodeSize:         1,
+			CodeLineHeight:   1.45,
+			CodeBlockPadding: 0.01,
+		},
+		CodeBlock: func(b *markdown.CodeBlockView) {
+			b.Body()
+		},
+	}
+}
+
+func popoverProseOptions(onLink func(string)) *markdown.Options {
+	return &markdown.Options{
+		OnLink:         markdownLinkHandler(onLink),
+		WrapCode:       true,
+		ShareSelection: true,
+		Theme: &markdown.Theme{
+			FontSize:         12,
+			LineHeight:       1.45,
+			CodeSize:         0.92,
+			CodeLineHeight:   1.4,
+			CodeBlockPadding: 0.45,
+			BlockSpacing:     0.55,
+			Rule:             colors().Hairline,
+		},
+		CodeBlock: func(b *markdown.CodeBlockView) {
+			// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Width(style.Fill), style.Background(colors().Card), style.Radius(6), style.Overflow(style.Clip)).Children(func() {
+				b.Body()
+			})
+		},
+	}
+}
+
+func declaredLocationLabel(root string, declared target) string {
+	path := declared.path
+	if rel, err := filepath.Rel(root, path); err == nil && root != "" && !strings.HasPrefix(rel, "..") {
+		path = rel
+	} else {
+		path = filepath.Base(path)
+	}
+	return fmt.Sprintf("%s:%d", filepath.ToSlash(path), declared.pos.Line+1)
+}
+
+func popoverDocContent(md string, declared *target, open func(), root string, onLink func(string), maxHeight float32) {
 	sections := splitQuickHelp(md)
-	ui.Scroll(c).Width(480).MaxWidthPercent(100).MaxHeight(400).Shrink(1).Children(func() {
-		ui.Column(c).FillWidth().Padding(4).Gap(12).Children(func() {
-			render := func(label, body string) {
-				if body == "" {
-					return
-				}
-				ui.Column(c).FillWidth().Gap(5).Children(func() {
-					ui.Text(c, quickHelpText(label)).FontSize(12).FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-					markdown.View(c, body, &markdown.Options{OnLink: onLink})
-				})
-			}
-			render("quickHelpSummary", sections.summary)
+	prose := sections.summary
+	if sections.discussion != "" {
+		if prose != "" {
+			prose += "\n\n" + sections.discussion
+		} else {
+			prose = sections.discussion
+		}
+	}
+	ui.ScrollView().Style(style.MaxWidth(style.Percent(100)), style.MaxHeight(maxHeight), style.Shrink(1)).Label(locales.MsgHoverDocumentation()).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 			if sections.declaration != "" {
-				markdown.View(c, sections.declaration, &markdown.Options{
-					CodeBlock: func(c *ui.Context, b *markdown.CodeBlockView) {
-						th := markdown.DefaultTheme(c.Theme())
-						ui.Column(c).FillWidth().Gap(4).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-								ui.Text(c, quickHelpText("quickHelpDeclaration")).FontSize(12).
-									FontWeight(600).TextColor(colors(c).Muted).SingleLine()
-								ui.Spacer(c)
-								b.CopyButton(c)
-							})
-							ui.Column(c).FillWidth().Background(th.CodeBlockBackground).
-								Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip().Children(func() {
-								b.Body(c)
-							})
-						})
-					},
-				})
+				markdown.View(sections.declaration, popoverDeclarationOptions())
 			}
-			render("quickHelpDiscussion", sections.discussion)
-			// onLink is nil until set, as a doc link the pane should open
-			// rather than the popover's default.
-			if declared != nil {
-				path := declared.path
-				if rel, err := filepath.Rel(root, path); err == nil && root != "" {
-					path = rel
-				} else {
-					path = filepath.Base(path)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if prose != "" {
+				if sections.declaration != "" {
+					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
-				line := fmt.Sprintf("%s:%d", filepath.ToSlash(path), declared.pos.Line+1)
-				ui.Column(c).FillWidth().Gap(5).Children(func() {
-					ui.Text(c, quickHelpText("quickHelpDeclaredIn")).FontSize(12).FontWeight(600).
-						TextColor(colors(c).Muted).SingleLine()
-					ui.Row(c).FillWidth().Cursor(ui.CursorPointer).Tooltip(declared.path).OnClick(open).Children(func() {
-						ui.Text(c, line).FontSize(12).TextColor(c.Theme().Accent).SingleLine()
+				markdown.View(prose, popoverProseOptions(onLink))
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if declared != nil {
+				if sections.declaration != "" || prose != "" {
+					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
+				}
+				line := declaredLocationLabel(root, *declared)
+				row := ui.ButtonBase().Label(line).Tooltip(declared.path).Style(
+					style.Width(style.Fill),
+					style.Padding(3, 4),
+					style.Radius(5),
+					style.Cursor(style.CursorPointer),
+					hoverBackground(pillColor),
+				)
+				if open != nil {
+					row.OnClick(open)
+				}
+				row.Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+						fileIcon(filepath.Base(declared.path), 13)
+						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(line).Style(style.FontSize(11.5), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+						ui.Box().Style(style.Grow(1))
+						symbolIcon(icons.Chevron, 8, colors().Dim)
 					})
 				})
 			}
@@ -473,13 +640,9 @@ func quickHelpContent(c *ui.Context, md string, declared *target, open func(), r
 }
 
 func (a *App) observeQuickHelp(ev ui.InputEvent) {
-	st := a.quickHelp
+	st := a.quickHelp.editor
 	switch ev.Kind {
-	case ui.InputPointerDown:
-		if st != nil && a.quickHelpBounds.Contains(ev.X, ev.Y) {
-			return
-		}
-	case ui.InputKeyDown, ui.InputText, ui.InputCommand:
+	case ui.InputPointerDown, ui.InputKeyDown, ui.InputText, ui.InputCommand:
 	default:
 		return
 	}
@@ -491,9 +654,9 @@ func (a *App) observeQuickHelp(ev ui.InputEvent) {
 }
 
 func (a *App) quickHelpEditorInput(g *group, d *doc, st *editor.State, ev ui.InputEvent) bool {
-	if a.quickHelp == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
+	if a.quickHelp.editor == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
 		a.dismissQuickHelp(st)
-	} else if a.quickHelpRequest == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
+	} else if a.quickHelp.request == st && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputText || ev.Kind == ui.InputCommand) {
 		a.cancelQuickHelpRequest()
 	}
 	if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods == ui.Alt {
@@ -507,22 +670,44 @@ func (a *App) quickHelpEditorInput(g *group, d *doc, st *editor.State, ev ui.Inp
 }
 
 func (a *App) dismissQuickHelp(st *editor.State) {
-	if a.quickHelp == st {
-		a.quickHelp = nil
-		a.quickHelpBounds = ui.Rect{}
+	if a.quickHelp.editor == st {
+		a.cancelQuickHelpHide()
+		a.quickHelp.editor = nil
 		st.Run(editor.Cancel)
 	}
-	if a.quickHelpRequest == st {
+	if a.quickHelp.request == st {
 		a.cancelQuickHelpRequest()
 	}
 }
 
-func (a *App) cancelQuickHelpRequest() {
-	if a.quickHelpRequest == nil {
+func (a *App) moveQuickHelpPointer(c *ui.Context, st *editor.State, p ui.Point) {
+	if a.quickHelp.editor != st {
 		return
 	}
-	a.quickHelpRequest = nil
-	a.quickHelpSeq = 0
+	start, end := a.quickHelp.span[0], a.quickHelp.span[1]
+	if off, ok := st.OffsetAt(p); ok && off >= start && off <= end {
+		a.cancelQuickHelpHide()
+	} else if a.quickHelp.hide == nil {
+		a.quickHelp.hide = c.After(200*time.Millisecond, func() {
+			a.quickHelp.hide = nil
+			a.dismissQuickHelp(st)
+		})
+	}
+}
+
+func (a *App) cancelQuickHelpHide() {
+	if a.quickHelp.hide != nil {
+		a.quickHelp.hide()
+		a.quickHelp.hide = nil
+	}
+}
+
+func (a *App) cancelQuickHelpRequest() {
+	if a.quickHelp.request == nil {
+		return
+	}
+	a.quickHelp.request = nil
+	a.quickHelp.seq = 0
 	a.hover.seq++
 	if a.hover.cancel != nil {
 		a.hover.cancel()
@@ -530,54 +715,23 @@ func (a *App) cancelQuickHelpRequest() {
 	}
 }
 
-func hoverContent(c *ui.Context, md string, location *hoverLocation) {
-	ui.Column(c).MaxWidth(600).MaxHeight(420).Gap(8).Children(func() {
-		if location != nil {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Tooltip(fmt.Sprintf("%s:%d", location.path, location.line)).Children(func() {
-				fileIcon(c, filepath.Base(location.path), 13)
-				ui.Row(c).Gap(0).Shrink(1).Children(func() {
-					ui.Text(c, filepath.Base(location.path)).FontSize(12).TextColor(colors(c).Text).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-					ui.Text(c, fmt.Sprintf(":%d", location.line)).FontSize(12).TextColor(colors(c).Text).SingleLine().Shrink(0)
-				})
-				parent := filepath.Base(filepath.Dir(location.path))
-				if parent != "." && parent != string(filepath.Separator) {
-					ui.Text(c, parent).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-				}
-			})
-		}
-		if md != "" {
-			ui.Scroll(c).MaxHeight(380).Shrink(1).Label(locales.MsgHoverDocumentation()).Children(func() {
-				markdown.View(c, md, nil)
-			})
-		}
-	})
-}
-
-// definitionPreview reads the declaration and its surrounding lines as Markdown.
-func definitionPreview(t target) string {
+// declarationLineFence reads only the single declaration line at t as a
+// syntax-highlighted code block when a language server returned no hover text.
+func declarationLineFence(t target) string {
 	data, err := os.ReadFile(t.path)
 	if err != nil || len(data) > 4<<20 {
 		return ""
 	}
 	lines := strings.Split(string(data), "\n")
-	from := max(0, t.pos.Line-docLinesAbove(lines, t.pos.Line))
-	to := min(len(lines), t.pos.Line+12)
-	snippet := strings.TrimRight(strings.ReplaceAll(strings.Join(lines[from:to], "\n"), "\r", ""), "\n")
-	lang := strings.TrimPrefix(filepath.Ext(t.path), ".")
-	return fmt.Sprintf("```%s\n%s\n```", lang, snippet)
-}
-
-// docLinesAbove counts the comment lines right above line, up to 6, so
-// the preview shows a declaration's doc comment.
-func docLinesAbove(lines []string, line int) int {
-	n := 0
-	for i := line - 1; i >= 0 && n < 6; i-- {
-		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "//") {
-			break
-		}
-		n++
+	if t.pos.Line < 0 || t.pos.Line >= len(lines) {
+		return ""
 	}
-	return n
+	line := strings.TrimSpace(strings.ReplaceAll(lines[t.pos.Line], "\r", ""))
+	if line == "" {
+		return ""
+	}
+	lang := strings.TrimPrefix(filepath.Ext(t.path), ".")
+	return fmt.Sprintf("```%s\n%s\n```", lang, line)
 }
 
 // wordAt finds the identifier around byte col of line.

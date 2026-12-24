@@ -3,16 +3,15 @@ package app
 import (
 	"testing"
 
-	"see/internal/config"
 	"see/locales"
 )
 
 // The panel's views are tabs across its top, and each one selects its view.
 func TestPanelViewTabsSelectViews(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "text"}))
-	h.a.cfg.SetBetaEnabled(config.BetaTerminalPanel, true)
+	enableTerminalPanelBeta(h)
 	h.open("a.txt")
-	h.a.term = termPanel{open: true, view: panelOutput}
+	h.setTerminalPanel(termPanel{open: true, view: panelOutput})
 	h.tt.Frame()
 	for _, label := range []string{locales.MsgOutput(), taskMessage("tasksTitle"), locales.MsgReferences(), h.a.hierarchyText("")} {
 		if !h.tt.HasText(label) {

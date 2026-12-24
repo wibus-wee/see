@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"see/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -64,9 +65,10 @@ func (a *App) peekFound(g *group, from nav.Entry, targets []target, enc string, 
 	default:
 		// A symbol with several definitions gets the choice list, as Go
 		// to Definition gives it.
-		a.choices = &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
-		a.git.peek = nil
-		a.loadRelatedPreviews(a.choices)
+		ch := &defChoices{g: g, from: from, enc: enc, locs: targets, title: "definitions"}
+		a.setChoices(ch)
+		a.setGitPeek(nil)
+		a.loadRelatedPreviews(ch)
 	}
 }
 
@@ -90,19 +92,25 @@ func (a *App) peekDefinitionFound(g *group, from nav.Entry, t target, enc string
 			p.preview.TextBackgrounds = []editor.TextBackground{{Start: buf.Offset(editor.Pos{Line: line, Col: col}), End: buf.Offset(editor.Pos{Line: line, Col: end}), Color: a.colors().Match}}
 		}
 	}
-	a.choices = nil
-	a.git.peek = nil
-	a.peek = p
+	a.setChoices(nil)
+	a.setGitPeek(nil)
+	a.setPeek(p)
 }
 
 // peekTitle is the header of a definition peek: the file it is in and
-// the line the definition starts on.
+// the line the definition starts on, omitting a redundant base name for
+// root-level files.
 func (a *App) peekTitle(t target) string {
-	name := fmt.Sprintf("%s:%d", a.workspacePath(t.path), t.pos.Line+1)
+	rel := a.workspacePath(t.path)
 	if !a.withinWorkspace(t.path) {
-		name = fmt.Sprintf("%s:%d", t.path, t.pos.Line+1)
+		rel = t.path
 	}
-	return fmt.Sprintf("%s — %s", filepath.Base(t.path), name)
+	loc := fmt.Sprintf("%s:%d", rel, t.pos.Line+1)
+	base := filepath.Base(t.path)
+	if rel == base {
+		return loc
+	}
+	return fmt.Sprintf("%s — %s", base, loc)
 }
 
 // peekContentHeight is the height a peek's code wants: the definition's
@@ -120,29 +128,17 @@ func peekContentHeight(st *editor.State, p *peekState) float32 {
 	if lineHeight <= 0 {
 		lineHeight = 1.5
 	}
-	return float32(lines)*fontSize*lineHeight + 42 // the jump row
+	return float32(lines) * fontSize * lineHeight
 }
 
 // peekView is the body of a definition peek: the definition's code at
-// its line, and a button that jumps to it for real.
-func (a *App) peekView(c *ui.Context, p *peekState) {
-	ui.Column(c).Grow(1).FillWidth().Children(func() {
+// its line, with navigation actions living in the peek header.
+func (a *App) peekView(p *peekState) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		if p.preview == nil {
-			ui.Text(c, locales.PeekDefinitionUnavailable()).FontSize(12).TextColor(colors(c).Muted).Padding(12)
+			ui.Text(locales.PeekDefinitionUnavailable()).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
 		} else {
-			editor.View(c.Key("definition-peek"), p.preview).Grow(1).FillWidth()
+			editor.View(p.preview).Key("definition-peek").Style(s.Grow(1), s.Width(s.Fill))
 		}
-		ui.Row(c).FillWidth().Shrink(0).Padding(6, 12).Gap(8).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Children(func() {
-			loc := fmt.Sprintf("%s:%d", a.workspacePath(p.t.path), p.t.pos.Line+1)
-			if !a.withinWorkspace(p.t.path) {
-				loc = fmt.Sprintf("%s:%d", p.t.path, p.t.pos.Line+1)
-			}
-			ui.Text(c, loc).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
-			if ui.Button(c, commandLabel("definition.goto")).Clicked() {
-				a.jump(p.group, p.from, p.t, p.enc)
-				a.peek = nil
-			}
-		})
 	})
 }

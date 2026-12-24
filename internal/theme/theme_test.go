@@ -3,6 +3,7 @@ package theme
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,7 @@ func TestForChoosesTheAppearance(t *testing.T) {
 }
 
 func TestNewKeepsTheDesktopsAccent(t *testing.T) {
-	accent := ui.RGB(0x12, 0x34, 0x56)
+	accent := s.RGB(0x12, 0x34, 0x56)
 	for _, dark := range []bool{false, true} {
 		base := &ui.Theme{Dark: dark, Accent: accent}
 		ut, ed := New(base, 2)

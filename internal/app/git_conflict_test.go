@@ -43,7 +43,8 @@ func TestGitConflictResolverStagesEachChoice(t *testing.T) {
 	writeFile(t, root, "unrelated.go", "unstaged\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -131,7 +132,8 @@ func TestGitConflictKeepCurrentAllowsMergeCommitWithoutStagedChanges(t *testing.
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.a.git.message = "Merge feature"
 	h.tt.Frame()
 	click := func(label string) {

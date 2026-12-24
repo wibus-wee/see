@@ -1,3 +1,5 @@
+//go:build !ios
+
 package app
 
 import (
@@ -6,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"see/locales"
 )
@@ -24,166 +27,193 @@ const (
 )
 
 // termViewBar is the panel's views, across its top, and its actions.
-func (a *App) termViewBar(c *ui.Context) {
+func (a *App) termViewBar() {
 	tp := &a.term
-	bar := ui.Row(c).FillWidth().Height(30).Shrink(0).Background(colors(c).TabBar).
-		AlignItems(ui.Center)
+	bar := ui.Row().Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Background(func() s.Color { return colors().TabBar }), s.Align(s.Center))
 	if tp.view != panelTerminal {
-		bar.BorderWidth(0, 0, 1, 0).BorderColor(colors(c).Hairline)
+		bar.Style(s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor))
 	}
 	bar.Children(func() {
-		ui.ScrollHorizontal(c.Key("panel-tabs")).Grow(1).MinWidth(0).FillHeight().Scrollbars(false).Children(func() {
-			ui.Row(c).FillHeight().Padding(0, 4).Gap(2).AlignItems(ui.Center).Children(func() {
-				a.termViewTab(c, panelTerminal, "terminal", locales.Terminal(), icons.Terminal)
-				a.termViewTab(c, panelOutput, "output", locales.MsgOutput(), icons.Output)
-				a.termViewTab(c, panelTasks, "tasks", taskMessage("tasksTitle"), icons.Tasks)
-				a.termViewTab(c, panelReferences, "references", locales.MsgReferences(), icons.References)
-				a.termViewTab(c, panelCalls, "calls", a.hierarchyText(""), icons.Hierarchy)
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Key("panel-tabs").Scrollbars(false).Children(func() {
+			ui.Row().Style(s.Height(s.Fill), s.Padding(0, 4), s.Gap(2), s.Align(s.Center)).Children(func() {
+				a.termViewTab(panelTerminal, "terminal", locales.Terminal(), icons.Terminal)
+				a.termViewTab(panelOutput, "output", locales.MsgOutput(), icons.Output)
+				a.termViewTab(panelTasks, "tasks", taskMessage("tasksTitle"), icons.Tasks)
+				a.termViewTab(panelReferences, "references", locales.MsgReferences(), icons.References)
+				a.termViewTab(panelCalls, "calls", a.hierarchyText(""), icons.Hierarchy)
 			})
 		})
-		ui.Row(c).FillHeight().Shrink(0).Padding(0, 4).Gap(1).AlignItems(ui.Center).Children(func() {
-			icon := func(icon *ui.SVG, label string) bool {
-				return termIconButton(c, icon, label, 26, 14).Clicked()
+		ui.Row().Style(s.Height(s.Fill), s.NoShrink(true), s.Padding(0, 4), s.Gap(1), s.Align(s.Center)).Children(func() {
+			icon := func(icon *ui.SVG, label string, fn func()) {
+				termIconButton(icon, label, 26, 14).OnClick(fn)
 			}
 			maxIcon, maxLabel := icons.Maximize, locales.MsgMaximizeThePanel()
 			if tp.maximized {
 				maxIcon, maxLabel = icons.Restore, locales.MsgRestoreThePanel()
 			}
-			if icon(maxIcon, maxLabel) {
-				tp.maximized = !tp.maximized
-				if tp.view == panelTerminal && tp.active != nil {
-					tp.focusReq = tp.active.active
-					if tp.active.zoom != nil {
-						tp.focusReq = tp.active.zoom
-					}
-				}
-			}
-			if icon(icons.Close, locales.MsgHideThePanel()) {
-				tp.open, tp.maximized = false, false
-			}
+			icon(maxIcon, maxLabel, a.togglePanelMaximize)
+			icon(icons.Close, locales.MsgHideThePanel(), a.hidePanel)
 		})
 	})
 }
 
 // termViewTab is one of the panel's views, selectable across its top.
-func (a *App) termViewTab(c *ui.Context, view panelView, key, label string, icon *ui.SVG) {
+func (a *App) termViewTab(view panelView, key, label string, icon *ui.SVG) {
 	tp := &a.term
 	active := tp.view == view
-	tab := ui.Row(c.Key("panel-"+key)).Height(24).Padding(0, 9).Gap(6).Radius(5).Shrink(0).
-		AlignItems(ui.Center).Label(label)
-	switch {
-	case active:
-		tab.Background(colors(c).TabActive)
-	case tab.Hovered():
-		tab.Background(colors(c).TabHover)
+	tab := ui.Row().Key("panel-"+key).Style(s.Height(24), s.Padding(0, 9), s.Gap(6), s.Radius(5), s.NoShrink(true), s.Align(s.Center)).Label(label)
+	if active {
+		tab.Style(s.Background(func() s.Color { return colors().TabActive }))
+	} else {
+		tab.Style(hoverBackground(func() s.Color { return colors().TabHover }))
 	}
 	tab.OnClick(func() {
-		tp.view = view
-		if view == panelTerminal {
-			a.selectTermTab(tp.active)
-		} else {
-			tp.focus = nil
-		}
+		a.showPanelView(view)
 	})
 	tab.Children(func() {
-		color := colors(c).Muted
+		color := colors().Muted
 		if active {
-			color = colors(c).Text
+			color = colors().Text
 		}
 		if icon != nil {
-			symbolIcon(c, icon, 14, color)
+			symbolIcon(icon, 14, color)
 		}
-		ui.Text(c, label).FontSize(12).SingleLine().Ellipsis("…").TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(color))
 	})
 }
 
 // termPanes draws the active tab's terminals: the zoomed one alone, or
 // its tree of splits.
-func (a *App) termPanes(c *ui.Context) {
+func (a *App) termPanes() {
 	tp := &a.term
 	tab := tp.active
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if tab == nil || tab.root == nil {
-		ui.Box(c).Grow(1).FillWidth().Center().Children(func() {
-			if ui.Button(c, commandLabel("terminal.new")).Clicked() {
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Button(commandLabel("terminal.new")).OnClick(func() {
 				a.newTerminalTab()
-			}
+			})
 		})
 		return
 	}
 	if tab.root.pane != nil {
-		a.termSinglePane(c, tab, tab.root.pane)
+		a.termSinglePane(tab, tab.root.pane)
 		return
 	}
-	ui.Box(c).Grow(1).FillWidth().Padding(termGap).Background(colors(c).Editor).Children(func() {
+	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(termGap), s.Background(colors().Editor)).Children(func() {
 		if tab.zoom != nil {
-			a.termPaneCard(c, tab, tab.zoom)
+			a.termPaneCard(tab, tab.zoom)
 			return
 		}
-		a.termNodeView(c, tab, tab.root)
+		a.termNodeView(tab, tab.root)
 	})
 }
 
 // termSinglePane puts a tab's only terminal flush in the panel: with no
 // split to choose among, another header and frame only repeat the tab.
-func (a *App) termSinglePane(c *ui.Context, tab *termTab, p *termPane) {
-	box := ui.Box(c.Key(p.id)).Fill().MinWidth(0).MinHeight(0)
-	box.Children(func() { a.termTerminalView(c, tab, p) })
+func (a *App) termSinglePane(tab *termTab, p *termPane) {
+	box := ui.Box().Key(p.id).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	box.Children(func() { a.termTerminalView(tab, p) })
 	p.bounds = box.Bounds()
 }
 
 // termTerminalView draws a pane's terminal and keeps the tab and focus
 // model pointed at the pane the keyboard is in.
-func (a *App) termTerminalView(c *ui.Context, tab *termTab, p *termPane) {
-	if p.term == nil {
+func (a *App) termTerminalView(tab *termTab, p *termPane) {
+	tp := &a.term
+	t := p.terminal()
+	if t == nil && !p.exited {
+		placeholder := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Focusable().FocusBind(tp.focusSignal(), p)
+		if tp.takeFocusRequest(tab, p) {
+			placeholder.Focus()
+		}
+		if placeholder.FocusWithin() {
+			// Only an already-active pane may claim the tab: a pending focus
+			// request during session restore targets the zoomed pane without
+			// changing which pane the tab had active.
+			if tab.active == p {
+				tp.active = tab
+			}
+			p.attention = false
+		}
 		return
 	}
-	tp := &a.term
-	scroll := terminal.ScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
-	if scroll != p.scrollMultiplier {
-		p.term.SetScrollMultiplier(scroll)
-		p.scrollMultiplier = scroll
+	if p.term != nil {
+		scroll := termScrollMultiplier{Discrete: float32(a.cfg.TermScrollDiscrete), Precision: float32(a.cfg.TermScrollPrecision)}
+		if scroll != p.scrollMultiplier {
+			p.term.SetScrollMultiplier(scroll)
+			p.scrollMultiplier = scroll
+		}
 	}
-	v := terminal.View(c, p.term).Fill().Label(locales.MsgTerminal()+p.title).FocusBind(&tp.focus, p)
-	if tp.focusReq == p && tp.view == panelTerminal && tp.active == tab {
-		tp.focus, tp.focusReq = p, nil
-		v.Focus()
-	}
-	if v.FocusWithin() {
-		tab.active = p
-		tp.active = tab
-		p.attention = false
-	} else if a.cfg.TermDimUnfocused {
-		v.Opacity(0.75)
-	}
+	sig := tp.focusSignal()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		if p.exited && !p.closed {
+			pal := colors()
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(5, 10), s.Gap(8), s.Align(s.Center),
+				s.Background(pal.WarnBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(hairlineColor),
+			).Children(func() {
+				ui.Text(locales.TerminalExitedBanner(fmt.Sprint(p.exitCode))).Style(s.FontSize(12), s.TextColor(textColor), s.Grow(1))
+				ui.Button(locales.TerminalRestart()).OnClick(func() {
+					a.restartTermPane(p)
+				})
+				ui.Button(commandLabel("terminal.close")).OnClick(func() {
+					a.closePane(p)
+				})
+			})
+		}
+		if t == nil {
+			return
+		}
+		v := terminal.View(t).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Label(locales.MsgTerminal()+p.title).FocusBind(sig, p)
+		if tp.takeFocusRequest(tab, p) {
+			v.Focus()
+		}
+		if v.FocusWithin() {
+			tab.active = p
+			tp.active = tab
+			p.attention = false
+		} else if a.cfg.TermDimUnfocused {
+			v.Style(ui.LiveOpacity(0.75))
+		}
+	})
 }
 
 // termNodeView lays out a node of a tab's split tree. Its divider is a
 // strip of the panel's background, with no line of its own: the pointer
 // turns into a resize cursor over it, and a double click puts the split
 // back at half.
-func (a *App) termNodeView(c *ui.Context, tab *termTab, n *termNode) {
+func (a *App) termNodeView(tab *termTab, n *termNode) {
 	if n == nil {
 		return
 	}
 	if n.pane != nil {
-		a.termPaneCard(c, tab, n.pane)
+		a.termPaneCard(tab, n.pane)
 		return
 	}
+	a.termSplitView(n, func(child *termNode) { a.termNodeView(tab, child) })
+}
+
+// termSplitView lays out a branch of the terminal split tree with the
+// live ratio, for both the card and legacy terminal panels.
+func (a *App) termSplitView(n *termNode, pane func(*termNode)) {
 	var box ui.Element
 	if n.vertical {
-		box = ui.Column(c)
+		box = ui.Column()
 	} else {
-		box = ui.Row(c)
+		box = ui.Row()
 	}
-	box.Grow(1).FillWidth().FillHeight().AlignItems(ui.Stretch)
-	bounds := box.Bounds()
+	box.Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	ratio := n.ratioSignal()
+	share := func() float32 { return min(max(ratio.Get(), 10), 90) / 100 }
 	box.Children(func() {
-		share := min(max(n.ratio, 10), 90) / 100
-		first := ui.Box(c).Grow(share).Basis(0).MinWidth(0).MinHeight(0)
-		first.Children(func() { a.termNodeView(c, tab, n.first) })
-		a.termDivider(c, n, bounds)
-		second := ui.Box(c).Grow(1 - share).Basis(0).MinWidth(0).MinHeight(0)
-		second.Children(func() { a.termNodeView(c, tab, n.second) })
+		first := ui.Box().Style(s.Grow(share), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+		first.Children(func() { pane(n.first) })
+		a.termDivider(n, func() ui.Rect { return box.Bounds() })
+		second := ui.Box().Style(s.Grow(func() float32 { return 1 - share() }), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+		second.Children(func() { pane(n.second) })
 	})
 }
 
@@ -192,142 +222,192 @@ const termDividerHit = 8
 
 // termDivider shares the room of a split: the pointer resizes it, and
 // nothing is drawn, so the panes meet over the panel's own background.
-func (a *App) termDivider(c *ui.Context, n *termNode, bounds ui.Rect) {
-	d := ui.Box(c).Shrink(0).Role(ui.RoleSplitter).Label(locales.MsgResizePanes())
+func (a *App) termDivider(n *termNode, bounds func() ui.Rect) {
+	d := ui.Box().Style(s.NoShrink(true)).Role(ui.RoleSplitter).Label(locales.MsgResizePanes())
 	if n.vertical {
-		d.Height(termDividerHit).FillWidth().Cursor(ui.CursorResizeRow)
+		d.Style(s.Height(termDividerHit), s.Width(s.Fill), s.Cursor(s.CursorResizeRow))
 	} else {
-		d.Width(termDividerHit).FillHeight().Cursor(ui.CursorResizeColumn)
+		d.Style(s.Width(termDividerHit), s.Height(s.Fill), s.Cursor(s.CursorResizeColumn))
 	}
-	if dx, dy, ok := d.Dragged(); ok {
-		total, move := bounds.W-termDividerHit, dx
-		if n.vertical {
-			total, move = bounds.H-termDividerHit, dy
+	var dragging bool
+	var last ui.Point
+	d.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				if ev.Clicks >= 2 {
+					n.setRatio(50)
+					a.saveConfigSoon()
+					dragging = false
+					return
+				}
+				dragging = true
+				last = ev.Window
+			}
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			dx := ev.Window.X - last.X
+			dy := ev.Window.Y - last.Y
+			last = ev.Window
+			r := bounds()
+			total, move := r.W-termDividerHit, dx
+			if n.vertical {
+				total, move = r.H-termDividerHit, dy
+			}
+			if total > 0 {
+				n.setRatio(min(max(n.ratio+move/total*100, 10), 90))
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if dragging {
+				dragging = false
+				a.saveConfigSoon()
+			}
 		}
-		if total > 0 {
-			n.ratio = min(max(n.ratio+move/total*100, 10), 90)
-		}
-	}
-	if d.DoubleClicked() {
-		n.ratio = 50
-	}
+	})
 }
 
 // termPaneCard draws a pane: its header over its terminal, as a card
 // over the panel's background.
-func (a *App) termPaneCard(c *ui.Context, tab *termTab, p *termPane) {
+func (a *App) termPaneCard(tab *termTab, p *termPane) {
 	tp := &a.term
-	pal := colors(c)
-	focused := tab.active == p && p != nil
-	card := ui.Column(c.Key(p.id)).Fill().MinWidth(0).MinHeight(0).Radius(9).Clip().
-		Background(pal.Sidebar)
+	pal := colors()
+	sig := tp.focusSignal()
+	focused := func() bool { return sig.Get() == p }
+	card := ui.Column().Key(p.id).Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Radius(9), s.Overflow(s.Clip), s.Background(pal.Sidebar),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			if focused() {
+				return s.BorderColor(s.Palette.Accent.Alpha(0.55))
+			}
+			return s.BorderColor(pal.Hairline)
+		}),
+	)
+	hovered := ui.NewSignal(false)
+	card.OnHover(func(in bool) { hovered.Set(in) })
 	card.Children(func() {
-		h := ui.Row(c).FillWidth().Height(termHeaderH).Shrink(0).Padding(0, 5, 0, 8).Gap(7).AlignItems(ui.Center)
-		if focused {
-			h.Background(c.Theme().Accent.Alpha(0.08))
-		}
-		h.OnClick(func() {
-			tab.active = p
-			tp.focus, tp.focusReq = p, p
-		})
-		if h.DoubleClicked() {
-			a.toggleTermZoom()
-		}
-		h.Children(func() {
-			a.termPaneHeader(c, tab, p, focused, card.Hovered())
-		})
-		body := ui.Box(c).Grow(1).MinHeight(0).FillWidth()
-		body.Children(func() { a.termTerminalView(c, tab, p) })
+		a.termPaneHeaderBar(tab, p, focused, hovered)
+		body := ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+		body.Children(func() { a.termTerminalView(tab, p) })
 	})
 	p.bounds = card.Bounds()
 }
 
+// termPaneHeaderBar draws the interactive header strip shared by beta
+// pane cards and legacy split panes.
+func (a *App) termPaneHeaderBar(tab *termTab, p *termPane, focused func() bool, hovered *ui.Signal[bool]) {
+	tp := &a.term
+	h := ui.Row().Style(
+		s.Width(s.Fill), s.Height(termHeaderH), s.NoShrink(true),
+		s.Padding(0, 5, 0, 8), s.Gap(7), s.Align(s.Center),
+		s.Dynamic(func() s.Attr {
+			if focused() {
+				return s.Background(s.Palette.Accent.Alpha(0.08))
+			}
+			return s.Background(colors().Sidebar)
+		}),
+	)
+	h.OnClick(func() {
+		tab.active = p
+		tp.requestFocus(p)
+	})
+	h.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
+			a.toggleTermZoom()
+		}
+	})
+	h.Children(func() {
+		a.termPaneHeader(tab, p, focused, hovered)
+	})
+}
+
 // termPaneHeader draws a pane's program, title and directory, its
 // activity, and its buttons.
-func (a *App) termPaneHeader(c *ui.Context, tab *termTab, p *termPane, focused, hovered bool) {
-	pal := colors(c)
-	a.sampleTermPane(c, p)
+func (a *App) termPaneHeader(tab *termTab, p *termPane, focused func() bool, hovered *ui.Signal[bool]) {
+	pal := colors()
+	a.sampleTermPane(p)
 	prog := termProgramFor(p.title, a.shellTitle())
 	name, detail := a.termPaneLabel(p, prog)
-	symbolIcon(c, prog.Glyph.icon(), 14, pal.Muted)
-	ui.Text(c, name).FontSize(12).FontWeight(600).SingleLine().Ellipsis("…").Shrink(0).MaxWidthPercent(70)
+	symbolIcon(prog.Glyph.icon(), 14, pal.Muted)
+	ui.Text(name).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(s.Percent(70)))
 	if detail != "" {
-		ui.Text(c, detail).FontSize(11).TextColor(pal.Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(detail).Style(s.FontSize(11), s.TextColor(pal.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 	}
-	switch a.termPaneStatus(c, p, prog) {
+	switch a.termPaneStatus(p, prog) {
 	case termBusy:
-		ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termBusyColor(c))
+		ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termBusyColor()))
 	case termAttention:
-		ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(termAttentionColor(c))
+		ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(4), s.Background(termAttentionColor()))
 	}
 	if tab.zoom == p {
 		if hidden := len(tab.panes()) - 1; hidden > 0 {
-			a.termHiddenPanesChip(c, tab, p, hidden)
+			a.termHiddenPanesChip(tab, p, hidden)
 		}
 	}
-	ui.Box(c).Grow(1)
-	if !focused && !hovered {
-		return
-	}
-	ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
-		button := func(icon *ui.SVG, label string) bool {
-			return termIconButton(c, icon, label, 24, 15).Clicked()
-		}
-		if button(icons.SplitH, locales.MsgSplitTerminal()) {
-			tab.active, a.term.focus = p, p
-			a.splitTerminal(false)
-		}
-		if button(icons.SplitV, commandLabel("terminal.splitDown")) {
-			tab.active, a.term.focus = p, p
-			a.splitTerminal(true)
-		}
-		zoomIcon, zoomLabel := icons.Expand, commandLabel("terminal.zoom")
-		zoomed := tab.zoom == p
-		if zoomed {
-			zoomIcon, zoomLabel = icons.Grid, commandLabel("terminal.unzoom")
-		}
-		zoomButton := termIconButton(c, zoomIcon, zoomLabel, 24, 15)
-		if zoomed {
-			zoomButton.Background(c.Theme().Accent.Alpha(0.16))
-		}
-		if zoomButton.Clicked() {
-			tab.active, a.term.focus = p, p
-			a.toggleTermZoom()
-		}
-		if button(icons.Close, commandLabel("terminal.closePane")) {
-			a.closePane(p)
-		}
+	ui.Box().Style(s.Grow(1))
+	showButtons := func() bool { return focused() || hovered.Get() }
+	ui.Show(showButtons, func() {
+		ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			button := func(icon *ui.SVG, label string, fn func()) {
+				termIconButton(icon, label, 24, 15).OnClick(fn)
+			}
+			button(icons.SplitH, locales.MsgSplitTerminal(), func() {
+				tab.active = p
+				a.term.requestFocus(p)
+				a.splitTerminal(false)
+			})
+			button(icons.SplitV, commandLabel("terminal.splitDown"), func() {
+				tab.active = p
+				a.term.requestFocus(p)
+				a.splitTerminal(true)
+			})
+			zoomIcon, zoomLabel := icons.Expand, commandLabel("terminal.zoom")
+			zoomed := tab.zoom == p
+			if zoomed {
+				zoomIcon, zoomLabel = icons.Grid, commandLabel("terminal.unzoom")
+			}
+			zoomButton := termIconButton(zoomIcon, zoomLabel, 24, 15)
+			if zoomed {
+				zoomButton.Style(s.Background(s.Palette.Accent.Alpha(0.16)))
+			}
+			zoomButton.OnClick(func() {
+				tab.active = p
+				a.term.requestFocus(p)
+				a.toggleTermZoom()
+			})
+			button(icons.Close, commandLabel("terminal.closePane"), func() {
+				a.closePane(p)
+			})
+		})
 	})
 }
 
 // termHiddenPanesChip says how many panes the zoomed tab hides, and
 // brings them back: the header's button alone is too easy to miss, and
 // a hidden session is one the user forgets.
-func (a *App) termHiddenPanesChip(c *ui.Context, tab *termTab, p *termPane, hidden int) {
-	accent := c.Theme().Accent
+func (a *App) termHiddenPanesChip(tab *termTab, p *termPane, hidden int) {
+	accent := s.Palette.Accent
 	label := locales.CommandUnzoomTerminalPane() + " (" + locales.MsgTerminalPanesHidden(fmt.Sprint(hidden)) + ")"
-	chip := ui.Row(c).Height(18).Padding(0, 7).Gap(4).Radius(9).Shrink(0).AlignItems(ui.Center).
-		Background(accent.Alpha(0.14)).Label(label)
-	if chip.Hovered() {
-		chip.Background(accent.Alpha(0.22))
-	}
+	chip := ui.Row().Style(s.Height(18), s.Padding(0, 7), s.Gap(4), s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Background(accent.Alpha(0.14)), s.Hover(s.Background(accent.Alpha(0.22)))).Label(label)
 	chip.OnClick(func() {
 		tab.zoom = nil
-		tab.active, a.term.focus, a.term.focusReq = p, p, p
+		tab.active = p
+		a.term.requestFocus(p)
+		a.term.refreshContent()
 	})
 	chip.Children(func() {
-		symbolIcon(c, icons.Grid, 11, accent)
-		ui.Text(c, locales.MsgTerminalPanesHidden(fmt.Sprint(hidden))).FontSize(11).TextColor(accent)
+		symbolIcon(icons.Grid, 11, accent)
+		ui.Text(locales.MsgTerminalPanesHidden(fmt.Sprint(hidden))).Style(s.FontSize(11), s.TextColor(accent))
 	})
 }
 
 // termIconButton is a borderless button of an icon with a face on hover.
-func termIconButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Size(size, size).Radius(5).Shrink(0).KeepFocus().Center()
-	if b.Hovered() || b.Pressed() {
-		b.Background(colors(c).Pill)
-	}
-	b.Children(func() { symbolIcon(c, icon, iconSize, colors(c).Muted) })
+func termIconButton(icon *ui.SVG, label string, size, iconSize float32) ui.Element {
+	b := ui.ButtonBase().Label(label).Style(s.Width(size), s.Height(size), s.Radius(5), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), pressBackground(pillColor)).KeepFocus()
+	b.Children(func() { symbolIcon(icon, iconSize, colors().Muted) })
 	return b
 }
 
@@ -343,52 +423,59 @@ const (
 // sampleTermPane notices a program printing: the screen changed since
 // the last look. It reads the screen a few times a second, not every
 // frame, as the text is a copy of all of it.
-func (a *App) sampleTermPane(c *ui.Context, p *termPane) {
-	if p.term == nil {
+func (a *App) sampleTermPane(p *termPane) {
+	c := ui.Current()
+	t := p.terminal()
+	if t == nil || p.exited || !a.term.open || a.term.view != panelTerminal {
 		return
 	}
+	interval := 2 * time.Second
+	if a.term.active != nil && a.term.active.active == p {
+		interval = 200 * time.Millisecond
+	}
 	now := c.Now()
-	if now.Sub(p.polled) < 200*time.Millisecond {
+	if now.Sub(p.polled) < interval {
 		return
 	}
 	p.polled = now
-	if txt := p.term.Text(); txt != p.lastText {
+	if txt := t.Text(); txt != p.lastText {
 		p.lastText, p.lastSeen = txt, now
 	}
 }
 
 // termPaneStatus tells the dot a pane shows: its program printing, or
 // done while the user looked elsewhere.
-func (a *App) termPaneStatus(c *ui.Context, p *termPane, prog termProgram) termPaneStatus {
+func (a *App) termPaneStatus(p *termPane, prog termProgram) termPaneStatus {
+	c := ui.Current()
 	if p.attention {
 		return termAttention
 	}
-	if p.term == nil || prog.Shell {
+	if p.terminal() == nil || prog.Shell {
 		return termIdle
 	}
 	if since := c.Now().Sub(p.lastSeen); since < 1500*time.Millisecond {
-		c.After(1500*time.Millisecond - since)
+		c.After(1500*time.Millisecond-since, func() {})
 		return termBusy
 	}
 	return termIdle
 }
 
-func termBusyColor(c *ui.Context) ui.Color { return termBusyColorFor(c.Theme().Dark) }
+func termBusyColor() s.Color { c := ui.Current(); return termBusyColorFor(c.Theme().Dark) }
 
-func termBusyColorFor(dark bool) ui.Color {
+func termBusyColorFor(dark bool) s.Color {
 	if dark {
-		return ui.Hex("#4ade80")
+		return s.Hex("#4ade80")
 	}
-	return ui.Hex("#34a853")
+	return s.Hex("#34a853")
 }
 
-func termAttentionColor(c *ui.Context) ui.Color { return termAttentionColorFor(c.Theme().Dark) }
+func termAttentionColor() s.Color { c := ui.Current(); return termAttentionColorFor(c.Theme().Dark) }
 
-func termAttentionColorFor(dark bool) ui.Color {
+func termAttentionColorFor(dark bool) s.Color {
 	if dark {
-		return ui.Hex("#fbbf24")
+		return s.Hex("#fbbf24")
 	}
-	return ui.Hex("#f59e0b")
+	return s.Hex("#f59e0b")
 }
 
 // termPaneLabel names a pane: the program, and where it runs. A program
@@ -466,70 +553,66 @@ func (a *App) focusTermPane(dir termFocusDir) {
 	})
 	if best != nil {
 		tab.active = best
-		a.term.focus, a.term.focusReq = best, best
+		a.term.requestFocus(best)
 	}
 }
 
-// terminalShortcuts runs the keys a focused terminal takes, as Rex's
-// window does, and reports whether one matched. The app's own keys with
-// them are held back in shortcuts.
-func (a *App) terminalShortcuts(c *ui.Context) bool {
+// terminalShortcuts gives the panel the keys a focused terminal takes,
+// as Rex's window does. They are keys of the panel rather than window
+// shortcuts, so focus outside the terminal leaves the editor's keys alone.
+func (a *App) terminalShortcuts(panel ui.Element) {
 	tp := &a.term
-	if !tp.open || tp.view != panelTerminal {
-		return false
-	}
-	switch {
-	case c.Shortcut(ui.Cmd, ui.KeyT):
-		a.newTerminalTab()
-	case c.Shortcut(ui.Cmd, ui.KeyD):
-		a.splitTerminal(false)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
-		a.splitTerminal(true)
-	case c.Shortcut(ui.Cmd, ui.KeyW):
-		if tab := tp.active; tab != nil {
-			a.closePane(tab.active)
+	panel.OnKey(func(ev ui.KeyEvent) bool {
+		if !tp.open || tp.view != panelTerminal {
+			return false
 		}
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter):
-		a.toggleTermZoom()
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyW):
-		if tab := tp.active; tab != nil {
-			a.closeTermTab(tab)
-		}
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyR):
-		if tab := tp.active; tab != nil {
-			a.startTermRename(tab)
-		}
-	case c.Shortcut(ui.Cmd|ui.Ctrl, ui.KeyEqual):
-		a.equalizeTermPanes()
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft):
-		a.focusTermPane(termFocusLeft)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight):
-		a.focusTermPane(termFocusRight)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyUp):
-		a.focusTermPane(termFocusUp)
-	case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyDown):
-		a.focusTermPane(termFocusDown)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft):
-		a.cycleTermTab(-1)
-	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight):
-		a.cycleTermTab(1)
-	case c.Shortcut(ui.Cmd, ui.KeyK):
-		if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
-			tab.active.term.ClearScreen()
-		}
-	// Escape is never the app's while a terminal has the keyboard: it is a
-	// key of the program's own (vim's mode, a pager's quit), and asking for
-	// it here takes it from the program even when this does nothing.
-	default:
-		for i := 0; i < 9; i++ {
-			if c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
-				a.activateTermTabNumber(i + 1)
-				return true
+		mods, key := ev.Mods, ev.Key
+		switch {
+		case mods == ui.Cmd && key == ui.KeyT:
+			a.newTerminalTab()
+		case mods == ui.Cmd && key == ui.KeyD:
+			a.splitTerminal(false)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyD:
+			a.splitTerminal(true)
+		case mods == ui.Cmd && key == ui.KeyW:
+			if tab := tp.active; tab != nil {
+				a.closePane(tab.active)
 			}
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyEnter:
+			a.toggleTermZoom()
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyW:
+			if tab := tp.active; tab != nil {
+				a.closeTermTab(tab)
+			}
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyR:
+			if tab := tp.active; tab != nil {
+				a.startTermRename(tab)
+			}
+		case mods == ui.Cmd|ui.Ctrl && key == ui.KeyEqual:
+			a.equalizeTermPanes()
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyLeft:
+			a.focusTermPane(termFocusLeft)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyRight:
+			a.focusTermPane(termFocusRight)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyUp:
+			a.focusTermPane(termFocusUp)
+		case mods == ui.Cmd|ui.Alt && key == ui.KeyDown:
+			a.focusTermPane(termFocusDown)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyBracketLeft:
+			a.cycleTermTab(-1)
+		case mods == ui.Cmd|ui.Shift && key == ui.KeyBracketRight:
+			a.cycleTermTab(1)
+		case mods == ui.Cmd && key == ui.KeyK:
+			if tab := tp.active; tab != nil && tab.active != nil && tab.active.term != nil {
+				tab.active.term.ClearScreen()
+			}
+		case mods == ui.Cmd && key >= ui.Key1 && key <= ui.Key9:
+			a.activateTermTabNumber(int(key-ui.Key1) + 1)
+		default:
+			return false
 		}
-		return false
-	}
-	return true
+		return true
+	})
 }
 
 func rectCenter(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }

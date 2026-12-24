@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -29,6 +30,7 @@ type symbolHighlightState struct {
 	cancel      context.CancelFunc
 	seq         uint64
 	backgrounds []editor.TextBackground
+	revision    *ui.Signal[uint64]
 }
 
 func (a *App) symbolHighlightTarget() symbolHighlightTarget {
@@ -36,7 +38,7 @@ func (a *App) symbolHighlightTarget() symbolHighlightTarget {
 		return symbolHighlightTarget{}
 	}
 	d, st := a.scopeEditDocument()
-	if st == nil || a.scopePendingState == st {
+	if st == nil || a.scopeEdit.pendingState == st {
 		return symbolHighlightTarget{}
 	}
 	sels := st.Selections()
@@ -64,6 +66,7 @@ func (a *App) syncSymbolHighlights() {
 		s.cancel = nil
 	}
 	s.target, s.backgrounds = target, nil
+	bumpGitView(s.revision)
 	s.seq++
 	if target.doc == nil {
 		return
@@ -97,19 +100,25 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 	}
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.symbolHighlights.cancel = cancel
-	go func() {
+	a.safeGo("app/symbol_highlight/requestSymbolHighlights", func() {
 		defer cancel()
 		c, err := m.Get(ctx)
 		if err != nil {
+			a.logLSPWorkerError(m, "symbol-highlights", err)
 			return
 		}
 		p, ok := c.(documentHighlightsProvider)
-		if !ok || !p.HasDocumentHighlights() || m.Sync(ctx, c, uri, snap) != nil {
+		if !ok || !p.HasDocumentHighlights() {
+			return
+		}
+		if err := m.Sync(ctx, c, uri, snap); err != nil {
+			a.logLSPWorkerError(m, "symbol-highlights", err)
 			return
 		}
 		enc := c.Encoding()
 		highlights, err := p.DocumentHighlights(ctx, uri, scopeLSPPosition(snap, offset, enc))
 		if err != nil {
+			a.logLSPWorkerError(m, "symbol-highlights", err)
 			return
 		}
 		a.post.Post(func() {
@@ -129,9 +138,10 @@ func (a *App) requestSymbolHighlights(target symbolHighlightTarget, seq uint64, 
 					alpha = 0.36
 				}
 				s.backgrounds = append(s.backgrounds, editor.TextBackground{
-					Start: start, End: end, Color: ui.RGBA(0x58, 0x87, 0xbb, alpha),
+					Start: start, End: end, Color: style.RGBA(0x58, 0x87, 0xbb, alpha),
 				})
 			}
+			bumpGitView(s.revision)
 		})
-	}()
+	})
 }

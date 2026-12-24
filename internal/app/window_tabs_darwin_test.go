@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -53,7 +54,7 @@ func TestMergeProjectWindowsUsesAppKitTabGroup(t *testing.T) {
 
 		projectA = &projectWindow{app: appA, win: &appKitTestWindow{handle: fixture.projects[0]}}
 		projectB = &projectWindow{app: appB, win: &appKitTestWindow{handle: fixture.projects[1]}}
-		auxiliary := &projectWindow{app: &App{showWelcome: true}, win: &appKitTestWindow{handle: fixture.auxiliary}}
+		auxiliary := &projectWindow{app: &App{showWelcome: ui.NewSignal(true)}, win: &appKitTestWindow{handle: fixture.auxiliary}}
 		projects := []*projectWindow{projectA, projectB, auxiliary}
 		identifier := appKitTestString(projectWindowTabbingIdentifier)
 		for _, window := range fixture.projects {

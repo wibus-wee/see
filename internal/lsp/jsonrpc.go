@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"see/internal/operr"
+	"see/internal/safego"
 )
 
 // maxMessage bounds the body of one message, so that a broken server
@@ -153,14 +154,16 @@ type Conn struct {
 	handler Handler
 	logf    func(format string, args ...any)
 
-	mu      sync.Mutex
-	nextID  int64
-	pending map[int64]chan response
-	closed  bool
-	err     error
-	done    chan struct{}
-	serving chan struct{}
-	serveWG sync.WaitGroup
+	mu        sync.Mutex
+	nextID    int64
+	pending   map[int64]chan response
+	closed    bool
+	err       error
+	done      chan struct{}
+	runCtx    context.Context
+	cancelRun context.CancelFunc
+	serving   chan struct{}
+	serveWG   sync.WaitGroup
 }
 
 // NewConn makes a connection that writes to w. Call Run with the stream
@@ -169,12 +172,14 @@ func NewConn(w io.Writer, h Handler, logf func(string, ...any)) *Conn {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	runCtx, cancelRun := context.WithCancel(context.Background())
 	c := &Conn{
 		w: w, handler: h, logf: logf,
 		writes: make(chan outgoing, maxPending), serving: make(chan struct{}, maxServing),
 		pending: make(map[int64]chan response), done: make(chan struct{}),
+		runCtx: runCtx, cancelRun: cancelRun,
 	}
-	go c.writeLoop()
+	safego.Go("lsp/write", c.writeLoop)
 	return c
 }
 
@@ -213,6 +218,7 @@ func (c *Conn) Run(r io.Reader) error {
 		delete(c.pending, id)
 	}
 	c.mu.Unlock()
+	c.cancelRun()
 
 	// Done must mean the connection is over entirely: a request being
 	// answered can still be writing its reply when the input stream
@@ -237,11 +243,12 @@ func (c *Conn) dispatch(body []byte) error {
 			return ErrBusy
 		}
 		c.serveWG.Add(1)
-		go func() {
+		id, method, params := *m.ID, m.Method, m.Params
+		safego.Go("lsp/serve", func() {
 			defer c.serveWG.Done()
 			defer func() { <-c.serving }()
-			c.serve(*m.ID, m.Method, m.Params)
-		}()
+			c.serve(id, method, params)
+		})
 	case m.ID != nil:
 		id, err := strconv.ParseInt(strings.Trim(string(*m.ID), `"`), 10, 64)
 		if err != nil {
@@ -272,7 +279,7 @@ func (c *Conn) serve(id json.RawMessage, method string, params json.RawMessage) 
 	if c.handler == nil {
 		err = &Error{Code: CodeMethodNotFound, Message: "method not found: " + method}
 	} else {
-		result, err = c.handler.Handle(context.Background(), method, params)
+		result, err = c.handler.Handle(c.runCtx, method, params)
 	}
 	reply := map[string]any{"jsonrpc": "2.0", "id": id}
 	if err != nil {
@@ -284,7 +291,7 @@ func (c *Conn) serve(id json.RawMessage, method string, params json.RawMessage) 
 	} else {
 		reply["result"] = result // nil marshals as null, as the protocol wants
 	}
-	if werr := c.write(reply); werr != nil {
+	if werr := c.writeContext(c.runCtx, reply); werr != nil {
 		c.logf("lsp: could not send reply")
 	}
 }

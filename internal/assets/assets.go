@@ -14,5 +14,11 @@ import (
 //go:embed resources/icon.svg
 var iconSVG []byte
 
+//go:embed resources/icon-canary.svg
+var iconCanarySVG []byte
+
 // Icon is the app's icon, drawn in the welcome window.
 var Icon = ui.MustParseSVG(iconSVG)
+
+// CanaryIcon is the Canary build's icon.
+var CanaryIcon = ui.MustParseSVG(iconCanarySVG)

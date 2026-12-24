@@ -144,7 +144,11 @@ func (a *App) setDocumentLanguage(d *doc) {
 	case d.languageManual:
 		lang = d.manualLanguage
 	default:
-		lang = languageFor(d.name, languageSample(d.buf))
+		if custom := a.grammarLanguageFor(d.name); custom != nil {
+			lang = custom
+		} else {
+			lang = languageFor(d.name, languageSample(d.buf))
+		}
 	}
 	if d.wrappedLang != nil && d.buf.Language() == d.wrappedLang {
 		if oldLanguage != lang {
@@ -157,6 +161,7 @@ func (a *App) setDocumentLanguage(d *doc) {
 	d.detectedVersion, d.detectedName, d.languageChecked = d.buf.Version(), d.name, true
 	if oldLanguage != lang {
 		a.applyEditorPrefsAll()
+		bumpGitView(d.languageRevision)
 	}
 }
 

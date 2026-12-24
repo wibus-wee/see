@@ -9,22 +9,25 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/lsp"
+	"see/internal/testutil"
 )
 
 func TestCompletionBadgeIsSquareAndUsesCompactGlyphs(t *testing.T) {
-	var bounds ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Width(30).Children(func() {
-			bounds = completionBadgeView(c, 16, editor.CompletionModule).Bounds()
-			ui.Text(c, "long label").Shrink(1)
+	var badge ui.Element
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(30)).Children(func() {
+			badge = completionBadgeView(16, editor.CompletionModule)
+			ui.Text("long label").Style(s.Shrink(1))
 		})
 	}, 80, 40)
 	tt.Frame()
 	tt.Frame()
+	bounds := badge.Bounds()
 	if bounds.W != 16 || bounds.H != 16 || bounds.W != bounds.H {
 		t.Fatalf("completion badge bounds = %+v, want fixed 16px square", bounds)
 	}
@@ -75,10 +78,11 @@ func TestCompletionPropertyDetailsFitMeasuredBounds(t *testing.T) {
 
 	fontSize := max(st.Font.Size-1, 1)
 	var measured [2]float32
-	measure := ui.NewTester(func(c *ui.Context) {
+	measure := ui.NewTester(func() {
+		c := ui.Current()
 		font := c.Theme().Font
 		for i, detail := range details {
-			measured[i], _ = c.MeasureText(0, ui.Span{Text: detail, Font: font, Size: fontSize})
+			measured[i] = ui.ShapeText(detail, s.Of(s.Font(font), s.FontSize(fontSize)), 0).Width
 		}
 	}, 1100, 300)
 	measure.Frame()
@@ -121,7 +125,7 @@ func TestCompletionResolveSelectionChangesDoNotResetMenu(t *testing.T) {
 	}
 	for range 3 {
 		h.tt.Frame()
-		drainHarnessPosts(h)
+		h.drain()
 	}
 	if countCalls(h.fc.calls(), "completionItem/resolve") != 1 {
 		t.Fatal("selected completion was resolved more than once per result")
@@ -145,7 +149,12 @@ func TestCompletionResolveSelectionChangesDoNotResetMenu(t *testing.T) {
 
 	close(release[second])
 	waitForResolveReturn(t, h, returned[second])
-	waitForAppCondition(t, h, func() bool { _, ok := cs.resolved[secondKey]; return ok })
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		_, ok := cs.resolved[secondKey]
+		return ok
+	}, "resolved metadata for second selection did not arrive")
+	h.tt.Frame()
 	if cs.seq != seq || !cs.visible || cs.resolveSelected != secondKey ||
 		!h.tt.HasText(second+" docs") || !h.tt.HasText("abi") || !h.tt.HasText("abc") {
 		t.Fatalf("resolved metadata reset or hid the menu: seq=%d/%d selected=%q texts=%q", cs.seq, seq, cs.resolveSelected.Label, h.tt.Texts())
@@ -193,7 +202,11 @@ func TestCompletionResolvePrefersMainDetailOverLabelDetails(t *testing.T) {
 			waitForCompletion(t, h, "abi")
 			cs := h.a.completionFor(h.a.focus)
 			key := completionKeyForLabel(cs, "abi")
-			waitForAppCondition(t, h, func() bool { return cs.resolveAttempted[key] })
+			h.eventually(5*time.Second, func() bool {
+				h.tt.Frame()
+				return cs.resolveAttempted[key]
+			}, "completion resolve attempt did not finish")
+			h.tt.Frame()
 
 			gotMainType := h.tt.HasText("(property) abi: number")
 			gotFallback := h.tt.HasText("boolean")
@@ -239,7 +252,8 @@ func TestCompletionResolveEscapeRejectsLateReply(t *testing.T) {
 	}
 	close(release)
 	waitForResolveReturn(t, h, returned)
-	waitForAppCondition(t, h, func() bool { return len(h.q) == 0 })
+	h.drain()
+	h.tt.Frame()
 	if cs.visible || len(cs.resolved) != 0 || h.tt.HasText("abi") || h.tt.HasText("late docs") {
 		t.Fatalf("late resolve reopened or decorated escaped completion: texts=%q resolved=%+v", h.tt.Texts(), cs.resolved)
 	}
@@ -335,38 +349,39 @@ func TestCompletionCompleteResultsRefreshOnTypingAndRejectLateResolve(t *testing
 	}
 
 	h.tt.Type("b")
-	deadline := time.Now().Add(5 * time.Second)
-	for countCalls(h.fc.calls(), "completion") < 2 {
+	h.eventually(5*time.Second, func() bool {
 		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("typing the next character did not request fresh complete results: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	deadline = time.Now().Add(5 * time.Second)
+		return countCalls(h.fc.calls(), "completion") >= 2
+	}, "typing the next character did not request fresh complete results")
+	posted, stopWatch := h.watchPosts()
+	timer := time.NewTimer(5 * time.Second)
 	for {
 		h.tt.Frame()
-		drainHarnessPosts(h)
+		h.drain()
 		select {
 		case <-freshStarted:
 			goto freshResolveStarted
-		default:
-		}
-		if time.Now().After(deadline) {
+		case <-posted:
+		case <-timer.C:
+			stopWatch()
 			t.Fatalf("fresh selected completion did not resolve: calls=%v texts=%q", h.fc.calls(), h.tt.Texts())
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 
 freshResolveStarted:
+	timer.Stop()
+	stopWatch()
 	if !strings.Contains(d.buf.String(), "ab") {
 		t.Fatalf("successive typing did not update the document: %q", d.buf.String())
 	}
 
 	freshRelease <- struct{}{}
 	waitForResolveReturn(t, h, freshReturned)
-	waitForAppCondition(t, h, func() bool { return h.tt.HasText("fresh type") && h.tt.HasText("fresh docs") })
+	h.eventually(5*time.Second, func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("fresh type") && h.tt.HasText("fresh docs")
+	}, "fresh completion metadata did not render")
+	h.tt.Frame()
 	label, labelOK := h.tt.Find("abi")
 	detail, detailOK := h.tt.Find("fresh type")
 	docs, docsOK := h.tt.Find("fresh docs")
@@ -407,7 +422,11 @@ func TestCompletionResolveErrorsAndUnsupportedKeepSuggestions(t *testing.T) {
 			waitForCompletion(t, h, "abi")
 			cs := h.a.completionFor(h.a.focus)
 			key := completionKeyForLabel(cs, "abi")
-			waitForAppCondition(t, h, func() bool { return cs.resolveAttempted[key] })
+			h.eventually(5*time.Second, func() bool {
+				h.tt.Frame()
+				return cs.resolveAttempted[key]
+			}, "completion resolve attempt did not complete")
+			h.tt.Frame()
 			if !cs.visible || !h.tt.HasText("abi") {
 				t.Fatalf("resolve %s hid usable suggestions: %q", test.name, h.tt.Texts())
 			}
@@ -420,44 +439,37 @@ func TestCompletionResolveErrorsAndUnsupportedKeepSuggestions(t *testing.T) {
 
 func waitForResolveStart(t *testing.T, h *harness, started <-chan string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	posted, stop := h.watchPosts()
+	defer stop()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for {
 		h.tt.Frame()
-		drainHarnessPosts(h)
+		h.drain()
 		select {
 		case label := <-started:
 			return label
-		default:
-		}
-		if time.Now().After(deadline) {
+		case <-posted:
+		case <-timer.C:
 			t.Fatal("selected completion resolve did not start")
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
 func waitForResolveReturn(t *testing.T, h *harness, returned <-chan struct{}) {
 	t.Helper()
+	ran := h.ran
+	posted, stop := h.watchPosts()
+	defer stop()
 	select {
 	case <-returned:
 	case <-time.After(5 * time.Second):
 		t.Fatal("completion resolve worker did not return")
 	}
-	ran := h.ran
-	waitForAppCondition(t, h, func() bool { return h.ran > ran })
-}
-
-func waitForAppCondition(t *testing.T, h *harness, condition func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !condition() {
-		h.tt.Frame()
-		drainHarnessPosts(h)
-		if time.Now().After(deadline) {
-			t.Fatalf("app condition was not reached; calls=%v", h.fc.calls())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Eventually(t, 5*time.Second, posted, func() bool {
+		h.drain()
+		return h.ran > ran
+	}, "completion resolve reply did not post")
 	h.tt.Frame()
 }
 

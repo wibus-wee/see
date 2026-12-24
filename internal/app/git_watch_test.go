@@ -2,51 +2,79 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 )
 
-type controlledWatch struct {
-	events chan []mygo.FileEvent
-}
-
-func (w *controlledWatch) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w *controlledWatch) Close() error { return nil }
-
 type controlledWatches struct {
-	mu     sync.Mutex
-	byRoot map[string]*controlledWatch
+	mu      sync.Mutex
+	byRoot  map[string]*fakeWatcher
+	starts  map[string]int
+	started chan struct{}
 }
 
 func (c *controlledWatches) start(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
-	w := &controlledWatch{events: make(chan []mygo.FileEvent, 8)}
+	w := newFakeWatcher()
+	key := canonicalDiskPath(root)
 	c.mu.Lock()
-	c.byRoot[canonicalDiskPath(root)] = w
+	c.byRoot[key] = w
+	if c.starts == nil {
+		c.starts = map[string]int{}
+	}
+	c.starts[key]++
+	started := c.started
 	c.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
 	return w, nil
 }
 
-func (c *controlledWatches) at(root string) *controlledWatch {
+func (c *controlledWatches) at(root string) *fakeWatcher {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.byRoot[canonicalDiskPath(root)]
 }
 
+func (c *controlledWatches) startCount(root string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.starts[canonicalDiskPath(root)]
+}
+
+func (c *controlledWatches) waitStarts(t *testing.T, root string, want int) *fakeWatcher {
+	t.Helper()
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	for {
+		if c.startCount(root) >= want {
+			return c.at(root)
+		}
+		select {
+		case <-c.started:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %d watcher starts on %s (got %d)", want, root, c.startCount(root))
+		}
+	}
+}
+
 func installControlledWatches(t *testing.T) *controlledWatches {
 	t.Helper()
-	watches := &controlledWatches{byRoot: map[string]*controlledWatch{}}
+	watches := &controlledWatches{
+		byRoot:  map[string]*fakeWatcher{},
+		started: make(chan struct{}, 16),
+	}
 	old := watchFiles
 	watchFiles = watches.start
 	t.Cleanup(func() { watchFiles = old })
@@ -58,8 +86,8 @@ func TestGitMetadataEventRefreshesRepository(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool {
-		return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil
 	})
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
@@ -79,7 +107,9 @@ func TestGitMetadataWorktreeEventReloadsWorktrees(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil
+	})
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
 		t.Fatal("no metadata watch")
@@ -105,8 +135,13 @@ func TestGitWorkingTreeWatchRefreshesOutsideWorktree(t *testing.T) {
 	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
 	h.a.markGitWorktreesStale()
 	h.a.syncGitWorktrees()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	if h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil {
+		t.Fatal("an unchosen worktree was watched")
+	}
+	h.a.revealGitWorktreeChanges(worktree)
 	h.settle(func() bool {
-		return !h.a.git.worktrees.loading && h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil
+		return h.a.git.workingTreeWatches[canonicalDiskPath(worktree)] != nil
 	})
 	h.settle(func() bool { return watches.at(worktree) != nil })
 	watch := watches.at(worktree)
@@ -213,7 +248,10 @@ func TestGitFetchReliesOnMetadataEventsForStatusRefresh(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading && len(h.a.git.metadataWatches) != 0 })
+	h.a.trust()
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && watches.at(filepath.Join(root, ".git")) != nil
+	})
 	watch := watches.at(filepath.Join(root, ".git"))
 	if watch == nil {
 		t.Fatal("no metadata watch")
@@ -242,9 +280,126 @@ func TestFetchAndRefreshScansAfterAQuietFetch(t *testing.T) {
 	installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
 	refreshes := h.a.git.refreshSeq
 
 	h.a.fetchAndRefresh()
 	h.settle(func() bool { return h.a.git.refreshSeq == refreshes+1 && !h.a.git.busy && !h.a.git.loading })
+}
+
+func TestGitMetadataWatchRuntimeErrorLogsCleansUpAndAllowsRestart(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	gitDir := canonicalDiskPath(filepath.Join(root, ".git"))
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settleFrames(func() bool {
+		return h.a.git.root != "" && !h.a.git.loading && watches.at(gitDir) != nil
+	})
+
+	var mu sync.Mutex
+	var logs []string
+	h.a.logf = func(format string, args ...any) {
+		mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, args...))
+		mu.Unlock()
+	}
+
+	firstWatch := watches.at(gitDir)
+	if firstWatch == nil {
+		t.Fatal("no metadata watch")
+	}
+	if h.a.git.metadataWatches[gitDir] == nil {
+		t.Fatal("metadataWatches entry missing before runtime error")
+	}
+	beforeStarts := watches.startCount(gitDir)
+
+	wantErr := errors.New("metadata watch stream failed")
+	firstWatch.errs <- wantErr
+	h.settle(func() bool {
+		mu.Lock()
+		logged := len(logs) > 0
+		mu.Unlock()
+		return logged && h.a.git.metadataWatches[gitDir] == nil
+	})
+
+	mu.Lock()
+	gotLogs := append([]string(nil), logs...)
+	mu.Unlock()
+	if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
+		t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
+	}
+	if h.a.git.metadataWatches[gitDir] != nil {
+		t.Fatal("stale metadata watch entry was not removed after runtime error")
+	}
+
+	h.a.associateGitMetadata(canonicalDiskPath(root), gitDir, false)
+	restarted := watches.waitStarts(t, gitDir, beforeStarts+1)
+	if h.a.git.metadataWatches[gitDir] == nil {
+		t.Fatal("metadataWatches entry was not recreated after associateGitMetadata")
+	}
+	if restarted == firstWatch {
+		t.Fatal("associateGitMetadata did not start a fresh watcher")
+	}
+}
+
+func TestGitWorkingTreeWatchRuntimeErrorLogsCleansUpAndAllowsRestart(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "a\n"})
+	worktree := filepath.Join(t.TempDir(), "feature")
+	gitRun(t, root, "worktree", "add", "-q", "-b", "feature", worktree)
+	worktreeKey := canonicalDiskPath(worktree)
+	watches := installControlledWatches(t)
+	h := newHarness(t, root)
+	t.Cleanup(h.a.wsCancel)
+	h.settle(func() bool { return h.a.git.root != "" && !h.a.git.loading })
+	h.a.markGitWorktreesStale()
+	h.a.syncGitWorktrees()
+	h.settle(func() bool { return !h.a.git.worktrees.loading && len(h.a.git.worktrees.list) > 0 })
+	h.a.revealGitWorktreeChanges(worktree)
+	h.settle(func() bool {
+		return h.a.git.workingTreeWatches[worktreeKey] != nil && watches.at(worktree) != nil
+	})
+
+	var mu sync.Mutex
+	var logs []string
+	h.a.logf = func(format string, args ...any) {
+		mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, args...))
+		mu.Unlock()
+	}
+
+	firstWatch := watches.at(worktree)
+	if firstWatch == nil {
+		t.Fatal("no working-tree watch")
+	}
+	beforeStarts := watches.startCount(worktree)
+
+	wantErr := errors.New("working tree watch stream failed")
+	firstWatch.errs <- wantErr
+	h.settle(func() bool {
+		mu.Lock()
+		logged := len(logs) > 0
+		mu.Unlock()
+		return logged && h.a.git.workingTreeWatches[worktreeKey] == nil
+	})
+
+	mu.Lock()
+	gotLogs := append([]string(nil), logs...)
+	mu.Unlock()
+	if len(gotLogs) != 1 || !strings.Contains(gotLogs[0], wantErr.Error()) {
+		t.Fatalf("logs = %v, want 1 log containing %q", gotLogs, wantErr.Error())
+	}
+	if h.a.git.workingTreeWatches[worktreeKey] != nil {
+		t.Fatal("stale working-tree watch entry was not removed after runtime error")
+	}
+
+	h.a.reconcileGitWorkingTreeWatches()
+	restarted := watches.waitStarts(t, worktree, beforeStarts+1)
+	if h.a.git.workingTreeWatches[worktreeKey] == nil {
+		t.Fatal("workingTreeWatches entry was not recreated after reconcileGitWorkingTreeWatches")
+	}
+	if restarted == firstWatch {
+		t.Fatal("reconcileGitWorkingTreeWatches did not start a fresh watcher")
+	}
 }

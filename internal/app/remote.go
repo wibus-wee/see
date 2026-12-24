@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
@@ -25,7 +26,7 @@ func (a *App) syncGit(doing, done string, args ...string) {
 const gitFetchInterval = 2 * time.Minute
 
 func (a *App) maybeFetchGit(now time.Time) {
-	if !a.cfg.GitAutoFetchEnabled() || a.git.busy || a.git.loading || !a.hasRemote() ||
+	if !a.workspaceTrusted() || !a.cfg.GitAutoFetchEnabled() || a.git.busy || a.git.loading || !a.hasRemote() ||
 		!a.git.lastFetch.IsZero() && now.Sub(a.git.lastFetch) < gitFetchInterval {
 		return
 	}
@@ -52,11 +53,19 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 	if a.git.busy || a.git.root == "" {
 		return
 	}
-	a.git.busy, a.git.syncing = true, doing
+	if !a.workspaceTrusted() {
+		if !background {
+			argsCopy := append([]string(nil), args...)
+			a.requestTrust(func() { a.runSyncGit(doing, done, false, refresh, argsCopy...) })
+		}
+		return
+	}
+	a.git.syncing = doing
+	a.setGitBusy(true)
 	a.git.autoFetching = background
 	a.git.lastFetch = time.Now()
-	ctx, root, gen, scopeSeq := a.wsCtx, a.git.root, a.gen, a.git.scopeSeq
-	go func() {
+	ctx, root, gen, scopeSeq := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq
+	a.safeGo("app/remote/runSyncGit", func() {
 		if background {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
@@ -67,7 +76,8 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 			if a.gen != gen || a.git.scopeSeq != scopeSeq {
 				return
 			}
-			a.git.busy, a.git.syncing = false, ""
+			a.git.syncing = ""
+			a.setGitBusy(false)
 			a.git.autoFetching = false
 			if err != nil {
 				if background {
@@ -76,7 +86,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 					// and the log line would repeat with every retry.
 					if git.Reachable(err) {
 						a.git.fetchFailures++
-						a.logf("git auto-fetch: %v", err)
+						a.logWarnf("git auto-fetch: %v", err)
 					} else {
 						a.git.offline = true
 					}
@@ -95,7 +105,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 					a.flash(done)
 					a.clearNotifyIncoming()
 				}
-				if args[0] == "pull" && !a.watching {
+				if args[0] == "pull" && !a.watchers.isWorkspaceHealthy() {
 					a.refreshAll()
 				}
 			}
@@ -103,7 +113,7 @@ func (a *App) runSyncGit(doing, done string, background, refresh bool, args ...s
 				a.refreshGit()
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) gitFetch() { a.gitFetchAfter(false) }
@@ -140,7 +150,7 @@ func (a *App) gitPush() {
 // they take the accent, and their count, when there are commits to bring
 // or send. Fetch is the refresh button's, as Xcode's Fetch and Refresh
 // Status.
-func (a *App) syncButtons(c *ui.Context) {
+func (a *App) syncButtons() {
 	if !a.hasRemote() {
 		return
 	}
@@ -152,9 +162,9 @@ func (a *App) syncButtons(c *ui.Context) {
 	if a.git.behind > 0 {
 		pull = locales.Catalog.Format(i18n.Locale(), "msgPullDIncomingCommits", map[string]any{"count": a.git.behind, "tracks": tracks})
 	}
-	if countButton(c, icons.Pull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").Clicked() {
+	countButton(icons.Pull, locales.MsgPull(), pull, a.git.behind, a.git.busy || a.git.upstream == "").OnClick(func() {
 		a.gitPull()
-	}
+	})
 	push := locales.MsgPush() + tracks
 	switch {
 	case a.git.ahead > 0:
@@ -162,9 +172,9 @@ func (a *App) syncButtons(c *ui.Context) {
 	case a.git.upstream == "":
 		push = locales.Catalog.Format(i18n.Locale(), "msgPushSToTheRemoteS", map[string]any{"branch": a.git.branch, "remote": a.git.remotes[0]})
 	}
-	if countButton(c, icons.Push, locales.MsgPush(), push, a.git.ahead, a.git.busy).Clicked() {
+	countButton(icons.Push, locales.MsgPush(), push, a.git.ahead, a.git.busy).OnClick(func() {
 		a.gitPush()
-	}
+	})
 }
 
 func (a *App) hasRemote() bool { return len(a.git.remotes) > 0 || a.git.upstream != "" }
@@ -173,7 +183,7 @@ func (a *App) hasRemote() bool { return len(a.git.remotes) > 0 || a.git.upstream
 // remotes when it has any.
 func (a *App) fetchAndRefresh() {
 	a.git.history.stale = true
-	if a.hasRemote() {
+	if a.hasRemote() && a.workspaceTrusted() {
 		a.gitFetchAfter(true)
 		return
 	}
@@ -182,19 +192,19 @@ func (a *App) fetchAndRefresh() {
 
 // countButton is a glyph button with a count beside its glyph, in the
 // accent, while there is one.
-func countButton(c *ui.Context, icon *ui.SVG, label, tip string, n int, disabled bool) ui.Element {
+func countButton(icon *ui.SVG, label, tip string, n int, disabled bool) ui.Element {
 	if n == 0 {
-		return glyphButton(c, icon, label, tip, false, disabled)
+		return glyphButton(icon, label, tip, false, disabled)
 	}
-	b := ui.ButtonBase(c.Key(label)).Label(label).Tooltip(tip).Padding(3, 4, 3, 3).Radius(4).Shrink(0).KeepFocus().Disabled(disabled)
-	if !disabled && (b.Hovered() || b.Pressed()) {
-		b.Background(colors(c).Pill)
+	b := ui.ButtonBase().Key(label).Label(label).Tooltip(tip).Style(s.Padding(3, 4, 3, 3), s.Radius(4), s.NoShrink(true)).KeepFocus().Disabled(disabled)
+	if !disabled {
+		b.Style(pressBackground(pillColor))
 	}
-	accent := c.Theme().Accent
+	accent := s.Palette.Accent
 	b.Children(func() {
-		ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
-			symbolIcon(c, icon, 14, accent)
-			ui.Text(c, fmt.Sprint(n)).FontSize(10).Bold().TextColor(accent)
+		ui.Row().Style(s.Gap(1), s.Align(s.Center)).Children(func() {
+			symbolIcon(icon, 14, accent)
+			ui.Text(fmt.Sprint(n)).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(accent))
 		})
 	})
 	return b

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -26,16 +28,22 @@ const searchEditTab = diffTabPrefix + "search"
 // searchEditContext is how many lines show around a match.
 const searchEditContext = 2
 
+// searchEditMaxBytes bounds closed-file reads in Search Edit so oversized
+// files return an error instead of exhausting memory.
+const searchEditMaxBytes = 64 << 20
+
 type searchEditView struct {
-	opts    search.Options
-	files   []*searchEditFile
-	loading bool
-	err     error
-	note    string
-	noteErr bool
-	saving  bool
-	scroll  ui.ScrollState
-	matcher *regexp.Regexp
+	opts     search.Options
+	files    []*searchEditFile
+	loading  bool
+	loadSeq  uint64
+	err      error
+	note     string
+	noteErr  bool
+	saving   bool
+	scroll   *ui.ScrollState
+	revision *ui.Signal[int]
+	matcher  *regexp.Regexp
 }
 
 type searchEditFile struct {
@@ -51,7 +59,7 @@ type searchExcerpt struct {
 	first    int
 	orig     []string
 	st       *editor.State
-	focus    ui.Handle
+	focus    ui.Element
 	bgsVer   uint64
 	bgsValid bool
 }
@@ -167,6 +175,59 @@ func (v *searchEditView) dirty() bool {
 	return false
 }
 
+func (v *searchEditView) dirtyCount() int {
+	n := 0
+	for _, f := range v.files {
+		if f.dirty() {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *searchEditView) dirtyVersion() uint64 {
+	var h uint64
+	for _, f := range v.files {
+		for _, x := range f.excerpts {
+			if x.st.Buffer.Modified() {
+				h = h*31 + x.st.Buffer.Version() + 1
+			}
+		}
+	}
+	return h
+}
+
+func (a *App) openDocForSearchPath(path string) *doc {
+	if d := a.docs[path]; d != nil && d.buf != nil {
+		return d
+	}
+	var fallback *doc
+	for _, d := range a.docsForDiskPath(path) {
+		if d == nil || d.buf == nil {
+			continue
+		}
+		if d.buf.Modified() {
+			return d
+		}
+		if fallback == nil {
+			fallback = d
+		}
+	}
+	return fallback
+}
+
+func (a *App) saveSearchEdits(views []*searchEditView) bool {
+	allOK := true
+	for _, v := range views {
+		if v != nil && v.dirty() {
+			if !a.saveSearchEdit(v) {
+				allOK = false
+			}
+		}
+	}
+	return allOK
+}
+
 func (f *searchEditFile) dirty() bool {
 	for _, x := range f.excerpts {
 		if x.st.Buffer.Modified() {
@@ -196,35 +257,54 @@ func (a *App) openSearchEdit() {
 	if g.diffs == nil {
 		g.diffs = map[string]*gitDiffTab{}
 	}
-	v := &searchEditView{}
+	v := &searchEditView{scroll: ui.NewScrollState(), revision: ui.NewSignal(0)}
 	g.diffs[searchEditTab] = &gitDiffTab{name: searchEditText("searchEditTab"), search: v}
 	g.addTab(searchEditTab, len(g.order))
 	a.activateIn(g, searchEditTab)
-	a.term.maximized = false
+	a.term.setLayout(a.term.open, false, a.term.view)
 	a.loadSearchEdit(v)
 }
 
 // loadSearchEdit reads the files of the displayed results for their
-// excerpts.
+// excerpts, snapshotting open documents on the UI thread and reading
+// closed files from disk off the UI thread.
 func (a *App) loadSearchEdit(v *searchEditView) {
+	if v == nil || v.saving {
+		return
+	}
+	defer v.refreshView()
+	v.loadSeq++
+	loadSeq := v.loadSeq
 	results := slices.Clone(a.find.results)
 	v.opts, v.files, v.loading, v.err, v.note, v.noteErr = a.find.ran, nil, true, nil, "", false
 	v.matcher = searchMatcher(v.opts)
-	gen := a.gen
-	go func() {
-		type read struct {
-			text string
-			err  error
+	type read struct {
+		text string
+		snap editor.Snapshot
+		open bool
+		err  error
+	}
+	texts := make([]read, len(results))
+	for i, r := range results {
+		if d := a.openDocForSearchPath(r.Path); d != nil && d.buf != nil {
+			texts[i] = read{snap: d.buf.Snapshot(), open: true}
 		}
-		texts := make([]read, len(results))
+	}
+	gen := a.gen
+	a.safeGo("app/search_edit/loadSearchEdit", func() {
 		for i, r := range results {
-			b, err := os.ReadFile(r.Path)
-			texts[i] = read{string(b), err}
+			if texts[i].open {
+				texts[i].text = texts[i].snap.String()
+				continue
+			}
+			b, err := readBoundedSearchEditFile(r.Path, searchEditMaxBytes)
+			texts[i] = read{text: strings.TrimPrefix(string(b), "\ufeff"), err: err}
 		}
 		a.post.Post(func() {
-			if a.gen != gen {
+			if a.gen != gen || v.saving || v.loadSeq != loadSeq {
 				return
 			}
+			defer v.refreshView()
 			v.loading = false
 			for i, r := range results {
 				file := &searchEditFile{path: r.Path, matches: len(r.Matches), err: texts[i].err}
@@ -242,7 +322,7 @@ func (a *App) loadSearchEdit(v *searchEditView) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) newSearchExcerpt(f *searchEditFile, first int, lines []string) *searchExcerpt {
@@ -267,7 +347,7 @@ func (a *App) newSearchExcerpt(f *searchEditFile, first int, lines []string) *se
 }
 
 // excerptBackgrounds highlights the query in an excerpt as it reads now.
-func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color ui.Color) {
+func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color style.Color) {
 	ver := x.st.Buffer.Version()
 	if x.bgsValid && x.bgsVer == ver {
 		return
@@ -286,11 +366,20 @@ func (v *searchEditView) excerptBackgrounds(x *searchExcerpt, color ui.Color) {
 }
 
 // saveSearchEdit writes each edited file's excerpts back: into its
-// open document, saved, or into the file on disk.
-func (a *App) saveSearchEdit(v *searchEditView) {
-	if v.saving || !v.dirty() {
-		return
+// open document, saved, or into the file on disk. It returns true when
+// every dirty file was saved cleanly.
+func (a *App) saveSearchEdit(v *searchEditView) bool {
+	if v == nil || v.saving {
+		return false
 	}
+	if !v.dirty() {
+		return true
+	}
+	v.saving = true
+	defer func() {
+		v.saving = false
+		v.refreshView()
+	}()
 	saved, failed := 0, 0
 	var firstIssue string
 	issue := func(path string, err error) {
@@ -309,22 +398,37 @@ func (a *App) saveSearchEdit(v *searchEditView) {
 				edits = append(edits, lineEdit{first: x.first, old: x.orig, new: excerptLines(x.st.Buffer.String())})
 			}
 		}
-		if d := a.docs[f.path]; d != nil && d.buf != nil {
-			if a.replaceProtected(f.path) {
-				failed++
-				if firstIssue == "" {
-					firstIssue = locales.MsgReplaceProtected(filepath.Base(f.path))
-				}
-				continue
+		if a.replaceProtected(f.path) {
+			failed++
+			if firstIssue == "" {
+				firstIssue = locales.MsgReplaceProtected(filepath.Base(f.path))
 			}
+			continue
+		}
+		var d *doc
+		for _, cand := range a.docsForDiskPath(f.path) {
+			if cand != nil && cand.buf != nil {
+				d = cand
+				if cand.path == f.path {
+					break
+				}
+			}
+		}
+		if d != nil {
 			text, err := spliceLines(d.buf.String(), edits)
 			if err != nil {
 				issue(f.path, err)
 				continue
 			}
+			beforeVer := d.buf.Version()
 			d.buf.Set(text)
 			if !a.saveDoc(d, false) {
-				d.buf.Undo()
+				steps := d.buf.Version() - beforeVer
+				for range steps {
+					if !d.buf.Undo() {
+						break
+					}
+				}
 				issue(f.path, errors.New(searchEditText("searchEditSaveFailed")))
 				continue
 			}
@@ -349,6 +453,7 @@ func (a *App) saveSearchEdit(v *searchEditView) {
 			a.runFind()
 		}
 	}
+	return failed == 0 && !v.dirty()
 }
 
 // settle makes a file's excerpts, as saved, the lines they edit.
@@ -363,15 +468,40 @@ func (f *searchEditFile) settle() {
 	}
 }
 
-// writeSearchEdits writes edits to a file no document has open, once
-// its lines are still those read.
+// writeSearchEdits writes edits to a file no document has open, confined inside
+// its workspace root via *os.Root while rejecting symlinks and external TOCTOU
+// modifications between reading the initial preimage and atomic rename.
 func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
-	before, err := os.ReadFile(path)
+	clean := filepath.Clean(path)
+	rootDir := a.workspaceRootForPath(clean)
+	if rootDir == "" {
+		rootDir = filepath.Dir(clean)
+	}
+	rel, err := filepath.Rel(rootDir, clean)
+	if err != nil || !filepath.IsLocal(rel) {
+		return os.ErrPermission
+	}
+	wsRoot, err := os.OpenRoot(rootDir)
 	if err != nil {
 		return err
 	}
-	bom := strings.HasPrefix(string(before), "\ufeff")
-	text := strings.TrimPrefix(string(before), "\ufeff")
+	defer wsRoot.Close()
+	relDir, name := filepath.Split(filepath.Clean(rel))
+	if relDir == "" {
+		relDir = "."
+	}
+	parent, err := wsRoot.OpenRoot(filepath.Clean(relDir))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	beforeBytes, beforeInfo, err := readConfinedSearchTarget(parent, name)
+	if err != nil {
+		return err
+	}
+	before := string(beforeBytes)
+	bom := strings.HasPrefix(before, "\ufeff")
+	text := strings.TrimPrefix(before, "\ufeff")
 	after, err := spliceLines(text, edits)
 	if err != nil {
 		return err
@@ -379,14 +509,89 @@ func (a *App) writeSearchEdits(path string, edits []lineEdit) error {
 	if bom {
 		after = "\ufeff" + after
 	}
-	return writeFileAtomically(path, func(w io.Writer) error {
-		_, err := io.WriteString(w, after)
+	if after == before {
+		return nil
+	}
+	tmpName := ".see-searchedit-" + rand.Text()
+	tmp, err := parent.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return err
-	})
+	}
+	defer parent.Remove(tmpName)
+	if _, err = io.WriteString(tmp, after); err == nil {
+		err = tmp.Chmod(beforeInfo.Mode().Perm())
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	curBytes, curInfo, err := readConfinedSearchTarget(parent, name)
+	if err != nil {
+		return err
+	}
+	if string(curBytes) != before || !os.SameFile(beforeInfo, curInfo) || beforeInfo.Mode() != curInfo.Mode() {
+		return search.ErrStaleMatches
+	}
+	return parent.Rename(tmpName, name)
+}
+
+func readConfinedSearchTarget(parent *os.Root, name string) ([]byte, os.FileInfo, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, search.ErrNotText
+	}
+	if info.Mode().Perm()&0o222 == 0 {
+		return nil, nil, os.ErrPermission
+	}
+	f, err := parent.OpenFile(name, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !os.SameFile(info, opened) {
+		return nil, nil, search.ErrStaleMatches
+	}
+	b, err := io.ReadAll(io.LimitReader(f, searchEditMaxBytes+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(b) > searchEditMaxBytes {
+		return nil, nil, search.ErrNotText
+	}
+	return b, info, nil
+}
+
+func readBoundedSearchEditFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, search.ErrNotText
+	}
+	return b, nil
 }
 
 // revertSearchEdit takes back every unsaved edit of the results.
 func (v *searchEditView) revert() {
+	defer v.refreshView()
 	for _, f := range v.files {
 		for _, x := range f.excerpts {
 			if x.st.Buffer.Modified() {
@@ -412,38 +617,51 @@ func (v *searchEditView) excerptAfter(x *searchExcerpt, dir int) *searchExcerpt 
 	return all[i]
 }
 
-func (a *App) searchEditContent(c *ui.Context, g *group, v *searchEditView) {
+func (a *App) searchEditContent(g *group, v *searchEditView) {
+	ui.Dynamic(func() {
+		v.revision.Get()
+		a.searchEditResults(g, v)
+	})
+}
+
+func (v *searchEditView) refreshView() {
+	if v.revision != nil {
+		v.revision.Set(v.revision.Peek() + 1)
+	}
+}
+
+func (a *App) searchEditResults(g *group, v *searchEditView) {
 	switch {
 	case v.loading:
-		ui.Row(c).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, searchEditText("searchEditReading")).FontSize(13).TextColor(colors(c).Muted)
+		ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+			ui.Spinner()
+			ui.Text(searchEditText("searchEditReading")).Style(style.FontSize(13), style.TextColor(mutedColor))
 		})
 		return
 	case len(v.files) == 0:
-		ui.Column(c).Grow(1).Fill().Center().Children(func() {
-			ui.Text(c, searchEditText("searchEditEmpty")).FontSize(14).TextColor(colors(c).Muted)
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(searchEditText("searchEditEmpty")).Style(style.FontSize(14), style.TextColor(mutedColor))
 		})
 		return
 	}
-	match := colors(c).Match
-	ui.Scroll(c.Key(v)).Grow(1).FillWidth().TrackScroll(&v.scroll).Label(searchEditText("searchEditTab")).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	match := colors().Match
+	ui.ScrollView().Key(v).Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(v.scroll).Label(searchEditText("searchEditTab")).Children(func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			for _, f := range v.files {
-				ui.Column(c.Key(f)).FillWidth().Children(func() {
-					a.searchEditHeader(c, g, v, f)
+				ui.Column().Key(f).Style(style.Width(style.Fill)).Children(func() {
+					a.searchEditHeader(g, v, f)
 					if f.err != nil {
-						ui.Text(c, describeErr(f.err)).FontSize(12).TextColor(colors(c).Err).Padding(4, 10)
+						ui.Text(describeErr(f.err)).Style(style.FontSize(12), style.TextColor(errColor), style.Padding(4, 10))
 						return
 					}
 					for i, x := range f.excerpts {
 						if i > 0 {
-							ui.Row(c).FillWidth().Height(14).Padding(0, 10).AlignItems(ui.Center).Background(colors(c).TabBar).Children(func() {
-								ui.Text(c, "⋯").FontSize(10).TextColor(colors(c).Dim).SingleLine()
+							ui.Row().Style(style.Width(style.Fill), style.Height(14), style.Padding(0, 10), style.Align(style.Center), style.Background(colors().TabBar)).Children(func() {
+								ui.Text("⋯").Style(style.FontSize(10), style.TextColor(dimColor), style.SingleLine(true))
 							})
 						}
 						v.excerptBackgrounds(x, match)
-						a.searchExcerptView(c, g, v, f, x)
+						a.searchExcerptView(g, v, f, x)
 					}
 				})
 			}
@@ -451,10 +669,8 @@ func (a *App) searchEditContent(c *ui.Context, g *group, v *searchEditView) {
 	})
 }
 
-func (a *App) searchEditHeader(c *ui.Context, g *group, v *searchEditView, f *searchEditFile) {
-	header := ui.Row(c).FillWidth().Height(26).Padding(0, 10).Gap(6).AlignItems(ui.Center).
-		Background(colors(c).TabBar).BorderWidth(1, 0, 1, 0).BorderColor(colors(c).Hairline).
-		Cursor(ui.CursorPointer).Label(f.path).Tooltip(searchEditText("searchEditOpenFile"))
+func (a *App) searchEditHeader(g *group, v *searchEditView, f *searchEditFile) {
+	header := ui.Row().Style(style.Width(style.Fill), style.Height(26), style.Padding(0, 10), style.Gap(6), style.Align(style.Center), style.Background(colors().TabBar), style.BorderColor(hairlineColor), style.Cursor(style.CursorPointer), style.BorderWidth(1, 0, 1, 0)).Label(f.path).Tooltip(searchEditText("searchEditOpenFile"))
 	header.OnClick(func() {
 		a.observeFocusedGroup(g)
 		var pos *editor.Pos
@@ -464,24 +680,34 @@ func (a *App) searchEditHeader(c *ui.Context, g *group, v *searchEditView, f *se
 		a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: pos}))
 	})
 	header.Children(func() {
-		fileIcon(c, filepath.Base(f.path), 14)
-		ui.Text(c, filepath.Base(f.path)).FontSize(12).Bold().SingleLine().Shrink(0)
+		fileIcon(filepath.Base(f.path), 14)
+		ui.Text(filepath.Base(f.path)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.NoShrink(true))
 		if dir := filepath.Dir(a.workspacePath(f.path)); dir != "." {
-			ui.Text(c, filepath.ToSlash(dir)).FontSize(11).TextColor(colors(c).Dim).SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
+			ui.Text(filepath.ToSlash(dir)).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 		}
-		if f.dirty() {
-			ui.Text(c, "●").FontSize(10).TextColor(c.Theme().Accent).Tooltip(searchEditText("searchEditEdited"))
-		}
-		ui.Box(c).Grow(1)
-		if n := v.fileMatches(f); n > 0 {
-			ui.Text(c, fmt.Sprint(n)).FontSize(11).TextColor(colors(c).Muted).Padding(0, 6).Radius(8).Background(colors(c).Pill)
-		}
+		ui.Show(func() bool {
+			for _, x := range f.excerpts {
+				x.st.Version()
+			}
+			return f.dirty()
+		}, func() {
+			ui.Text("●").Style(style.FontSize(10), style.TextColor(style.Palette.Accent)).Tooltip(searchEditText("searchEditEdited"))
+		})
+		ui.Box().Style(style.Grow(1))
+		ui.Dynamic(func() {
+			for _, x := range f.excerpts {
+				x.st.Version()
+			}
+			if n := v.fileMatches(f); n > 0 {
+				ui.Text(fmt.Sprint(n)).Style(style.FontSize(11), style.TextColor(mutedColor), style.Padding(0, 6), style.Radius(8), style.Background(pillColor))
+			}
+		})
 	})
 }
 
 // searchExcerptView is an excerpt's editor, numbered with the file's
 // lines in a gutter of its own.
-func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *searchEditFile, x *searchExcerpt) {
+func (a *App) searchExcerptView(g *group, v *searchEditView, f *searchEditFile, x *searchExcerpt) {
 	st := x.st
 	lines := st.Buffer.LineCount()
 	rowH := float32(st.LineTop(1) - st.LineTop(0))
@@ -490,8 +716,8 @@ func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *s
 	}
 	last := f.excerpts[len(f.excerpts)-1]
 	digits := len(fmt.Sprint(last.first + last.st.Buffer.LineCount()))
-	st.OnInput = func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
+	st.OnInput = func(ev editor.InputEvent) bool {
+		if ev.Kind != editor.InputKeyDown || ev.Mods != 0 {
 			return false
 		}
 		pos := st.CursorPos()
@@ -511,58 +737,66 @@ func (a *App) searchExcerptView(c *ui.Context, g *group, v *searchEditView, f *s
 		if next == nil {
 			return false
 		}
-		next.focus.Focus(c)
+		next.focus.Focus()
 		return true
 	}
-	ui.Row(c.Key(x)).FillWidth().AlignItems(ui.Start).Children(func() {
-		gutter := ui.Column(c).Width(float32(digits)*7.5+16).Shrink(0).Padding(0, 8, 0, 4)
+	ui.Row().Key(x).Style(style.Width(style.Fill), style.Align(style.Start)).Children(func() {
+		gutter := ui.Column().Style(style.Width(float32(digits)*7.5+16), style.NoShrink(true), style.Padding(0, 8, 0, 4))
 		gutter.Children(func() {
 			for i := range lines {
 				line := x.first + i
-				n := ui.Row(c).Height(rowH).FillWidth().Justify(ui.End).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+
+				n := ui.Row().Style(style.Height(rowH), style.Width(style.Fill), style.Justify(style.End), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 					Tooltip(searchEditText("searchEditOpenLine"))
 				n.OnClick(func() {
 					a.observeFocusedGroup(g)
 					a.recordSourceOpen(a.openIn(g, f.path, goTo{pos: &editor.Pos{Line: line}}))
 				})
 				n.Children(func() {
-					ui.Text(c, fmt.Sprint(line+1)).FontSize(11).TextColor(colors(c).Dim).SingleLine()
+					ui.Text(fmt.Sprint(line+1)).Style(style.FontSize(11), style.TextColor(dimColor), style.SingleLine(true))
 				})
 			}
 		})
-		view := editor.View(c, st).Grow(1).Bind(&x.focus)
-		if view.FocusWithin() {
-			a.observeFocusedGroup(g)
-		}
+		view := editor.View(st).Style(style.Grow(1)).Ref(&x.focus)
+		ui.Effect(func() {
+			if view.FocusWithin() {
+				a.observeFocusedGroup(g)
+			}
+		})
 	})
 }
 
-func (a *App) searchEditStatusBar(c *ui.Context, g *group, v *searchEditView) {
-	ui.Row(c).FillWidth().Height(26).Padding(0, 8).Gap(7).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(colors(c).Separator).Background(colors(c).Editor).Children(func() {
-		edited := 0
-		for _, f := range v.files {
-			if f.dirty() {
-				edited++
+func (a *App) searchEditStatusBar(g *group, v *searchEditView) {
+	ui.Row().Style(style.Width(style.Fill), style.Height(26), style.Padding(0, 8), style.Gap(7), style.Align(style.Center), style.BorderColor(separatorColor), style.Background(colors().Editor), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Dynamic(func() {
+			v.revision.Get()
+			edited := 0
+			for _, f := range v.files {
+				for _, x := range f.excerpts {
+					x.st.Version()
+				}
+				if f.dirty() {
+					edited++
+				}
 			}
-		}
-		switch {
-		case v.note != "" && edited == 0:
-			color := colors(c).Muted
-			if v.noteErr {
-				color = colors(c).Err
+			switch {
+			case v.note != "" && edited == 0:
+				color := colors().Muted
+				if v.noteErr {
+					color = colors().Err
+				}
+				ui.Text(v.note).Style(style.FontSize(11), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Role(ui.RoleStatus)
+			case edited > 0:
+				ui.Text(searchEditCount("searchEditEditedFiles", edited)).Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+			default:
+				ui.Text(searchEditText("searchEditHint")).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			}
-			ui.Text(c, v.note).FontSize(11).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Role(ui.RoleStatus)
-		case edited > 0:
-			ui.Text(c, searchEditCount("searchEditEditedFiles", edited)).FontSize(11).TextColor(c.Theme().Accent).SingleLine()
-		default:
-			ui.Text(c, searchEditText("searchEditHint")).FontSize(11).TextColor(colors(c).Muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		}
-		ui.Box(c).Grow(1)
-		ui.Button(c, searchEditText("searchEditRevert")).FontSize(11).Height(20).Padding(1, 7).Disabled(edited == 0).KeepFocus().
-			OnClick(func() { v.revert() })
-		ui.PrimaryButton(c, searchEditText("searchEditSave")).FontSize(11).Height(20).Padding(1, 7).Disabled(edited == 0).KeepFocus().
-			Tooltip(keyLabel("Cmd+", "S")).OnClick(func() { a.saveSearchEdit(v) })
+			ui.Box().Style(style.Grow(1))
+			ui.Button(searchEditText("searchEditRevert")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7)).Disabled(edited == 0).KeepFocus().
+				OnClick(func() { v.revert() })
+			ui.PrimaryButton(searchEditText("searchEditSave")).Style(style.FontSize(11), style.Height(20), style.Padding(1, 7)).Disabled(edited == 0).KeepFocus().
+				Tooltip(keyLabel("Cmd+", "S")).OnClick(func() { a.saveSearchEdit(v) })
+		})
 	})
 }
 

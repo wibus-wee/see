@@ -45,9 +45,20 @@ func applyEditorPrefsToProjects(projects []*projectWindow) {
 	}
 }
 
+func broadcastConfigReloadToProjects(projects []*projectWindow, diff configReloadDiff) {
+	for _, project := range projects {
+		if project == nil || project.app == nil || (project.win != nil && project.win.IsDestroyed()) {
+			continue
+		}
+		app := project.app
+		app.post.Post(func() { app.applyConfigReloadWindow(diff) })
+	}
+}
+
 // approveProjectQuit asks each window with unsaved files before quitting.
 func approveProjectQuit(projects []*projectWindow, done func()) {
 	approved := make(map[*doc]uint64)
+	approvedSearch := make(map[*searchEditView]uint64)
 	var next func()
 	next = func() {
 		for _, p := range projects {
@@ -60,22 +71,33 @@ func approveProjectQuit(projects []*projectWindow, done func()) {
 					pending = append(pending, d)
 				}
 			}
-			if len(pending) == 0 {
+			var pendingSearch []*searchEditView
+			for _, v := range p.app.dirtySearchEdits() {
+				if version, ok := approvedSearch[v]; !ok || version != v.dirtyVersion() {
+					pendingSearch = append(pendingSearch, v)
+				}
+			}
+			if len(pending) == 0 && len(pendingSearch) == 0 {
 				continue
 			}
 			p.win.Show()
 			p.win.Focus()
 			p.win.Update(func() {
-				p.app.showWelcome = false
+				p.app.showWelcome.Set(false)
 				proceed := func() {
 					for _, d := range pending {
 						if d.buf != nil {
 							approved[d] = d.buf.Version()
 						}
 					}
+					for _, v := range pendingSearch {
+						if v.dirty() {
+							approvedSearch[v] = v.dirtyVersion()
+						}
+					}
 					next()
 				}
-				if !p.app.guardDirty(pending, proceed) {
+				if !p.app.guardUnsaved(pending, pendingSearch, proceed) {
 					proceed()
 				}
 			})

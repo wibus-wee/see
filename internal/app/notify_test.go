@@ -19,7 +19,7 @@ func TestNotifyTaskDoneFollowsPrefsAndFocus(t *testing.T) {
 	run := &taskRun{kind: tasks.Build, output: &tasks.Output{}, status: "taskSucceeded"}
 
 	// Pref off, window unfocused: nothing.
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTaskDone(run)
 	if len(notifySent) != 0 {
 		t.Fatalf("notified with the switch off: %+v", notifySent)
@@ -27,14 +27,14 @@ func TestNotifyTaskDoneFollowsPrefsAndFocus(t *testing.T) {
 
 	// Pref on, window focused: nothing either.
 	h.a.cfg.NotifyDone = true
-	notifyFocusedOn = true
+	h.host.focused = true
 	h.a.notifyTaskDone(run)
 	if len(notifySent) != 0 {
 		t.Fatalf("notified a focused window: %+v", notifySent)
 	}
 
 	// Pref on, window unfocused.
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTaskDone(run)
 	if len(notifySent) != 1 || notifySent[0].body == "" {
 		t.Fatalf("task done did not notify: %+v", notifySent)
@@ -45,7 +45,7 @@ func TestNotifyTaskDoneFollowsPrefsAndFocus(t *testing.T) {
 
 	// A failure needs its own switch; NotifyDone alone stays quiet.
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	failed := &taskRun{kind: tasks.Test, output: &tasks.Output{}, status: "taskFailed"}
 	h.a.notifyTaskDone(failed)
 	if len(notifySent) != 0 {
@@ -59,7 +59,7 @@ func TestNotifyTaskDoneFollowsPrefsAndFocus(t *testing.T) {
 
 	// A cancelled task never does.
 	resetNotify()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTaskDone(&taskRun{kind: tasks.Build, status: "taskCancelled"})
 	if len(notifySent) != 0 {
 		t.Fatalf("cancelled task notified: %+v", notifySent)
@@ -88,7 +88,7 @@ func TestNotifyTerminalWaiting(t *testing.T) {
 	// Unfocused: the bell carries the terminal's title, and the toast
 	// stays with the window the user is not looking at.
 	h.clearFeedback()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTerminal("zsh", "")
 	if len(notifySent) != 1 || notifySent[0].title != "zsh" {
 		t.Fatalf("bell notification: %+v", notifySent)
@@ -106,17 +106,27 @@ func TestNotifyTerminalWaiting(t *testing.T) {
 	// The switch governs desktop notifications alone: an unfocused window
 	// stays quiet, while a focused one still gets its toast.
 	h.a.cfg.NotifyWaiting = false
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.clearFeedback()
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 2 || len(h.feedback) != 0 {
 		t.Fatalf("notified with the switch off: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
-	notifyFocusedOn = true
+	h.host.focused = true
 	h.a.notifyTerminal("agent", "needs you")
 	if len(notifySent) != 2 || !h.hasFeedback("agent — needs you") {
 		t.Fatalf("the switch off silenced a focused bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())
 	}
+}
+
+type countingFocusHost struct {
+	*fakeHost
+	reads int
+}
+
+func (c *countingFocusHost) Focused() bool {
+	c.reads++
+	return c.fakeHost.Focused()
 }
 
 // TestNotifyTerminalNeverSilentlyDrops pins the focus matrix: every bell
@@ -133,16 +143,14 @@ func TestNotifyTerminalNeverSilentlyDrops(t *testing.T) {
 				h.a.cfg.NotifyWaiting = waiting
 				resetNotify()
 				h.clearFeedback()
-				notifyFocusedOn = focused
-				reads := 0
-				old := notifyFocused
-				t.Cleanup(func() { notifyFocused = old })
-				notifyFocused = func(*App) bool { reads++; return notifyFocusedOn }
+				h.host.focused = focused
+				ch := &countingFocusHost{fakeHost: h.host}
+				h.a.host = ch
 
 				h.a.notifyTerminal("agent", "needs you")
 
-				if reads != 1 {
-					t.Fatalf("read focus %d times, want 1", reads)
+				if ch.reads != 1 {
+					t.Fatalf("read focus %d times, want 1", ch.reads)
 				}
 				switch {
 				case focused:
@@ -168,10 +176,6 @@ func TestNotifyTerminalNeverSilentlyDrops(t *testing.T) {
 // window the user is not looking at.
 func TestNotifyTerminalUsesItsOwnWindowFocus(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
-	// The harness replaces notifyFocused; put the app's own check back.
-	old := notifyFocused
-	notifyFocused = func(a *App) bool { return a.host.Focused() }
-	t.Cleanup(func() { notifyFocused = old })
 	h.a.cfg.NotifyWaiting = true
 
 	h.host.focused = false
@@ -192,7 +196,7 @@ func TestNotifyIncomingOncePerCount(t *testing.T) {
 	h.a.cfg.DockBadge, h.a.cfg.BounceDock = true, true
 
 	// Unfocused fetches badge and bounce at a new count, once.
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyIncoming(2)
 	if len(notifyBadges) != 1 || notifyBadges[0] != "●" || notifyBounces != 1 {
 		t.Fatalf("first fetch: badges=%v bounces=%d", notifyBadges, notifyBounces)
@@ -228,7 +232,7 @@ func TestNotifyIncomingWhileFocusedStaysQuiet(t *testing.T) {
 	if len(notifyBadges) != 0 || notifyBounces != 0 {
 		t.Fatalf("notified a focused window: badges=%v bounces=%d", notifyBadges, notifyBounces)
 	}
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyIncoming(1)
 	if len(notifyBadges) != 0 {
 		t.Fatalf("told again at the same count: %v", notifyBadges)
@@ -244,6 +248,7 @@ func TestAutoFetchAnnouncesNewIncoming(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.a.cfg.DockBadge, h.a.cfg.BounceDock = true, true
 	idle := func() bool { return !h.a.git.busy && !h.a.git.loading }
@@ -324,7 +329,7 @@ func TestAgentCompletionAlwaysRings(t *testing.T) {
 				h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
 				h.a.cfg.NotifyWaiting, h.a.cfg.NotifySound = waiting, false
 				resetNotify()
-				notifyFocusedOn = focused
+				h.host.focused = focused
 
 				p := &termPane{id: 1, title: "✳ Claude Code"}
 				h.a.notifyPaneTerminal(p, "Claude Code", "needs you")
@@ -375,14 +380,14 @@ func TestTerminalCompletionKeepsItsSwitches(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.go": "package a\n"}))
 	h.a.cfg.NotifyWaiting, h.a.cfg.NotifySound = true, false
 
-	notifyFocusedOn = true
+	h.host.focused = true
 	h.a.notifyTerminal("zsh", "")
 	if notifyBeeps != 0 || !h.feedbackContains("zsh") {
 		t.Fatalf("focused shell bell: beeps=%d feedback=%v", notifyBeeps, h.feedbackTexts())
 	}
 
 	h.clearFeedback()
-	notifyFocusedOn = false
+	h.host.focused = false
 	h.a.notifyTerminal("zsh", "")
 	if len(notifySent) != 1 || !notifySent[0].silent || len(h.feedback) != 0 {
 		t.Fatalf("unfocused shell bell: sent=%+v feedback=%v", notifySent, h.feedbackTexts())

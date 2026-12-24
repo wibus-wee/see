@@ -44,13 +44,15 @@ workspace path; `internal/config/config.go`). The division of labor:
 content the user asked to read:
 
 - reading and displaying files, syntax highlighting, search over content;
-- file watching, directory scanning, git status display;
+- file watching, directory scanning, passive git status/diff/history display (with repository-controlled executable git config — `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `core.askPass`, `credential.helper`, `protocol.ext.allow`, `diff.external`, `filter.*`, `diff.*.textconv`/`command`, `gpg.*` — disabled/isolated when untrusted; repositories relying on `.gitattributes` clean filters may report stat-dirty files differently until trusted);
 - local history capture.
 
 **Gated on trust** — because they execute or act:
 
 - language servers do not start (`internal/app/app.go` — documents are
   handed to a server only when `IsTrusted` holds);
+- background git auto-fetch and remote git operations (`fetch`, `pull`, `push`) do not run in untrusted workspaces (`internal/app/git.go`, `internal/app/remote.go`, `internal/git/remote.go`); manual remote actions prompt for trust, and trusting a workspace starts auto-fetch;
+- remote Markdown preview images (`![](...)` and HTML `<img>`/`<picture>`) are blocked in untrusted workspaces (zero outbound HTTP/HTTPS requests) and automatically reload once the workspace is trusted (`internal/app/markdown.go`, `internal/app/markdown_images.go`, `internal/app/trust.go`). When trusted, remote image fetches are restricted to public HTTPS endpoints with dial-time IP validation (blocking loopback, RFC 1918 private, link-local, CGNAT, unspecified, multicast, and IPv4-mapped IPv6 targets) and validated redirects;
 - tasks (`go build`, `go test`, …) do not run; invoking one raises the
   trust prompt instead (`internal/app/tasks.go`);
 - GitHub pull-request review: opening the review explicitly runs the user's authenticated `gh` in the trusted repository. `internal/prreview` validates the executable, passes arguments without a shell and sends review bodies on stdin. Reading does not publish drafts. Resolving a discussion or publishing a review requires a separate user action; submission checks the remote head and includes the reviewed commit ID. GitHub credentials and permissions remain those of `gh`;
@@ -61,18 +63,21 @@ content the user asked to read:
 decision should make opening a folder equivalent to running its
 installer:
 
-- language server binaries and the search tool are never executed from
-  inside the workspace. Every resolver — the built-in
+- language server binaries, the search tool, external formatters, git, and task runners are never executed from
+  inside the workspace (Policy A — hard workspace executable exclusion across all workspace roots). Every resolver — the built-in
   TypeScript/gopls/clangd/cmake/SourceKit-LSP finders, the user-configured server
-  finder, and `search.FindRipgrep` — rejects any executable resolving
-  inside the workspace root (`internal/languages/languages.go`,
-  `internal/languages/configured.go`, `internal/search/search.go`;
+  finder, `lsp.Start`, `search.FindRipgrep`, `git.Command`, `git.Network`, `ignoreSourceCommand`, `internal/formatter`, `internal/tasks`, and `proc.RunBounded` — rejects any executable resolving
+  inside any open workspace root (`internal/proc/executable.go`,
+  `internal/languages/languages.go`,
+  `internal/languages/configured.go`, `internal/search/search.go`, `internal/git/git.go`,
+  `internal/git/remote.go`, `internal/git/ignore.go`,
+  `internal/formatter`, `internal/tasks`;
   verified by `TestConfiguredServerInsideWorkspaceNeverStarts` in
   `internal/app/security_test.go`). A repository cannot ship
-  `node_modules/.bin/evil-ls` plus editor configuration and have See run
-  it. Configured servers come from the user's own settings file, not
-  from workspace content — there is no workspace-level configuration
-  mechanism at all, by design.
+  `node_modules/.bin/evil-ls` or `bin/prettier` plus editor configuration and have See run
+  it. Configured servers and custom execution commands come from the user's own settings file, never
+  from repository `.vscode/settings.json` or `.code-workspace` allowlist-excluded keys (such as `lsp`, `command`, `args`, `env`, `terminalEnv`, `formatter.command`).
+- declarative repository task manifests (such as `.see/run.json`) are gated by SHA-256 content-digest approval (`internal/approval`), bound to exact `(root, command, args, cwd, env, options)` bytes stored in machine state so any 1-byte repo modification automatically invalidates prior approval.
 
   The comparison is by the disk's own spelling, not the lexical shape of
   the path. `filepath.EvalSymlinks` resolves links but not the volume's
@@ -160,6 +165,7 @@ escape the text they point into. Enforcement is layered:
   errors terminate the search rather than yielding half-results;
 - the regex playground refuses inputs beyond fixed byte budgets before
   evaluation;
+- Markdown preview local images are confined via `os.OpenRoot` and `workspace.JoinRel` to regular files inside the document's workspace root (rejecting `file:`/`data:` schemes, absolute/UNC paths, `..` escapes, escaping symlinks, and non-regular files) and both local and remote images enforce raw byte caps (`maxMarkdownImageBytes`), SVG DoS budgets (`preview.CheckSVG`), raster pixel ceilings (`64,000,000` pixels), bounded worker concurrency, and LRU eviction wired into idle memory reclamation (`internal/app/markdown_images.go`, `internal/mdhtml/image.go`, `internal/app/memory_reclaim.go`);
 - fuzz targets (`docs/specs/conformance/lane-e-fuzzing.md`) continuously
   probe the slicing, index mapping, and parsing code for panics and
   out-of-range coordinates — and have already caught and fixed three such
@@ -241,7 +247,7 @@ escape the text they point into. Enforcement is layered:
 
 | Claim | Evidence |
 | --- | --- |
-| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`; language servers never start untrusted |
+| Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`, `internal/app/remote.go`, `internal/app/git.go`, `internal/app/markdown.go`, `internal/app/markdown_images.go`; language servers, git auto-fetch/network, and remote Markdown images never run untrusted; untrusted git reads isolate executable `.git/config` (`TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch`, `TestMultiRootUntrustedWorkspaceGatesGitAutoFetch`, `TestUntrustedGitDisablesExecutableConfig`, `TestMarkdownPreviewUntrustedZeroNetwork`) |
 | Workspace binaries never execute, in any spelling the file system equates — containment is decided in the disk's own spelling across every executable resolver | `TestConfiguredServerInsideWorkspaceNeverStarts`; `TestValidateExecutableDeniesCaseVariant`; `TestFindRipgrepDeniesWorkspaceVariants`; resolver rejection in `internal/languages/` |
 | Secrets out of See's own logging | `TestConfiguredServerSecretsStayOutOfTheLog` |
 | Secrets out of server stderr in the log — single redaction layer, no bypass | `TestConfiguredServerSecretsStayOutOfTheLog` (unmodified), `TestStartCrashRedactsOversizeStderrSecret`, `TestTailRedactsSecretSplitAcrossWrites`; admitted residual: derived forms and strict prefixes of incomplete secrets |

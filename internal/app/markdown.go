@@ -2,110 +2,17 @@ package app
 
 import (
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
-	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
-	"golang.org/x/net/html"
+
+	"see/internal/mdhtml"
+	"see/internal/preview"
 )
-
-const maxMarkdownImageBytes = 20 << 20
-
-var markdownHTTPClient = &http.Client{Timeout: 15 * time.Second}
-
-func markdownImages(dir string) func(string) (ui.ImageSource, error) {
-	local := markdown.FileImages(dir)
-	return func(src string) (ui.ImageSource, error) {
-		u, err := url.Parse(src)
-		if err != nil {
-			return nil, err
-		}
-		if u.Scheme != "http" && u.Scheme != "https" {
-			decoded, err := url.PathUnescape(src)
-			if err != nil {
-				return nil, err
-			}
-			return local(decoded)
-		}
-		resp, err := markdownHTTPClient.Get(src)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("image request: %s", resp.Status)
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxMarkdownImageBytes+1))
-		if err != nil {
-			return nil, err
-		}
-		if len(data) > maxMarkdownImageBytes {
-			return nil, fmt.Errorf("image exceeds %d bytes", maxMarkdownImageBytes)
-		}
-		if strings.EqualFold(filepath.Ext(u.Path), ".svg") || strings.HasPrefix(strings.TrimSpace(string(data)), "<svg") || strings.Contains(resp.Header.Get("Content-Type"), "image/svg+xml") {
-			return ui.ParseSVG(data)
-		}
-		return ui.DecodeBitmap(data)
-	}
-}
-
-// standaloneHTMLImage accepts a single img tag without treating arbitrary HTML as UI.
-func standaloneHTMLImage(source string) (src, alt string, ok bool) {
-	z := html.NewTokenizer(strings.NewReader(source))
-	found := false
-	for {
-		switch z.Next() {
-		case html.ErrorToken:
-			return src, alt, found && z.Err() == io.EOF && src != ""
-		case html.TextToken:
-			if strings.TrimSpace(string(z.Text())) != "" {
-				return "", "", false
-			}
-		case html.StartTagToken, html.SelfClosingTagToken:
-			tag := z.Token()
-			if found || tag.Data != "img" {
-				return "", "", false
-			}
-			found = true
-			for _, attr := range tag.Attr {
-				switch attr.Key {
-				case "src":
-					src = attr.Val
-				case "alt":
-					alt = attr.Val
-				}
-			}
-		default:
-			return "", "", false
-		}
-	}
-}
-
-func markdownOptions(dir string) *markdown.Options {
-	o := &markdown.Options{LoadImage: markdownImages(dir)}
-	o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
-		kind := d.Block(i).Kind
-		if kind != parser.HTMLBlock && kind != parser.Paragraph {
-			return false
-		}
-		src, alt, ok := standaloneHTMLImage(d.Lines(i))
-		if !ok {
-			return false
-		}
-		// Angle destinations keep parentheses and spaces from changing the syntax.
-		src = strings.NewReplacer("\\", "%5C", "<", "%3C", ">", "%3E", " ", "%20", "\n", "%0A").Replace(src)
-		alt = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]").Replace(alt)
-		markdown.View(c, "!["+alt+"](<"+src+">)", o).FillWidth()
-		return true
-	}
-	return o
-}
 
 func isMarkdown(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
@@ -132,46 +39,271 @@ func (a *App) openMarkdownTab(g *group) {
 		g.addTab(key, at)
 	}
 	a.activateIn(g, key)
+	a.focusPreview = key
 	a.recordSourceOpen(a.docs[path])
 	a.showLoaded(g, a.docs[path])
 }
 
-// openMarkdownLink answers a click on a link in d's preview. As every
-// link reaches OnLink once it is set, #a-heading must be answered here
-// too: the view scrolls to o.Anchor itself in the same pass OnLink
-// returned from, which AnchorVersion asks again for a heading already
-// there. Everything else opens as a document link's target does.
-func (a *App) openMarkdownLink(d *doc, o *markdown.Options, dest string) {
-	if strings.HasPrefix(dest, "#") {
-		o.Anchor = dest
-		o.AnchorVersion++
+const maxMarkdownPreviewBytes = 8 << 20
+
+func (d *doc) bufVersionSignal() *ui.Signal[uint64] {
+	if d.bufVersion == nil {
+		var initial uint64
+		if d.buf != nil {
+			initial = d.buf.Version()
+		}
+		d.bufVersion = ui.NewSignal(initial)
+	}
+	return d.bufVersion
+}
+
+func (d *doc) notifyBufVersion(v uint64) {
+	if d == nil {
+		return
+	}
+	sig := d.bufVersionSignal()
+	if sig.Peek() != v {
+		sig.Set(v)
+	}
+}
+
+// markdownPreview wires one document's Markdown preview: the main view
+// and the nested views its HTML blocks make share one image loader and
+// one link handler, so both follow the same files and appearance.
+type markdownPreview struct {
+	images   *markdownImageLoader
+	onLink   func(string)
+	options  *markdown.Options
+	renderer *mdhtml.Renderer
+	view     *markdown.ViewElement
+}
+
+func markdownLinkHandler(fn func(string)) func(string) bool {
+	if fn == nil {
+		return nil
+	}
+	return func(url string) bool {
+		fn(url)
+		return true
+	}
+}
+
+func (a *App) newMarkdownPreview(d *doc) *markdownPreview {
+	docDir := filepath.Dir(d.path)
+	rootDir := a.workspaceRootForPath(d.path)
+	if rootDir == "" {
+		rootDir = docDir
+	}
+	images := newMarkdownImageLoaderWithConfig(markdownImageLoaderConfig{
+		docDir:      docDir,
+		rootDir:     rootDir,
+		allowRemote: a.workspaceTrusted(),
+		httpClient:  a.markdownImageClient,
+	})
+	p := &markdownPreview{images: images}
+	p.onLink = func(dest string) {
+		if p.view != nil {
+			a.openMarkdownLink(d, p.view.ScrollToAnchor, dest)
+		} else {
+			a.followDocLink(d, dest)
+		}
+	}
+	p.renderer = &mdhtml.Renderer{Link: p.onLink, LoadImage: images.Load}
+	p.renderer.View = func(doc *mdhtml.Doc, share bool) ui.Element {
+		o := &markdown.Options{
+			LoadImage:      images.Load,
+			OnLink:         markdownLinkHandler(p.onLink),
+			ShareSelection: share,
+		}
+		doc.Install(o)
+		return markdown.View(doc.Source(), o).Element
+	}
+	p.resetOptions()
+	return p
+}
+
+func (p *markdownPreview) resetOptions() {
+	if p == nil || p.images == nil {
+		return
+	}
+	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: markdownLinkHandler(p.onLink)}
+}
+
+func (p *markdownPreview) syncTrust(trusted bool) int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.SetAllowRemote(trusted)
+	if p.renderer != nil {
+		if trusted {
+			p.renderer.ClearFailed()
+		} else {
+			p.renderer.Clear()
+		}
+	}
+	p.resetOptions()
+	return released
+}
+
+func (p *markdownPreview) clearImageCaches() int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.Clear()
+	if p.renderer != nil {
+		p.renderer.Clear()
+	}
+	p.resetOptions()
+	return released
+}
+
+func (p *markdownPreview) updateBaseDirs(docDir, rootDir string) int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.SetDirs(docDir, rootDir)
+	if p.renderer != nil {
+		p.renderer.Clear()
+	}
+	p.resetOptions()
+	return released
+}
+
+func (a *App) updateMarkdownPreviewPaths(d *doc) int {
+	if d == nil {
+		return 0
+	}
+	docDir := filepath.Dir(d.path)
+	rootDir := a.workspaceRootForPath(d.path)
+	if rootDir == "" {
+		rootDir = docDir
+	}
+	released := 0
+	for _, p := range d.markdownPreviews {
+		released += p.updateBaseDirs(docDir, rootDir)
+	}
+	return released
+}
+
+func (d *doc) addMarkdownPreview(p *markdownPreview) {
+	if d == nil || p == nil {
+		return
+	}
+	d.markdownPreviews = append(d.markdownPreviews, p)
+}
+
+func (d *doc) removeMarkdownPreview(p *markdownPreview) {
+	if d == nil || p == nil {
+		return
+	}
+	for i, existing := range d.markdownPreviews {
+		if existing == p {
+			d.markdownPreviews = append(d.markdownPreviews[:i], d.markdownPreviews[i+1:]...)
+			return
+		}
+	}
+}
+
+func (d *doc) releaseMarkdownImages() int {
+	if d == nil {
+		return 0
+	}
+	released := 0
+	for _, p := range d.markdownPreviews {
+		released += p.clearImageCaches()
+	}
+	return released
+}
+
+func (a *App) syncMarkdownPreviewTrust() {
+	trusted := a.workspaceTrusted()
+	for _, d := range a.docs {
+		if d == nil {
+			continue
+		}
+		for _, p := range d.markdownPreviews {
+			p.syncTrust(trusted)
+		}
+	}
+}
+
+// make prepares raw, installs the HTML block callbacks and builds the
+// view for it.
+func (p *markdownPreview) make(raw string) *markdown.ViewElement {
+	doc := p.renderer.Prepare(raw)
+	doc.Install(p.options)
+	p.view = markdown.View(doc.Source(), p.options)
+	return p.view
+}
+
+func (a *App) markdownView(g *group, d *doc, st *editor.State) {
+	md := a.newMarkdownPreview(d)
+	d.addMarkdownPreview(md)
+	ui.OnCleanup(func() {
+		d.removeMarkdownPreview(md)
+		md.clearImageCaches()
+	})
+	if d.livePreview == nil {
+		d.livePreview = &preview.LivePreviewState{}
+	}
+	scroll := ui.ScrollView().Key(d.path).Style(s.Grow(1), s.Width(s.Fill)).Focusable()
+	if a.focusGroupTarget == g || (a.focusPreview == g.active && a.focus == g) {
+		scroll.AutoFocus()
+		a.focusPreview = ""
+	}
+	scroll.OnFocus(func(focused bool) {
+		if focused && a.focusGroupTarget == nil {
+			a.observeFocusedGroup(g)
+		}
+	})
+	a.activityRegion(scroll, d.path, false).Children(func() {
+		ui.Dynamic(func() {
+			if st != nil {
+				st.Version()
+			}
+			d.bufVersionSignal().Get()
+			a.trustGenSignal().Get()
+			if d.buf != nil {
+				if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
+					d.markdownVersion, d.markdownCached = v, true
+					if d.buf.Len() > maxMarkdownPreviewBytes {
+						d.livePreview.Update(v, func() (any, error) {
+							return nil, fmt.Errorf("%w: markdown exceeds %d bytes", preview.ErrBudgetExceeded, maxMarkdownPreviewBytes)
+						})
+					} else {
+						raw := d.buf.String()
+						d.livePreview.Update(v, func() (any, error) {
+							if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
+								return nil, err
+							}
+							return raw, nil
+						})
+					}
+					if valid, ok := d.livePreview.LastValidFrame.(string); ok {
+						d.markdownText = valid
+					}
+				}
+			}
+			if d.livePreview.ErrorBanner != "" && d.livePreview.LastValidFrame == nil {
+				a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
+				return
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				if d.livePreview.ErrorBanner != "" {
+					a.banner(colors().WarnBg, "Preview budget exceeded: "+d.livePreview.ErrorBanner, nil)
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
+					md.make(d.markdownText).Style(s.Width(s.Fill), s.MaxWidth(850))
+				})
+			})
+		})
+	})
+}
+
+func (a *App) openMarkdownLink(d *doc, scroll func(string) bool, dest string) {
+	if fragment, ok := strings.CutPrefix(dest, "#"); ok && fileLinkAnchor(fragment).pos == nil {
+		scroll(fragment)
 		return
 	}
 	a.followDocLink(d, dest)
-}
-
-func (a *App) markdownView(c *ui.Context, g *group, d *doc) {
-	if d.markdownOptions == nil {
-		d.markdownOptions = markdownOptions(filepath.Dir(d.path))
-	}
-	// OnLink is wired here, not in markdownOptions, as it needs the app
-	// and the document; it runs inside the build pass, as an OnClick.
-	d.markdownOptions.OnLink = func(dest string) {
-		a.openMarkdownLink(d, d.markdownOptions, dest)
-	}
-	if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
-		d.markdownText, d.markdownVersion, d.markdownCached = d.buf.String(), v, true
-	}
-	scroll := ui.Scroll(c.Key(d.path)).Grow(1).FillWidth().Focusable()
-	if a.focusGroupTarget == g {
-		scroll.Focus()
-	}
-	if a.focusGroupTarget == nil && scroll.FocusWithin() && a.focus != g {
-		a.observeFocusedGroup(g)
-	}
-	a.activityRegion(scroll, d.path, false).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(32, 40, 64, 40).Children(func() {
-			markdown.View(c, d.markdownText, d.markdownOptions).FillWidth().MaxWidth(850)
-		})
-	})
 }

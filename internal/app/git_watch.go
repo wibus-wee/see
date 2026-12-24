@@ -74,6 +74,7 @@ func (a *App) dissociateGitMetadata(root, dir string, common bool) {
 	if len(watch.roots) == 0 && len(watch.commonRoots) == 0 {
 		watch.cancel()
 		delete(a.git.metadataWatches, dir)
+		a.watchers.remove(watchKindGitMetadata, dir)
 	}
 }
 
@@ -104,35 +105,81 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 	if watchFilesFn == nil || a.wsCtx == nil {
 		return nil
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	a.watchers.stopRetry(watchKindGitMetadata, dir)
+	wsCtx := a.wsCtx
+	ctx, cancel := context.WithCancel(wsCtx)
 	watch := &gitMetadataWatch{
 		cancel:      cancel,
 		roots:       map[string]bool{},
 		commonRoots: map[string]bool{},
 	}
 	gen := a.gen
-	go func() {
+	reportFailure := func(err error) {
+		a.post.Post(func() {
+			if a.gen != gen || ctx.Err() != nil {
+				return
+			}
+			if a.git.metadataWatches[dir] == watch {
+				delete(a.git.metadataWatches, dir)
+			}
+			a.logWarnf("git metadata watch: %v", err)
+			a.watchers.setStatus(watchKindGitMetadata, dir, watchFailed, err)
+			a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindGitMetadata, dir, func() {
+				if a.gen != gen || a.git.metadataWatches[dir] != nil {
+					return
+				}
+				for checkoutRoot, dirs := range a.git.metadataDirs {
+					if dirs.gitDir == dir {
+						a.associateGitMetadata(checkoutRoot, dir, false)
+					}
+					if dirs.commonDir == dir {
+						a.associateGitMetadata(checkoutRoot, dir, true)
+					}
+				}
+			})
+		})
+	}
+	a.safeGo("app/git_watch/startGitMetadataWatch", func() {
+		hintsOnly := false
 		w, err := watchFilesFn(ctx, dir, mygo.FileWatchOptions{
 			Recursive: true,
 			Ignore:    gitMetadataIgnore,
 			Debounce:  100 * time.Millisecond,
 			MaxDelay:  500 * time.Millisecond,
 		})
-		if err != nil {
-			a.post.Post(func() {
-				if a.gen == gen {
-					if a.git.metadataWatches[dir] == watch {
-						delete(a.git.metadataWatches, dir)
-					}
-					a.logf("git metadata watch: %v", err)
-				}
+		if errors.Is(err, mygo.ErrWatchLimit) {
+			a.logf("git metadata watch: too many entries, falling back to hints")
+			hintsOnly = true
+			w, err = watchFilesFn(ctx, dir, mygo.FileWatchOptions{
+				Recursive: true,
+				Ignore:    gitMetadataIgnore,
+				HintsOnly: true,
+				Debounce:  100 * time.Millisecond,
+				MaxDelay:  500 * time.Millisecond,
 			})
+		}
+		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				reportFailure(err)
+			}
 			return
 		}
+		status := watchActive
+		if hintsOnly {
+			status = watchHintsOnly
+		}
+		a.post.Post(func() {
+			if a.gen == gen && a.git.metadataWatches[dir] == watch {
+				a.watchers.setStatus(watchKindGitMetadata, dir, status, nil)
+			}
+		})
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					reportFailure(err)
+				}
 				return
 			}
 			a.post.Post(func() {
@@ -141,7 +188,7 @@ func (a *App) startGitMetadataWatch(dir string) *gitMetadataWatch {
 				}
 			})
 		}
-	}()
+	})
 	return watch
 }
 
@@ -215,8 +262,8 @@ func (a *App) applyGitMetadataEvents(dir string, evs []mygo.FileEvent) {
 	}
 	if excludes {
 		for root := range watch.commonRoots {
-			if a.isWorkspaceFolder(root) {
-				a.rereadIgnoredAt(root, a.wsCtx, a.gen)
+			if folder := a.workspaceFolderForDiskPath(root); folder != "" {
+				a.rereadIgnoredAt(folder, a.gitCtx(), a.gen)
 			}
 		}
 	}
@@ -284,6 +331,7 @@ func (a *App) reconcileGitMetadataWatches() {
 		if len(watch.roots) == 0 && len(watch.commonRoots) == 0 {
 			watch.cancel()
 			delete(a.git.metadataWatches, dir)
+			a.watchers.remove(watchKindGitMetadata, dir)
 		}
 	}
 }
@@ -319,6 +367,7 @@ func (a *App) reconcileGitWorkingTreeWatches() {
 				watch.cancel()
 			}
 			delete(a.git.workingTreeWatches, root)
+			a.watchers.remove(watchKindGitWorkingTree, root)
 		}
 	}
 }
@@ -328,14 +377,34 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 	if watchFilesFn == nil || a.wsCtx == nil {
 		return nil
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	a.watchers.stopRetry(watchKindGitWorkingTree, root)
+	wsCtx := a.wsCtx
+	ctx, cancel := context.WithCancel(wsCtx)
 	watch := &gitWorkingTreeWatch{cancel: cancel}
 	gen := a.gen
-	go func() {
+	reportFailure := func(err error) {
+		a.post.Post(func() {
+			if a.gen != gen || ctx.Err() != nil {
+				return
+			}
+			if a.git.workingTreeWatches[root] == watch {
+				delete(a.git.workingTreeWatches, root)
+			}
+			a.logWarnf("git working tree watch: %v", err)
+			a.watchers.setStatus(watchKindGitWorkingTree, root, watchFailed, err)
+			a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindGitWorkingTree, root, func() {
+				if a.gen == gen && a.git.workingTreeWatches[root] == nil {
+					a.reconcileGitWorkingTreeWatches()
+				}
+			})
+		})
+	}
+	a.safeGo("app/git_watch/startGitWorkingTreeWatch", func() {
 		ignored := readIgnored(ctx, root)
 		ignore := func(rel string, isDir bool) bool {
 			return workspace.IgnoredRel(rel) || isDir && ignored.Dir(rel)
 		}
+		hintsOnly := false
 		w, err := watchFilesFn(ctx, root, mygo.FileWatchOptions{
 			Recursive: true,
 			Ignore:    ignore,
@@ -343,6 +412,8 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 			MaxDelay:  500 * time.Millisecond,
 		})
 		if errors.Is(err, mygo.ErrWatchLimit) {
+			a.logf("git working tree watch: too many entries, falling back to hints")
+			hintsOnly = true
 			w, err = watchFilesFn(ctx, root, mygo.FileWatchOptions{
 				Recursive: true,
 				Ignore:    ignore,
@@ -352,30 +423,45 @@ func (a *App) startGitWorkingTreeWatch(root string) *gitWorkingTreeWatch {
 			})
 		}
 		if err != nil {
-			a.post.Post(func() {
-				if a.gen == gen {
-					if a.git.workingTreeWatches[root] == watch {
-						delete(a.git.workingTreeWatches, root)
-					}
-					a.logf("git working tree watch: %v", err)
-				}
-			})
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				reportFailure(err)
+			}
 			return
 		}
+		status := watchActive
+		if hintsOnly {
+			status = watchHintsOnly
+		}
+		a.post.Post(func() {
+			if a.gen == gen && a.git.workingTreeWatches[root] == watch {
+				a.watchers.setStatus(watchKindGitWorkingTree, root, status, nil)
+			}
+		})
 		defer w.Close()
 		for {
 			evs, err := w.Next(ctx)
 			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					reportFailure(err)
+				}
 				return
 			}
 			a.post.Post(func() {
 				if a.gen == gen && a.git.workingTreeWatches[root] == watch && len(evs) != 0 {
-					a.scheduleGitRefresh(root)
+					a.applyGitWorkingTreeEvents(root, evs)
 				}
 			})
 		}
-	}()
+	})
 	return watch
+}
+
+func (a *App) applyGitWorkingTreeEvents(root string, evs []mygo.FileEvent) {
+	if root == "" || len(evs) == 0 {
+		return
+	}
+	a.scheduleGitRefresh(root)
+	a.syncDocumentEvents(root, evs, docSyncOptions{skipWorkspaceCovered: true})
 }
 
 // scheduleGitRefresh coalesces filesystem events into one trailing status

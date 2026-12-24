@@ -9,6 +9,17 @@ import (
 	"testing"
 )
 
+func TestUnknownIconThemeDegradesOnlyThatChoice(t *testing.T) {
+	c := Load(writeConfig(t, `{"productIconTheme":"pierre","fileIconTheme":"xcode"}`))
+	if c.ProductIconTheme != "" || c.FileIconTheme != "xcode" {
+		t.Fatalf("icon themes = %q and %q, want default and xcode", c.ProductIconTheme, c.FileIconTheme)
+	}
+	issues := c.Issues()
+	if len(issues) != 1 || issues[0].Key != "productIconTheme" {
+		t.Fatalf("issues = %+v, want an invalid product icon theme", issues)
+	}
+}
+
 func TestSyntaxCorruptionKeepsOriginalBacksUpAndDegrades(t *testing.T) {
 	broken := `{"editorFontSize": 16, "appearance": "d` // cut off mid-file, as a crash left it
 	p := writeConfig(t, broken)

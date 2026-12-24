@@ -11,24 +11,6 @@ import (
 
 // Show File History scopes the log to the file's commits; the scope
 // chip shows its path and clearing it reads the repository's again.
-// settleFrames waits like settle, rendering between the tasks so a
-// load that the render itself asks for can start.
-func (h *harness) settleFrames(cond func() bool) {
-	h.t.Helper()
-	guard := time.After(time.Minute)
-	for !cond() {
-		h.tt.Frame()
-		select {
-		case fn := <-h.q:
-			fn()
-		case <-guard:
-			h.t.Fatal("condition never held")
-		case <-time.After(time.Millisecond):
-		}
-	}
-	h.tt.Frame()
-}
-
 func TestFileHistoryScopesTheLog(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
 	h.readGit()
@@ -58,12 +40,12 @@ func TestFileHistoryScopesTheLog(t *testing.T) {
 		t.Fatalf("no scope chip in %q", h.tt.Texts())
 	}
 	// The filter keeps working over the file's commits.
-	v.query = "merge"
+	v.query.Set("merge")
 	h.tt.Frame()
 	if h.tt.HasText("Add B on the side") || !h.tt.HasText("No commits match") {
 		t.Fatalf("filtered %q", h.tt.Texts())
 	}
-	v.query = ""
+	v.query.Set("")
 
 	// Clearing the scope reads the whole history again.
 	h.a.openWholeLog()

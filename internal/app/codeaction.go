@@ -11,10 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/atomicfile"
+	"see/internal/encoding"
+	"see/internal/fileobs"
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/operr"
@@ -46,7 +50,19 @@ type codeActions struct {
 	version uint64
 	anchor  ui.Point
 	list    []lsp.CodeAction
-	open    bool // the menu of these is open
+	open    *ui.Signal[bool] // the menu of these is open
+}
+
+func (a *App) codeActionsSignal() *ui.Signal[*codeActions] {
+	if a.codeActionsSig == nil {
+		a.codeActionsSig = ui.NewSignal(a.codeActions)
+	}
+	return a.codeActionsSig
+}
+
+func (a *App) setCodeActions(cs *codeActions) {
+	a.codeActions = cs
+	a.codeActionsSignal().Set(cs)
 }
 
 // codeActionsEnabled reports whether the file's server answers code
@@ -99,8 +115,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 		return
 	}
 	if !a.workspaceTrusted() {
-		a.trustAsk = true
-		a.afterTrust = func() { a.codeActionAt(g, d, st) }
+		a.requestTrustForLSP(g, d, st, func() { a.codeActionAtPoint(g, d, st, caret) })
 		return
 	}
 	c := m.Current()
@@ -129,14 +144,13 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.CodeActionFinding()
-	go func() {
+	a.setFinding(true, locales.CodeActionFinding())
+	a.safeGo("app/codeaction/codeActionAtPoint", func() {
 		defer cancel()
 		if err := m.Sync(ctx, c, d.uri, snap); err != nil {
 			a.post.Post(func() {
 				if a.gen == gen && a.navSeq == seq {
-					a.finding = false
+					a.setFinding(false, "")
 					a.lspFailure(err)
 				}
 			})
@@ -149,7 +163,7 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d || d.buf.Version() != version {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)
@@ -159,9 +173,9 @@ func (a *App) codeActionAtPoint(g *group, d *doc, st *editor.State, caret bool) 
 				a.note(locales.CodeActionEmpty())
 				return
 			}
-			a.codeActions = &codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: true}
+			a.setCodeActions(&codeActions{doc: d, server: m, client: ca, line: line, version: version, anchor: anchor, list: actions, open: ui.NewSignal(true)})
 		})
-	}()
+	})
 }
 
 // lineDiagnostics is the diagnostics the server published for d that
@@ -234,11 +248,16 @@ func (a *App) wireApplyEdit(m *langserver.Server) {
 // line's fixes, at the end of the line's text: the line must hold a
 // diagnostic, the file's server must answer code actions, and the menu
 // the click opens is the one a.codeActions built.
-func (a *App) codeActionLightbulb(c *ui.Context, g *group, d *doc, st *editor.State, bounds ui.Rect, gutter, fontSize, lineHeight float32) {
-	if a.codeActions != nil || !a.codeActionsEnabled(d.path) {
+func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.Rect, gutter, fontSize, lineHeight float32) {
+	if a.codeActionsSignal().Get() != nil || !a.codeActionsEnabled(d.path) {
 		return
 	}
+	d.diagnosticsRevision().Get()
+	st.Version()
 	pos := st.CursorPos()
+	if bounds.W <= 0 || bounds.H <= 0 {
+		bounds = g.textFocusHandle.Bounds()
+	}
 	lineHasDiag := false
 	for _, e := range d.diagnostics {
 		if d.diagnosticVersion != d.buf.Version() {
@@ -255,20 +274,25 @@ func (a *App) codeActionLightbulb(c *ui.Context, g *group, d *doc, st *editor.St
 	size := fontSize * lineHeight
 	// At the caret's line end, right of the text the caret is on.
 	line := d.buf.Line(pos.Line)
-	width, _ := c.MeasureText(0, ui.Span{Text: strings.ReplaceAll(line, "\t", "    "), Font: st.Font.Family, Size: fontSize})
+	width := ui.ShapeText(strings.ReplaceAll(line, "\t", "    "), style.Of(style.Font(st.Font.Family), style.FontSize(fontSize)), 0).Width
 	x := min(bounds.X+bounds.W-size-4, bounds.X+gutter+width+8)
 	y := bounds.Y + float32(st.LineTop(pos.Line)-st.ScrollY()) + (size-size*0.8)/2
-	if y < bounds.Y || y+size > bounds.Y+bounds.H {
+	g.caretAnchor = ui.Point{X: min(bounds.X+bounds.W-4, max(bounds.X+gutter, x)), Y: min(bounds.Y+bounds.H-4, max(bounds.Y, y+size))}
+	if bounds.H > 0 && (y < bounds.Y || y+size > bounds.Y+bounds.H) {
 		return
 	}
-	ui.Overlay(c, func() {
-		b := ui.ButtonBase(c.Key(struct{ line int }{pos.Line})).Absolute().Left(x).Top(y).Width(size * 0.8).Height(size * 0.8).Radius(4).
-			Label(commandLabel("codeAction.show")).Tooltip(commandLabel("codeAction.show"))
-		if b.Hovered() || b.Pressed() {
-			b.Background(colors(c).Pill)
-		}
+	ui.Overlay(func() {
+		b := ui.ButtonBase().Key(struct{ line int }{pos.Line}).Style(
+			style.Position(style.Absolute),
+			style.Left(x),
+			style.Top(y),
+			style.Width(size*0.8),
+			style.Height(size*0.8),
+			style.Radius(4),
+			pressBackground(pillColor),
+		).Label(commandLabel("codeAction.show")).Tooltip(commandLabel("codeAction.show"))
 		b.OnClick(func() { a.codeActionAtPoint(g, d, st, true) })
-		symbolIcon(c, icons.Lightbulb, size*0.7, c.Theme().Accent).Absolute().Left(x + size*0.05).Top(y + size*0.05).PassThrough()
+		symbolIcon(icons.Lightbulb, size*0.7, style.Palette.Accent).Style(style.Position(style.Absolute), style.Left(x+size*0.05), style.Top(y+size*0.05)).PassThrough(true)
 	})
 }
 
@@ -276,19 +300,26 @@ func (a *App) codeActionLightbulb(c *ui.Context, g *group, d *doc, st *editor.St
 // kind: quick fixes first, then refactorings, then source actions, in
 // that order inside the groups the server gave. Choosing one applies
 // its workspace edit or runs its command.
-func (a *App) codeActionMenu(c *ui.Context) {
-	cs := a.codeActions
+func (a *App) codeActionMenu(cs *codeActions) {
 	if cs == nil {
 		return
 	}
-	m := ui.MenuBase(c, &cs.open)
-	m.Trigger.Absolute().Left(cs.anchor.X).Top(cs.anchor.Y).Size(0, 0)
+	if cs.open == nil {
+		cs.open = ui.NewSignal(true)
+	}
+	ui.Watch(cs.open.Get, func(open, prev bool) {
+		if !open && prev && a.codeActions == cs {
+			a.setCodeActions(nil)
+		}
+	})
+	m := ui.MenuBase(cs.open)
+	m.Trigger.Style(style.Position(style.Absolute), style.Left(cs.anchor.X), style.Top(cs.anchor.Y), style.Width(0), style.Height(0))
 	m.Popup(func(panel ui.Element) {
-		panel.Padding(4).Radius(8).Material(popoverGlass()).Border(1, colors(c).PopoverEdge)
+		panel.Style(style.Padding(4), style.Radius(8), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge)).Material(popoverGlass())
 		groups := codeActionGroups(cs.list)
 		for gi, group := range groups {
 			if gi > 0 {
-				ui.Divider(c)
+				ui.Divider()
 			}
 			for _, action := range group {
 				title := action.Title
@@ -296,13 +327,15 @@ func (a *App) codeActionMenu(c *ui.Context) {
 				if disabled {
 					title += " — " + action.Disabled
 				}
-				item := m.Item().Padding(6, 10).Radius(5).Disabled(disabled)
-				if item.Highlighted() {
-					item.Background(colors(c).Pill)
-				}
-				item.Children(func() { ui.Text(c, title).FontSize(12).SingleLine() })
-				if !disabled && item.Clicked() {
-					a.runCodeAction(cs, action)
+				item := m.Item().Style(
+					style.Padding(6, 10),
+					style.Radius(5),
+					style.Dynamic(func() style.Attr { return style.Focused(style.Background(colors().Pill)) }),
+				).Disabled(disabled)
+				item.Children(func() { ui.Text(title).Style(style.FontSize(12), style.SingleLine(true)) })
+				if !disabled {
+					act := action
+					item.OnClick(func() { a.runCodeAction(cs, act) })
 				}
 			}
 		}
@@ -347,7 +380,7 @@ func filterKind(actions []lsp.CodeAction, prefix string) []lsp.CodeAction {
 // command goes to the server, and an action with neither is resolved
 // first, the resolve running what it filled in.
 func (a *App) runCodeAction(cs *codeActions, action lsp.CodeAction) {
-	a.codeActions = nil
+	a.setCodeActions(nil)
 	if action.NeedsResolve() && cs.client != nil {
 		a.resolveCodeAction(cs, action)
 		return
@@ -361,24 +394,26 @@ func (a *App) resolveCodeAction(cs *codeActions, action lsp.CodeAction) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	a.finding = true
-	a.findingLabel = locales.CodeActionResolving()
-	go func() {
+	a.setFinding(true, locales.CodeActionResolving())
+	a.safeGo("app/codeaction/resolveCodeAction", func() {
 		defer cancel()
 		resolved, err := cs.client.ResolveCodeAction(ctx, action)
 		a.post.Post(func() {
 			if a.gen != gen || a.navSeq != seq || a.docs[d.path] != d {
 				return
 			}
-			a.finding = false
+			a.setFinding(false, "")
 			a.navCancel = nil
 			if err != nil {
 				a.lspFailure(err)
 				return
 			}
+			if d.buf == nil || d.buf.Version() != cs.version {
+				return
+			}
 			a.applyCodeAction(cs, resolved)
 		})
-	}()
+	})
 }
 
 // applyCodeAction applies the action's workspace edit across the docs
@@ -406,7 +441,7 @@ func (a *App) executeCommand(cs *codeActions, command lsp.Command) {
 	seq, gen := a.navSeq, a.gen
 	ctx, cancel := context.WithTimeout(a.wsCtx, 20*time.Second)
 	a.navCancel = cancel
-	go func() {
+	a.safeGo("app/codeaction/executeCommand", func() {
 		defer cancel()
 		err := cs.client.ExecuteCommand(ctx, command)
 		a.post.Post(func() {
@@ -418,7 +453,7 @@ func (a *App) executeCommand(cs *codeActions, command lsp.Command) {
 				a.lspFailure(err)
 			}
 		})
-	}()
+	})
 }
 
 // applyWorkspaceEdit applies edit to the documents it names: an open
@@ -448,8 +483,19 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 				return editRejected(operr.Unsupported)
 			}
 			path = workspace.DiskSpelling(a.docPath(path))
-			d := a.docs[path]
-			if d == nil || d.buf == nil || m == nil || !m.MatchesDocumentVersion(change.TextDocument.URI, *version, d.buf.Version()) {
+			openDocs := a.openBufDocsForDiskPath(path)
+			if len(openDocs) == 0 || m == nil {
+				return editRejected(operr.Conflict)
+			}
+			matched := false
+			for _, d := range openDocs {
+				if m.MatchesDocumentVersion(change.TextDocument.URI, *version, d.buf.Version()) ||
+					m.MatchesDocumentVersion(d.uri, *version, d.buf.Version()) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
 				return editRejected(operr.Conflict)
 			}
 		}
@@ -474,27 +520,81 @@ func (a *App) applyWorkspaceEdit(edit *lsp.WorkspaceEdit, m *langserver.Server) 
 			enc = c.Encoding()
 		}
 	}
+
+	type stagedBufferEdit struct {
+		doc   *doc
+		edits []editor.Edit
+	}
+	var stagedBuffers []stagedBufferEdit
+	var stagedFiles []*stagedFileEdit
+	stagedByDisk := map[string]*stagedFileEdit{}
+
 	for _, docURI := range uris {
 		path := paths[docURI]
 		edits := edit.EditsFor(docURI)
 		if len(edits) == 0 {
 			continue
 		}
-		d := a.docs[path]
-		if d == nil || d.buf == nil {
-			if err := applyEditsToFile(path, edits, enc); err != nil {
+		if openDocs := a.openBufDocsForDiskPath(path); len(openDocs) > 0 {
+			for _, d := range openDocs {
+				snap := d.buf.Snapshot()
+				bufEdits := lsp.ApplyTextEdits(snap, edits, enc)
+				if len(bufEdits) > 0 {
+					stagedBuffers = append(stagedBuffers, stagedBufferEdit{doc: d, edits: bufEdits})
+				}
+			}
+			continue
+		}
+		diskKey := canonicalDiskPath(path)
+		if prev := stagedByDisk[diskKey]; prev != nil {
+			if err := prev.applyMore(edits, enc); err != nil {
 				return err
 			}
 			continue
 		}
-		snap := d.buf.Snapshot()
-		bufEdits := lsp.ApplyTextEdits(snap, edits, enc)
-		if len(bufEdits) > 0 {
-			d.buf.EditRemote(bufEdits...)
-			m.Changed(d.uri, d.buf.Snapshot())
+		sf, err := stageEditsToFile(path, edits, enc)
+		if err != nil {
+			return err
+		}
+		stagedByDisk[diskKey] = sf
+		stagedFiles = append(stagedFiles, sf)
+	}
+
+	written := make([]*stagedFileEdit, 0, len(stagedFiles))
+	rollbackFiles := func() {
+		for i := len(written) - 1; i >= 0; i-- {
+			prev := written[i]
+			_ = atomicfile.WriteFile(prev.path, func(w io.Writer) error {
+				_, err := w.Write(prev.origBytes)
+				return err
+			})
+		}
+	}
+	for _, sf := range stagedFiles {
+		if err := a.applyEditsToFile(sf); err != nil {
+			rollbackFiles()
+			return err
+		}
+		written = append(written, sf)
+	}
+
+	for _, sb := range stagedBuffers {
+		sb.doc.buf.EditRemote(sb.edits...)
+		if m != nil {
+			m.Changed(sb.doc.uri, sb.doc.buf.Snapshot())
 		}
 	}
 	return nil
+}
+
+func (a *App) openBufDocsForDiskPath(path string) []*doc {
+	var out []*doc
+	for _, d := range a.docsForDiskPath(path) {
+		if d != nil && d.buf != nil {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func editRejected(kind operr.Kind) error {
@@ -504,37 +604,71 @@ func editRejected(kind operr.Kind) error {
 	return e
 }
 
-// applyEditsToFile edits a file that has no open buffer: the text read,
-// TextEdits applied against it in reverse order so earlier offsets stay
-// true, and written back with the BOM it had.
-func applyEditsToFile(path string, edits []lsp.TextEdit, enc string) error {
-	data, err := os.ReadFile(path)
+type stagedFileEdit struct {
+	path        string
+	origBytes   []byte
+	origText    string
+	spec        encoding.Spec
+	buf         *editor.Buffer
+	newBytes    []byte
+	expectation fileobs.Observation
+}
+
+func stageEditsToFile(path string, edits []lsp.TextEdit, enc string) (*stagedFileEdit, error) {
+	origBytes, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	text := string(data)
-	bom := strings.HasPrefix(text, "\xef\xbb\xbf")
-	if bom {
-		text = text[3:]
+	expectation := fileobs.ExpectContent(fileobs.SourceRead, path, origBytes)
+	decoded := encoding.DetectAndDecode(origBytes, i18n.Locale())
+	if decoded.Binary || decoded.Lossy || !decoded.Writable {
+		return nil, errors.New("cannot edit binary or lossy-encoded file")
 	}
-	snap := editor.NewBuffer(text).Snapshot()
-	// ApplyTextEdits needs a snapshot, but its offsets are byte offsets of
-	// the text itself: a fresh buffer of the same text has them.
+	sf := &stagedFileEdit{
+		path:        path,
+		origBytes:   origBytes,
+		origText:    decoded.Text,
+		spec:        decoded.Spec,
+		buf:         editor.NewBuffer(decoded.Text),
+		expectation: expectation,
+	}
+	if err := sf.applyMore(edits, enc); err != nil {
+		return nil, err
+	}
+	return sf, nil
+}
+
+func (sf *stagedFileEdit) applyMore(edits []lsp.TextEdit, enc string) error {
+	snap := sf.buf.Snapshot()
 	sortEdits := lsp.ApplyTextEdits(snap, edits, enc)
-	for i := len(sortEdits) - 1; i >= 0; i-- {
-		e := sortEdits[i]
-		if e.Start > len(text) || e.End > len(text) || e.Start > e.End {
+	n := snap.Len()
+	for _, e := range sortEdits {
+		if e.Start < 0 || e.End < 0 || e.Start > n || e.End > n || e.Start > e.End {
 			return errors.New("an edit falls outside the file's text")
 		}
-		text = text[:e.Start] + e.Text + text[e.End:]
+	}
+	if len(sortEdits) > 0 {
+		sf.buf.EditRemote(sortEdits...)
 	}
 	var out bytes.Buffer
-	if bom {
-		out.WriteString("\xef\xbb\xbf")
+	if err := writeBufferEncoded(sf.buf.Snapshot(), sf.spec.Charset, sf.spec.BOM, &out); err != nil {
+		return err
 	}
-	out.WriteString(text)
-	return atomicfile.WriteFile(path, func(w io.Writer) error {
-		_, err := w.Write(out.Bytes())
+	sf.newBytes = out.Bytes()
+	return nil
+}
+
+// applyEditsToFile commits a staged closed-file edit: it records a pre-edit
+// Local History snapshot and writes conditionally with writeFileIfUnchanged.
+func (a *App) applyEditsToFile(sf *stagedFileEdit) error {
+	if a.localHistoryStore != nil && localHistoryTextSupported(sf.origText) {
+		_, _, _ = a.localHistoryStore.Add(sf.path, sf.origText, time.Now())
+	}
+	if a.testBeforeWorkspaceWrite != nil {
+		a.testBeforeWorkspaceWrite(sf.path)
+	}
+	return writeFileIfUnchanged(sf.path, sf.expectation, false, func(w io.Writer) error {
+		_, err := w.Write(sf.newBytes)
 		return err
 	})
 }

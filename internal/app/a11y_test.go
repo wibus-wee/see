@@ -25,7 +25,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 	})
 	h := newHarness(t, root)
 	h.tt.Frame()
-	check := func(view string, tt *ui.Tester, role ui.Role, name string) {
+	check := func(view string, tt *ui.Tester, role ui.AccessRole, name string) {
 		t.Helper()
 		if name == "" || !hasHan(name) {
 			t.Fatalf("%s: %q is not translated", view, name)
@@ -35,7 +35,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		role ui.Role
+		role ui.AccessRole
 		name string
 	}{
 		{ui.RoleToggleButton, locales.MsgNavigator()},
@@ -71,7 +71,7 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 	if _, ok := h.tt.AccessByRole(ui.RoleTextField, locales.MsgOpenQuickly()); !ok {
 		t.Errorf("quick open has no field named %q: %v", locales.MsgOpenQuickly(), h.tt.AccessAll())
 	}
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 }
 
 func hasHan(s string) bool {
@@ -100,7 +100,8 @@ func TestGitControlsFollowTheLocale(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.sidebarOff, h.a.navigator = false, navGit
+	h.a.sidebarOff.Set(false)
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	for _, name := range []string{
 		locales.MsgStageAllChanges(),
@@ -143,7 +144,8 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 		{"find", navFind}, {"git", navGit}, {"problems", navProblems},
 		{"outline", navOutline}, {"bookmarks", navBookmarks},
 	} {
-		h.a.sidebarOff, h.a.navigator = false, nav.id
+		h.a.sidebarOff.Set(false)
+		h.a.navigator.Set(nav.id)
 		audit(nav.name, h.tt)
 	}
 	// The general pane asks the system to open the app at login, which
@@ -153,21 +155,21 @@ func TestInteractiveElementsHaveNames(t *testing.T) {
 		audit("settings/"+pane, ui.NewTester(h.a.settingsView, 900, 680))
 	}
 	audit("welcome", ui.NewTester(h.a.welcomeView, 800, 600))
-	views := map[string]func(*ui.Context){
-		"inspector":  h.a.inspectorView,
-		"references": h.a.referencesView,
-		"tasks":      h.a.taskView,
-		"log":        h.a.logView,
+	views := map[string]func(){
+		"right sidebar": h.a.rightSidebarView,
+		"references":    h.a.referencesView,
+		"tasks":         h.a.taskView,
+		"log":           h.a.logView,
 	}
 	for name, view := range views {
 		audit(name, ui.NewTester(view, 600, 500))
 	}
 	h.a.openQuickPanel("")
 	audit("quick", h.tt)
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	h.a.openPalette()
 	audit("palette", h.tt)
-	h.a.quick.open = false
+	h.a.quick.open.Set(false)
 	if b, ok := h.tt.AccessByRole(ui.RoleToggleButton, locales.MsgNavigator()); !ok || !b.Checked {
 		t.Errorf("the toolbar's navigator button is not a toggle button pressed: %+v", b)
 	}

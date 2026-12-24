@@ -8,6 +8,7 @@ import (
 	"see/internal/tasks"
 	"see/locales"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -21,9 +22,19 @@ type command struct {
 	run             func(*App)
 }
 
-var platformCommands = commandsFor(runtime.GOOS)
+var (
+	platformCommands     []command
+	platformCommandsOnce sync.Once
+)
 
-func commands() []command { return platformCommands }
+// commands builds the command table on first use. It must not be a
+// package-level value: the labels go through i18n, which asks the app
+// for its locale, and on a phone that reaches the running host — a host
+// that does not exist during package initialization.
+func commands() []command {
+	platformCommandsOnce.Do(func() { platformCommands = commandsFor(runtime.GOOS) })
+	return platformCommands
+}
 
 func commandsFor(goos string) []command {
 	backMods, forwardMods := "Ctrl+", "Ctrl+Shift+"
@@ -50,11 +61,11 @@ func commandsFor(goos string) []command {
 		{"problems.show", "Show Problems", "Cmd+Shift+", "M", ui.Cmd | ui.Shift, ui.KeyM, (*App).showProblems},
 		{"help.quick", "Show Quick Help", "Alt+Cmd+", "K", ui.Alt | ui.Cmd, ui.KeyK, func(a *App) { a.showQuickHelpAtCaret() }},
 		{"regex.playground", "Test Regex", "", "", 0, 0, func(a *App) { a.openRegexPlayground() }},
-		{"help.toggleInspector", "Quick Help Inspector", "Alt+Cmd+", "I", ui.Alt | ui.Cmd, ui.KeyI, func(a *App) { a.toggleInspector() }},
+		{"view.toggleRightSidebar", "Right Sidebar", "Alt+Cmd+", "B", ui.Cmd | ui.Alt, ui.KeyB, func(a *App) { a.toggleRightSidebar() }},
 		{"problem.next", "Next Problem", "", "F8", 0, ui.KeyF8, func(a *App) { a.goToProblem(1) }},
 		{"problem.previous", "Previous Problem", "Shift+", "F8", ui.Shift, ui.KeyF8, func(a *App) { a.goToProblem(-1) }},
 		{"line.goto", "Go to Line", "Ctrl+", "G", ui.Ctrl, ui.KeyG, func(a *App) {
-			if a.activeEditor() != nil {
+			if a.canGoToLine() {
 				a.openQuickPanel(":")
 			}
 		}},
@@ -63,23 +74,32 @@ func commandsFor(goos string) []command {
 		}},
 		{"symbols.file", "Search File Symbols", "Alt+Cmd+", "O", ui.Alt | ui.Cmd, ui.KeyO, func(a *App) { a.openQuickPanel("@") }},
 		{"symbols.workspace", "Search Workspace Symbols", "Cmd+", "T", ui.Cmd, ui.KeyT, func(a *App) { a.openQuickPanel("#") }},
-		{"markdown.preview", "Open Markdown Preview", "Cmd+Shift+", "V", ui.Cmd | ui.Shift, ui.KeyV, func(a *App) { a.openMarkdownTab(a.focus) }},
+		{"markdown.preview", "Open Preview", "Cmd+Shift+", "V", ui.Cmd | ui.Shift, ui.KeyV, func(a *App) { a.openMarkdownTab(a.focus) }},
 		{"search.workspace", "Find in Workspace", "Cmd+Shift+", "F", ui.Cmd | ui.Shift, ui.KeyF, func(a *App) {
-			a.sidebarOff, a.navigator, a.find.focus = false, navFind, true
+			a.openFindNavigator()
 		}},
 		{"search.replaceWorkspace", "Replace in Workspace", "Cmd+Shift+", "H", ui.Cmd | ui.Shift, ui.KeyH, func(a *App) {
-			a.sidebarOff, a.navigator, a.find.focus, a.find.showReplace = false, navFind, true, true
+			a.openFindNavigator()
+			a.find.showReplace = true
+			a.find.replace.Set(true)
 		}},
-		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navOutline }},
-		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navBookmarks }},
-		{"bookmark.toggle", "Toggle Bookmark", "Alt+Cmd+", "B", ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
+		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
+		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
+		{"bookmark.toggle", "Toggle Bookmark", "Shift+Alt+Cmd+", "B", ui.Shift | ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
 		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
-		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) { a.focus.jumpFiles, a.focus.jumpFilesDirect = true, true }},
+		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) {
+			if g := a.focus; g != nil && g.jumpFilesMenu != nil {
+				g.jumpFilesDirect = true
+				g.jumpFilesMenu.Set(true)
+			}
+		}},
 		{"counterpart.next", "Next Counterpart", counterpartLabel, "↓", counterpartMods, ui.KeyDown, func(a *App) { a.switchCounterpart(1) }},
 		{"counterpart.previous", "Previous Counterpart", counterpartLabel, "↑", counterpartMods, ui.KeyUp, func(a *App) { a.switchCounterpart(-1) }},
-		{"git.show", "Show Git", "", "", 0, 0, func(a *App) { a.sidebarOff, a.navigator = false, navGit; a.refreshGitForUser() }},
+		{"git.show", "Show Git", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navGit); a.refreshGitForUser() }},
 		{"git.showHistory", "Git: Show History", "", "", 0, 0, func(a *App) {
-			a.sidebarOff, a.navigator, a.git.historyClosed = false, navGit, false
+			a.sidebarOff.Set(false)
+			a.navigator.Set(navGit)
+			a.git.historyClosed = false
 			a.refreshGitForUser()
 		}},
 		{"search.editResults", "Edit Search Results", "", "", 0, 0, func(a *App) { a.openSearchEdit() }},
@@ -107,9 +127,11 @@ func commandsFor(goos string) []command {
 		{"git.push", "Git: Push", "", "", 0, 0, func(a *App) { a.gitPush() }},
 		{"git.switchBranch", "Git: Switch Branch…", "", "", 0, 0, func(a *App) { a.openBranchPicker(a.git.picker.anchor) }},
 		{"files.filter", "Filter Files", "Alt+Cmd+", "J", ui.Alt | ui.Cmd, ui.KeyJ, func(a *App) {
-			a.sidebarOff, a.navigator, a.filter.focus = false, navFiles, true
+			a.sidebarOff.Set(false)
+			a.navigator.Set(navFiles)
+			a.filter.focus = true
 		}},
-		{"navigator.toggle", "Sidebar", "Cmd+", "B", ui.Cmd, ui.KeyB, func(a *App) { a.sidebarOff = !a.sidebarOff }},
+		{"navigator.toggle", "Sidebar", "Cmd+", "B", ui.Cmd, ui.KeyB, func(a *App) { a.sidebarOff.Set(!a.sidebarOff.Get()) }},
 		{"nav.back", "Go Back", backMods, "-", 0, ui.KeyMinus, func(a *App) { a.goBack() }},
 		{"nav.forward", "Go Forward", forwardMods, "-", 0, ui.KeyMinus, func(a *App) { a.goForward() }},
 		{"editorGroup.focusNext", "Focus Next Editor", "", "F6", 0, ui.KeyF6, func(a *App) { a.cycleEditorGroup(1) }},
@@ -141,7 +163,7 @@ func commandsFor(goos string) []command {
 		{"go.test", "Go: Test Workspace", "", "", 0, 0, func(a *App) { a.runGoTask(tasks.Test) }},
 		{"tasks.show", "Tasks: Show", "", "", 0, 0, func(a *App) { a.showTasks() }},
 		{"tasks.stop", "Tasks: Stop", "", "", 0, 0, func(a *App) { a.stopGoTask() }},
-		{"output.show", "Show Output", "", "", 0, 0, func(a *App) { a.term.open = true; a.term.view = panelOutput; a.term.focus = nil }},
+		{"output.show", "Show Output", "", "", 0, 0, func(a *App) { a.showPanelView(panelOutput) }},
 		{"terminal.new", "New Terminal", "Ctrl+Shift+", "`", ui.Ctrl | ui.Shift, ui.KeyBackquote, func(a *App) { a.newTerminalTab() }},
 		{"terminal.splitRight", "Split Terminal Right", "Cmd+", "D", 0, 0, func(a *App) { a.splitTerminal(false) }},
 		{"terminal.splitDown", "Split Terminal Down", "Cmd+Shift+", "D", 0, 0, func(a *App) { a.splitTerminal(true) }},
@@ -166,8 +188,8 @@ func commandsFor(goos string) []command {
 			}
 		}},
 		{"terminal.clear", "Clear Terminal", "Cmd+", "K", 0, 0, func(a *App) {
-			if tab := a.term.active; tab != nil && tab.active != nil && tab.active.term != nil {
-				tab.active.term.ClearScreen()
+			if tab := a.term.active; tab != nil {
+				a.clearTerminal(tab.active)
 			}
 		}},
 		{"terminal.openExternal", "Open in External Terminal", "Cmd+Shift+", "C", ui.Cmd | ui.Shift, ui.KeyC, func(a *App) { a.openExternalTerminal() }},
@@ -211,6 +233,8 @@ func commandsFor(goos string) []command {
 		command{"definition.goto", "Go to Definition", "", "F12", 0, 0, func(a *App) {
 			if st := a.activeEditor(); st != nil && st.OnDefinition != nil {
 				st.OnDefinition(st.Buffer.Offset(st.CursorPos()))
+			} else {
+				a.goToDiffLocation("definition")
 			}
 		}},
 		command{"definition.peek", "Peek Definition", "Alt+", "F12", ui.Alt, ui.KeyF12, func(a *App) { a.navigateActive("peek") }},
@@ -289,12 +313,6 @@ func editAllScopeShortcut(goos string) (string, string, ui.Modifiers, ui.Key) {
 		return "Ctrl+Cmd+", "E", ui.Ctrl | ui.Super, ui.KeyE
 	}
 	return "Ctrl+Shift+", "E", ui.Ctrl | ui.Shift, ui.KeyE
-}
-
-// jumpBarShortcuts are Xcode's Show Document Items (Control-6) and Show
-// Group Files (Control-5).
-func jumpBarShortcuts() (string, string, ui.Modifiers, ui.Key, string, string, ui.Modifiers, ui.Key) {
-	return jumpBarShortcutsFor(runtime.GOOS)
 }
 
 func jumpBarShortcutsFor(goos string) (string, string, ui.Modifiers, ui.Key, string, string, ui.Modifiers, ui.Key) {

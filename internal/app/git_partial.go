@@ -18,6 +18,7 @@ func gitPartialText(key string) string { return locales.Catalog.Format(i18n.Loca
 
 type gitPartialPatch struct {
 	digest           [sha256.Size]byte
+	preimageOID      string
 	oldMode, newMode string
 }
 
@@ -166,19 +167,43 @@ func readGitChangeView(ctx context.Context, root string, ch git.Change, staged b
 	if err != nil {
 		return gitChangeView{}, err
 	}
-	return parseGitChangeView(raw, ch, staged)
+	v, err := parseGitChangeView(raw, ch, staged)
+	if err == nil && v.partial != nil {
+		if oid, oerr := git.IndexObjectOID(ctx, root, ch.Path); oerr == nil {
+			v.partial.preimageOID = oid
+		}
+	}
+	return v, err
+}
+
+// prepareGitChangeState prepares a working-copy diff away from the UI
+// thread. Full-context patches rebuild both sides of the file, which is
+// too much work for the post that only installs the result. Reactive
+// DiffState operations (Hunks, GoToHunk) stay on the UI thread in
+// setGitChangeViewState.
+func prepareGitChangeState(view gitChangeView) *editor.DiffState {
+	d := &editor.DiffState{}
+	setPatch(d, view.file)
+	return d
+}
+
+func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor.DiffState, hunk int) {
+	d.Theme = a.edTheme
+	a.applyDiffPrefs(d)
+	if patchHunkLarge(view.file) {
+		d.Inline = editor.DiffInlineNone
+	}
+	d.GoToHunk(max(0, min(hunk, len(d.Hunks())-1)))
+	v.patch, v.partial, v.untracked = view.file, view.partial, view.untracked
+	v.state = d
+	v.state.LineSelection = v.partial != nil
+	v.state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(v.partRevision) }
+	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
+	bumpGitView(v.partRevision)
 }
 
 func (a *App) setGitChangeView(v *gitDiffTab, view gitChangeView, hunk int) {
-	if v.state == nil {
-		v.state = &editor.DiffState{Theme: a.edTheme}
-	}
-	v.patch, v.partial, v.untracked = view.file, view.partial, view.untracked
-	v.state.LineSelection = v.partial != nil
-	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
-	setPatch(v.state, v.patch)
-	a.applyDiffPrefs(v.state)
-	v.state.GoToHunk(max(0, min(hunk, len(v.state.Hunks())-1)))
+	a.setGitChangeViewState(v, view, prepareGitChangeState(view), hunk)
 }
 
 func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
@@ -196,22 +221,22 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 		return
 	}
 	if groupScoped {
-		workingCopy.busy = true
+		a.setGitWorkingCopyBusy(workingCopy, true)
 		if root == a.git.root {
-			a.git.busy = true
+			a.setGitBusy(true)
 		}
 	} else {
-		a.git.busy = true
+		a.setGitBusy(true)
 	}
 	if workingCopy != nil {
 		workingCopy.refreshSeq++
 		workingCopy.loading = false
 		workingCopy.diffSeq++
 	}
-	ctx, gen, scopeSeq := a.wsCtx, a.gen, a.git.scopeSeq
-	name, staged, digest := v.name, v.staged, v.partial.digest
-	go func() {
-		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, part)
+	ctx, gen, scopeSeq := a.gitCtx(), a.gen, a.git.scopeSeq
+	name, staged, digest, preimageOID := v.name, v.staged, v.partial.digest, v.partial.preimageOID
+	a.safeGo("app/git_partial/applyGitDiffPart", func() {
+		err := applyCurrentGitDiffPart(ctx, root, name, staged, digest, preimageOID, part)
 		var working, index gitChangeView
 		ch, refreshErr := git.PathChange(ctx, root, name)
 		if refreshErr == nil && ch.Path != "" {
@@ -228,12 +253,12 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 				return
 			}
 			if groupScoped {
-				workingCopy.busy = false
+				a.setGitWorkingCopyBusy(workingCopy, false)
 				if root == a.git.root {
-					a.git.busy = false
+					a.setGitBusy(false)
 				}
 			} else {
-				a.git.busy = false
+				a.setGitBusy(false)
 			}
 			if err != nil {
 				a.fail(locales.MsgGit() + gitErrLine(err))
@@ -249,10 +274,15 @@ func (a *App) applyGitDiffPart(v *gitDiffTab, part gitDiffPart) {
 				a.refreshGitWorkingCopy(root)
 			}
 		})
-	}()
+	})
 }
 
-func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool, digest [sha256.Size]byte, part gitDiffPart) error {
+func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool, digest [sha256.Size]byte, preimageOID string, part gitDiffPart) error {
+	if preimageOID != "" {
+		if err := git.VerifyIndexPreimage(ctx, root, name, preimageOID); err != nil {
+			return err
+		}
+	}
 	ch, err := git.PathChange(ctx, root, name)
 	if err != nil {
 		return err
@@ -263,6 +293,9 @@ func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool
 			return err
 		}
 		if view.partial != nil && view.partial.digest == digest {
+			if preimageOID != "" && view.partial.preimageOID != "" && view.partial.preimageOID != preimageOID {
+				return git.ErrPreimageMismatch
+			}
 			return view.partial.apply(ctx, root, name, staged, view.file, part)
 		}
 	}
@@ -270,12 +303,22 @@ func applyCurrentGitDiffPart(ctx context.Context, root, name string, staged bool
 }
 
 func (a *App) updateGitChangeViews(root, name string, working, index gitChangeView) {
+	type target struct {
+		g    *group
+		key  string
+		v    *gitDiffTab
+		view gitChangeView
+		hunk int
+		seq  uint64
+	}
+	var targets []target
 	for _, g := range a.groups() {
 		for _, view := range []struct {
 			staged bool
 			patch  gitChangeView
 		}{{false, working}, {true, index}} {
-			v := g.diffs[a.gitChangeTabKey(root, git.Change{Path: name}, view.staged)]
+			key := a.gitChangeTabKey(root, git.Change{Path: name}, view.staged)
+			v := g.diffs[key]
 			if v == nil || v.state == nil || !v.change || v.root != root && !(v.root == "" && root == a.git.root) {
 				continue
 			}
@@ -283,9 +326,31 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 				continue
 			}
 			hunk, _ := v.state.CurrentHunk()
-			a.setGitChangeView(v, view.patch, hunk)
+			targets = append(targets, target{g: g, key: key, v: v, view: view.patch, hunk: hunk, seq: v.changeRefreshSeq})
 		}
 	}
+	if len(targets) == 0 {
+		return
+	}
+	a.safeGo("app/git_partial/updateGitChangeViews", func() {
+		type prepared struct {
+			target target
+			state  *editor.DiffState
+		}
+		states := make([]prepared, 0, len(targets))
+		for _, target := range targets {
+			states = append(states, prepared{target, prepareGitChangeState(target.view)})
+		}
+		a.post.Post(func() {
+			for _, item := range states {
+				target := item.target
+				if target.g.diffs[target.key] != target.v || target.v.changeRefreshSeq != target.seq {
+					continue
+				}
+				a.setGitChangeViewState(target.v, target.view, item.state, target.hunk)
+			}
+		})
+	})
 }
 
 func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
@@ -296,7 +361,7 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 	for _, change := range changes {
 		byPath[change.Path] = change
 	}
-	ctx, gen := a.wsCtx, a.gen
+	ctx, gen := a.gitCtx(), a.gen
 	workingCopy := a.workingCopyAt(root)
 	for _, g := range a.groups() {
 		for key, view := range g.diffs {
@@ -310,8 +375,14 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 				a.setGitChangeView(view, gitChangeView{}, 0)
 				continue
 			}
-			go func(g *group, key string, view *gitDiffTab, seq uint64, change git.Change, staged bool) {
+			hunk, _ := view.state.CurrentHunk()
+			g, key, view, seq, change, staged, hunk := g, key, view, seq, change, view.staged, hunk
+			a.safeGo("app/git-change-refresh", func() {
 				updated, err := readGitChangeView(ctx, root, change, staged)
+				var state *editor.DiffState
+				if err == nil {
+					state = prepareGitChangeState(updated)
+				}
 				a.post.Post(func() {
 					if a.gen != gen || g.diffs[key] != view || view.changeRefreshSeq != seq ||
 						a.gitDiffRoot(view) != root || workingCopy != nil && a.workingCopyAt(root) != workingCopy {
@@ -321,10 +392,14 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 						a.fail(locales.MsgGitDiff() + err.Error())
 						updated = gitChangeView{}
 					}
-					hunk, _ := view.state.CurrentHunk()
-					a.setGitChangeView(view, updated, hunk)
+					targetHunk := hunk
+					if state == nil {
+						state = prepareGitChangeState(updated)
+						targetHunk = 0
+					}
+					a.setGitChangeViewState(view, updated, state, targetHunk)
 				})
-			}(g, key, view, seq, change, view.staged)
+			})
 		}
 	}
 }

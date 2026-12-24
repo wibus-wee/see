@@ -91,17 +91,18 @@ func TestCounterpartShortcutsAndPalette(t *testing.T) {
 	h.tt.Type("// saved\n")
 	save := jumpShortcut(t, "Save")
 	h.tt.Key(save.shortcutMods, save.shortcutKey)
-	if !h.tt.HasText("Saved format2.go") {
-		t.Fatalf("fixture did not save the file: %v", h.tt.Texts())
+	onDisk, err := os.ReadFile(filepath.Join(h.a.root, "internal/format2.go"))
+	if err != nil || !strings.Contains(string(onDisk), "// saved\n") {
+		t.Fatalf("fixture did not save the file: %q err=%v", onDisk, err)
 	}
-	h.a.lspState = langserver.Failed
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Failed, nil, false)
 	h.tt.Frame()
 	_, hadRetry := h.tt.Find("Retry gopls")
 	if !hadRetry {
 		t.Fatal("fixture does not show the gopls Retry action")
 	}
 	h.tt.Key(next.shortcutMods, next.shortcutKey)
-	h.settle(func() bool { return h.a.counterpartMiss.pending })
+	h.settleFrames(func() bool { return h.tt.HasText("No counterparts found.") })
 	if !h.tt.HasText("No counterparts found.") || filepath.Base(h.a.activePath()) != "format2.go" {
 		t.Fatalf("unpaired file did not stay open with a notice: %v", h.tt.Texts())
 	}
@@ -111,10 +112,11 @@ func TestCounterpartShortcutsAndPalette(t *testing.T) {
 	if err := h.tt.Click("Related Items"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.tt.ChooseMenuItem("Counterparts"); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("Counterparts should be disabled for an unpaired file: %v", err)
+	item, ok := h.tt.AccessByRole(ui.RoleMenuItem, "Counterparts")
+	if !ok || !item.Disabled {
+		t.Fatalf("Counterparts should be visible but disabled for an unpaired file: %+v (%v)", item, ok)
 	}
-	h.tt.CloseMenu()
+	h.tt.Key(0, ui.KeyEscape)
 	h.open("internal/format.go")
 	if h.tt.HasText("No counterparts found.") {
 		t.Fatal("the no-match message followed the user to a different file")
@@ -139,7 +141,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 		result := h.a.focus.counterpartMenu
 		return result != nil && len(result.paths) == 2
 	})
-	if got := h.tt.Menu(); !slices.Equal(got, []string{"Counterparts", "-", "Callers", "References", "Call Hierarchy", "Type Hierarchy"}) {
+	if got := drawnMenuItems(h.tt); !slices.Equal(got, []string{"Counterparts", "Callers", "References", "Call Hierarchy", "Type Hierarchy"}) {
 		t.Fatalf("related items = %v", got)
 	}
 	h.tt.Key(0, ui.KeyDown)
@@ -169,7 +171,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 			}
 		}
 	}
-	if err := h.tt.ChooseMenuItem("Counterparts", "greet.test.ts"); err != nil {
+	if err := h.tt.Click("greet.test.ts"); err != nil {
 		t.Fatal(err)
 	}
 	wantFile := func(name string) {
@@ -181,7 +183,7 @@ func TestCounterpartsJumpBar(t *testing.T) {
 		})
 	}
 	wantFile("greet.test.ts")
-	if h.tt.Menu() != nil {
+	if drawnMenuItems(h.tt) != nil {
 		t.Fatal("the menu stayed open after choosing a counterpart")
 	}
 	next, prev := jumpShortcut(t, "Next Counterpart"), jumpShortcut(t, "Previous Counterpart")

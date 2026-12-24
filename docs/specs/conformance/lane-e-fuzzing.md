@@ -59,7 +59,6 @@ bug, so the regression is pinned independently of the fix.
 | Target | Package | What it proves per input | Budgets |
 | --- | --- | --- | --- |
 | `FuzzPreview` | internal/search | preview coordinates stay inside the preview text; valid-UTF-8 input is never cut mid-character; output stays inside its window | line ≤ 8192 B |
-| `FuzzUnflip` | internal/search | every hit index stays inside the path it highlights | path ≤ 4096 B |
 | `FuzzFiles` | internal/search | ranking hits stay inside their paths; output count stays at or under the limit | ≤ 512 paths, limit ≤ 500 |
 | `FuzzReplaceMatches` | internal/search | a no-op replacement changes nothing; output growth is explained by the matches; corrupted hashes are rejected, not applied | text ≤ 16 KiB, ≤ 64 matches, ≤ 512 ops bytes |
 | `FuzzEvaluate` | internal/regexplayground | match/capture coordinates stay inside the sample; matches are ordered; capture values equal the sample bytes they span | pattern ≤ 1 KiB, sample ≤ 8 KiB |
@@ -83,10 +82,12 @@ The first minutes of fuzzing paid for the infrastructure:
    around one invariant — the window must contain the match, alignment
    never crosses it. Regression seeds committed.
 3. **`unflip` emitted out-of-bounds hit indexes** for out-of-contract
-   input. These indexes are where the UI paints highlights, so invalid
-   hits are now dropped. Regression seed committed.
+   input. These indexes are where the UI paints highlights. Quick-open
+   ranking no longer reorders paths through `unflip`, so that mapping and
+   its target are gone; `FuzzFiles` owns the hit-boundary contract now.
 
-All three fixes are in `internal/search/search.go` and `internal/search/files.go`.
+The preview fixes are in `internal/search/search.go`; the ranking contract is
+in `internal/search/files.go`.
 
 ## Interface contracts for targets owned by other lanes
 

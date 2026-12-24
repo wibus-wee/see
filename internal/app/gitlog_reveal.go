@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"see/internal/git"
 )
@@ -18,7 +18,9 @@ func (a *App) revealLogCommit(hash string) {
 		v.path = ""
 		a.git.history.stale = true
 	}
-	v.query, v.pending, v.reading = "", hash, false
+	v.pending, v.reading = hash, false
+	v.query.Set("")
+	bumpGitView(v.viewRevision)
 }
 
 func (a *App) resolveLogTarget(v *gitLogView) {
@@ -29,11 +31,12 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 	if h.loading {
 		return
 	}
-	v.query = ""
 	for i, cm := range h.commits {
 		if cm.Hash == v.pending {
 			a.chooseLogCommit(v, cm)
-			v.list.ScrollTo(i, ui.Center)
+			if v.list != nil {
+				v.list.ScrollTo(i, s.Center)
+			}
 			return
 		}
 	}
@@ -42,8 +45,8 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 		return
 	}
 	v.reading = true
-	hash, gen, scopeSeq, root, ctx := v.pending, a.gen, a.git.scopeSeq, a.git.root, a.wsCtx
-	go func() {
+	hash, gen, scopeSeq, root, ctx := v.pending, a.gen, a.git.scopeSeq, a.git.root, a.gitCtx()
+	a.safeGo("app/gitlog_reveal/resolveLogTarget", func() {
 		cm, err := git.ReadCommit(ctx, root, hash)
 		a.post.Post(func() {
 			if a.gen != gen || a.git.scopeSeq != scopeSeq || v.pending != hash {
@@ -56,5 +59,5 @@ func (a *App) resolveLogTarget(v *gitLogView) {
 			}
 			a.chooseLogCommit(v, cm)
 		})
-	}()
+	})
 }

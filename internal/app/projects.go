@@ -59,7 +59,7 @@ func (a *App) fileMenu(run func(func())) *mygo.MenuItem {
 		mygo.Separator(),
 		{Label: locales.MsgCloseFolder(), Accelerator: closeKey, Click: do(a.closeFolder)},
 		mygo.Separator(),
-		{Label: locales.MsgWelcomeToSee(), Click: do(func() { a.showWelcome = true })},
+		{Label: locales.MsgWelcomeToSee(), Click: do(func() { a.showWelcome.Set(true) })},
 	}}
 }
 
@@ -68,9 +68,26 @@ func (a *App) closeFolder() {
 	if a.root == "" {
 		return
 	}
-	if a.guardDirty(a.dirtyDocs(), a.closeFolder) {
+	a.closeWindow(nil)
+}
+
+// closeWindow closes an open workspace or folderless standalone tabs and returns
+// to the welcome window, invoking afterClose once the close completes.
+func (a *App) closeWindow(afterClose func()) {
+	if a.root == "" && len(a.docs) == 0 && !a.hasTabs() {
 		return
 	}
+	if a.guardDirtyAll(func() { a.closeWindow(afterClose) }) {
+		return
+	}
+	if mobileUI {
+		// A phone opens its last folder on launch; closing one means the
+		// next launch starts at the welcome screen.
+		a.cfg.LastWorkspace = ""
+	}
 	a.closeWorkspace()
-	a.showWelcome = true
+	a.showWelcome.Set(true)
+	if afterClose != nil {
+		afterClose()
+	}
 }

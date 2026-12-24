@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/prreview"
 )
@@ -88,18 +87,18 @@ func TestEditorActivityRequiresUserChange(t *testing.T) {
 	if p.changed(st) {
 		t.Fatal("reload counted")
 	}
-	p.before(st, ui.InputEvent{Kind: ui.InputKeyDown})
+	p.before(st, editor.InputEvent{Kind: editor.InputKeyDown})
 	if p.changed(st) {
 		t.Fatal("ignored key counted")
 	}
-	p.before(st, ui.InputEvent{Kind: ui.InputPointerDown})
+	p.before(st, editor.InputEvent{Kind: editor.InputPointerDown})
 	p.changed(st)
-	p.before(st, ui.InputEvent{Kind: ui.InputPointerMove})
+	p.before(st, editor.InputEvent{Kind: editor.InputPointerMove})
 	st.Select(1, 4)
 	if !p.changed(st) {
 		t.Fatal("drag selection missed")
 	}
-	p.before(st, ui.InputEvent{Kind: ui.InputText})
+	p.before(st, editor.InputEvent{Kind: editor.InputText})
 	st.Buffer.Set("edited")
 	if !p.changed(st) || p.changed(st) {
 		t.Fatal("edit not consumed once")

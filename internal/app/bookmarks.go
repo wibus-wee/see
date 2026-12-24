@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -16,8 +17,8 @@ import (
 
 // bookmarksState is the navigator's bookmark list: its filter and rows.
 type bookmarksState struct {
-	query string
-	list  ui.ListState
+	query    *ui.Signal[string]
+	revision *ui.Signal[int]
 }
 
 func bookmarkText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -44,6 +45,7 @@ func (a *App) toggleBookmark() {
 		return
 	}
 	a.bookmarks.Toggle(d.path, st.CursorPos().Line)
+	a.refreshBookmarks()
 	a.saveConfigSoon()
 }
 
@@ -89,22 +91,31 @@ func (a *App) openBookmark(bm nav.Bookmark) {
 }
 
 // bookmarksNavigator is the navigator's pane: a filter and the marks.
-func (a *App) bookmarksNavigator(c *ui.Context) {
-	ui.Column(c).FillWidth().Padding(navigatorContentTop, 10).Gap(6).Children(func() {
-		ui.SearchField(c, &a.bookmarksUI.query).Label(bookmarkText("filterBookmarks")).Placeholder(bookmarkText("filterBookmarks")).FillWidth()
+func (a *App) bookmarksNavigator() {
+	if a.bookmarksUI.query == nil {
+		a.bookmarksUI.query = ui.NewSignal("")
+		a.bookmarksUI.revision = ui.NewSignal(0)
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Padding(navigatorContentTop, 10), s.Gap(6)).Children(func() {
+		ui.SearchField(a.bookmarksUI.query).Placeholder(bookmarkText("filterBookmarks")).Label(bookmarkText("filterBookmarks")).Style(s.Width(s.Fill))
 	})
+	ui.Dynamic(func() {
+		a.bookmarksUI.revision.Get()
+		a.bookmarksRows()
+	})
+}
+
+func (a *App) bookmarksRows() {
 	rows := a.filteredBookmarks()
 	if len(rows) == 0 {
 		text := bookmarkText("bookmarksEmpty")
-		if strings.TrimSpace(a.bookmarksUI.query) != "" {
+		if strings.TrimSpace(a.bookmarksUI.query.Get()) != "" {
 			text = bookmarkText("noMatchingBookmarks")
 		}
-		ui.Text(c, text).TextColor(colors(c).Muted).Padding(10, 12).FillWidth()
+		ui.Text(text).Style(s.TextColor(mutedColor), s.Padding(10, 12), s.Width(s.Fill))
 		return
 	}
-	ui.List(c, &a.bookmarksUI.list, len(rows)).ItemKey(func(i int) any { return rows[i] }).Grow(1).FillWidth().Label(bookmarkText("bookmarksTitle")).Rows(func(item ui.ListRow) {
-		c := item.Context
-		bm := rows[item.Index]
+	ui.List(rows, treeKey[nav.Bookmark], func(bm nav.Bookmark, _ ui.ListRow) {
 		var preview string
 		if d := a.docs[bm.Path]; d != nil && d.buf != nil {
 			snap := d.buf.Snapshot()
@@ -113,36 +124,48 @@ func (a *App) bookmarksNavigator(c *ui.Context) {
 			}
 		}
 		location := fmt.Sprintf("%s:%d", a.workspacePath(bm.Path), bm.Line+1)
-		row := ui.ButtonBase(c).FillWidth().Padding(7, 10).Label(location + " — " + preview).Tooltip(location).AlignItems(ui.Start)
+		label := location
+		if preview != "" {
+			label += " — " + preview
+		}
+		row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(a.sidebarRowHeight), s.Padding(0, 10), s.Align(s.Center)).Label(label).Tooltip(label)
 		row.OnClick(func() { a.openBookmark(bm) })
 		row.Children(func() {
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					symbolIcon(c, icons.Bookmark, 12, c.Theme().Accent)
-					ui.Text(c, filepath.Base(bm.Path)).FontSize(12).Padding(4, 0, 0, 0).FillWidth()
-					ui.Text(c, fmt.Sprintf(":%d", bm.Line+1)).FontSize(11).TextColor(colors(c).Muted)
-				})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Dynamic(func() { symbolIcon(icons.Bookmark, a.sidebarIconSize(), s.Palette.Accent) })
+				ui.Text(fmt.Sprintf("%s:%d", filepath.Base(bm.Path), bm.Line+1)).Style(s.FontSize(a.sidebarFontSize), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.Ellipsis("…")).TruncateMiddle()
 				if preview != "" {
-					ui.Text(c, preview).FontSize(11).TextColor(colors(c).Muted).FillWidth().NoWrap()
+					ui.Text(preview).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.MinWidth(0), s.Shrink(2), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
 		})
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(commandLabel("bookmark.remove")).Chosen() {
+			m.Item(commandLabel("bookmark.remove")).OnClick(func() {
 				a.bookmarks.Remove(bm.Path, bm.Line)
+				a.refreshBookmarks()
 				a.saveConfigSoon()
-			}
-			if m.Item(commandLabel("bookmarks.clear")).Chosen() {
+			})
+			m.Item(commandLabel("bookmarks.clear")).OnClick(func() {
 				a.bookmarks.Clear()
+				a.refreshBookmarks()
 				a.saveConfigSoon()
-			}
+			})
 		})
-	})
+	}).Style(s.Grow(1), s.Width(s.Fill)).Label(bookmarkText("bookmarksTitle"))
+}
+
+func (a *App) refreshBookmarks() {
+	if r := a.bookmarksUI.revision; r != nil {
+		r.Set(r.Peek() + 1)
+	}
 }
 
 // filteredBookmarks is the marks a filter leaves, newest first.
 func (a *App) filteredBookmarks() []nav.Bookmark {
-	q := strings.ToLower(strings.TrimSpace(a.bookmarksUI.query))
+	q := ""
+	if a.bookmarksUI.query != nil {
+		q = strings.ToLower(strings.TrimSpace(a.bookmarksUI.query.Get()))
+	}
 	list := a.bookmarks.List
 	out := make([]nav.Bookmark, 0, len(list))
 	for i := len(list) - 1; i >= 0; i-- {

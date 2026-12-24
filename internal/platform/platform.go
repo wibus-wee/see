@@ -41,6 +41,7 @@ type Desktop interface {
 	// A notification for a window without it goes to the desktop; a toast
 	// shown in a window the user is not looking at is not a notification.
 	Focused() bool
+	FocusWorkspace()
 
 	PickFolder() (string, error)                   // "" when canceled
 	PickFile() (string, error)                     // "" when canceled
@@ -88,6 +89,7 @@ func (NoDesktop) SetTitle(string)                            {}
 func (NoDesktop) SetWorkspaceSize(int, int)                  {}
 func (NoDesktop) PopupMenu(int, int, []*mygo.MenuItem)       {}
 func (NoDesktop) Focused() bool                              { return false }
+func (NoDesktop) FocusWorkspace()                            {}
 func (NoDesktop) PickFolder() (string, error)                { return "", nil }
 func (NoDesktop) PickFile() (string, error)                  { return "", nil }
 func (NoDesktop) PickNewFile(string, string) (string, error) { return "", nil }

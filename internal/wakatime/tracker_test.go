@@ -92,7 +92,7 @@ func testHeartbeats(t *testing.T, versionInput string) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("missing events: %q, %v", s, tr.Err())
+			t.Fatalf("missing events: %q, %v", s, tr.Failure())
 		}
 		time.Sleep(time.Millisecond * 5)
 	}

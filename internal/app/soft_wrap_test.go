@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -198,7 +199,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		}
 		// Scroll the list to the row, then find its segments in the access
 		// tree by their bounds inside the row's radio group.
-		h.a.settings.softWrapList.ScrollTo(row, ui.Center)
+		h.a.settings.softWrapList.ScrollTo(row, s.Center)
 		settings.Frame()
 		h.tt.Frame()
 		group, ok := settings.AccessByRole(ui.RoleRadioGroup, groupName+language)
@@ -220,7 +221,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		if !found {
 			t.Fatalf("segment %q of %q's wrap row not found", segment, language)
 		}
-		settings.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		settings.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 		settings.Frame()
 		h.tt.Frame()
 	}
@@ -230,7 +231,7 @@ func TestLanguageSoftWrapSettingsUpdateOpenEditors(t *testing.T) {
 		if !ok {
 			t.Fatal("global Wrap Lines switch not found")
 		}
-		settings.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		settings.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 		settings.Frame()
 		h.tt.Frame()
 	}

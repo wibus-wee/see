@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"see/internal/lsp"
+	"see/internal/staticnav"
 )
 
 // methodShortcut is JetBrains' Next/Previous Method key off macOS; on
@@ -26,12 +27,20 @@ func (a *App) goToMethod(dir int) {
 	}
 	a.refreshOutline()
 	o := &a.outline
+	syms, enc := o.symbols, o.enc
 	if o.shown.doc != d || o.shown.version != d.buf.Version() {
-		return
+		// Wait for trusted LSP outline updates unless no server is available or LSP failed.
+		if (a.serverFor(d.path) == nil || !a.workspaceTrusted() || (!o.loading && o.err != nil)) && staticnav.SupportsLanguage(d.path) {
+			syms = staticnav.ExtractSymbols(d.path, snapshotLines(d.buf.Snapshot()))
+			enc = "utf-8"
+		} else {
+			return
+		}
 	}
-	if p, ok := methodTarget(o.symbols, st.Buffer, st.CursorPos(), o.enc, dir); ok {
+	if p, ok := methodTarget(syms, st.Buffer, st.CursorPos(), enc, dir); ok {
 		a.cancelNav()
 		st.GoTo(p)
+		st.Refresh()
 		a.focusEditor = st
 	}
 }

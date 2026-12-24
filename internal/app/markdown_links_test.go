@@ -12,6 +12,7 @@ import (
 
 	"see/internal/config"
 	"see/internal/lsp"
+	"see/internal/uri"
 )
 
 // markdownLinkHarness opens a Markdown document no language server
@@ -127,6 +128,43 @@ func TestMarkdownLinkHeadingAnchor(t *testing.T) {
 	}
 }
 
+func TestMarkdownLinkLineRange(t *testing.T) {
+	h, d := markdownLinkHarness(t, map[string]string{
+		"README.md": "[colon range](guide.md:2-3)\n[hash range](guide.md#L2-L3)\n",
+		"guide.md":  "one\ntwo\nthree\nfour\n",
+	})
+	h.tt.Frame()
+	if len(d.docLinks) != 2 {
+		t.Fatalf("document links = %+v, want both links", d.docLinks)
+	}
+	path := filepath.Join(h.a.root, "guide.md")
+	checkRange := func() {
+		t.Helper()
+		h.settle(func() bool { return h.a.focus.eds[path] != nil })
+		st := h.a.focus.eds[path]
+		if got := st.CursorPos(); got != (editor.Pos{Line: 1}) {
+			t.Fatalf("cursor = %v, want first line of range", got)
+		}
+		if got := st.SelectedText(); got != "two\nthree" {
+			t.Fatalf("selection = %q, want both lines", got)
+		}
+		st.GoTo(editor.Pos{})
+	}
+	for i := range d.docLinks {
+		h.a.openDocLinkTarget(d, &d.docLinks[i])
+		checkRange()
+	}
+	for _, dest := range []string{uri.FromPath(path) + ":2-3", uri.FromPath(path) + "#L2-L3"} {
+		h.a.openMarkdownLink(d, nil, dest)
+		checkRange()
+	}
+
+	h.a.openMarkdownLink(d, nil, "#L1-L2")
+	if got := h.a.focus.eds[d.path].SelectedText(); got != "[colon range](guide.md:2-3)\n[hash range](guide.md#L2-L3)" {
+		t.Fatalf("same-document selection = %q", got)
+	}
+}
+
 func TestMarkdownLinkHeadingAnchorMissing(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{
 		"README.md": "[x](other.md#nope)\n",
@@ -163,8 +201,16 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 		"README.md":     "[g](docs/guide.md) and [w](https://example.com).\n",
 		"docs/guide.md": "# Guide\n",
 	})
-	o := markdownOptions(filepath.Dir(d.path))
-	o.OnLink = func(dest string) { h.a.openMarkdownLink(d, o, dest) }
+	o := &markdown.Options{LoadImage: newMarkdownImageLoader(filepath.Dir(d.path)).Load}
+	var anchors []string
+	scroll := func(anchor string) bool {
+		anchors = append(anchors, anchor)
+		return true
+	}
+	o.OnLink = func(dest string) bool {
+		h.a.openMarkdownLink(d, scroll, dest)
+		return true
+	}
 
 	o.OnLink("docs/guide.md")
 	h.settle(func() bool {
@@ -179,21 +225,20 @@ func TestMarkdownPreviewOnLink(t *testing.T) {
 
 	// A same-page anchor scrolls the view it came from, never a file.
 	o.OnLink("#local")
-	if o.Anchor != "#local" || o.AnchorVersion != 1 {
-		t.Fatalf("anchor %+v", o)
+	if !slices.Equal(anchors, []string{"local"}) {
+		t.Fatalf("anchors = %q", anchors)
 	}
 	o.OnLink("#local")
-	if o.AnchorVersion != 2 {
-		t.Fatal("asking the same anchor again did not bump AnchorVersion")
+	if !slices.Equal(anchors, []string{"local", "local"}) {
+		t.Fatalf("asking for the same anchor twice scrolled to %q", anchors)
 	}
 }
 
 func TestMarkdownPreviewOnLinkRejectsUnsafe(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{"README.md": "x\n"})
-	o := &markdown.Options{}
 	for _, dest := range []string{"javascript:alert(1)", "a\\b.md"} {
 		before := len(h.a.docs)
-		h.a.openMarkdownLink(d, o, dest)
+		h.a.openMarkdownLink(d, nil, dest)
 		if len(h.a.docs) != before {
 			t.Fatalf("%q opened a document", dest)
 		}
@@ -205,16 +250,56 @@ func TestMarkdownPreviewOnLinkRejectsUnsafe(t *testing.T) {
 
 func TestMarkdownPreviewOnLinkRemoteFileURI(t *testing.T) {
 	h, d := markdownLinkHarness(t, map[string]string{"README.md": "x\n"})
-	// A file URI of another host is a UNC path on Windows, which
-	// uri.ToPath resolves to a local path and opens as a document; on
-	// other platforms it is a remote file and goes to the system.
-	h.a.openMarkdownLink(d, &markdown.Options{}, "file://host/share/x")
-	if runtime.GOOS == "windows" {
-		h.settle(func() bool {
-			return h.a.docs[`\\host\share\x`] != nil
-		})
-	} else if got := h.tt.OpenedURLs(); !slices.Equal(got, []string{"file://host/share/x"}) {
-		t.Fatalf("opened %q", got)
+	for _, dest := range []string{
+		"file://host/share/x",
+		"file:////host/share/x",
+		"file://localhost//host/share/x",
+		"file:///%2F%2Fhost/share/x",
+		"file://localhost/%2F%2Fhost/share/x",
+		"file:///%5C%5Chost/share/x",
+		"file://localhost/%5C%5Chost/share/x",
+		"file:marker.txt",
+		"file:C:/Windows/System32/marker.exe",
+	} {
+		before := len(h.a.docs)
+		h.a.openMarkdownLink(d, nil, dest)
+		h.tt.Frame()
+		if len(h.a.docs) != before {
+			t.Fatalf("%q opened a document: %+v", dest, h.a.docs)
+		}
+	}
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("remote or opaque file URI called OpenURL: %q", got)
+	}
+}
+
+func TestMarkdownLinkClickRejectsRemoteAndOpaqueFileURIs(t *testing.T) {
+	h, d := markdownLinkHarness(t, map[string]string{
+		"README.md": "Click [remote](file://example.invalid/share/marker.txt) or [opaque](file:marker.txt).\n",
+		"local.md":  "# Local\n",
+	})
+	h.tt.Frame()
+	if len(d.docLinks) != 2 {
+		t.Fatalf("docLinks = %+v, want 2 links", d.docLinks)
+	}
+	before := len(h.a.docs)
+	h.a.goToDefinition(h.a.focus, d, d.docLinks[0].start+1)
+	h.a.goToDefinition(h.a.focus, d, d.docLinks[1].start+1)
+	h.tt.Frame()
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("remote/opaque file URIs called OpenURL: %q", got)
+	}
+	if len(h.a.docs) != before {
+		t.Fatalf("remote/opaque file URIs opened documents: %+v", h.a.docs)
+	}
+
+	// Local file://localhost/... URIs must still open in the editor.
+	localPath := filepath.Join(h.a.root, "local.md")
+	localHostURI := "file://localhost" + uri.FromPath(localPath)[len("file://"):]
+	h.a.openMarkdownLink(d, nil, localHostURI)
+	h.settle(func() bool { return h.a.docs[localPath] != nil })
+	if got := h.tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("local file://localhost URI called OpenURL: %q", got)
 	}
 }
 
@@ -228,7 +313,7 @@ func TestMarkdownPreviewOnLinkDriveLetter(t *testing.T) {
 		"README.md": "x\n",
 		"c:/x.md":   "y\n",
 	})
-	h.a.openMarkdownLink(d, &markdown.Options{}, "c:/x.md")
+	h.a.openMarkdownLink(d, nil, "c:/x.md")
 	target := filepath.Join(filepath.Dir(d.path), "c:", "x.md")
 	h.settle(func() bool { return h.a.docs[target] != nil })
 }

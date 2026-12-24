@@ -34,7 +34,7 @@ func (a *App) selectionDocumentFor(g *group, d *doc, st *editor.State) (*doc, *e
 		d.path == "" || g.active != d.path || g.eds[d.path] != st || a.docs[d.path] != d ||
 		d.buf == nil || st.Buffer != d.buf ||
 		d.untitled || d.loading || d.err != nil || d.gone || d.kind != workspace.Text ||
-		d.plain || d.lossy || d.video || d.image != nil || g.hexPreview[d.path] ||
+		d.plain || d.lossy || d.video || d.image != nil || g.hexPreview[g.active] ||
 		isMarkdown(d.path) || isMarkdownTab(g.active) {
 		return nil, nil
 	}
@@ -64,7 +64,7 @@ func (a *App) expandSelection() {
 	docURI, path := d.uri, d.path
 	ctx, cancel := context.WithTimeout(a.wsCtx, 10*time.Second)
 	a.selCancel = cancel
-	go func() {
+	a.safeGo("app/selection/expandSelection", func() {
 		defer cancel()
 		client, err := m.Get(ctx)
 		var expanded []editor.Selection
@@ -98,7 +98,7 @@ func (a *App) expandSelection() {
 			a.selStack = append(a.selStack, sels...)
 			st.SetSelections(expanded...)
 		})
-	}()
+	})
 }
 
 // shrinkSelection takes back the selections Expand Selection grew,

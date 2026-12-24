@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
 )
@@ -79,8 +80,9 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	head := git.Head(context.Background(), root)
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
-	h.tt.SetSize(harnessWidth, 1000)
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.tt.Resize(harnessWidth, 1000)
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -103,7 +105,7 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	if panel.baseRef != "refs/heads/base" || h.a.focus.active != key {
 		t.Fatalf("base selection did not open its comparison: panel %+v, active %q", panel, h.a.focus.active)
 	}
-	if !h.tt.HasText("Base: base") || !h.tt.HasText(branchDiffText("gitWorkingTree")) || h.tt.HasText("View Diff") || h.tt.HasText(branchDiffText("gitReadOnly")) {
+	if !h.tt.HasText("Base: base") || !h.tt.HasText(branchDiffText("gitWorkingTree")) || h.tt.HasText("View Diff") || h.tt.HasExactText(branchDiffText("gitReadOnly")) {
 		t.Fatalf("comparison controls are misplaced: %v", h.tt.Texts())
 	}
 	baseButtons := 0
@@ -133,7 +135,7 @@ func TestBranchDiffPickerAndTabs(t *testing.T) {
 	}
 	h.tt.Frame()
 	v = h.a.focus.diffs[key].branch
-	if h.a.focus.active != key || v == nil || v.jumpPath != "" || v.selectedPath != "zz-target.txt" || panel.selectedPath != "zz-target.txt" || v.scroll.Y <= 0 || v.shown <= branchDiffFilesAtOnce || v.collapsed["zz-target.txt"] {
+	if h.a.focus.active != key || v == nil || v.jumpPath != "" || v.selectedPath != "zz-target.txt" || panel.selectedPath != "zz-target.txt" || v.scroll.Y() <= 0 || v.shown <= branchDiffFilesAtOnce || v.collapsed["zz-target.txt"] {
 		t.Fatalf("file click did not navigate the shared diff: active %q, view %+v", h.a.focus.active, v)
 	}
 	v.collapsed["zz-target.txt"] = true
@@ -220,7 +222,8 @@ func TestBranchDiffCompareModeReopensClosedEmptyTab(t *testing.T) {
 	root := gitRepo(t, map[string]string{"same.txt": "same\n"}, "base")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -269,7 +272,8 @@ func TestBranchDiffPickerCancellationCanBeRecoveredFromNavigator(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "base\n"}, "base")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -284,7 +288,7 @@ func TestBranchDiffPickerCancellationCanBeRecoveredFromNavigator(t *testing.T) {
 	if h.a.git.picker.open || h.a.git.branchPanel != nil {
 		t.Fatal("cancelling the initial base picker unexpectedly selected a base")
 	}
-	access, ok := h.tt.Access(branchDiffText("gitChooseBaseBranch"))
+	access, ok := h.tt.AccessNamed(branchDiffText("gitChooseBaseBranch"))
 	if !ok || access.Role != ui.RoleButton {
 		t.Fatalf("navigator has no recoverable base picker button: %v", h.tt.AccessAll())
 	}
@@ -333,7 +337,7 @@ func TestCompareBasePickerClampsToWindowEdges(t *testing.T) {
 	h.settle(func() bool { return !h.a.git.picker.loading })
 	h.tt.Frame()
 
-	field, ok := h.tt.Access(branchDiffText("gitChooseBaseBranch"))
+	field, ok := h.tt.AccessNamed(branchDiffText("gitChooseBaseBranch"))
 	if !ok {
 		t.Fatalf("comparison picker field is not visible: %v", h.tt.Texts())
 	}
@@ -360,7 +364,7 @@ func TestCompareBasePickerAnchorsShortFilteredListToFooter(t *testing.T) {
 	if items := h.a.branchItems(); len(items) != 2 || items[1].branch == nil || items[1].branch.Name != "main" {
 		t.Fatalf("filtered comparison branches = %+v, want one main branch", h.a.branchItems())
 	}
-	list, ok := h.tt.Access("Branches")
+	list, ok := h.tt.AccessNamed("Branches")
 	if !ok {
 		t.Fatalf("filtered branch list is not visible: %v", h.tt.Texts())
 	}
@@ -374,13 +378,14 @@ func TestBranchDiffEmptyState(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
 		baseRef:  "refs/heads/main",
 		baseName: "main",
 		result:   &git.BranchDiffResult{},
 	}
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if !h.tt.HasText("No changes since this base.") || h.tt.HasText("Stage All Changes") {
 		t.Fatalf("empty comparison state = %v", h.tt.Texts())
@@ -391,13 +396,14 @@ func TestBranchDiffNavigatorShowsComparisonError(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "same\n"})
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.git.historyClosed = true
 	h.a.git.branchDiffMode = compareBaseMode
 	h.a.git.branchPanel = &branchDiffView{
 		baseRef:  "refs/heads/missing",
 		baseName: "missing",
 		err:      "resolve base failed",
 	}
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	if !h.tt.HasText("resolve base failed") || h.tt.HasText("View Diff") {
 		t.Fatalf("comparison error state = %v", h.tt.Texts())
@@ -489,6 +495,28 @@ func TestBranchDiffBinaryIndicatorWithoutEncodedBlob(t *testing.T) {
 	}
 }
 
+func TestBranchDiffLargeFileUsesBoundedViewport(t *testing.T) {
+	root := gitRepo(t, map[string]string{"big.txt": "small\n"}, "base")
+	var text strings.Builder
+	for i := 0; i < largeDiffMaxLines+1; i++ {
+		text.WriteString("line\n")
+	}
+	writeFile(t, root, "big.txt", text.String())
+	h := newHarness(t, root)
+	h.a.cfg.SoftWrap = true
+	h.readGit()
+	h.a.openBranchDiff(h.a.focus, "refs/heads/base", "base", "")
+	view := h.a.focus.diffs[branchDiffTab("refs/heads/base")].branch
+	h.settle(func() bool { return view.result != nil && !view.loading })
+	if len(view.files) != 1 || view.files[0].diff == nil {
+		t.Fatalf("files %+v", view.files)
+	}
+	d := view.files[0].diff
+	if d.FitContent || d.Inline != editor.DiffInlineNone || d.Wrap {
+		t.Fatalf("large embedded diff FitContent=%v Inline=%v Wrap=%v", d.FitContent, d.Inline, d.Wrap)
+	}
+}
+
 func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	const nestedPath = "packages/web/src/features/conversations/components/MessageHistoryPanel.tsx"
 	const longBasename = "ExtremelyLongGeneratedStateMachineSidebarAvailabilityControllerConfiguration.tsx"
@@ -505,9 +533,10 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
-	h.a.sidebarW = 420
-	h.tt.SetSize(harnessWidth, 800)
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.a.sidebarW.Set(420)
+	h.tt.Resize(harnessWidth, 800)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	if err := h.tt.Click("Uncommitted"); err != nil {
@@ -530,15 +559,15 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 	if !h.tt.HasText("+596") || !h.tt.HasText("−750") {
 		t.Fatalf("comparison row does not show the fixed +596/-750 counts: %q", h.tt.Texts())
 	}
-	h.a.sidebarW = 800
+	h.a.sidebarW.Set(800)
 	h.tt.Frame()
 	naturalWidths := map[string]float32{}
 	for _, path := range paths {
 		naturalWidths[path] = filenameBounds(t, h.tt, path).W
 	}
 	naturalPathWidth := directoryBounds(t, h.tt, nestedPath).W
-	for _, width := range []float32{420, gitSidebarMinimumWidth} {
-		h.a.sidebarW = width
+	for _, width := range []float32{420, narrowGitSidebarTestWidth} {
+		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 		assertBasenameUsesAvailableWidth(t, h.tt, nestedPath, "", naturalWidths[nestedPath], branchDiffTextAreaWidth(t, h.tt, nestedPath, "+596"))
 		assertBasenameUsesAvailableWidth(t, h.tt, longPath, "", naturalWidths[longPath], branchDiffTextAreaWidth(t, h.tt, longPath, "+1"))
@@ -558,13 +587,13 @@ func TestBranchDiffRowsPrioritizeBasenamesOverPaths(t *testing.T) {
 			t.Fatalf("directory path did not give space back to the basename at normal width: natural %.1f, current %.1f", naturalPathWidth, directoryBounds(t, h.tt, nestedPath).W)
 		}
 	}
-	h.a.sidebarW = 420
+	h.a.sidebarW.Set(420)
 	h.tt.Frame()
 	row, ok := h.tt.Find(nestedPath)
 	if !ok {
 		t.Fatalf("comparison row %q is not visible: %q", nestedPath, h.tt.Texts())
 	}
-	h.tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	h.tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	h.tt.Advance(time.Second)
 	if !h.tt.HasText(branchDiffRowTooltip(nestedPath, "")) {
 		t.Fatalf("comparison row tooltip does not include its full path and Read-only text: %q", h.tt.Texts())

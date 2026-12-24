@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,8 @@ import (
 	"see/internal/git"
 	"see/locales"
 )
+
+const narrowGitSidebarTestWidth = 260
 
 // gitRepo is a repository of files with one commit on main, and the
 // branches named.
@@ -50,6 +53,47 @@ func (h *harness) readGit() {
 	h.settle(func() bool { return !h.a.git.loading && !h.a.git.busy })
 }
 
+// The committed baseline arrives after the editor's first frame. Reserving
+// its gutter must not move the text when the real baseline replaces the
+// pending state.
+func TestGitBaselineDoesNotMoveEditorText(t *testing.T) {
+	root := gitRepo(t, map[string]string{"main.go": "package main\n\nfunc main() {\n\tprintln(\"x\")\n}\n"})
+	h := newHarness(t, root)
+	h.readGit()
+	d := h.open("main.go")
+	h.settle(func() bool { return d.gitBase != nil })
+	st := h.a.focus.eds[d.path]
+	if st == nil {
+		t.Fatal("editor state is missing")
+	}
+	h.tt.Frame()
+	loadedX := st.TextX()
+	loadedGutter := st.GutterWidth()
+
+	// A newly opened editor paints before loadGitBase's git commands answer.
+	// clearGitBase puts this editor in exactly that pending-baseline state.
+	h.a.clearGitBase(d)
+	h.tt.Frame()
+	pendingX := st.TextX()
+	pendingGutter := st.GutterWidth()
+	if pendingX != loadedX {
+		t.Fatalf("pending Git baseline moved text origin: loaded %g, pending %g", loadedX, pendingX)
+	}
+	if pendingGutter != loadedGutter {
+		t.Fatalf("pending Git baseline moved gutter edge: loaded %g, pending %g", loadedGutter, pendingGutter)
+	}
+
+	h.a.loadGitBase(d)
+	h.settle(func() bool { return d.gitBase != nil })
+	h.tt.Frame()
+	if got := st.TextX(); got != pendingX {
+		t.Fatalf("Git baseline moved text origin when it arrived: pending %g, loaded %g", pendingX, got)
+	}
+	if got := st.GutterWidth(); got != pendingGutter {
+		t.Fatalf("Git baseline moved gutter edge when it arrived: pending %g, loaded %g", pendingGutter, got)
+	}
+}
+
 func TestGitRangeSelectionAndStageAll(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -57,13 +101,13 @@ func TestGitRangeSelectionAndStageAll(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	if err := h.tt.Click("Unstaged diff: a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.tt.ClickWith(ui.Shift, "Unstaged diff: c.txt"); err != nil {
+	if err := clickWith(h.tt, ui.Shift, "Unstaged diff: c.txt"); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -106,16 +150,16 @@ func TestGitSectionDiscardsAllUnstagedChanges(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	if err := h.tt.Click(locales.MsgDiscardAllChanges()); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("discarding every unstaged change did not ask for confirmation")
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 
 	state, err := git.Sync(context.Background(), root, false)
@@ -139,7 +183,7 @@ func TestGitSectionsFoldIndependently(t *testing.T) {
 	writeFile(t, root, "b.txt", "changed b\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	if !h.tt.HasText("Staged diff: a.txt") || !h.tt.HasText("Unstaged diff: b.txt") {
@@ -186,14 +230,14 @@ func TestDiscardChangeAsksInAModal(t *testing.T) {
 	writeFile(t, root, "a.txt", "changed\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	if err := h.tt.Click(locales.MsgDiscardAllChanges()); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.deleteConfirm == nil {
+	if h.a.deleteConfirm.Get() == nil {
 		t.Fatal("discarding did not ask")
 	}
 	cancel, ok := h.tt.AccessByRole(ui.RoleButton, locales.Cancel())
@@ -202,7 +246,7 @@ func TestDiscardChangeAsksInAModal(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if h.a.deleteConfirm != nil {
+	if h.a.deleteConfirm.Get() != nil {
 		t.Fatal("Escape did not cancel")
 	}
 }
@@ -212,14 +256,15 @@ func TestGitFolderDiscardIsDisabledWhileBusy(t *testing.T) {
 	writeFile(t, root, "dir/a.txt", "changed\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
-	h.a.git.busy = true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.a.setGitBusy(true)
 	h.tt.Frame()
 	folder, ok := h.tt.Find("dir")
 	if !ok {
 		t.Fatalf("folder row is missing: %q", h.tt.Texts())
 	}
-	h.tt.Move(folder.X+folder.W-30, folder.Y+folder.H/2)
+	h.tt.MoveTo(ui.Point{X: folder.X + folder.W - 30, Y: folder.Y + folder.H/2})
 	h.tt.Frame()
 	h.tt.Frame()
 	label := locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": "dir"})
@@ -255,23 +300,23 @@ func TestGitFolderDiscardsEveryChangeUnderIt(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	folder, ok := h.tt.Find("dir")
 	if !ok {
 		t.Fatalf("folder row is missing: %q", h.tt.Texts())
 	}
-	h.tt.Move(folder.X+folder.W/2, folder.Y+folder.H/2)
+	h.tt.MoveTo(ui.Point{X: folder.X + folder.W/2, Y: folder.Y + folder.H/2})
 	h.tt.Frame()
 	label := locales.Catalog.Format(i18n.Locale(), "msgDiscardChangesS", map[string]any{"path": "dir"})
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
-	if h.a.deleteConfirm == nil || !strings.Contains(h.a.deleteConfirm.message, "2") {
-		t.Fatalf("discarding a folder did not ask for its two files: %+v", h.a.deleteConfirm)
+	if h.a.deleteConfirm.Get() == nil || !strings.Contains(h.a.deleteConfirm.Get().message, "2") {
+		t.Fatalf("discarding a folder did not ask for its two files: %+v", h.a.deleteConfirm.Get())
 	}
-	h.a.deleteConfirm.actions[0].fn()
+	h.a.deleteConfirm.Get().actions[0].fn()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
 
 	for path, want := range map[string]string{
@@ -294,7 +339,7 @@ func TestGitChangeRowsAreFlatAcrossFileKinds(t *testing.T) {
 	gitRun(t, root, "add", "main.go")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.historyClosed = true
 	h.tt.Frame()
 	if !h.tt.HasText("Staged Changes") || !h.tt.HasText("Changes") {
@@ -403,7 +448,8 @@ func TestGitChangesSwitchBetweenTreeAndList(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	exactText := func(s string) bool { return slices.Contains(h.tt.Texts(), s) }
 	h.tt.Frame()
 	if !exactText("internal") {
@@ -433,7 +479,8 @@ func TestGitSectionHeaderExposesExpandedState(t *testing.T) {
 	writeFile(t, root, "a.txt", "changed\n")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
 	h.tt.Frame()
 	header, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgChanges())
 	if !ok || !header.Expanded {
@@ -459,22 +506,23 @@ func TestGitChangeRowsNestInCollapsibleFolders(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator, h.a.git.historyClosed = navGit, true
-	h.a.sidebarW = 800
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.a.sidebarW.Set(800)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
 	naturalWidths := map[string]float32{}
 	for _, path := range paths {
 		naturalWidths[path] = filenameBounds(t, h.tt, path).W
 	}
-	for _, width := range []float32{420, gitSidebarMinimumWidth} {
-		h.a.sidebarW = width
+	for _, width := range []float32{420, narrowGitSidebarTestWidth} {
+		h.a.sidebarW.Set(width)
 		h.tt.Frame()
 		for _, path := range paths {
 			assertBasenameUsesAvailableWidth(t, h.tt, path, "Unstaged diff: "+path, naturalWidths[path], gitTextAreaWidth(t, h.tt, path))
 		}
 	}
-	h.a.sidebarW = 420
+	h.a.sidebarW.Set(420)
 	h.tt.Frame()
 	for _, dir := range []string{"packages", "web", "src", "features", "conversations", "components"} {
 		if !h.tt.HasText(dir) {
@@ -573,11 +621,7 @@ func pinGitEnv(t *testing.T) {
 // gitRun runs git in root as a test's committer.
 func gitRun(t *testing.T, root string, args ...string) {
 	t.Helper()
-	pinGitEnv(t)
-	args = append([]string{"-c", "user.name=See", "-c", "user.email=see@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false"}, args...)
-	if _, err := git.Command(context.Background(), root, args...); err != nil {
-		t.Fatal(err)
-	}
+	_ = gitOutput(t, root, args...)
 }
 
 // historyRepo has a branch merged into main, and a change not committed.
@@ -607,7 +651,7 @@ func writeFile(t *testing.T, root, name, text string) {
 func TestGitNavigatorShowsChangesOverHistory(t *testing.T) {
 	h := newHarness(t, historyRepo(t)) // a.go is changed
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	for _, s := range []string{"Changes", "History", "a.go", "Add A"} {
@@ -645,7 +689,7 @@ func TestGitNavigatorStashesCollapseIndependently(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 
@@ -684,8 +728,8 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	}
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
-	h.tt.SetSize(harnessWidth, 700)
+	h.a.navigator.Set(navGit)
+	h.tt.Resize(harnessWidth, 700)
 	h.tt.Frame()
 
 	commitField := func() (ui.AccessInfo, bool) {
@@ -696,8 +740,13 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 		}
 		return ui.AccessInfo{}, false
 	}
-	if _, ok := commitField(); ok {
-		t.Fatal("empty commit field shown without staged changes or a draft")
+	// The composer shows whatever the index holds, as VSCode's input
+	// does; with nothing staged and no draft its commit control is
+	// disabled.
+	if field, ok := commitField(); !ok {
+		t.Fatal("commit field hidden without staged changes or a draft")
+	} else if commitAction, ok := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit()); !ok || !commitAction.Disabled {
+		t.Fatalf("commit control enabled without a draft: %+v (%v), field %+v", commitAction, ok, field)
 	}
 	if err := h.tt.Click("Stage All Changes"); err != nil {
 		t.Fatal(err)
@@ -708,8 +757,11 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	commitAction, actionOK := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
 	fieldCenter := commit.Bounds.Y + commit.Bounds.H/2
 	actionCenter := commitAction.Bounds.Y + commitAction.Bounds.H/2
+	// The commit control anchors at the pill's bottom row, where it
+	// stays as the message grows: near the one line's center, never
+	// above it.
 	if !fileOK || !commitOK || commit.Bounds.Y <= file.Y || !actionOK || commitAction.Bounds.W != 22 || commitAction.Bounds.H != 22 ||
-		actionCenter < fieldCenter-1 || actionCenter > fieldCenter+1 {
+		actionCenter < fieldCenter-4 || actionCenter > fieldCenter+4 {
 		t.Fatalf("commit footer or inline action is not visible after staging: file %v (%v), commit %v (%v), action %v (%v), texts %q", file, fileOK, commit, commitOK, commitAction, actionOK, h.tt.Texts())
 	}
 	if err := h.tt.Click(locales.MsgCommitMessage()); err != nil {
@@ -735,7 +787,7 @@ func TestGitCommitFooterStaysOutsideTreeScrollAndRetainsDraft(t *testing.T) {
 	}
 	x, y := file.X+file.W/2, file.Y+file.H/2
 	for i := 0; i < 32 && !h.tt.HasText("Stash: saved work"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Stash: saved work") {
@@ -769,10 +821,10 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	const draft = "merge draft"
 	h.a.git.message = draft
-	h.tt.SetSize(harnessWidth, 900)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 
@@ -792,7 +844,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 			conflictStatus, statusOK = access, true
 		case access.Role == ui.RoleScroll && access.Bounds.H > 100 && !treeScrollOK:
 			treeScroll, treeScrollOK = access, true
-		case access.Role == ui.RoleSplitter && access.Bounds.W > 100 && access.Bounds.H <= 2:
+		case access.Role == ui.RoleSplitter && access.Bounds.W > 100 && access.Bounds.H <= 6:
 			historyDivider, dividerOK = access, true
 		}
 	}
@@ -810,7 +862,7 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 	}
 	x, y := file.X+file.W/2, file.Y+file.H/2
 	for i := 0; i < 32 && !h.tt.HasText("Stash: conflict scenario stash"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Stash: conflict scenario stash") {
@@ -856,73 +908,77 @@ func TestGitConflictHidesFooterUntilResolvedWithStashAndHistory(t *testing.T) {
 	}
 }
 
-func gitSidebarDivider(t *testing.T, h *harness) ui.AccessInfo {
+func sidebarDividerAccess(t *testing.T, h *harness) ui.AccessInfo {
 	t.Helper()
 	for _, access := range h.tt.AccessAll() {
-		if access.Role == ui.RoleSplitter && access.Bounds.W <= 2 && access.Bounds.H > 10 {
+		if access.Role == ui.RoleSplitter && access.Bounds.W <= 6 && access.Bounds.H > 10 {
 			return access
 		}
 	}
-	t.Fatalf("Git sidebar divider not found: %q", h.tt.Texts())
+	t.Fatalf("sidebar divider not found: %q", h.tt.Texts())
 	return ui.AccessInfo{}
 }
 
-func TestGitSidebarMinimumDuringDrag(t *testing.T) {
-	const minWidth = 260
+func TestGitSidebarDragUsesTheGlobalMinimum(t *testing.T) {
+	const minWidth = sidebarMinimumWidth
 	root := gitRepo(t, map[string]string{"a.go": "base\n"})
 	writeFile(t, root, "a.go", "staged\n")
 	gitRun(t, root, "add", "a.go")
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
-	h.a.git.message = "drag draft"
+	h.a.navigator.Set(navGit)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
+	focusCommitField(t, h)
+	h.tt.Type("drag draft")
 
 	field, fieldOK := h.tt.AccessByRole(ui.RoleTextField, locales.MsgCommitMessage())
 	button, buttonOK := h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
 	if !fieldOK || !buttonOK || button.Disabled {
 		t.Fatalf("staged commit controls unavailable before drag: field %+v (%v), button %+v (%v)", field, fieldOK, button, buttonOK)
 	}
-	divider := gitSidebarDivider(t, h)
+	divider := sidebarDividerAccess(t, h)
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
 	targetX := float32(70)
-	h.tt.Press(x, y)
-	h.tt.Move(targetX, y)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 
-	divider = gitSidebarDivider(t, h)
+	divider = sidebarDividerAccess(t, h)
 	field, fieldOK = h.tt.AccessByRole(ui.RoleTextField, locales.MsgCommitMessage())
 	button, buttonOK = h.tt.AccessByRole(ui.RoleButton, locales.MsgCommit())
-	if divider.Bounds.X < minWidth-1 || h.a.sidebarW < minWidth || !fieldOK || field.Bounds.W < 100 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
-		t.Fatalf("Git sidebar became unusable during an active left drag: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW, field, fieldOK, button, buttonOK)
+	dividerCenter := divider.Bounds.X + divider.Bounds.W/2
+	if dividerCenter < minWidth-1 || dividerCenter > minWidth+1 || h.a.sidebarW.Get() != minWidth || !fieldOK || field.Bounds.W < 80 || field.Offscreen || !buttonOK || button.Disabled || button.Bounds.W != 22 || button.Bounds.H != 22 || button.Offscreen {
+		t.Fatalf("Git sidebar became unusable at the global minimum: divider %v, saved width %v, field %+v (%v), Commit %+v (%v)", divider.Bounds, h.a.sidebarW.Get(), field, fieldOK, button, buttonOK)
 	}
-	h.tt.Release(targetX, y)
+	h.tt.Release(ui.Point{X: targetX, Y: y})
 	h.tt.Frame()
 }
 
-func TestGitSidebarMinimumFromNarrowSavedWidthIsGitOnly(t *testing.T) {
-	const minWidth, savedWidth = 260, 180
+func TestSidebarWidthDoesNotDependOnNavigator(t *testing.T) {
+	const savedWidth = 180
 	root := gitRepo(t, map[string]string{"a.go": "base\n"})
 	cfg := &config.Config{ConfirmClose: true, SidebarWidth: savedWidth}
 	h := newHarnessWithConfig(t, root, cfg)
 	h.readGit()
-	if h.a.sidebarW != savedWidth {
-		t.Fatalf("saved sidebar width loaded as %v, want %v", h.a.sidebarW, savedWidth)
+	if h.a.sidebarW.Get() != savedWidth {
+		t.Fatalf("saved sidebar width loaded as %v, want %v", h.a.sidebarW.Get(), savedWidth)
 	}
 
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.tt.Advance(300 * time.Millisecond)
 	h.tt.Frame()
-	gitDivider := gitSidebarDivider(t, h)
-	if gitDivider.Bounds.X < minWidth-1 || h.a.sidebarW != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
-		t.Fatalf("narrow startup width was not limited to Git display: divider %v, stored width %v, config width %v", gitDivider.Bounds, h.a.sidebarW, h.a.cfg.SidebarWidth)
+	gitDivider := sidebarDividerAccess(t, h)
+	gitDividerCenter := gitDivider.Bounds.X + gitDivider.Bounds.W/2
+	if gitDividerCenter < savedWidth-1 || gitDividerCenter > savedWidth+1 || h.a.sidebarW.Get() != savedWidth || h.a.cfg.SidebarWidth != savedWidth {
+		t.Fatalf("Git changed the saved sidebar width: divider %v, stored width %v, config width %v", gitDivider.Bounds, h.a.sidebarW.Get(), h.a.cfg.SidebarWidth)
 	}
 
-	h.a.navigator = navFiles
+	h.a.navigator.Set(navFiles)
 	h.tt.Frame()
-	filesDivider := gitSidebarDivider(t, h)
-	if filesDivider.Bounds.X < savedWidth-1 || filesDivider.Bounds.X > savedWidth+1 {
+	filesDivider := sidebarDividerAccess(t, h)
+	filesDividerCenter := filesDivider.Bounds.X + filesDivider.Bounds.W/2
+	if filesDividerCenter < savedWidth-1 || filesDividerCenter > savedWidth+1 {
 		t.Fatalf("non-Git navigator lost its saved sidebar width: divider %v, saved width %v", filesDivider.Bounds, savedWidth)
 	}
 }
@@ -943,8 +999,8 @@ func TestGitHistoryBottomRegionScrollsIndependently(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
-	h.tt.SetSize(harnessWidth, 900)
+	h.a.navigator.Set(navGit)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 
@@ -962,7 +1018,7 @@ func TestGitHistoryBottomRegionScrollsIndependently(t *testing.T) {
 	}
 	x, y := latest.X+latest.W/2, latest.Y+latest.H/2
 	for i := 0; i < 12 && !h.tt.HasText("Commit 0"); i++ {
-		h.tt.Wheel(x, y, 0, 120)
+		h.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 		h.tt.Advance(150 * time.Millisecond)
 	}
 	if !h.tt.HasText("Commit 0") || strings.Join(h.tt.Texts(), "\x00") == before {
@@ -1003,7 +1059,7 @@ func TestGitHistoryBottomRegionScrollsIndependently(t *testing.T) {
 
 func TestGitHistorySplitPersists(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.split = 48
 	h.a.captureSession()
 	if got := h.a.cfg.Workspaces[h.a.root].GitSplit; got != 48 {
@@ -1030,9 +1086,9 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 
 	h := newHarness(t, root)
 	h.readGit()
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.a.git.split = 48
-	h.tt.SetSize(harnessWidth, 900)
+	h.tt.Resize(harnessWidth, 900)
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	if !h.tt.HasText("Conflicted Files") || h.a.git.conflictSplit < 62 || h.a.git.split != 48 {
@@ -1046,7 +1102,7 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 	var divider ui.AccessInfo
 	best := float32(1000)
 	for _, access := range h.tt.AccessAll() {
-		if access.Role != ui.RoleSplitter || access.Bounds.H > 3 {
+		if access.Role != ui.RoleSplitter || access.Bounds.H > 6 {
 			continue
 		}
 		distance := history.Y - (access.Bounds.Y + access.Bounds.H)
@@ -1061,9 +1117,9 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 		t.Fatalf("History split divider not found near its header: %v, %q", history, h.tt.Texts())
 	}
 	x, y := divider.Bounds.X+divider.Bounds.W/2, divider.Bounds.Y+divider.Bounds.H/2
-	h.tt.Press(x, y)
-	h.tt.Move(x, y+80)
-	h.tt.Release(x, y+80)
+	h.tt.Press(ui.Point{X: x, Y: y}, 0)
+	h.tt.MoveTo(ui.Point{X: x, Y: y + 80})
+	h.tt.Release(ui.Point{X: x, Y: y + 80})
 	h.tt.Frame()
 	if h.a.git.conflictSplit <= before || h.a.git.split != 48 {
 		t.Fatalf("dragging conflict split changed the saved ratio: normal %v, temporary %v (before %v)", h.a.git.split, h.a.git.conflictSplit, before)
@@ -1080,7 +1136,8 @@ func TestGitConflictSplitDoesNotChangeSavedGitSplit(t *testing.T) {
 func TestHistoryOpensACommitAndItsFile(t *testing.T) {
 	h := newHarness(t, historyRepo(t))
 	h.readGit()
-	h.a.navigator, h.a.git.changesClosed = navGit, true
+	h.a.navigator.Set(navGit)
+	h.a.git.changesClosed = true
 	h.tt.Frame()
 	h.settle(func() bool { return !h.a.git.history.loading })
 	for _, s := range []string{"History", "Merge side", "Add B on the side", "Add A", "first"} {
@@ -1141,6 +1198,7 @@ func TestPushFetchPull(t *testing.T) {
 	gitRun(t, bare, "init", "-q", "--bare")
 	gitRun(t, root, "remote", "add", "origin", bare)
 	h := newHarness(t, root)
+	h.a.trust()
 	h.readGit()
 	idle := func() bool { return !h.a.git.busy && !h.a.git.loading }
 
@@ -1192,7 +1250,8 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 	watches := installControlledWatches(t)
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.a.navigator = navGit
+	h.a.trust()
+	h.a.navigator.Set(navGit)
 	h.a.fail("an unacknowledged error")
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit() // starts the auto-fetch; its refs event owns the next read
@@ -1218,13 +1277,13 @@ func TestGitAutoFetchUpdatesNavigatorTitleAndLog(t *testing.T) {
 		t.Fatalf("auto-fetch changed the checkout: %v", err)
 	}
 	h.a.openGitLog()
-	h.a.sidebarOff = true
+	h.a.sidebarOff.Set(true)
 	h.tt.Frame()
 	if !h.tt.HasText("incoming work") || !h.tt.HasText("↓") {
 		t.Fatalf("log omits incoming commits: %q", h.tt.Texts())
 	}
 
-	h.a.sidebarOff = false
+	h.a.sidebarOff.Set(false)
 	gitRun(t, other, "commit", "--allow-empty", "-qm", "later work")
 	gitRun(t, other, "push", "-q", "origin", "main")
 	h.readGit()
@@ -1260,7 +1319,7 @@ func TestExternalGitRefsRefreshHistoryWithoutMovingHead(t *testing.T) {
 	gitRun(t, root, "commit", "--allow-empty", "-qm", "local work")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
-	h.a.navigator = navGit
+	h.a.navigator.Set(navGit)
 	h.readGit()
 	h.settle(func() bool { return !h.a.git.history.loading && !h.a.git.history.stale })
 	head := h.a.git.head
@@ -1300,6 +1359,7 @@ func TestGitAutoFetchWithoutRefChangesSkipsStatusRefresh(t *testing.T) {
 	gitRun(t, root, "push", "-qu", "origin", "main")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	h.settle(func() bool { return !h.a.git.busy && !h.a.git.loading })
@@ -1317,6 +1377,7 @@ func TestGitAutoFetchFailureRetriesAndDiscoversRemotes(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.lastFetch.IsZero() {
@@ -1360,6 +1421,7 @@ func TestGitAutoFetchStandsDownOffline(t *testing.T) {
 	gitRun(t, root, "remote", "add", "origin", "https://127.0.0.1:1/r.git")
 	h := newHarness(t, root)
 	t.Cleanup(h.a.wsCancel)
+	h.a.trust()
 	h.a.cfg.SetGitAutoFetch(true)
 	h.readGit()
 	if !h.a.git.offline || h.a.git.fetchFailures != 0 {
@@ -1433,7 +1495,7 @@ func TestDiffRevealsItsFile(t *testing.T) {
 	ch := h.a.git.changes[0]
 	h.a.showGitDiff(ch, false)
 	h.settle(func() bool { return isDiffTab(h.a.focus.active) })
-	if want := filepath.Join(root, "pkg", "a.go"); h.a.reveal != want || !h.a.tree.Open.Has(filepath.Join(root, "pkg")) {
+	if want := filepath.Join(root, "pkg", "a.go"); h.a.reveal != want || !h.a.treeOpen.Has(filepath.Join(root, "pkg")) {
 		t.Fatalf("reveal %q, want %q", h.a.reveal, want)
 	}
 }
@@ -1586,14 +1648,6 @@ func TestDiffLayoutAndChanges(t *testing.T) {
 	}
 }
 
-type idleWatcher struct{}
-
-func (idleWatcher) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-func (idleWatcher) Close() error { return nil }
-
 // What git ignores stays out of the watch, folders whole, so that a big
 // project's build output does not exhaust it; the tree dims it.
 func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
@@ -1607,7 +1661,7 @@ func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
 	t.Cleanup(func() { watchFiles = old })
 	watchFiles = func(ctx context.Context, root string, o mygo.FileWatchOptions) (fileWatcher, error) {
 		opts <- o
-		return idleWatcher{}, nil
+		return &fakeWatcher{}, nil
 	}
 	h := newHarness(t, root)
 	o := <-opts
@@ -1622,5 +1676,126 @@ func TestWatchLeavesOutWhatGitIgnores(t *testing.T) {
 	h.settle(func() bool { return h.a.ignored != nil })
 	if !h.a.gitIgnores(filepath.Join(root, "x.log")) || !h.a.gitIgnores(filepath.Join(root, "out")) || h.a.gitIgnores(filepath.Join(root, "a.go")) {
 		t.Fatal("the tree dims the wrong entries")
+	}
+}
+
+// Activating a change must not move the Changes list: the row's click
+// redraws the whole navigator (it defers a view bump), and a list
+// redrawn without a tracked scroll state starts back at its top.
+// (Regression: with thousands of changes, clicking one far down the
+// list threw the list back to the first folder.)
+func TestGitChangesActivationKeepsScroll(t *testing.T) {
+	files := map[string]string{}
+	for i := range 100 {
+		files[fmt.Sprintf("src/F%02d.txt", i)] = "base\n"
+	}
+	root := gitRepo(t, files)
+	for i := range 100 {
+		writeFile(t, root, fmt.Sprintf("src/F%02d.txt", i), "changed\n")
+	}
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.a.git.historyClosed = true
+	h.tt.Frame()
+	h.tt.Frame()
+	header, ok := h.tt.Find(locales.MsgChanges())
+	if !ok {
+		t.Fatal("missing Changes header")
+	}
+	h.tt.Scroll(ui.Point{X: header.X + 60, Y: header.Y + 200}, 0, 300)
+	h.tt.Frame()
+	h.tt.Frame()
+	before, ok := h.tt.Find("F20.txt")
+	if !ok || before.Y < 0 || before.Y > harnessHeight {
+		t.Fatalf("test did not scroll F20.txt into view: %+v (%v)", before, ok)
+	}
+	// Enter on the focused row runs the same OnClick a click does.
+	if err := h.tt.Focus("Unstaged diff: src/F20.txt"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.git.selected[gitChangeKey(false, "src/F20.txt")] {
+		t.Fatalf("activation did not select the change: %v", h.a.git.selected)
+	}
+	after, ok := h.tt.Find("F20.txt")
+	if !ok {
+		t.Fatal("F20.txt row went missing after activation")
+	}
+	if after.Y != before.Y {
+		t.Fatalf("activating a change scrolled the Changes list: its row moved from y=%v to y=%v", before.Y, after.Y)
+	}
+}
+
+func TestPatchLargeIgnoresUnchangedFullContextLines(t *testing.T) {
+	lines := make([]string, 0, largeDiffMaxLines+3)
+	for i := 0; i < largeDiffMaxLines+1; i++ {
+		lines = append(lines, " context")
+	}
+	lines = append(lines, "-old", "+new")
+	p := editor.FilePatch{Hunks: []editor.PatchHunk{{Lines: lines}}}
+	if patchLarge(p) {
+		t.Fatal("full-file context made a small change large")
+	}
+	if patchHunkLarge(p) {
+		t.Fatal("full-file context made a small hunk large")
+	}
+}
+
+// The diff of a file in a commit scrolls, including after its unchanged
+// lines are shown.
+func TestCommitFileDiffScrollsWithUnchangedLinesShown(t *testing.T) {
+	var old, nw strings.Builder
+	old.WriteString("package a\n\nimport (\n\t\"fmt\"\n)\n")
+	nw.WriteString("package a\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n")
+	for i := 0; i < 30; i++ {
+		old.WriteString(fmt.Sprintf("func f%d() {}\n", i))
+		nw.WriteString(fmt.Sprintf("func f%d() {}\n", i))
+	}
+	for i := 0; i < 120; i++ {
+		nw.WriteString(fmt.Sprintf("func added%d() {}\n", i))
+	}
+	root := gitRepo(t, map[string]string{"a.go": old.String()})
+	writeFile(t, root, "a.go", nw.String())
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-qm", "add many")
+
+	h := newHarness(t, root)
+	h.a.sidebarOff.Set(true)
+	h.readGit()
+	h.a.loadHistory(true)
+	h.settle(func() bool { return !h.a.git.history.loading })
+	cm := h.a.git.history.commits[0]
+	h.a.openCommit(cm)
+	h.settle(func() bool { v := h.a.focus.diffs[commitTab(cm.Hash)]; return v != nil && !v.commit.loading })
+	h.a.openCommitFile(h.a.focus, cm, git.FileStat{Path: "a.go"})
+	h.settle(func() bool { return h.a.focus.active == commitFileTab(cm.Hash, "a.go") })
+	h.tt.Frame()
+	h.tt.Frame()
+	v := h.a.focus.diffs[h.a.focus.active]
+	if v == nil || v.state == nil {
+		t.Fatal("commit file diff is missing")
+	}
+	expanded := false
+	for _, info := range h.tt.AccessAll() {
+		if strings.HasPrefix(info.Name, "Expand ") && strings.HasSuffix(info.Name, "unmodified lines") {
+			if err := h.tt.Click(info.Name); err == nil {
+				expanded = true
+				h.tt.Frame()
+				h.tt.Frame()
+				break
+			}
+		}
+	}
+	if !expanded {
+		t.Fatalf("no unchanged-lines fold to expand: %q", h.tt.Texts())
+	}
+	bounds := h.a.focus.focusHandle.Bounds()
+	h.tt.Scroll(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, 240)
+	h.tt.Frame()
+	if v.state.ScrollY() <= 0 {
+		t.Fatal("the commit file diff did not scroll")
 	}
 }

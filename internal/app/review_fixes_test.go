@@ -86,7 +86,7 @@ func TestToolbarRendersServerFailureAndDegraded(t *testing.T) {
 	h.a.cfg.Trust(root)
 	h.open("a.go")
 	failure := operr.New(operr.Unexpected, operr.Persistent, errors.New("stopped"))
-	h.a.lspState, h.a.lspErr = langserver.Failed, failure
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Failed, failure, false)
 	h.tt.Frame()
 	texts := strings.Join(h.tt.Texts(), "\n")
 	if !strings.Contains(texts, "gopls") {
@@ -99,13 +99,13 @@ func TestToolbarRendersServerFailureAndDegraded(t *testing.T) {
 		t.Fatalf("toolbar failure unexplained: %q", texts)
 	}
 	// Degraded is its own state, visibly distinct from Ready.
-	h.a.lspState, h.a.lspErr = langserver.Degraded, errors.New("hiccup")
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Degraded, errors.New("hiccup"), false)
 	h.tt.Frame()
 	texts = strings.Join(h.tt.Texts(), "\n")
 	if !strings.Contains(texts, "Degraded") {
 		t.Fatalf("degraded server rendered as ready: %q", texts)
 	}
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 	if strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Degraded") {
 		t.Fatal("degraded state stuck after recovery")
@@ -139,27 +139,20 @@ func TestSettingsRowMarksDeniedServers(t *testing.T) {
 	}
 }
 
-// A ready server is a state the status bar shows, not activity the
-// toolbar holds: the toolbar pill must not say it.
-func TestReadyServerShowsInTheStatusBarNotTheToolbar(t *testing.T) {
+// A healthy ready server stays silent in both the toolbar and status bar;
+// only starting, degraded, or failed states ask for attention.
+func TestReadyServerStaysSilent(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	h.open("a.go")
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 
 	want := locales.MsgReady2() + "gopls"
-	var found []ui.Rect
 	for _, info := range h.tt.AccessAll() {
 		if info.Name == want {
-			found = append(found, info.Bounds)
+			t.Fatalf("ready status unexpectedly shown at %+v: %q", info.Bounds, h.tt.Texts())
 		}
-	}
-	if len(found) != 1 {
-		t.Fatalf("the ready status shows %d times: %q", len(found), h.tt.Texts())
-	}
-	if found[0].Y < float32(harnessHeight)/2 {
-		t.Fatalf("the ready status is in the toolbar, not the status bar: %+v", found[0])
 	}
 }
 
@@ -170,10 +163,10 @@ func TestEmptyActivityPillDoesNotShiftTheTitle(t *testing.T) {
 	root := writeTree(t, map[string]string{"a.go": "package a\n"})
 	h := newHarness(t, root)
 	h.open("a.go")
-	h.a.lspState, h.a.lspErr = langserver.Ready, nil
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Ready, nil, false)
 	h.tt.Frame()
 	ready := toolbarTitleBounds(t, h.tt)
-	h.a.lspState = langserver.Starting
+	h.a.onServerState(h.a.lsp, "gopls", langserver.Starting, nil, false)
 	h.tt.Frame()
 	starting := toolbarTitleBounds(t, h.tt)
 

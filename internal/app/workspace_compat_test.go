@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,25 +20,11 @@ import (
 	"see/internal/languages"
 	"see/internal/lsp"
 	"see/internal/search"
+	"see/internal/testutil"
 	"see/internal/uri"
 	"see/internal/workspace"
 	"see/locales"
 )
-
-type channelWatcher struct {
-	events chan []mygo.FileEvent
-}
-
-func (w channelWatcher) Next(ctx context.Context) ([]mygo.FileEvent, error) {
-	select {
-	case evs := <-w.events:
-		return evs, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (w channelWatcher) Close() error { return nil }
 
 func codeWorkspaceFixture(t *testing.T) (string, string, string) {
 	t.Helper()
@@ -79,8 +64,8 @@ func TestMultiRootWorkspaceRequiresBetaOptIn(t *testing.T) {
 	if h.a.workspaceID != "" || len(h.a.workspaceFolders) != 0 {
 		t.Fatalf("workspace opened without beta opt-in: id=%q folders=%v", h.a.workspaceID, h.a.workspaceFolders)
 	}
-	if !strings.Contains(h.a.welcomeNote, locales.WorkspaceRequiresBeta()) {
-		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote)
+	if !strings.Contains(h.a.welcomeNote.Get(), locales.WorkspaceRequiresBeta()) {
+		t.Fatalf("missing beta guidance: %q", h.a.welcomeNote.Get())
 	}
 
 	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
@@ -146,7 +131,14 @@ func TestAddWorkspaceFolderRequiresBetaOptIn(t *testing.T) {
 		t.Fatalf("folder added without beta opt-in: %v", h.a.workspaceFolders)
 	}
 
-	h.a.cfg.SetBetaEnabled(config.BetaMultiRootWorkspaces, true)
+	h.a.settings.pane = "beta"
+	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings.Frame()
+	optIn, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaMultiRootWorkspaces())
+	if !ok {
+		t.Fatal("multi-root workspace switch is missing")
+	}
+	clickAccess(t, settings, optIn)
 	h.tt.Frame()
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, workspaceAddFolderLabel()); !ok {
 		t.Fatal("add workspace folder control is hidden after beta opt-in")
@@ -179,7 +171,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 			t.Errorf("tree is missing peer root %q", root)
 		}
 		src := filepath.Join(root, "src")
-		h.a.tree.Open.Add(src)
+		h.a.treeOpen.Add(src)
 		h.a.loadDir(src)
 	}
 	h.settle(func() bool {
@@ -210,7 +202,7 @@ func TestCodeWorkspaceTreeAndSearchKeepDuplicateFilesUnderTheirRoots(t *testing.
 	if len(h.a.find.results) != 2 || h.a.find.results[0].Path == h.a.find.results[1].Path {
 		t.Fatalf("text search results did not preserve both roots: %+v", h.a.find.results)
 	}
-	h.a.navigator = navFind
+	h.a.navigator.Set(navFind)
 	h.tt.Frame()
 	for _, label := range []string{filepath.Join("Client", "src"), filepath.Join("Server", "src")} {
 		if !h.tt.HasText(label) {
@@ -257,11 +249,7 @@ func TestWorkspaceSettingsControlIgnoreFilesAndExplorerGitIgnore(t *testing.T) {
 		}
 	}
 	writeWorkspace(`"explorer.excludeGitIgnore":true`)
-	init := exec.Command("git", "init")
-	init.Dir = root
-	if out, err := init.CombinedOutput(); err != nil {
-		t.Skipf("git init: %v: %s", err, out)
-	}
+	gitOutput(t, root, "init")
 	h := newMultiRootHarness(t, "")
 	h.a.openWorkspace(workspaceFile)
 	h.settle(func() bool { return h.a.dirs[root] != nil && h.a.dirs[root].loaded })
@@ -350,10 +338,11 @@ func TestWorkspaceSafetyRegressions(t *testing.T) {
 
 	h.a.trust()
 	target := filepath.Join(root, "main.go")
-	h.a.tree.Open.Remove(root)
+	h.a.treeOpen.Delete(root)
 	h.a.revealInTree(target)
-	if !h.a.tree.Open.Has(root) || h.a.reveal != target {
-		t.Fatalf("reveal did not reopen the workspace root: open=%v reveal=%q", h.a.tree.Open, h.a.reveal)
+	h.settleFrames(func() bool { return h.a.filter.selected.Peek() == target })
+	if !h.a.treeOpen.Has(root) || !h.treeHas(target) {
+		t.Fatalf("reveal did not reopen the workspace root and show the file: open=%v rows=%v", h.a.treeOpen.PeekKeys(), h.a.filter.rows)
 	}
 }
 
@@ -449,8 +438,8 @@ func TestSingleRootCodeWorkspaceKeepsItsProjectItemInTree(t *testing.T) {
 	if !h.tt.HasText("Project") || !h.tt.HasText("src") {
 		t.Fatalf("single-root workspace item and child folder not shown: %q", h.tt.Texts())
 	}
-	if h.a.tree.Rows() != 2 || h.a.tree.Item(0) != root || h.a.tree.Depth(0) != 0 || h.a.tree.Item(1) != src || h.a.tree.Depth(1) != 1 {
-		t.Fatalf("single-root workspace tree rows = %d, text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) != 2 || h.a.filter.rows[0] != root || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || h.a.filter.rows[1] != src || filepath.Dir(h.a.filter.rows[1]) != root {
+		t.Fatalf("single-root workspace tree rows = %d, text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 }
 
@@ -508,8 +497,8 @@ func TestRemovingCodeWorkspaceFolderOnlyRemovesItsReference(t *testing.T) {
 		t.Fatalf("folder reference was not removed: root=%q folders=%v", h.a.root, h.a.workspaceFolders)
 	}
 	h.tt.Frame()
-	if h.a.tree.Rows() == 0 || h.a.tree.Item(0) != server || h.a.tree.Depth(0) != 0 || !h.tt.HasText("Server") {
-		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", h.a.tree.Rows(), h.tt.Texts())
+	if len(h.a.filter.rows) == 0 || h.a.filter.rows[0] != server || !h.a.isWorkspaceFolder(h.a.filter.rows[0]) || !h.tt.HasText("Server") {
+		t.Fatalf("remaining workspace member is not shown as a root item: rows=%d text=%q", len(h.a.filter.rows), h.tt.Texts())
 	}
 	if h.a.lsp == nil || h.a.lsp == oldServer {
 		t.Fatal("removing the first root did not replace its root-scoped language server")
@@ -709,7 +698,7 @@ func TestNestedCodeWorkspaceRootsKeepOneFileIdentity(t *testing.T) {
 		return h.a.dirs[parent] != nil && h.a.dirs[parent].loaded && h.a.dirs[child] != nil && h.a.dirs[child].loaded
 	})
 	src := filepath.Join(child, "src")
-	h.a.tree.Open.Add(src)
+	h.a.treeOpen.Add(src)
 	h.a.loadDir(src)
 	h.settle(func() bool { return h.a.dirs[src] != nil && h.a.dirs[src].loaded })
 	h.tt.Frame()
@@ -790,14 +779,19 @@ func TestReloadCodeWorkspaceAppliesExternalMembershipEdits(t *testing.T) {
 	oldWatchFiles := watchFiles
 	t.Cleanup(func() { watchFiles = oldWatchFiles })
 	workspaceWatch := make(chan chan []mygo.FileEvent, 1)
+	started := make(chan struct{}, 16)
 	var watchCalls atomic.Int64
 	watchFiles = func(ctx context.Context, root string, opts mygo.FileWatchOptions) (fileWatcher, error) {
 		watchCalls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
 		events := make(chan []mygo.FileEvent, 1)
 		if !opts.Recursive && root == filepath.Dir(workspaceFile) {
 			workspaceWatch <- events
 		}
-		return channelWatcher{events: events}, nil
+		return &fakeWatcher{events: events}, nil
 	}
 	h := newMultiRootHarness(t, "")
 	h.a.openWorkspace(workspaceFile)
@@ -810,12 +804,9 @@ func TestReloadCodeWorkspaceAppliesExternalMembershipEdits(t *testing.T) {
 	}
 	waitForWatchCalls := func(n int64) {
 		t.Helper()
-		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-			if watchCalls.Load() >= n {
-				return
-			}
-		}
-		t.Fatalf("only %d watchers started", watchCalls.Load())
+		testutil.Eventually(t, 2*time.Second, started, func() bool {
+			return watchCalls.Load() >= n
+		}, "watchers did not start")
 	}
 	waitForWatchCalls(3) // the workspace file plus its two initial roots
 
@@ -1098,7 +1089,9 @@ func TestWatchedFileEventsReachTheirLanguageServer(t *testing.T) {
 	if _, err := h.a.lsp.Get(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	tsClient := &fakeClient{enc: lsp.UTF16}
+	watchedCh := make(chan struct{}, 4)
+	h.fc.watchedCh = watchedCh
+	tsClient := &fakeClient{enc: lsp.UTF16, watchedCh: watchedCh}
 	h.a.tsLSP = langserver.New(langserver.Options{
 		Name: "tsrs", Root: root,
 		Start: func(context.Context, string, []lsp.WorkspaceFolder, func(error)) (langserver.Client, error) {
@@ -1114,10 +1107,9 @@ func TestWatchedFileEventsReachTheirLanguageServer(t *testing.T) {
 		{Path: "main.ts", Op: mygo.FileWrite},
 		{Path: "notes.txt", Op: mygo.FileWrite},
 	})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && (len(h.fc.watchedFiles()) == 0 || len(tsClient.watchedFiles()) == 0) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Eventually(t, 2*time.Second, watchedCh, func() bool {
+		return len(h.fc.watchedFiles()) > 0 && len(tsClient.watchedFiles()) > 0
+	}, "watched file events did not reach language servers")
 	goWatched, tsWatched := h.fc.watchedFiles(), tsClient.watchedFiles()
 	if len(goWatched) != 1 || !strings.HasSuffix(goWatched[0].URI, "go.mod") {
 		t.Fatalf("go watched changes: %+v", goWatched)

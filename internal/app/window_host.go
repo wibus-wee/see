@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"see/internal/safego"
 )
 
 // windowHost is the desktop around a project window: the window, its
@@ -69,6 +70,14 @@ func (h *windowHost) Focused() bool {
 	return h.welcome != nil && h.welcome.IsFocused()
 }
 
+func (h *windowHost) FocusWorkspace() {
+	if h.wins != nil {
+		h.wins.sync()
+	}
+	h.win.Focus()
+	h.win.Update(func() {})
+}
+
 func (h *windowHost) SetWorkspaceSize(width, height int) {
 	if h.own {
 		h.welcomeSized = false
@@ -76,14 +85,33 @@ func (h *windowHost) SetWorkspaceSize(width, height int) {
 		h.win.SetMinimizable(true)
 		h.win.SetMaximizable(true)
 	}
-	h.win.SetSize(width, height)
-	h.win.Center()
+	setWorkspaceWindowSize(h.win, width, height)
+}
+
+type workspaceWindow interface {
+	IsMaximized() bool
+	Unmaximize()
+	SetSize(width, height int)
+	Center()
+}
+
+func setWorkspaceWindowSize(w workspaceWindow, width, height int) {
+	// Windows keeps a hidden window zoomed when a normal size is applied to
+	// it, leaving its client area at the maximized geometry after it shows.
+	if w.IsMaximized() {
+		w.Unmaximize()
+	}
+	w.SetSize(width, height)
+	w.Center()
 }
 
 // popupMenu opens a native menu: PopupAt waits for the menu to close, so
 // it runs off the UI thread, and its choices come back through post.
 func (h *windowHost) PopupMenu(x, y int, items []*mygo.MenuItem) {
-	go mygo.NewMenu(items).PopupAt(h.win, x, y)
+	menu := mygo.NewMenu(items)
+	h.app.safeGo("app/popup-menu", func() {
+		menu.PopupAt(h.win, x, y)
+	})
 }
 
 // dialogParent is the window in front, which dialogs go over.
@@ -155,6 +183,11 @@ func (h *windowHost) RefreshMenu() {
 	}
 }
 
+const (
+	settingsWindowWidth  = 960
+	settingsWindowHeight = 720
+)
+
 // settingsWindow is an app's settings window, one at a time, its sidebar
 // over the desktop's material, as macOS's System Settings, and the font
 // popover over it.
@@ -180,8 +213,8 @@ func (s *settingsWindow) OpenSettings() {
 	a.settings = settingsState{}
 	s.w = mygo.NewWindow(mygo.WindowOptions{
 		Title:                locales.Settings(),
-		Width:                760,
-		Height:               600,
+		Width:                settingsWindowWidth,
+		Height:               settingsWindowHeight,
 		MinWidth:             620,
 		MinHeight:            400,
 		TitleBarStyle:        mygo.TitleBarHidden,
@@ -191,7 +224,7 @@ func (s *settingsWindow) OpenSettings() {
 		Content:              ui.View(a.settingsView),
 	})
 	current := s.w
-	go func() {
+	safego.Go("app/window_host/OpenSettings", func() {
 		apps, err := mygo.Shell.InstalledApps()
 		if err != nil {
 			return
@@ -218,7 +251,7 @@ func (s *settingsWindow) OpenSettings() {
 				})
 			}
 		}
-	}()
+	})
 	if p := a.cfg.ExternalTerminalPath; p != "" {
 		s.LoadTerminalIcon(p)
 	}
@@ -235,7 +268,7 @@ func (s *settingsWindow) LoadTerminalIcon(path string) {
 		return
 	}
 	a, current := s.a, s.w
-	go func() {
+	safego.Go("app/window_host/LoadTerminalIcon", func() {
 		data, err := mygo.Shell.FileIcon(path, 36)
 		current.Update(func() {
 			if s.w != current || current.IsDestroyed() || a.cfg.ExternalTerminalPath != path {
@@ -251,7 +284,7 @@ func (s *settingsWindow) LoadTerminalIcon(path string) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (s *settingsWindow) PickTerminalApp() {
@@ -259,7 +292,7 @@ func (s *settingsWindow) PickTerminalApp() {
 		return
 	}
 	a, current := s.a, s.w
-	go func() {
+	safego.Go("app/window_host/PickTerminalApp", func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: current, Title: locales.MsgChooseTerminalApp(), DefaultPath: "/Applications", Filters: []mygo.FileFilter{{Name: "Applications", Extensions: []string{"app"}}}})
 		current.Update(func() {
 			if s.w != current || current.IsDestroyed() {
@@ -277,7 +310,7 @@ func (s *settingsWindow) PickTerminalApp() {
 			a.settingsChanged()
 			s.LoadTerminalIcon(paths[0])
 		})
-	}()
+	})
 }
 
 func (s *settingsWindow) OpenFontPopover(anchor ui.Rect, terminal bool) {
@@ -295,7 +328,7 @@ func (s *settingsWindow) OpenFontPopover(anchor ui.Rect, terminal bool) {
 		Parent: s.w, Anchor: mygo.Rectangle{X: int(anchor.X), Y: int(anchor.Y), Width: int(anchor.W), Height: int(anchor.H)},
 		Placement: mygo.PlacementRightStart, Gap: 6, Width: 300, Height: 390,
 		Focusable: true, Popover: true, Shadow: true, CornerRadius: 14,
-		Content: ui.View(func(c *ui.Context) { a.fontPopover(c, terminal) }),
+		Content: ui.View(func() { a.fontPopover(terminal) }),
 	})
 	current := s.fontPopover
 	current.OnClosed(func() {
