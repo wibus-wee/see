@@ -19,9 +19,10 @@ import (
 // prReviewLoad, prReviewSubmit, and prReviewSetResolved call the real prreview
 // methods in production; tests swap them to avoid spawning gh.
 var (
-	prReviewLoadTimeout = 30 * time.Second
-	prReviewLoad        = prreview.Load
-	prReviewSubmit      = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
+	prReviewLoadTimeout     = 30 * time.Second
+	prReviewMutationTimeout = 30 * time.Second
+	prReviewLoad            = prreview.Load
+	prReviewSubmit          = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
 		return r.Submit(ctx, event, body, comments)
 	}
 	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
@@ -39,6 +40,8 @@ type pullRequestReview struct {
 	numberText                   string
 	cancel                       context.CancelFunc
 	loadSeq                      uint64
+	mutationSeq                  uint64
+	inspectSeq                   uint64
 	root, key                    string
 	review                       *prreview.Review
 	state                        reviewstate.State
@@ -245,6 +248,34 @@ func (a *App) cancelPullRequestReviewLoad(v *pullRequestReview) {
 	}
 	v.refreshView()
 }
+
+func (a *App) cancelPullRequestReviewMutation(v *pullRequestReview) {
+	if v == nil || !v.busy || !v.mutating {
+		return
+	}
+	v.mutationSeq++
+	if v.cancel != nil {
+		v.cancel()
+		v.cancel = nil
+	}
+	v.busy = false
+	v.mutating = false
+	v.msg = "Request canceled. The update may still have reached GitHub; refresh to verify before retrying."
+	v.refreshView()
+}
+
+func (a *App) hasPRReviewTab(v *pullRequestReview) bool {
+	if v == nil || v.key == "" {
+		return false
+	}
+	for _, g := range a.groups() {
+		if d := g.diffs[v.key]; d != nil && d.review == v {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *pullRequestReview) save() {
 	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {
 		v.msg = e.Error()
@@ -272,25 +303,49 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 		}
 		drafts = append(drafts, prreview.Draft{Path: d.Path, Line: d.Line, Side: d.Side, Body: d.Body})
 	}
+	if v.cancel != nil {
+		v.cancel()
+	}
+	v.mutationSeq++
+	seq, gen := v.mutationSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
 	event, body, r := v.event, v.body, v.review
 	v.busy, v.mutating = true, true
-	v.event = ""
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
 	v.cancel = cancel
 	submit := prReviewSubmit
 	a.safeGo("app/pr_review/submitPullRequestReview", func() {
+		defer cancel()
 		e := submit(ctx, r, event, body, drafts)
+		ctxErr := ctx.Err()
 		a.post.Post(func() {
+			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
+				return
+			}
+			v.cancel = nil
 			defer v.refreshView()
 			v.busy, v.mutating = false, false
+			if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(e, context.DeadlineExceeded) {
+				v.msg = "Timed out submitting pull request review. Check GitHub before retrying."
+				return
+			}
+			if ctxErr != nil {
+				return
+			}
 			if e != nil {
 				v.msg = e.Error()
 				return
 			}
 			v.state.Drafts = nil
+			v.event = ""
+			v.body = ""
+			v.submitting = false
 			v.msg = locales.PrSubmitted()
 			v.save()
-			v.body = ""
 		})
 	})
 }
@@ -300,18 +355,44 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 		return
 	}
 	defer v.refreshView()
+	if v.cancel != nil {
+		v.cancel()
+	}
+	v.mutationSeq++
+	seq, gen := v.mutationSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
 	v.busy, v.mutating = true, true
 	r := v.review
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
 	v.cancel = cancel
 	setResolved := prReviewSetResolved
 	a.safeGo("app/pr_review/setPRResolved", func() {
+		defer cancel()
 		e := setResolved(ctx, r, t.ID, !t.IsResolved)
+		ctxErr := ctx.Err()
 		a.post.Post(func() {
+			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
+				return
+			}
+			v.cancel = nil
 			defer v.refreshView()
 			v.busy, v.mutating = false, false
+			if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(e, context.DeadlineExceeded) {
+				v.msg = "Timed out updating pull request thread. Check GitHub before retrying."
+				return
+			}
+			if ctxErr != nil {
+				return
+			}
 			if e != nil {
 				v.msg = e.Error()
+				return
+			}
+			if v.review != r {
 				return
 			}
 			for i := range r.Threads {

@@ -55,11 +55,13 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Spinner()
 				ui.Text(prText("prWorking"))
-				if !v.mutating {
-					ui.Button(locales.Cancel()).OnClick(func() {
-						a.cancelPullRequestReviewLoad(v)
-					})
-				}
+				ui.Button(locales.Cancel()).OnClick(func() {
+					if v.mutating {
+						a.cancelPullRequestReviewMutation(v)
+						return
+					}
+					a.cancelPullRequestReviewLoad(v)
+				})
 			})
 			return
 		}
@@ -435,9 +437,6 @@ func (a *App) prSubmitPanel(v *pullRequestReview) {
 			})
 			ui.Button(prText("prPublish")).OnClick(func() {
 				a.submitPullRequestReview(v)
-				if v.busy {
-					v.mutate(func() { v.submitting = false })
-				}
 			})
 		})
 	})

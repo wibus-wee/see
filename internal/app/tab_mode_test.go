@@ -340,18 +340,78 @@ func TestPullRequestReviewLoadCancelButtonAndTimeout(t *testing.T) {
 		t.Fatalf("timeout msg = %q, want timeout message", v.msg)
 	}
 
-	// 3. Active mutation blocks tab close and hides Cancel button.
+	// 3. Active mutation blocks tab close, renders Cancel button, and cancels on click.
 	v.busy = true
 	v.mutating = true
 	v.refreshView()
 	h.tt.Frame()
-	if _, ok := h.tt.Find(locales.Cancel()); ok {
-		t.Fatal("Cancel button should not render during active PR mutation")
+	if _, ok := h.tt.Find(locales.Cancel()); !ok {
+		t.Fatal("Cancel button should render during active PR mutation")
 	}
 	h.a.closeTab(h.a.focus, key)
 	if !h.a.focus.has(key) {
 		t.Fatal("tab close guard failed to block closing PR tab during active mutation")
 	}
-	v.busy, v.mutating = false, false
+	h.tt.Frame()
+	if err := h.tt.Click(locales.Cancel()); err != nil {
+		t.Fatalf("click Cancel during active PR mutation: %v", err)
+	}
+	h.tt.Frame()
+	if v.busy || v.mutating {
+		t.Fatalf("PR review remained busy/mutating after Cancel: busy=%v mutating=%v", v.busy, v.mutating)
+	}
+	if !strings.Contains(strings.ToLower(v.msg), "github") {
+		t.Fatalf("cancel notice = %q, want warning that update may still have reached GitHub", v.msg)
+	}
 	_ = ui.KeyEscape
+}
+
+func TestMarkdownAndHexPreviewMutualExclusion(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"README.md": "# Mutual Exclusion\n\nBody text.\n",
+	})
+	h := newHarness(t, root)
+	d := h.open("README.md")
+	g := h.a.focus
+
+	// 1. Legacy inline Markdown preview tab: enabling Hex view clears g.markdownPreview[p].
+	g.markdownPreview = map[string]bool{d.path: true}
+	g.touch()
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
+		t.Fatalf("click Hex toggle on legacy inline Markdown preview tab: %v", err)
+	}
+	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 })
+	if !g.hexPreview[d.path] {
+		t.Fatal("expected g.hexPreview[p] to be enabled")
+	}
+	if g.markdownPreview[d.path] {
+		t.Fatal("enabling Hex view did not clear legacy g.markdownPreview[p]")
+	}
+
+	// 2. Clicking Show Markdown Source from a Markdown preview tab clears g.hexPreview[p]
+	// so the source editor renders Markdown text rather than Hex view.
+	h.a.openMarkdownTab(g)
+	mdTab := markdownTab(d.path)
+	if g.active != mdTab {
+		t.Fatalf("active = %q, want %q", g.active, mdTab)
+	}
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgMarkdownSource()); err != nil {
+		t.Fatalf("click Show Markdown Source on preview tab: %v", err)
+	}
+	h.tt.Frame()
+	if g.active != d.path {
+		t.Fatalf("active = %q, want source tab %q", g.active, d.path)
+	}
+	if g.hexPreview[d.path] {
+		t.Fatal("Show Markdown Source did not clear g.hexPreview[p]")
+	}
+	if g.markdownPreview[d.path] {
+		t.Fatal("Show Markdown Source did not clear g.markdownPreview[p]")
+	}
+	if _, found := h.tt.Find(locales.MsgHEXVIEW()); found {
+		t.Fatal("source tab still rendered Hex View after clicking Show Markdown Source")
+	}
 }

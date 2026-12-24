@@ -483,7 +483,12 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 				if g.hexPreview == nil {
 					g.hexPreview = map[string]bool{}
 				}
-				g.hexPreview[tab] = !g.hexPreview[tab]
+				if g.hexPreview[tab] {
+					delete(g.hexPreview, tab)
+				} else {
+					g.hexPreview[tab] = true
+					delete(g.markdownPreview, p)
+				}
 				a.onTabVisibilityChanged()
 				g.touch()
 			})
@@ -497,7 +502,10 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 				a.setFocusedGroup(g)
 				if isMarkdownTab(tab) || g.markdownPreview[p] {
 					delete(g.markdownPreview, p)
+					delete(g.hexPreview, p)
 					a.openIn(g, p, goTo{})
+					a.onTabVisibilityChanged()
+					g.touch()
 				} else {
 					a.openMarkdownTab(g)
 				}
