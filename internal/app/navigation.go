@@ -132,8 +132,10 @@ func (a *App) commandEnabled(id string) bool {
 	case "definition.goto", "method.next", "method.previous", "symbols.file":
 		_, _, _, _, _, ok := a.activeNavContext()
 		return ok
+	case "line.goto":
+		return a.canGoToLine()
 	case "find.file", "find.replaceFile",
-		"problem.next", "problem.previous", "line.goto",
+		"problem.next", "problem.previous",
 		"jumpbar.documentItems", "fold.fold", "fold.unfold", "fold.toggle",
 		"fold.recursive", "fold.unfoldRecursive", "fold.all", "fold.unfoldAll",
 		"fold.imports", "fold.level1", "fold.level2", "fold.level3",

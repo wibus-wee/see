@@ -65,7 +65,7 @@ func commandsFor(goos string) []command {
 		{"problem.next", "Next Problem", "", "F8", 0, ui.KeyF8, func(a *App) { a.goToProblem(1) }},
 		{"problem.previous", "Previous Problem", "Shift+", "F8", ui.Shift, ui.KeyF8, func(a *App) { a.goToProblem(-1) }},
 		{"line.goto", "Go to Line", "Ctrl+", "G", ui.Ctrl, ui.KeyG, func(a *App) {
-			if a.activeEditor() != nil {
+			if a.canGoToLine() {
 				a.openQuickPanel(":")
 			}
 		}},

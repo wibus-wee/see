@@ -39,6 +39,17 @@ func (a *App) startWatch() {
 	a.startWorkspaceFileWatch()
 }
 
+func statFileStamp(p string) (fileStamp, bool) {
+	if p == "" {
+		return fileStamp{}, false
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return fileStamp{}, false
+	}
+	return fileStamp{fi.Size(), fi.ModTime()}, true
+}
+
 // startWorkspaceFileWatch follows the workspace file itself. It normally
 // lives outside every root, so the folder watches never see VS Code adding
 // or removing a member.
@@ -47,30 +58,78 @@ func (a *App) startWorkspaceFileWatch() {
 	if watch == nil || !a.isCodeWorkspace() {
 		return
 	}
+	workspaceFile := a.workspaceID
+	a.watchers.stopRetry(watchKindWorkspaceFile, workspaceFile)
 	if a.workspaceFileCancel != nil {
 		a.workspaceFileCancel()
 	}
-	ctx, cancel := context.WithCancel(a.wsCtx)
+	wsCtx := a.gitCtx()
+	ctx, cancel := context.WithCancel(wsCtx)
 	a.workspaceFileCancel = cancel
-	workspaceFile := a.workspaceID
+	if stamp, ok := statFileStamp(workspaceFile); ok {
+		a.workspaceFileStamp = stamp
+	}
 	targets := workspaceFileWatchTargets(workspaceFile)
 	gen := a.gen
+	current := func() bool {
+		return a.gen == gen && ctx.Err() == nil && a.isCodeWorkspace() && a.workspaceID == workspaceFile
+	}
+	ready := 0
+	failed := false
+	reportFailure := func(err error) {
+		a.post.Post(func() {
+			if !current() || failed {
+				return
+			}
+			failed = true
+			cancel()
+			a.logWarnf("workspace watch: %v", err)
+			a.watchers.setStatus(watchKindWorkspaceFile, workspaceFile, watchFailed, err)
+			if !a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindWorkspaceFile, workspaceFile, func() {
+				if a.gen == gen && a.isCodeWorkspace() && a.workspaceID == workspaceFile {
+					a.startWorkspaceFileWatch()
+				}
+			}) {
+				a.watchers.startPolling(wsCtx, a.post.Post, watchKindWorkspaceFile, workspaceFile, func() {
+					if a.gen == gen && a.isCodeWorkspace() && a.workspaceID == workspaceFile {
+						a.pollWorkspaceFile(workspaceFile, gen)
+					}
+				})
+			}
+		})
+	}
 	for dir, bases := range targets {
 		dir, bases := dir, bases
 		a.safeGo("app/workspace-file-watch", func() {
-			w, err := watch(ctx, dir, mygo.FileWatchOptions{})
-			if err != nil {
-				a.post.Post(func() {
-					if a.gen == gen {
-						a.logWarnf("workspace watch: %v", err)
-					}
-				})
+			if ctx.Err() != nil {
 				return
 			}
+			w, err := watch(ctx, dir, mygo.FileWatchOptions{})
+			if err != nil {
+				if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+					reportFailure(err)
+				}
+				return
+			}
+			a.post.Post(func() {
+				if !current() || failed {
+					return
+				}
+				ready++
+				if ready >= len(targets) {
+					a.watchers.setStatus(watchKindWorkspaceFile, workspaceFile, watchActive, nil)
+				}
+			})
 			defer w.Close()
 			for {
 				evs, err := w.Next(ctx)
 				if err != nil {
+					if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+						if errors.Is(err, io.EOF) {
+							err = errors.New("the workspace file folder was removed or moved")
+						}
+						reportFailure(err)
+					}
 					return
 				}
 				touched := false
@@ -82,7 +141,7 @@ func (a *App) startWorkspaceFileWatch() {
 				}
 				if touched {
 					a.post.Post(func() {
-						if a.gen == gen {
+						if current() {
 							a.reloadCodeWorkspace(workspaceFile)
 						}
 					})
@@ -90,6 +149,146 @@ func (a *App) startWorkspaceFileWatch() {
 			}
 		})
 	}
+}
+
+func (a *App) pollWorkspaceFile(workspaceFile string, gen int) {
+	if a.gen != gen || !a.isCodeWorkspace() || a.workspaceID != workspaceFile {
+		return
+	}
+	known := a.workspaceFileStamp
+	a.safeGo("app/watch/pollWorkspaceFile", func() {
+		stamp, ok := statFileStamp(workspaceFile)
+		if !ok || stamp == known {
+			return
+		}
+		a.post.Post(func() {
+			if a.gen != gen || !a.isCodeWorkspace() || a.workspaceID != workspaceFile {
+				return
+			}
+			a.workspaceFileStamp = stamp
+			a.reloadCodeWorkspace(workspaceFile)
+		})
+	})
+}
+
+func (a *App) pollWorkspaceFolder(root string, gen int) {
+	if a.gen != gen || !a.isWorkspaceFolder(root) {
+		return
+	}
+	type docCheck struct {
+		path    string
+		stamp   fileStamp
+		removed bool
+	}
+	type dirCheck struct {
+		dir   string
+		stamp fileStamp
+	}
+	var docs []docCheck
+	for _, d := range a.docs {
+		if d == nil || d.untitled || d.loading || !withinDocumentPath(root, d.path) {
+			continue
+		}
+		docs = append(docs, docCheck{path: d.path, stamp: d.stamp, removed: d.gone})
+	}
+	var dirs []dirCheck
+	for dir, st := range a.dirs {
+		if st == nil || !st.loaded || st.loading || !withinDiskPath(root, dir) {
+			continue
+		}
+		dirs = append(dirs, dirCheck{dir: dir, stamp: st.stamp})
+	}
+	var wsFile string
+	var wsStamp fileStamp
+	if a.isCodeWorkspace() && withinDiskPath(root, a.workspaceID) {
+		if st, _, ok := a.watchers.statusOf(watchKindWorkspaceFile, a.workspaceID); !ok || st != watchActive {
+			wsFile = a.workspaceID
+			wsStamp = a.workspaceFileStamp
+		}
+	}
+	if len(docs) == 0 && len(dirs) == 0 && wsFile == "" {
+		return
+	}
+	a.safeGo("app/watch/pollWorkspaceFolder", func() {
+		var reloadDocs []string
+		var removedDocs []string
+		for _, dc := range docs {
+			fi, err := os.Stat(dc.path)
+			if err != nil {
+				if os.IsNotExist(err) && !dc.removed {
+					removedDocs = append(removedDocs, dc.path)
+				}
+				continue
+			}
+			stamp := fileStamp{fi.Size(), fi.ModTime()}
+			if dc.removed || stamp != dc.stamp {
+				reloadDocs = append(reloadDocs, dc.path)
+			}
+		}
+		type dirUpdate struct {
+			dir     string
+			stamp   fileStamp
+			removed bool
+			refresh bool
+		}
+		var dirUpdates []dirUpdate
+		for _, dc := range dirs {
+			fi, err := os.Stat(dc.dir)
+			if err != nil {
+				if os.IsNotExist(err) {
+					dirUpdates = append(dirUpdates, dirUpdate{dir: dc.dir, removed: true})
+				}
+				continue
+			}
+			stamp := fileStamp{fi.Size(), fi.ModTime()}
+			if dc.stamp == (fileStamp{}) {
+				dirUpdates = append(dirUpdates, dirUpdate{dir: dc.dir, stamp: stamp})
+			} else if stamp != dc.stamp {
+				dirUpdates = append(dirUpdates, dirUpdate{dir: dc.dir, stamp: stamp, refresh: true})
+			}
+		}
+		var newWSStamp fileStamp
+		reloadWS := false
+		if wsFile != "" {
+			if stamp, ok := statFileStamp(wsFile); ok && stamp != wsStamp {
+				newWSStamp = stamp
+				reloadWS = true
+			}
+		}
+		if len(reloadDocs) == 0 && len(removedDocs) == 0 && len(dirUpdates) == 0 && !reloadWS {
+			return
+		}
+		a.post.Post(func() {
+			if a.gen != gen || !a.isWorkspaceFolder(root) {
+				return
+			}
+			for _, p := range removedDocs {
+				a.markDocsRemoved(p)
+			}
+			for _, p := range reloadDocs {
+				if d := a.docs[p]; d != nil && !d.untitled {
+					a.reloadDoc(d)
+				}
+			}
+			for _, du := range dirUpdates {
+				if du.removed {
+					a.removedWorkspaceEntries(du.dir)
+					a.refreshDir(filepath.Dir(du.dir))
+					continue
+				}
+				if st := a.dirs[du.dir]; st != nil {
+					st.stamp = du.stamp
+					if du.refresh {
+						a.refreshDir(du.dir)
+					}
+				}
+			}
+			if reloadWS && a.isCodeWorkspace() && a.workspaceID == wsFile {
+				a.workspaceFileStamp = newWSStamp
+				a.reloadCodeWorkspace(wsFile)
+			}
+		})
+	})
 }
 
 func workspaceFileWatchTargets(workspaceFile string) map[string]map[string]bool {
@@ -129,6 +328,9 @@ func (a *App) reloadCodeWorkspace(workspaceFile string) {
 		a.logWarnf("workspace reload: %v", err)
 		return
 	}
+	if stamp, ok := statFileStamp(workspaceFile); ok {
+		a.workspaceFileStamp = stamp
+	}
 	a.applyWorkspaceSettings(parsed.Settings)
 	a.syncWorkspaceFolders(parsed.Folders)
 }
@@ -160,11 +362,17 @@ func (a *App) startWatchFolder(root string) {
 				return
 			}
 			a.watchers.setStatus(watchKindWorkspace, root, watchFailed, err)
-			a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindWorkspace, root, func() {
+			if !a.watchers.scheduleRetry(wsCtx, a.post.Post, watchKindWorkspace, root, func() {
 				if a.gen == gen && a.isWorkspaceFolder(root) {
 					a.startWatchFolder(root)
 				}
-			})
+			}) {
+				a.watchers.startPolling(wsCtx, a.post.Post, watchKindWorkspace, root, func() {
+					if a.gen == gen && a.isWorkspaceFolder(root) {
+						a.pollWorkspaceFolder(root, gen)
+					}
+				})
+			}
 		})
 	}
 	a.safeGo("app/watch/startWatchFolder", func() {
@@ -183,6 +391,9 @@ func (a *App) startWatchFolder(root string) {
 		})
 		ignore := func(rel string, isDir bool) bool {
 			return excludedByRules(watchExclude, root, filepath.ToSlash(rel)) || isDir && (workspace.IgnoredRel(rel) || ignored.Dir(rel))
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		hintsOnly := false
 		w, err := watch(ctx, root, mygo.FileWatchOptions{Recursive: true, Ignore: ignore})
