@@ -293,7 +293,16 @@ func (a *App) pollWorkspaceFolder(root string, gen int) {
 
 func workspaceFileWatchTargets(workspaceFile string) map[string]map[string]bool {
 	targets := map[string]map[string]bool{}
+	seen := map[string]bool{}
 	add := func(file string) {
+		// A path through a symlinked ancestor (macOS /var -> /private/var)
+		// resolves to the same file: watching both would run two watchers
+		// of one directory.
+		key := canonicalDiskPath(file)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
 		dir, base := filepath.Dir(file), filepath.Base(file)
 		if targets[dir] == nil {
 			targets[dir] = map[string]bool{}
