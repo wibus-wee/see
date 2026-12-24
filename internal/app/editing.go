@@ -543,6 +543,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						expectOnDisk(d)
 						if d.buf.Version() == snap.Version() {
 							d.buf.MarkSaved()
+							d.bufVersionSignal().Notify()
 						} else {
 							a.cacheRecovery(d)
 						}
@@ -851,6 +852,9 @@ func (a *App) finishSaveDoc(d *doc, snap editor.Snapshot, writtenObs fileobs.Obs
 	clean := d.buf.Version() == snap.Version()
 	if clean {
 		d.buf.MarkSaved()
+		// Saving changes what readers of the buffer's version show, as the
+		// unsaved-change description: wake them without a new revision.
+		d.bufVersionSignal().Notify()
 	}
 	a.captureCurrentLocalHistory(d)
 	if clean {

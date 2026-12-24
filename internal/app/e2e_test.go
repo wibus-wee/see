@@ -38,6 +38,7 @@ func TestOpensAWorkspaceEditsAndSaves(t *testing.T) {
 	if len(h.a.dirtyDocs()) != 1 {
 		t.Fatalf("dirty docs = %d, want the edited file", len(h.a.dirtyDocs()))
 	}
+	h.a.activeEditor().Refresh()
 	h.tt.Frame()
 	editorAccess, ok := h.tt.AccessByRole(ui.RoleTextField, "a.go")
 	if !ok || editorAccess.Description != locales.MsgUnsavedChanges() {
