@@ -1222,7 +1222,7 @@ func (a *App) rankQuick() {
 	if strings.HasPrefix(q.query, ":") {
 		q.results = nil
 		q.line, q.col = 0, 0
-		if path, line, col, ok := splitQuickPosition(q.query); ok && path == "" && a.activeEditor() != nil {
+		if path, line, col, ok := splitQuickPosition(q.query); ok && path == "" && a.canGoToLine() {
 			q.line, q.col = line, col
 			q.results = []search.Scored{{Path: fmt.Sprintf("%s %d:%d", commandLabel("line.goto"), line, max(col, 1))}}
 		}
@@ -1373,20 +1373,28 @@ func (a *App) chooseQuick(i int) {
 	q.modalListMode = false
 	q.modalNav.Reset()
 	if strings.HasPrefix(q.query, ":") {
-		st := a.activeEditor()
-		if st == nil {
+		if st := a.activeEditor(); st != nil {
+			if here, ok := a.here(); ok {
+				a.hist.Push(here)
+			}
+			a.cancelNav()
+			offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
+			st.Select(offset, offset)
+			st.Refresh()
+			a.recordActiveTab(a.focus)
+			a.focusEditor = st
+			a.closeQuickOpen()
 			return
 		}
-		if here, ok := a.here(); ok {
-			a.hist.Push(here)
+		if g, d := a.activeLargeDoc(); d != nil {
+			a.cancelNav()
+			ctrl := a.largeDocControlFor(g, d)
+			ctrl.scrollToLine(int64(q.line-1), d.largeDoc.LineCount())
+			a.recordActiveTab(g)
+			a.focusGroupTarget = g
+			a.closeQuickOpen()
+			return
 		}
-		a.cancelNav()
-		offset := st.Buffer.Offset(editor.Pos{Line: q.line - 1, Col: max(q.col-1, 0)})
-		st.Select(offset, offset)
-		st.Refresh()
-		a.recordActiveTab(a.focus)
-		a.focusEditor = st
-		a.closeQuickOpen()
 		return
 	}
 	p := q.results[i].Path

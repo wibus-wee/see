@@ -103,6 +103,7 @@ type App struct {
 	watchers            watchManager
 	watchCancels        map[string]context.CancelFunc
 	workspaceFileCancel context.CancelFunc
+	workspaceFileStamp  fileStamp
 	ignored             map[string]*git.Ignored // what Git ignores under each folder root
 	git                 gitState
 
@@ -300,6 +301,7 @@ type dirState struct {
 	loaded  bool
 	err     error
 	seq     int
+	stamp   fileStamp
 }
 
 // doc is an open document, one per path, shared by the groups showing
@@ -1010,6 +1012,7 @@ func (a *App) closeWorkspace() {
 	a.folderSettings = nil
 	a.offeredNests = nil
 	a.watchCancels = nil
+	a.workspaceFileStamp = fileStamp{}
 	a.recents = nil
 	a.dirs = map[string]*dirState{}
 	a.treeOpen.Clear()
@@ -1106,6 +1109,12 @@ func (a *App) loadDir(dir string) {
 	}
 	a.safeGo("app/app/loadDir", func() {
 		es, err := workspace.ReadDir(ctx, dir)
+		var stamp fileStamp
+		if err == nil {
+			if fi, serr := os.Stat(dir); serr == nil {
+				stamp = fileStamp{fi.Size(), fi.ModTime()}
+			}
+		}
 		a.post.Post(func() {
 			if a.gen != gen || a.dirs[dir] != d || d.seq != seq {
 				return
@@ -1117,7 +1126,7 @@ func (a *App) loadDir(dir string) {
 				d.err = err
 				return
 			}
-			d.entries, d.err, d.loaded = es, nil, true
+			d.entries, d.err, d.loaded, d.stamp = es, nil, true, stamp
 			a.computeNested(d, dir)
 		})
 	})

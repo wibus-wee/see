@@ -44,6 +44,7 @@ type minimap struct {
 	language *editor.Language
 	themeGen int // the theme generation the bitmap was drawn in
 	busy     bool
+	syncRev  *ui.Signal[uint64]
 
 	find       minimapFind
 	matches    []int
@@ -111,6 +112,13 @@ func (g *group) minimapOf(path string) *minimap {
 	return m
 }
 
+func (m *minimap) syncRevision() *ui.Signal[uint64] {
+	if m.syncRev == nil {
+		m.syncRev = ui.NewSignal(uint64(0))
+	}
+	return m.syncRev
+}
+
 // minimap builds the minimap beside an editor: what it shows comes from
 // the bitmap and marks the last frames made ready, and a goroutine renders
 // the lines the view moves to.
@@ -122,7 +130,7 @@ func (a *App) minimap(g *group, d *doc, st *editor.State, viewRev *ui.Signal[uin
 	}{d.path}).Style(s.Width(minimapWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(func() s.Color { return c.Theme().Background })).
 		Label(locales.MinimapLabel()).Role(ui.RoleSlider)
 	size := box.Size()
-	syncRev := ui.NewSignal(uint64(0))
+	syncRev := m.syncRevision()
 	notifySync := func() {
 		box.Repaint()
 		syncRev.Set(syncRev.Peek() + 1)
@@ -166,11 +174,12 @@ func (a *App) minimap(g *group, d *doc, st *editor.State, viewRev *ui.Signal[uin
 		return true
 	})
 	var hunks []editor.DiffHunk
+	lastSync := syncRev.Peek()
 	ui.Effect(func() {
 		if viewRev != nil {
 			viewRev.Get()
 		}
-		syncRev.Get()
+		sync := syncRev.Get()
 		sz := size.Get()
 		st.Version()
 		c.Theme()
@@ -196,7 +205,8 @@ func (a *App) minimap(g *group, d *doc, st *editor.State, viewRev *ui.Signal[uin
 			language = d.buf.Language()
 		}
 		l := layoutMinimap(lines, height, st.ScrollY(), st.ViewportHeight(), st.LineTop(lines))
-		needsPaint := m.lastLayout != l || m.themeGen != a.themeGen
+		needsPaint := m.lastLayout != l || m.themeGen != a.themeGen || sync != lastSync
+		lastSync = sync
 		m.lastLayout = l
 		first := int(l.off / minimapRow)
 		last := min(lines, first+int(height/minimapRow)+1)
