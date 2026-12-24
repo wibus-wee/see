@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
@@ -805,5 +806,237 @@ func TestSplitTerminalWithoutActiveTabSpawnsNewTab(t *testing.T) {
 	h.settle(func() bool { return len(h.a.term.tabs) == 1 })
 	if h.a.term.active == nil || len(h.a.term.active.panes()) != 1 {
 		t.Fatalf("splitTerminal without active tab did not open a tab: tabs=%d", len(h.a.term.tabs))
+	}
+}
+
+func TestLatePTYCallbacksSuppressedAfterDisposal(t *testing.T) {
+	cases := []struct {
+		name      string
+		dispose   func(h *harness, tab *termTab, p *termPane)
+		restarted bool
+	}{
+		{
+			name:    "closePane",
+			dispose: func(h *harness, _ *termTab, p *termPane) { h.a.closePane(p) },
+		},
+		{
+			name:    "closeTermTab",
+			dispose: func(h *harness, tab *termTab, _ *termPane) { h.a.closeTermTab(tab) },
+		},
+		{
+			name:      "restartTermPane",
+			dispose:   func(h *harness, _ *termTab, p *termPane) { h.a.restartTermPane(p) },
+			restarted: true,
+		},
+		{
+			name:    "closeTerminals",
+			dispose: func(h *harness, _ *termTab, _ *termPane) { h.a.closeTerminals() },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeTree(t, map[string]string{"a.txt": "hi"})
+			cfg := &config.Config{ConfirmClose: true, NotifyWaiting: true}
+			h := newHarnessWithConfig(t, root, cfg)
+			optsList, mocks := installMockTerminalFactory(h, root)
+
+			h.a.newTerminalTabAt(root)
+			h.settle(func() bool { return len(h.a.term.tabs) == 1 })
+			tab := h.a.term.tabs[0]
+			p := tab.active
+			p.title = "initial"
+			p.pasteImage = true
+
+			oldOpts := (*optsList)[0]
+			oldMock := (*mocks)[0]
+
+			tc.dispose(h, tab, p)
+
+			if !oldMock.closed {
+				t.Fatalf("%s did not close old emulator", tc.name)
+			}
+			if p.pasteImage {
+				t.Fatalf("%s left pasteImage=true", tc.name)
+			}
+			if tc.restarted {
+				if p.closed || p.term == nil || p.term == oldMock {
+					t.Fatalf("restartTermPane state: closed=%v sameTerm=%v", p.closed, p.term == oldMock)
+				}
+				// Even if the restarted pane has a new paste in flight, old emulator callbacks must not fire.
+				p.pasteImage = true
+			} else {
+				if !p.closed || p.term != nil {
+					t.Fatalf("%s left closed=%v term=%v, want true/nil", tc.name, p.closed, p.term)
+				}
+			}
+
+			notifyFocusedOn = false
+			notifySent = nil
+			h.clearFeedback()
+			revBefore := h.a.term.contentRev
+			titleBefore := p.title
+
+			oldOpts.OnTitle("ghost-title")
+			oldOpts.OnExit(42)
+			oldOpts.OnBell()
+			oldOpts.OnNotify("Ghost", "Alert")
+			oldOpts.OnPasteStatus(terminal.PasteProgress{Status: terminal.PasteSent})
+			oldOpts.OnPasteStatus(terminal.PasteProgress{Status: terminal.PasteNotTaken})
+
+			done := make(chan struct{})
+			h.a.post.Post(func() { close(done) })
+			h.settle(func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			})
+
+			if p.title != titleBefore {
+				t.Fatalf("late OnTitle mutated title to %q, want %q", p.title, titleBefore)
+			}
+			if p.exited || p.exitCode != 0 {
+				t.Fatalf("late OnExit mutated exited=%v code=%d", p.exited, p.exitCode)
+			}
+			if p.attention {
+				t.Fatal("late OnBell/OnNotify set attention=true")
+			}
+			if len(notifySent) != 0 {
+				t.Fatalf("late callbacks sent ghost notifications: %+v", notifySent)
+			}
+			if len(h.feedback) != 0 {
+				t.Fatalf("late OnPasteStatus emitted ghost feedback: %v", h.feedbackTexts())
+			}
+			if h.a.term.contentRev != revBefore {
+				t.Fatalf("late callbacks bumped contentRev from %d to %d", revBefore, h.a.term.contentRev)
+			}
+			if h.a.term.titleRefreshTimer != nil {
+				t.Fatal("late OnTitle scheduled a title refresh timer")
+			}
+		})
+	}
+}
+
+func TestDisableTerminalModuleWhileLoadingDropsPendingCallbacks(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.txt": "hi"})
+	h := newHarness(t, root)
+
+	loadStarted := make(chan struct{})
+	releaseLoad := make(chan struct{})
+	var spawns atomic.Int32
+	h.a.setTerminalHooks(
+		func() error {
+			close(loadStarted)
+			<-releaseLoad
+			return nil
+		},
+		func(o terminal.Options) (terminalEmulator, error) {
+			spawns.Add(1)
+			return &mockTermEmulator{dir: o.Dir}, nil
+		},
+	)
+
+	h.a.newTerminalTabAt(root)
+	<-loadStarted
+	if !h.a.term.loading || len(h.a.term.pending) != 1 {
+		t.Fatalf("loading=%v pending=%d, want true/1", h.a.term.loading, len(h.a.term.pending))
+	}
+
+	prev := h.a.cfg.Modules
+	disabled := false
+	h.a.cfg.Modules.Terminal = &disabled
+	h.a.applyModuleTogglesDiff(prev)
+
+	if len(h.a.term.pending) != 0 {
+		t.Fatalf("applyModuleTogglesDiff left %d pending callbacks after closeTerminals", len(h.a.term.pending))
+	}
+
+	close(releaseLoad)
+	h.settle(func() bool { return !h.a.term.loading })
+
+	if got := spawns.Load(); got != 0 {
+		t.Fatalf("spawns = %d, want 0 after disabling Terminal module while loading", got)
+	}
+	if len(h.a.term.tabs) != 0 || h.a.term.open {
+		t.Fatalf("tabs=%d open=%v, want 0/false", len(h.a.term.tabs), h.a.term.open)
+	}
+
+	// splitTerminal must also be gated when Terminal module is disabled even if an active tab exists.
+	p := &termPane{id: 99, title: "sh"}
+	tab := &termTab{id: 99, root: &termNode{id: 99, pane: p}, active: p, zoom: p}
+	h.a.term.tabs = []*termTab{tab}
+	h.a.term.active = tab
+	h.a.splitTerminal(true)
+	if got := spawns.Load(); got != 0 || len(tab.panes()) != 1 || tab.zoom != p {
+		t.Fatalf("disabled splitTerminal mutated state: spawns=%d panes=%d zoom=%v", spawns.Load(), len(tab.panes()), tab.zoom)
+	}
+}
+
+func TestOSCTitleAndAttentionAvoidRedundantRebuildsAndCoalesceBursts(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.txt": "hi"})
+	cfg := &config.Config{ConfirmClose: true, NotifyWaiting: true}
+	h := newHarnessWithConfig(t, root, cfg)
+	optsList, _ := installMockTerminalFactory(h, root)
+
+	h.a.newTerminalTabAt(root)
+	h.settle(func() bool { return len(h.a.term.tabs) == 1 })
+	p := h.a.term.tabs[0].active
+	opts := (*optsList)[0]
+
+	// 1. Identical OnTitle does not schedule a refresh or bump contentRev.
+	p.title = "zsh"
+	revBefore := h.a.term.contentRev
+	opts.OnTitle("zsh")
+	doneSame := make(chan struct{})
+	h.a.post.Post(func() { close(doneSame) })
+	h.settle(func() bool {
+		select {
+		case <-doneSame:
+			return true
+		default:
+			return false
+		}
+	})
+	if h.a.term.contentRev != revBefore || h.a.term.titleRefreshTimer != nil {
+		t.Fatalf("identical OnTitle triggered refresh: rev=%d->%d timer=%v", revBefore, h.a.term.contentRev, h.a.term.titleRefreshTimer)
+	}
+
+	// 2. Burst of distinct OnTitle updates coalesces into a single contentRev bump.
+	revBeforeBurst := h.a.term.contentRev
+	for i := 1; i <= 10; i++ {
+		opts.OnTitle("step-" + string(rune('0'+i)))
+	}
+	h.settle(func() bool { return p.title == "step-:" })
+	// Wait for the coalesced timer to fire.
+	deadline := time.Now().Add(2 * time.Second)
+	h.settle(func() bool {
+		return h.a.term.contentRev > revBeforeBurst || time.Now().After(deadline)
+	})
+	if got := h.a.term.contentRev - revBeforeBurst; got != 1 {
+		t.Fatalf("burst of 10 OnTitle updates bumped contentRev by %d, want 1", got)
+	}
+
+	// 3. Repeated terminalEvent calls do not bump contentRev after attention is already true,
+	//    but still deliver desktop notifications.
+	notifyFocusedOn = false
+	notifySent = nil
+	revBeforeBell := h.a.term.contentRev
+	opts.OnBell()
+	h.settle(func() bool { return p.attention && len(notifySent) == 1 })
+	if got := h.a.term.contentRev - revBeforeBell; got != 1 {
+		t.Fatalf("first terminalEvent bumped contentRev by %d, want 1", got)
+	}
+
+	revAfterFirst := h.a.term.contentRev
+	opts.OnNotify("Build", "Completed")
+	h.settle(func() bool { return len(notifySent) == 2 })
+	if h.a.term.contentRev != revAfterFirst {
+		t.Fatalf("repeated terminalEvent bumped contentRev from %d to %d", revAfterFirst, h.a.term.contentRev)
+	}
+	if last := notifySent[len(notifySent)-1]; last.title != "Build" || last.body != "Completed" {
+		t.Fatalf("second notification = %+v, want Build/Completed", last)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"see/locales"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
@@ -119,6 +120,58 @@ func (a *App) effectiveTermEnv(dir string, extraEnv []string, consentPath, conse
 	return env
 }
 
+const termTitleRefreshDelay = 50 * time.Millisecond
+
+func (a *App) terminalModuleEnabled() bool {
+	return a.cfg == nil || a.cfg.Modules.TerminalEnabled()
+}
+
+// disposeTermPane marks p closed, clears pending image-paste state, detaches
+// its emulator handle, and closes the handle if present.
+func disposeTermPane(p *termPane) {
+	if p == nil {
+		return
+	}
+	p.closed = true
+	p.pasteImage = false
+	old := p.term
+	p.term = nil
+	if old != nil {
+		old.Close()
+	}
+}
+
+func (a *App) stopTermTitleRefresh() {
+	tp := &a.term
+	if tp.titleRefreshTimer != nil {
+		tp.titleRefreshTimer.Stop()
+		tp.titleRefreshTimer = nil
+	}
+	tp.titleRefreshSeq++
+}
+
+func (a *App) scheduleTermTitleRefresh() {
+	tp := &a.term
+	if tp.titleRefreshTimer != nil {
+		return
+	}
+	gen := a.gen
+	tp.titleRefreshSeq++
+	seq := tp.titleRefreshSeq
+	tp.titleRefreshTimer = time.AfterFunc(termTitleRefreshDelay, func() {
+		a.post.Post(func() {
+			if a.gen != gen || a.term.titleRefreshSeq != seq {
+				return
+			}
+			a.term.titleRefreshTimer = nil
+			if !a.terminalModuleEnabled() {
+				return
+			}
+			a.term.refreshContent()
+		})
+	})
+}
+
 func (a *App) restartTermPane(p *termPane) {
 	if p == nil || p.closed {
 		return
@@ -128,6 +181,7 @@ func (a *App) restartTermPane(p *termPane) {
 	p.exited = false
 	p.exitCode = 0
 	p.attention = false
+	p.pasteImage = false
 	p.term = nil
 	if old != nil {
 		old.Close()
@@ -156,6 +210,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 	gen := a.gen
 	platform := a.termPlatform()
 	var emu terminalEmulator
+	live := func() bool { return a.gen == gen && !p.closed && p.term == emu }
 	var keybinds []terminal.Keybind
 	if platform == "windows" {
 		// Agent TUIs read the clipboard themselves with Control+V, as for
@@ -239,38 +294,42 @@ func (a *App) newTerm(p *termPane, dir string) error {
 		},
 		OnTitle: func(title string) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed && p.term == emu {
-					p.title = title
-					a.term.refreshContent()
+				if !live() || p.title == title {
+					return
 				}
+				p.title = title
+				a.scheduleTermTitleRefresh()
 			})
 		},
 		OnExit: func(code int) {
 			a.post.Post(func() {
-				if a.gen == gen && !p.closed && p.term == emu {
-					if code == 0 {
-						a.closePane(p) // close cleanly when shell exits normally
-						return
-					}
-					p.exited = true
-					p.exitCode = code
-					p.attention = true
-					a.term.refreshContent()
+				if !live() {
+					return
 				}
+				if code == 0 {
+					a.closePane(p) // close cleanly when shell exits normally
+					return
+				}
+				p.exited = true
+				p.exitCode = code
+				p.attention = true
+				a.term.refreshContent()
 			})
 		},
 		OnBell: func() {
 			a.post.Post(func() {
-				if a.gen == gen && p.term == emu {
-					a.terminalEvent(p, p.title, "")
+				if !live() {
+					return
 				}
+				a.terminalEvent(p, p.title, "")
 			})
 		},
 		OnNotify: func(title, body string) {
 			a.post.Post(func() {
-				if a.gen == gen && p.term == emu {
-					a.terminalEvent(p, title, body)
+				if !live() {
+					return
 				}
+				a.terminalEvent(p, title, body)
 			})
 		},
 		OpenLink: func(link string) bool { return a.openTermLink(p, link) },
@@ -299,7 +358,7 @@ func (a *App) newTerm(p *termPane, dir string) error {
 				return
 			}
 			a.post.Post(func() {
-				if a.gen != gen || !p.pasteImage {
+				if !live() || !p.pasteImage {
 					return
 				}
 				p.pasteImage = false
@@ -385,8 +444,10 @@ func (a *App) terminalEvent(p *termPane, title, body string) {
 	if p.closed {
 		return
 	}
-	p.attention = true
-	a.term.refreshContent()
+	if !p.attention {
+		p.attention = true
+		a.term.refreshContent()
+	}
 	a.notifyPaneTerminal(p, title, body)
 }
 
@@ -394,6 +455,9 @@ func (a *App) terminalEvent(p *termPane, title, body string) {
 // download it the first time under go run and go test, off the UI
 // thread; packaged apps carry it.
 func (a *App) withTerminal(fn func()) {
+	if !a.terminalModuleEnabled() {
+		return
+	}
 	tp := &a.term
 	if tp.loadErr != nil {
 		return
@@ -424,8 +488,14 @@ func (a *App) withTerminal(fn func()) {
 				return
 			}
 			tp.loaded = true
+			if !a.terminalModuleEnabled() {
+				return
+			}
 			for _, cb := range pending {
 				if cb.gen == a.gen {
+					if !a.terminalModuleEnabled() {
+						return
+					}
 					cb.fn()
 				}
 			}
@@ -461,12 +531,15 @@ func (a *App) newTerminalTab() { a.newTerminalTabAt(a.root) }
 
 // newTerminalTabAt opens a tab with a new terminal in dir.
 func (a *App) newTerminalTabAt(dir string) {
-	if dir == "" || (a.cfg != nil && !a.cfg.Modules.TerminalEnabled()) {
+	if dir == "" || !a.terminalModuleEnabled() {
 		return
 	}
 	a.term.setLayout(true, a.term.maximized, panelTerminal)
 	a.focusEditor = nil
 	a.withTerminal(func() {
+		if !a.terminalModuleEnabled() {
+			return
+		}
 		tp := &a.term
 		p, ok := a.spawnTermPane(dir, a.shellTitle())
 		if !ok {
@@ -497,6 +570,9 @@ func (a *App) spawnTermPane(dir, title string) (*termPane, bool) {
 // splitTerminal splits the active pane across: vertical puts the new
 // terminal below it, as Rex's split down; otherwise beside it.
 func (a *App) splitTerminal(vertical bool) {
+	if !a.terminalModuleEnabled() {
+		return
+	}
 	tp := &a.term
 	tab := tp.active
 	if tab == nil {
@@ -511,12 +587,15 @@ func (a *App) splitTerminal(vertical bool) {
 		return
 	}
 	a.withTerminal(func() {
+		if !a.terminalModuleEnabled() || anchor.closed {
+			return
+		}
 		p, ok := a.spawnTermPane(a.paneDir(anchor), a.shellTitle())
 		if !ok {
 			return
 		}
-		if !a.addSplitPane(tab, anchor, p, vertical) && p.term != nil {
-			p.term.Close()
+		if !a.addSplitPane(tab, anchor, p, vertical) {
+			disposeTermPane(p)
 		}
 	})
 }
@@ -546,10 +625,7 @@ func (a *App) closePane(p *termPane) {
 		if i < 0 {
 			continue
 		}
-		p.closed = true
-		if p.term != nil {
-			p.term.Close()
-		}
+		disposeTermPane(p)
 		if tab.zoom == p {
 			tab.zoom = nil
 		}
@@ -578,6 +654,7 @@ func (a *App) closePane(p *termPane) {
 		}
 		if len(tp.tabs) == 0 {
 			tp.renaming = nil
+			a.stopTermTitleRefresh()
 			a.hidePanel()
 		}
 		tp.refreshContent()
@@ -641,9 +718,7 @@ func (a *App) moveTermTab(tab *termTab, to int) {
 // closeTermTab closes a tab and every terminal in it.
 func (a *App) closeTermTab(tab *termTab) {
 	for _, p := range tab.panes() {
-		if p.term != nil {
-			p.term.Close()
-		}
+		disposeTermPane(p)
 	}
 	tp := &a.term
 	i := a.termTabIndex(tab)
@@ -663,6 +738,7 @@ func (a *App) closeTermTab(tab *termTab) {
 		}
 	}
 	if len(tp.tabs) == 0 {
+		a.stopTermTitleRefresh()
 		a.hidePanel()
 	}
 }
@@ -759,76 +835,59 @@ func (a *App) termSession() (tabs []config.TermTab, active int, open bool) {
 	return tabs, active, tp.open
 }
 
-// saveTermLayout writes a split tree, its panes as indices in the tab's
-// saved panes.
-func saveTermLayout(n *termNode, index map[*termPane]int) *config.TermLayout {
-	if n == nil {
-		return nil
-	}
-	if n.pane != nil {
-		i, ok := index[n.pane]
-		if !ok {
-			return nil
-		}
-		return &config.TermLayout{Leaf: true, Pane: i}
-	}
-	first := saveTermLayout(n.first, index)
-	second := saveTermLayout(n.second, index)
-	switch {
-	case first == nil:
-		return second
-	case second == nil:
-		return first
-	}
-	return &config.TermLayout{Vertical: n.vertical, Ratio: n.ratio, First: first, Second: second}
-}
-
 // openRestoredTerminals recreates the panel's tabs of the last session:
 // a fresh shell at each one's directory, with its title, and its splits.
 // The first failure ends the restore; terminals opened before it stay.
 func (a *App) openRestoredTerminals(s config.Workspace) {
-	if len(s.Terminals) == 0 || a.root == "" {
+	if len(s.Terminals) == 0 || a.root == "" || !a.terminalModuleEnabled() {
 		return
 	}
 	tp := &a.term
 	tp.setLayout(s.PanelOpen, tp.maximized, panelTerminal)
 	tp.requestFocus(nil)
 	a.withTerminal(func() {
-		if a.root == "" || len(tp.tabs) > 0 {
+		if a.root == "" || len(tp.tabs) > 0 || !a.terminalModuleEnabled() {
 			return
 		}
 		for i, saved := range s.Terminals {
-			tp.nextID++
-			tab := &termTab{id: tp.nextID, name: saved.Name}
-			panes := make([]*termPane, len(saved.Panes))
-			failed := false
+			if len(saved.Panes) == 0 {
+				continue
+			}
+			placeholders := make([]*termPane, len(saved.Panes))
+			dirs := make(map[*termPane]string, len(saved.Panes))
 			for j, sp := range saved.Panes {
 				tp.nextID++
 				p := &termPane{id: tp.nextID, title: sp.Title}
-				if err := a.newTerm(p, sp.Dir); err != nil {
+				placeholders[j] = p
+				dirs[p] = sp.Dir
+			}
+			var root *termNode
+			if saved.Root != nil {
+				root = restoreTermLayout(saved.Root, placeholders)
+				if root == nil {
+					continue
+				}
+			} else {
+				root = legacyTermTree(placeholders)
+			}
+			tp.nextID++
+			tab := &termTab{id: tp.nextID, name: saved.Name, root: root}
+			order := tab.panes()
+			failed := false
+			for _, p := range order {
+				if err := a.newTerm(p, dirs[p]); err != nil {
 					a.logErrorf("session: restoring terminal: %v", err)
 					failed = true
 					break
 				}
-				panes[j] = p
 			}
 			if failed {
-				for _, p := range panes {
-					if p != nil && p.term != nil {
-						p.term.Close()
-					}
+				for _, p := range order {
+					disposeTermPane(p)
 				}
 				tp.setLayout(s.PanelOpen && len(tp.tabs) > 0, tp.maximized, tp.view)
 				return
 			}
-			if len(panes) == 0 {
-				continue
-			}
-			tab.root = restoreTermLayout(saved.Root, panes)
-			if tab.root == nil {
-				tab.root = legacyTermTree(panes)
-			}
-			order := tab.panes()
 			tab.active = order[min(max(saved.Active, 0), len(order)-1)]
 			if saved.Zoom > 0 && saved.Zoom <= len(order) {
 				tab.zoom = order[saved.Zoom-1]
@@ -851,70 +910,29 @@ func (a *App) openRestoredTerminals(s config.Workspace) {
 	})
 }
 
-// restoreTermLayout rebuilds a saved split tree over its panes.
-func restoreTermLayout(l *config.TermLayout, panes []*termPane) *termNode {
-	if l == nil {
-		return nil
-	}
-	if l.Leaf || (l.First == nil && l.Second == nil) {
-		if l.Pane < 0 || l.Pane >= len(panes) {
-			return nil
-		}
-		return &termNode{id: panes[l.Pane].id, pane: panes[l.Pane]}
-	}
-	first := restoreTermLayout(l.First, panes)
-	second := restoreTermLayout(l.Second, panes)
-	switch {
-	case first == nil:
-		return second
-	case second == nil:
-		return first
-	}
-	ratio := l.Ratio
-	if ratio <= 0 || ratio >= 100 {
-		ratio = 50
-	}
-	return &termNode{id: first.id, first: first, second: second, vertical: l.Vertical, ratio: ratio}
-}
-
-// legacyTermTree lays panes saved before splits were a tree side by side.
-func legacyTermTree(panes []*termPane) *termNode {
-	last := len(panes) - 1
-	n := &termNode{id: panes[last].id, pane: panes[last]}
-	for i := last - 1; i >= 0; i-- {
-		n = &termNode{
-			id:     panes[i].id,
-			first:  &termNode{id: panes[i].id, pane: panes[i]},
-			second: n,
-			ratio:  100 / float32(last-i+1),
-		}
-	}
-	return n
-}
-
 // closeTerminals ends every terminal, as the workspace closes.
 func (a *App) closeTerminals() {
+	a.stopTermTitleRefresh()
 	for _, tab := range a.term.tabs {
 		for _, p := range tab.panes() {
-			if p.term != nil {
-				p.term.Close()
-			}
+			disposeTermPane(p)
 		}
 	}
 	pct := a.term.pct
 	sig := a.term.focusSig
+	titleSeq := a.term.titleRefreshSeq
 	a.term = termPanel{
 		pct:                 pct,
 		loading:             a.term.loading,
 		loaded:              a.term.loaded,
 		loadErr:             a.term.loadErr,
-		pending:             a.term.pending,
 		loadTerminal:        a.term.loadTerminal,
 		newTerminal:         a.term.newTerminal,
 		runExternalTerminal: a.term.runExternalTerminal,
 		termOS:              a.term.termOS,
 		layoutRev:           a.term.layoutRev,
 		focusSig:            sig,
+		titleRefreshSeq:     titleSeq,
 	}
 	a.term.requestFocus(nil)
 	bumpGitView(a.term.layoutRev)
