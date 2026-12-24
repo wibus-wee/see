@@ -433,8 +433,9 @@ func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *edit
 		a.signature.revision = ui.NewSignal(uint64(0))
 	}
 	sigRev := a.signature.revision
+	reader := a.captureReaderPaint(d, st)
 	ed.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.paintReader(p, r, d, st, *replacements)
+		a.paintReader(p, r, d, st, *replacements, reader)
 		if cs := a.completionFor(g); cs.resolvePending && !a.completionResolveCurrent(g, cs, st) {
 			a.cancelCompletionResolve(cs)
 		}
@@ -459,6 +460,13 @@ func (a *App) documentDrawOverAndFocus(c *ui.Context, g *group, d *doc, st *edit
 		focusRev.Get()
 		groupRev.Get()
 		st.Version()
+		a.editorSettingsRevision.Get()
+		d.readerVersionSignal().Get()
+		next := a.captureReaderPaint(d, st)
+		if !reader.equal(next) {
+			reader = next
+			ed.Repaint()
+		}
 		st.Selections()
 		cs := a.completionFor(g)
 		refreshCompletionsAfterDeletion(st, cs)

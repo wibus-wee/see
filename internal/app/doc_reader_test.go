@@ -311,3 +311,15 @@ func TestReaderAsyncParseZeroSyncOnPaintAndDropsStale(t *testing.T) {
 		t.Fatalf("expected updated doc comment block to reflect latest edit, got %+v", d.readerCache.blocks)
 	}
 }
+
+func TestReaderOverlaySettlesAfterOpening(t *testing.T) {
+	text := "package example\n\n// Greeting explains the greeting.\n// It spans two lines.\nfunc Greeting() {}\n"
+	h := newHarness(t, writeTree(t, map[string]string{"example.go": text}))
+	h.open("example.go")
+	for i := 0; i < 6 && h.tt.FrameRequested(); i++ {
+		h.tt.Frame()
+	}
+	if h.tt.FrameRequested() {
+		t.Fatal("reader overlay kept requesting frames after opening")
+	}
+}
