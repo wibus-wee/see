@@ -37,6 +37,7 @@ type largeDocControl struct {
 	activeLine          int64
 	err                 error
 	list                *ui.ListElement[int64, int64]
+	focusList           bool
 	windowStart         *ui.Signal[int64]
 	renderedWindowStart int64
 	hasPendingScroll    bool
@@ -422,6 +423,7 @@ func (a *App) largeDocView(g *group, d *doc) {
 					}
 				})
 			}).RowHeight(largeDocRowHeight).Style(style.Grow(1), style.Width(style.Fill)).Label(locales.MsgLargeDocReadOnly())
+			list.Focusable()
 			list.Key(d.path + "\x00largedoc")
 			ctrl.list = list
 			ui.OnFrame(func(ui.Frame) bool {
@@ -445,7 +447,8 @@ func (a *App) largeDocView(g *group, d *doc) {
 				ctrl.rebaseWindowForVisible(first, last, totalLines)
 				return true
 			})
-			if a.focusGroupTarget == g {
+			if a.focusGroupTarget == g || ctrl.focusList {
+				ctrl.focusList = false
 				list.Focus()
 			}
 		})
