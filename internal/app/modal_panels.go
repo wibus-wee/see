@@ -2,8 +2,10 @@ package app
 
 import (
 	"runtime"
+	"slices"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -382,11 +384,161 @@ func translateEditorKeyDown(ev editor.InputEvent) (modal.KeyInput, bool) {
 	return in, false
 }
 
+// modalEnabled reports whether modal editing and modal panel navigation are enabled.
+func (a *App) modalEnabled() bool {
+	return a.cfg != nil && a.cfg.ModalEnabled
+}
+
 // PanelModalNavigator provides thin j/k/gg/G/Enter/Esc list modal navigation
 // for sidebar, quick open, command palette, and search results when modal mode
 // is enabled (`REQ-CLI-060`).
 type PanelModalNavigator struct {
 	pendingG bool
+}
+
+// Reset clears any pending multi-key sequence state (such as a leading 'g').
+func (n *PanelModalNavigator) Reset() {
+	n.pendingG = false
+}
+
+// panelInputFromUIKey translates a ui.KeyEvent into an editor.InputEvent for
+// PanelModalNavigator.Handle.
+func panelInputFromUIKey(ev ui.KeyEvent) (editor.InputEvent, bool) {
+	if ev.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) != 0 {
+		return editor.InputEvent{
+			Kind: editor.InputKeyDown,
+			Key:  ev.Key,
+			Code: ev.Code,
+			Mods: ev.Mods,
+		}, true
+	}
+	switch ev.Key {
+	case ui.KeyEscape, ui.KeyEnter, ui.KeyUp, ui.KeyDown:
+		return editor.InputEvent{
+			Kind: editor.InputKeyDown,
+			Key:  ev.Key,
+			Code: ev.Code,
+			Mods: ev.Mods,
+		}, true
+	}
+	shift := ev.Mods&ui.Shift != 0
+	if ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ {
+		r := rune('a' + (ev.Key - ui.KeyA))
+		if shift {
+			r = rune('A' + (ev.Key - ui.KeyA))
+		}
+		return editor.InputEvent{
+			Kind: editor.InputText,
+			Text: string(r),
+			Key:  ev.Key,
+			Code: ev.Code,
+			Mods: ev.Mods,
+		}, true
+	}
+	if ev.Code != 0 {
+		if r, ok := modal.PhysicalHIDToRune(uint16(ev.Code), shift); ok {
+			return editor.InputEvent{
+				Kind: editor.InputText,
+				Text: string(r),
+				Key:  ev.Key,
+				Code: ev.Code,
+				Mods: ev.Mods,
+			}, true
+		}
+	}
+	return editor.InputEvent{}, false
+}
+
+// HandleKeyEvent translates ev into an editor.InputEvent and dispatches it
+// through PanelModalNavigator.Handle.
+func (n *PanelModalNavigator) HandleKeyEvent(enabled bool, ev ui.KeyEvent, total int, selected *int) PanelNavOutcome {
+	if !enabled {
+		return PanelNavNone
+	}
+	in, ok := panelInputFromUIKey(ev)
+	if !ok {
+		n.pendingG = false
+		return PanelNavNone
+	}
+	return n.Handle(enabled, in, total, selected)
+}
+
+func (a *App) handleFileTreeModalKey(ev ui.KeyEvent, tree *ui.TreeElement[string, string], items func() []string, children func(string) []string) bool {
+	if !a.modalEnabled() {
+		return false
+	}
+	f := &a.filter
+	rows := f.rows
+	if len(rows) == 0 {
+		rows = selectedTreeRows(items(), children, a.treeOpen)
+	}
+	if len(rows) == 0 {
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+			f.modalNav.Reset()
+			a.focusActiveDocument()
+			return true
+		}
+		return false
+	}
+	sel := slices.Index(rows, f.selected.Peek())
+	if sel < 0 {
+		sel = 0
+	}
+	switch f.modalNav.HandleKeyEvent(true, ev, len(rows), &sel) {
+	case PanelNavMoved:
+		f.selected.Set(rows[sel])
+		tree.ScrollTo(sel, style.Center)
+		return true
+	case PanelNavActivate:
+		p := rows[sel]
+		f.selected.Set(p)
+		if !isPlaceholder(p) {
+			if a.isTreeDir(p) {
+				a.toggleDir(p)
+			} else {
+				a.openFromTree(p, false)
+			}
+		}
+		return true
+	case PanelNavCancel:
+		a.focusActiveDocument()
+		return true
+	}
+	return false
+}
+
+func (a *App) handleFindTreeModalKey(ev ui.KeyEvent, tree *ui.TreeElement[findKey, findKey]) bool {
+	if !a.modalEnabled() {
+		return false
+	}
+	f := &a.find
+	rows := selectedTreeRows(a.findRoots(), a.findChildren, f.expanded)
+	if len(rows) == 0 {
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+			f.modalNav.Reset()
+			a.focusActiveDocument()
+			return true
+		}
+		return false
+	}
+	sel := slices.Index(rows, f.selected.Peek())
+	if sel < 0 {
+		sel = 0
+	}
+	switch f.modalNav.HandleKeyEvent(true, ev, len(rows), &sel) {
+	case PanelNavMoved:
+		f.selected.Set(rows[sel])
+		tree.ScrollTo(sel, style.Center)
+		return true
+	case PanelNavActivate:
+		f.selected.Set(rows[sel])
+		a.activateFindRow(rows[sel])
+		return true
+	case PanelNavCancel:
+		a.focusActiveDocument()
+		return true
+	}
+	return false
 }
 
 // PanelNavOutcome describes what action a panel list should perform after a modal key.

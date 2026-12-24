@@ -28,6 +28,7 @@ type treeFilter struct {
 	field     ui.Element          // the field, which Filter Files focuses
 	focus     bool                // the field is to take the keys
 	focusTree bool
+	modalNav  PanelModalNavigator
 	savedOpen []string // the folders open before filtering began
 	saved     bool
 }

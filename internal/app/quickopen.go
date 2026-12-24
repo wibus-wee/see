@@ -67,7 +67,17 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 		}
 		return true
 	})
-	close := a.closeQuickOpen
+	close := func() {
+		if !q.open.Peek() {
+			return
+		}
+		target := q.returnFocus
+		q.returnFocus = overlayFocusTarget{}
+		q.modalListMode = false
+		q.modalNav.Reset()
+		a.closeQuickOpen()
+		a.restoreOverlayFocus(target)
+	}
 	choose := a.chooseQuick
 	ui.Overlay(func() {
 		near, far := style.RGBA(0, 0, 0, 0.10), style.RGBA(0, 0, 0, 0.24)
@@ -77,16 +87,70 @@ func (a *App) quickOpenOverlay(c *ui.Context) {
 		backdrop := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Background(style.Transparent))
 		backdrop.OnClick(close)
 		backdrop.Children(func() {
-			panel := ui.Column().Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
+			panel := ui.Column().Focusable().Label(locales.MsgOpenQuickly()).Style(style.Margin(76, 0, 0, 0), style.Width(600), style.MaxWidth(style.Percent(94)), style.MaxHeight(440), style.Radius(12), style.Padding(6), style.Gap(4), style.BorderWidth(1), style.BorderColor(colors().PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: 0, Color: far})).Material(popoverGlass())
 
+			var inputEl *ui.TextInputElement
+			var scrollTo func(int)
 			panel.OnClick(func() {}) // clicks on the panel stay on it
 			panel.OnShortcut(0, ui.KeyEscape, close)
-			var scrollTo func(int)
+			panel.OnKey(func(ev ui.KeyEvent) bool {
+				if !a.modalEnabled() || !q.modalListMode {
+					return false
+				}
+				if ev.Key == ui.KeyI && ev.Mods == 0 && inputEl != nil {
+					q.modalListMode = false
+					q.modalNav.Reset()
+					inputEl.Focus()
+					return true
+				}
+				if len(q.results) == 0 {
+					if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+						close()
+						return true
+					}
+					return false
+				}
+				switch q.modalNav.HandleKeyEvent(true, ev, len(q.results), &q.sel) {
+				case PanelNavMoved:
+					selection.Set(q.sel)
+					if scrollTo != nil {
+						scrollTo(q.sel)
+					}
+					return true
+				case PanelNavActivate:
+					choose(q.sel)
+					return true
+				case PanelNavCancel:
+					close()
+					return true
+				}
+				return false
+			})
 			panel.Children(func() {
 				ui.Row().Style(style.Padding(5, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 					symbolIcon(icons.SearchSolid, 16, colors().Muted)
 					in := ui.TextInput(q.input).Placeholder(locales.MsgOpenQuickly()).OnSubmit(func() { choose(q.sel) })
+					inputEl = in
 					in.Label(locales.MsgOpenQuickly()).Style(style.FontSize(17), style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0)).AutoFocus()
+					in.OnFocus(func(focused bool) {
+						if focused {
+							q.modalListMode = false
+							q.modalNav.Reset()
+						}
+					})
+					in.OnKey(func(ev ui.KeyEvent) bool {
+						if ev.Key != ui.KeyEscape || ev.Mods != 0 {
+							return false
+						}
+						if a.modalEnabled() && len(q.results) > 0 {
+							q.modalListMode = true
+							q.modalNav.Reset()
+							panel.Focus()
+							return true
+						}
+						close()
+						return true
+					})
 					in.OnTextKey(func(key ui.TextKey) bool {
 						if key.Mods != 0 || key.Key != ui.KeyDown && key.Key != ui.KeyUp {
 							return false
