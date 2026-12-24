@@ -2,6 +2,7 @@ package mdhtml
 
 import (
 	"container/list"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -12,19 +13,21 @@ const (
 	defaultMaxConcurrentImages = 4
 	defaultMaxCachedImages     = 64
 	defaultMaxCachedBytes      = 64 << 20 // 64 MiB
+	defaultFailedImageTTL      = 5 * time.Second
 )
 
 // imageEntry is an image of the renderer loading or loaded, and the views
 // showing it, which follow it as it loads.
 type imageEntry struct {
-	key     string
-	src     ui.ImageSource
-	bytes   int64
-	done    bool
-	started bool
-	gen     uint64
-	next    int
-	views   map[int]func(ui.ImageSource)
+	key       string
+	src       ui.ImageSource
+	bytes     int64
+	done      bool
+	started   bool
+	expiresAt time.Time
+	gen       uint64
+	next      int
+	views     map[int]func(ui.ImageSource)
 }
 
 type queuedImageLoad struct {
@@ -53,6 +56,20 @@ func (r *Renderer) maxCachedBytes() int64 {
 		return r.MaxCachedBytes
 	}
 	return defaultMaxCachedBytes
+}
+
+func (r *Renderer) failedImageTTL() time.Duration {
+	if r.FailedImageTTL > 0 {
+		return r.FailedImageTTL
+	}
+	return defaultFailedImageTTL
+}
+
+func (r *Renderer) nowTime() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 func estimateImageSourceBytes(src ui.ImageSource) int64 {
@@ -126,9 +143,20 @@ func (r *Renderer) image(src string) ui.Reader[ui.ImageSource] {
 	}
 	var e *imageEntry
 	if elem := r.images[src]; elem != nil {
-		r.lru.MoveToFront(elem)
-		e = elem.Value.(*imageEntry)
-	} else {
+		cand := elem.Value.(*imageEntry)
+		if cand.done && cand.src == nil && !cand.expiresAt.IsZero() && !r.nowTime().Before(cand.expiresAt) {
+			r.lru.Remove(elem)
+			delete(r.images, src)
+			r.cachedBytes -= cand.bytes
+			if r.cachedBytes < 0 {
+				r.cachedBytes = 0
+			}
+		} else {
+			r.lru.MoveToFront(elem)
+			e = cand
+		}
+	}
+	if e == nil {
 		e = &imageEntry{
 			key:   src,
 			gen:   r.gen,
@@ -205,12 +233,17 @@ func (r *Renderer) runImageWorker() {
 			continue
 		}
 
-		v, _ := job.load(job.src)
+		v, err := job.load(job.src)
 		sz := estimateImageSourceBytes(v)
+		var expiresAt time.Time
+		if err != nil || v == nil {
+			expiresAt = r.nowTime().Add(r.failedImageTTL())
+		}
 
 		r.mu.Lock()
 		e := job.entry
 		e.src = v
+		e.expiresAt = expiresAt
 		e.done = true
 		if job.gen == r.gen && r.images != nil {
 			if elem := r.images[job.src]; elem != nil && elem.Value == e {

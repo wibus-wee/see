@@ -338,10 +338,10 @@ func (d *Doc) renderDetailsRegion(reg *region) {
 			label = plainText(nodes)
 		}
 	}
-	d.detailsCommon(label, reg.open, func(panel ui.Element) {
+	d.detailsCommon("region", label, reg.open, func(panel ui.Element, share bool) {
 		// Built inside the outer view when open from the start; made
 		// later by the click when closed, outside the outer view's making.
-		v := d.r.View(reg.body, reg.open)
+		v := d.r.View(reg.body, share)
 		v.Style(style.Width(style.Fill))
 	})
 }
@@ -370,18 +370,30 @@ func (d *Doc) detailsBlock(n *html.Node, align style.Alignment, share bool) {
 		label = plainText(children(summary))
 	}
 	open := hasAttr(n, "open")
-	d.detailsCommon(label, open, func(panel ui.Element) {
+	d.detailsCommon("block", label, open, func(panel ui.Element, panelShare bool) {
 		if hasContent(body) {
-			d.blocksInto(body, align, share && open)
+			d.blocksInto(body, align, share && panelShare)
 		}
 	})
 }
 
-func (d *Doc) detailsCommon(label string, initiallyOpen bool, body func(panel ui.Element)) {
+func (d *Doc) detailsCommon(kind, label string, initiallyOpen bool, body func(panel ui.Element, share bool)) {
 	if label == "" {
 		label = "Details"
 	}
-	open := ui.NewSignal(initiallyOpen)
+	key := d.nextDetailsKey(kind, label)
+	initial := initiallyOpen
+	if d.r != nil {
+		initial = d.r.detailsOpenState(key, initiallyOpen)
+	}
+	open := ui.NewSignal(initial)
+	if d.r != nil {
+		ui.Watch(open.Get, func(next, _ bool) {
+			d.r.setDetailsOpen(key, next)
+		})
+	}
+	inMount := true
+	defer func() { inMount = false }()
 	parts := ui.CollapsibleBase(open)
 	parts.Trigger.Style(
 		style.Direction(style.Horizontal),
@@ -399,7 +411,7 @@ func (d *Doc) detailsCommon(label string, initiallyOpen bool, body func(panel ui
 	parts.Panel(func(panel ui.Element) {
 		th := d.theme()
 		panel.Style(style.Padding(4, 0, 4, 22), style.Gap(th.FontSize*th.BlockSpacing))
-		body(panel)
+		body(panel, inMount && initial)
 	})
 }
 

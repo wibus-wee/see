@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -156,6 +157,34 @@ func (p *markdownPreview) clearImageCaches() int {
 	return released
 }
 
+func (p *markdownPreview) updateBaseDirs(docDir, rootDir string) int {
+	if p == nil {
+		return 0
+	}
+	released := p.images.SetDirs(docDir, rootDir)
+	if p.renderer != nil {
+		p.renderer.Clear()
+	}
+	p.resetOptions()
+	return released
+}
+
+func (a *App) updateMarkdownPreviewPaths(d *doc) int {
+	if d == nil {
+		return 0
+	}
+	docDir := filepath.Dir(d.path)
+	rootDir := a.workspaceRootForPath(d.path)
+	if rootDir == "" {
+		rootDir = docDir
+	}
+	released := 0
+	for _, p := range d.markdownPreviews {
+		released += p.updateBaseDirs(docDir, rootDir)
+	}
+	return released
+}
+
 func (d *doc) addMarkdownPreview(p *markdownPreview) {
 	if d == nil || p == nil {
 		return
@@ -235,15 +264,21 @@ func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 			d.bufVersionSignal().Get()
 			a.trustGenSignal().Get()
 			if d.buf != nil {
-				if v := d.buf.Version(); (!d.markdownCached || v != d.markdownVersion) && d.buf.Len() <= maxMarkdownPreviewBytes {
-					raw := d.buf.String()
+				if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
 					d.markdownVersion, d.markdownCached = v, true
-					d.livePreview.Update(v, func() (any, error) {
-						if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
-							return nil, err
-						}
-						return raw, nil
-					})
+					if d.buf.Len() > maxMarkdownPreviewBytes {
+						d.livePreview.Update(v, func() (any, error) {
+							return nil, fmt.Errorf("%w: markdown exceeds %d bytes", preview.ErrBudgetExceeded, maxMarkdownPreviewBytes)
+						})
+					} else {
+						raw := d.buf.String()
+						d.livePreview.Update(v, func() (any, error) {
+							if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
+								return nil, err
+							}
+							return raw, nil
+						})
+					}
 					if valid, ok := d.livePreview.LastValidFrame.(string); ok {
 						d.markdownText = valid
 					}
@@ -253,8 +288,13 @@ func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 				a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
 				return
 			}
-			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
-				md.make(d.markdownText).Style(s.Width(s.Fill), s.MaxWidth(850))
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				if d.livePreview.ErrorBanner != "" {
+					a.banner(colors().WarnBg, "Preview budget exceeded: "+d.livePreview.ErrorBanner, nil)
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(32, 40, 64, 40)).Children(func() {
+					md.make(d.markdownText).Style(s.Width(s.Fill), s.MaxWidth(850))
+				})
 			})
 		})
 	})

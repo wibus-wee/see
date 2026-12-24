@@ -92,6 +92,23 @@ func TestParsersEnforceHardDoSBudgetsAndZipBombCap(t *testing.T) {
 	if err := CheckMarkdown([]byte(deepMD), Budgets{MaxNestingDepth: 64}); !errors.Is(err, ErrBudgetExceeded) {
 		t.Fatalf("expected ErrBudgetExceeded for deep markdown, got %v", err)
 	}
+	deepDetails := strings.Repeat("<details><summary>s</summary>\n", 200) + "body\n" + strings.Repeat("</details>\n", 200)
+	if err := CheckMarkdown([]byte(deepDetails), DefaultBudgets()); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("expected ErrBudgetExceeded for 200 nested <details>, got %v", err)
+	}
+	deepDivs := strings.Repeat("<div>\n", 200) + "body\n" + strings.Repeat("</div>\n", 200)
+	if err := CheckMarkdown([]byte(deepDivs), DefaultBudgets()); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("expected ErrBudgetExceeded for 200 nested <div>, got %v", err)
+	}
+	// Sequential non-nested containers and fenced HTML examples remain allowed.
+	flatDivs := strings.Repeat("<div>ok</div>\n", 200)
+	if err := CheckMarkdown([]byte(flatDivs), DefaultBudgets()); err != nil {
+		t.Fatalf("unexpected error for flat <div> blocks: %v", err)
+	}
+	fencedDetails := "```html\n" + deepDetails + "```\n"
+	if err := CheckMarkdown([]byte(fencedDetails), DefaultBudgets()); err != nil {
+		t.Fatalf("unexpected error for fenced <details>: %v", err)
+	}
 
 	// 4. Zip bomb header/expansion capped cleanly.
 	var zbuf bytes.Buffer

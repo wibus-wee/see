@@ -145,3 +145,45 @@ func TestPrepareLeavesPlainHTMLBlockAlone(t *testing.T) {
 		t.Fatalf("doc = %+v, source %q", doc.regions, doc.Source())
 	}
 }
+
+func TestPrepareBoundsDeeplyNestedContainers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "details",
+			src:  strings.Repeat("<details>\n<summary>S</summary>\n\n", 210) + "# Leaf\n\n" + strings.Repeat("</details>\n\n", 210),
+		},
+		{
+			name: "div",
+			src:  strings.Repeat("<div align=\"center\">\n\n", 210) + "# Leaf\n\n" + strings.Repeat("</div>\n\n", 210),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &Renderer{}
+			doc := r.Prepare(tc.src)
+			depth := 0
+			cur := doc
+			var leaf *region
+			for cur != nil && len(cur.regions) > 0 {
+				reg := cur.regions["0"]
+				if reg == nil {
+					break
+				}
+				leaf = reg
+				if reg.body == nil {
+					break
+				}
+				depth++
+				cur = reg.body
+			}
+			if depth != maxDepth {
+				t.Fatalf("recursion depth = %d, want %d", depth, maxDepth)
+			}
+			if leaf == nil || leaf.kind != regionFragment {
+				t.Fatalf("leaf region = %+v, want regionFragment fallback past cap", leaf)
+			}
+		})
+	}
+}

@@ -2019,6 +2019,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 		}
 		d.buf.Reset(f.Text)
 		d.lspVersion = d.buf.Version()
+		d.notifyBufVersion(d.buf.Version())
 		for st, p := range places {
 			st.GoTo(clampPos(d.buf, p.pos))
 			st.SetScrollY(p.y)

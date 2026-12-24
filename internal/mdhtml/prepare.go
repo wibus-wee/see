@@ -60,7 +60,11 @@ type pair struct {
 // each is one placeholder HTML block. The placeholders render through
 // Doc's callbacks. Everything else is left as it was.
 func (r *Renderer) Prepare(src string) *Doc {
-	doc := &Doc{r: r, src: src, regions: map[string]*region{}}
+	return r.prepare(src, 0, "")
+}
+
+func (r *Renderer) prepare(src string, depth int, scope string) *Doc {
+	doc := &Doc{r: r, src: src, regions: map[string]*region{}, scope: scope}
 	if !mayWrapMarkdownBlocks(src) {
 		return doc
 	}
@@ -139,8 +143,9 @@ func (r *Renderer) Prepare(src string) *Doc {
 			end = cb.End
 			closeStart = cb.Start
 		}
-		doc.regions[strconv.Itoa(len(doc.regions))] = r.regionFor(src, d, blocks, pos, p, ob.End, closeStart, end)
-		id := strconv.Itoa(len(doc.regions) - 1)
+		id := strconv.Itoa(len(doc.regions))
+		childScope := scope + "/" + id
+		doc.regions[id] = r.regionFor(src, d, blocks, pos, p, ob.End, closeStart, end, depth, childScope)
 		out = append(out, src[last:p.open.start]...)
 		out = ensureBlankBefore(out)
 		out = append(out, placeholder(id)...)
@@ -237,13 +242,16 @@ func parsePlaceholder(raw string) (string, bool) {
 }
 
 // regionFor builds the region a pair stands for and prepares its body.
-func (r *Renderer) regionFor(src string, d *parser.Document, blocks []int, pos map[int]int, p pair, openEnd, closeStart, end int) *region {
+func (r *Renderer) regionFor(src string, d *parser.Document, blocks []int, pos map[int]int, p pair, openEnd, closeStart, end, depth int, scope string) *region {
+	if depth >= maxDepth {
+		return &region{kind: regionFragment, html: src[p.open.start:end]}
+	}
 	if p.open.tag == "details" {
 		return &region{
 			kind:    regionDetails,
 			summary: p.open.summary,
 			open:    p.open.openAttr,
-			body:    r.Prepare(src[openEnd:closeStart]),
+			body:    r.prepare(src[openEnd:closeStart], depth+1, scope),
 		}
 	}
 	// div: an HTML-only content is one fragment; content holding Markdown
@@ -265,7 +273,7 @@ func (r *Renderer) regionFor(src string, d *parser.Document, blocks []int, pos m
 	if allHTML {
 		return &region{kind: regionFragment, html: src[p.open.start:end]}
 	}
-	body := r.Prepare(src[openEnd:closeStart])
+	body := r.prepare(src[openEnd:closeStart], depth+1, scope)
 	body.align = p.open.align
 	return &region{
 		kind:  regionMarkdown,

@@ -142,24 +142,148 @@ func parseSVGDim(v string) float64 {
 }
 
 // CheckMarkdown scans Markdown structure iteratively enforcing MaxNodes and
-// MaxNestingDepth (blockquotes/lists) without stack overflow on hostile nesting (`REQ-VIEW-090`).
+// MaxNestingDepth (blockquotes/lists and <details>/<div> HTML containers)
+// without stack overflow on hostile nesting (`REQ-VIEW-090`).
 func CheckMarkdown(src []byte, b Budgets) error {
 	b = b.withDefaults()
 	if int64(len(src)) > b.MaxDecompressedBytes {
 		return fmt.Errorf("%w: markdown exceeds %d bytes", ErrBudgetExceeded, b.MaxDecompressedBytes)
 	}
 	nodes := 0
+	htmlDepth := 0
+	var fenceChar byte
+	fenceLen := 0
 	for line := range strings.SplitSeq(string(src), "\n") {
 		nodes++
 		if nodes > b.MaxNodes {
 			return fmt.Errorf("%w: markdown blocks > %d", ErrBudgetExceeded, b.MaxNodes)
 		}
-		depth := countMarkdownNesting(line)
+		trimmed := strings.TrimLeft(line, " \t")
+		if fenceChar == 0 {
+			if ch, n := markdownFenceMarker(trimmed); n >= 3 {
+				fenceChar, fenceLen = ch, n
+			} else {
+				var err error
+				htmlDepth, err = scanMarkdownHTMLContainerDepth(line, htmlDepth, b.MaxNestingDepth)
+				if err != nil {
+					return err
+				}
+			}
+		} else if isMarkdownFenceClose(trimmed, fenceChar, fenceLen) {
+			fenceChar, fenceLen = 0, 0
+		}
+		depth := htmlDepth + countMarkdownNesting(line)
 		if depth > b.MaxNestingDepth {
 			return fmt.Errorf("%w: markdown nesting depth %d > %d", ErrBudgetExceeded, depth, b.MaxNestingDepth)
 		}
 	}
 	return nil
+}
+
+func markdownFenceMarker(trimmed string) (byte, int) {
+	if len(trimmed) < 3 {
+		return 0, 0
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0
+	}
+	if ch == '`' && strings.IndexByte(trimmed[n:], '`') >= 0 {
+		return 0, 0
+	}
+	return ch, n
+}
+
+func isMarkdownFenceClose(trimmed string, ch byte, minLen int) bool {
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < minLen {
+		return false
+	}
+	return strings.TrimSpace(trimmed[n:]) == ""
+}
+
+func scanMarkdownHTMLContainerDepth(line string, depth, maxDepth int) (int, error) {
+	for i := 0; i < len(line); i++ {
+		if line[i] != '<' {
+			continue
+		}
+		j := i + 1
+		if j >= len(line) {
+			break
+		}
+		closing := false
+		if line[j] == '/' {
+			closing = true
+			j++
+		}
+		nameStart := j
+		for j < len(line) && ((line[j] >= 'a' && line[j] <= 'z') || (line[j] >= 'A' && line[j] <= 'Z')) {
+			j++
+		}
+		name := line[nameStart:j]
+		if !strings.EqualFold(name, "div") && !strings.EqualFold(name, "details") {
+			continue
+		}
+		if j < len(line) && line[j] != '>' && line[j] != '/' && line[j] != ' ' && line[j] != '\t' && line[j] != '\r' {
+			continue
+		}
+		// Advance to the end of the tag, respecting quoted attribute values.
+		var quote byte
+		tagEnd := -1
+		for k := j; k < len(line); k++ {
+			c := line[k]
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+				continue
+			}
+			if c == '"' || c == '\'' {
+				quote = c
+				continue
+			}
+			if c == '>' {
+				tagEnd = k
+				break
+			}
+		}
+		if closing {
+			if depth > 0 {
+				depth--
+			}
+		} else {
+			selfClosing := false
+			if tagEnd > j {
+				k := tagEnd - 1
+				for k >= j && (line[k] == ' ' || line[k] == '\t' || line[k] == '\r') {
+					k--
+				}
+				selfClosing = k >= j && line[k] == '/'
+			}
+			if !selfClosing {
+				depth++
+				if depth > maxDepth {
+					return depth, fmt.Errorf("%w: markdown HTML nesting depth %d > %d", ErrBudgetExceeded, depth, maxDepth)
+				}
+			}
+		}
+		if tagEnd >= 0 {
+			i = tagEnd
+		} else {
+			break
+		}
+	}
+	return depth, nil
 }
 
 func countMarkdownNesting(line string) int {
