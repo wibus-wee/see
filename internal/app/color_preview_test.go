@@ -154,13 +154,14 @@ func TestColorPreviewDismissesAfterEditAndWithTypeInlay(t *testing.T) {
 		return []lsp.InlayHint{{Position: lsp.Position{Line: 3, Character: 11}, Label: ": string"}}, nil
 	}
 	d := h.open("main.go")
+	st := h.a.activeEditor()
 	h.settle(func() bool {
 		h.tt.Frame()
-		return len(d.languageInlays) > 0
+		p := d.paneInlays(st)
+		return p != nil && len(p.languageInlays) > 0
 	})
-	st := h.a.activeEditor()
 	g := h.a.focus
-	if got := len(d.languageInlays); got != 1 {
+	if got := len(d.paneInlays(st).languageInlays); got != 1 {
 		t.Fatalf("got %d type inlays, want 1", got)
 	}
 	label := colorPreviewButton("#0000")

@@ -112,6 +112,7 @@ type fakeClient struct {
 	hover                func(ctx context.Context, uri string, pos lsp.Position) (string, *lsp.Range, error)
 	inlayHints           func(ctx context.Context, uri string, r lsp.Range) ([]lsp.InlayHint, error)
 	documentLinks        func(ctx context.Context, uri string) ([]lsp.DocumentLink, error)
+	documentLinkResolve  func(ctx context.Context, link *lsp.DocumentLink) (*lsp.DocumentLink, error)
 	foldingRanges        func(ctx context.Context, uri string) ([]lsp.FoldingRange, error)
 	signature            func(ctx context.Context, uri string, pos lsp.Position) (*lsp.SignatureHelp, error) // nil: no signature help
 	completion           func(ctx context.Context, uri string, pos lsp.Position) (*lsp.CompletionResult, error)
@@ -334,7 +335,7 @@ func (f *fakeClient) SelectionRanges(ctx context.Context, uri string, positions 
 }
 
 func (f *fakeClient) HasDocumentLinks() bool           { return f.documentLinks != nil }
-func (f *fakeClient) DocumentLinkResolveSupport() bool { return false }
+func (f *fakeClient) DocumentLinkResolveSupport() bool { return f.documentLinkResolve != nil }
 func (f *fakeClient) DocumentLinks(ctx context.Context, uri string) ([]lsp.DocumentLink, error) {
 	f.record("documentLink")
 	if f.documentLinks == nil {
@@ -344,6 +345,9 @@ func (f *fakeClient) DocumentLinks(ctx context.Context, uri string) ([]lsp.Docum
 }
 func (f *fakeClient) DocumentLinkResolve(ctx context.Context, link *lsp.DocumentLink) (*lsp.DocumentLink, error) {
 	f.record("documentLink/resolve")
+	if f.documentLinkResolve != nil {
+		return f.documentLinkResolve(ctx, link)
+	}
 	return link, nil
 }
 func (f *fakeClient) HasFoldingRange() bool { return f.foldingRanges != nil }

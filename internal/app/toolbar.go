@@ -592,7 +592,12 @@ func (a *App) activityView() {
 		case watchHintsNow:
 			ui.Text(ws.toolbarLabel()).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(ws.toolbarTooltip())
 		case state == langserver.Degraded:
-			ui.Text(locales.MsgDegraded()+name).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00))).Tooltip(locales.MsgDegradedExplanation())
+			ui.Text(locales.MsgDegraded()+name).Style(style.FontSize(12), style.TextColor(style.RGB(0xff, 0x95, 0x00)), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(locales.MsgDegradedExplanation())
+			if retry != nil {
+				ui.Button(locales.Retry()).Label(locales.MsgRetry()+name).Style(style.Padding(0, 6), style.FontSize(11)).OnClick(func() {
+					retry()
+				})
+			}
 		}
 	})
 }

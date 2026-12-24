@@ -76,4 +76,5 @@ func (a *App) onDocumentSaved(d *doc) {
 // visibility or preview mode changes across groups.
 func (a *App) onTabVisibilityChanged() {
 	a.pauseHiddenVideos()
+	a.pruneInactivePaneInlays()
 }

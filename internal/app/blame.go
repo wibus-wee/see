@@ -273,12 +273,14 @@ func parameterHintModifier(goos string) ui.Modifiers {
 func (a *App) editorInlays(d *doc, st *editor.State) []editor.Inlay {
 	st.CursorPos() // Follow buffer edits before copying the cached hint offsets.
 	var inlays []editor.Inlay
-	if !a.cfg.HideTypeHints {
-		inlays = append(inlays, d.languageInlays...)
-	}
-	modifier := parameterHintModifier(runtime.GOOS)
-	if a.ctx.Modifiers()&modifier == modifier && a.workspaceTrusted() {
-		inlays = append(inlays, d.parameterInlays...)
+	if p := d.paneInlays(st); p != nil {
+		if !a.cfg.HideTypeHints {
+			inlays = append(inlays, p.languageInlays...)
+		}
+		modifier := parameterHintModifier(runtime.GOOS)
+		if a.ctx.Modifiers()&modifier == modifier && a.workspaceTrusted() {
+			inlays = append(inlays, p.parameterInlays...)
+		}
 	}
 	cursorDiagnostic := false
 	for _, diagnostic := range a.inlineDiagnostics(d) {

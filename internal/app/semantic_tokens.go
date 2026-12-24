@@ -117,6 +117,10 @@ type semanticHighlighter struct {
 	fetching atomic.Bool             // one fetch at a time
 	mu       sync.Mutex
 	pending  *editor.Snapshot // latest snapshot queued while a fetch is in flight
+
+	retry        lspRetryState // UI-thread-only bounded retry state
+	retryVersion uint64
+	retryEpoch   uint64
 }
 
 // rebind updates the underlying base highlighter and invalidate callback when
@@ -126,6 +130,7 @@ func (h *semanticHighlighter) rebind(base editor.Highlighter, invalidate func(),
 	h.base = base
 	h.invalidate = invalidate
 	if !h.ready || h.version != snap.Version() {
+		h.retry.reset()
 		h.stale.Store(true)
 		h.wake(snap)
 	}
@@ -134,6 +139,7 @@ func (h *semanticHighlighter) rebind(base editor.Highlighter, invalidate func(),
 // refresh triggers a fresh semantic token fetch for snap after a server
 // restart or recovery, even when the buffer version has not changed.
 func (h *semanticHighlighter) refresh(snap editor.Snapshot) {
+	h.retry.reset()
 	h.wake(snap)
 }
 
@@ -143,6 +149,7 @@ func (h *semanticHighlighter) refresh(snap editor.Snapshot) {
 func (h *semanticHighlighter) Edit(old, new editor.Snapshot, changes []editor.Change) {
 	h.base.Edit(old, new, changes)
 	if new.Version() != h.version {
+		h.retry.reset()
 		h.stale.Store(true)
 		h.wake(new)
 	}
@@ -257,6 +264,9 @@ func (h *semanticHighlighter) fetch(snap editor.Snapshot) {
 	c, err := h.server.Get(h.ctx)
 	if err != nil {
 		h.app.logLSPWorkerError(h.server, "semantic-tokens", err)
+		if shouldRetryLSPAnnotation(h.ctx, err) {
+			h.scheduleRetry(snap)
+		}
 		return
 	}
 	sc, ok := c.(semanticTokensClient)
@@ -265,6 +275,9 @@ func (h *semanticHighlighter) fetch(snap editor.Snapshot) {
 	}
 	if err := h.server.Sync(h.ctx, c, h.uri, snap); err != nil {
 		h.app.logLSPWorkerError(h.server, "semantic-tokens", err)
+		if shouldRetryLSPAnnotation(h.ctx, err) {
+			h.scheduleRetry(snap)
+		}
 		return
 	}
 	first, last := -1, -1
@@ -274,6 +287,9 @@ func (h *semanticHighlighter) fetch(snap editor.Snapshot) {
 	data, err := sc.SemanticTokens(h.ctx, h.uri, first, last)
 	if err != nil {
 		h.app.logLSPWorkerError(h.server, "semantic-tokens", err)
+		if shouldRetryLSPAnnotation(h.ctx, err) {
+			h.scheduleRetry(snap)
+		}
 		return
 	}
 	lineOf := decodeSemanticTokens(data.Data, sc.SemanticTokenTypes(), snap, c.Encoding())
@@ -282,9 +298,34 @@ func (h *semanticHighlighter) fetch(snap editor.Snapshot) {
 			h.doc.buf == nil || h.doc.buf.Version() != snap.Version() {
 			return
 		}
+		h.retry.reset()
 		h.lineOf, h.version = lineOf, snap.Version()
 		h.stale.Store(false)
 		h.ready = true
 		h.invalidate()
+	})
+}
+
+func (h *semanticHighlighter) scheduleRetry(snap editor.Snapshot) {
+	h.app.post.Post(func() {
+		if h.ctx.Err() != nil || h.app.gen != h.gen || h.app.docs[h.doc.path] != h.doc ||
+			h.doc.semantic != h || h.doc.buf == nil || h.doc.buf.Version() != snap.Version() ||
+			!h.app.workspaceTrusted() {
+			return
+		}
+		epoch := h.app.serverEpochPeek(h.server)
+		if h.retryVersion != snap.Version() || h.retryEpoch != epoch {
+			h.retry.reset()
+			h.retryVersion = snap.Version()
+			h.retryEpoch = epoch
+		}
+		h.retry.schedule(h.app.post, func() {
+			if h.ctx.Err() != nil || h.app.gen != h.gen || h.app.docs[h.doc.path] != h.doc ||
+				h.doc.semantic != h || h.doc.buf == nil || h.doc.buf.Version() != snap.Version() ||
+				h.app.serverEpochPeek(h.server) != epoch || !h.app.workspaceTrusted() {
+				return
+			}
+			h.wake(h.doc.buf.Snapshot())
+		})
 	})
 }

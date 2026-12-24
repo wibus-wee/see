@@ -30,24 +30,42 @@ func inlayHarness(t *testing.T, hints func(context.Context, string, lsp.Range) (
 	return h, d, h.a.activeEditor()
 }
 
+func docLanguageInlays(d *doc, st *editor.State) []editor.Inlay {
+	if p := d.paneInlays(st); p != nil {
+		return p.languageInlays
+	}
+	return nil
+}
+
+func docParameterInlays(d *doc, st *editor.State) []editor.Inlay {
+	if p := d.paneInlays(st); p != nil {
+		return p.parameterInlays
+	}
+	return nil
+}
+
 func settleInlays(h *harness, d *doc) {
+	st := h.a.activeEditor()
 	h.settle(func() bool {
 		h.tt.Frame()
-		return len(d.languageInlays) > 0
+		return len(docLanguageInlays(d, st)) > 0
 	})
 }
 
 func settleParameterInlays(h *harness, d *doc) {
+	st := h.a.activeEditor()
 	h.settle(func() bool {
 		h.tt.Frame()
-		return len(d.parameterInlays) > 0
+		return len(docParameterInlays(d, st)) > 0
 	})
 }
 
 func settleInlayRequest(h *harness, d *doc) {
+	st := h.a.activeEditor()
 	h.settle(func() bool {
 		h.tt.Frame()
-		return d.inlayCancel == nil
+		p := d.paneInlays(st)
+		return p == nil || p.cancel == nil
 	})
 }
 
@@ -74,7 +92,7 @@ func resizeHintsHarness(t *testing.T, hints func(context.Context, string, lsp.Ra
 func TestInlayHintsFillLanguageLane(t *testing.T) {
 	var mu sync.Mutex
 	var gotRange lsp.Range
-	h, d, _ := inlayHarness(t, func(_ context.Context, uri string, r lsp.Range) ([]lsp.InlayHint, error) {
+	h, d, st := inlayHarness(t, func(_ context.Context, uri string, r lsp.Range) ([]lsp.InlayHint, error) {
 		mu.Lock()
 		gotRange = r
 		mu.Unlock()
@@ -85,8 +103,9 @@ func TestInlayHintsFillLanguageLane(t *testing.T) {
 	settleInlays(h, d)
 	snap := d.buf.Snapshot()
 	want := snap.LineStart(5) + lsp.ColumnFromLSP(snap.Line(5), 4, h.fc.enc)
-	if len(d.languageInlays) != 1 || d.languageInlays[0].Text != ": int " || d.languageInlays[0].Offset != want {
-		t.Fatalf("languageInlays: %+v (want offset %d)", d.languageInlays, want)
+	langInlays := docLanguageInlays(d, st)
+	if len(langInlays) != 1 || langInlays[0].Text != ": int " || langInlays[0].Offset != want {
+		t.Fatalf("languageInlays: %+v (want offset %d)", langInlays, want)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -96,15 +115,17 @@ func TestInlayHintsFillLanguageLane(t *testing.T) {
 }
 
 func TestInlayHintsPaddingAndParts(t *testing.T) {
-	h, d, _ := inlayHarness(t, func(context.Context, string, lsp.Range) ([]lsp.InlayHint, error) {
+	h, d, st := inlayHarness(t, func(context.Context, string, lsp.Range) ([]lsp.InlayHint, error) {
 		return []lsp.InlayHint{
 			{Position: lsp.Position{Line: 5, Character: 2}, Label: "x", Kind: 1, PaddingLeft: true, PaddingRight: true},
 			{Position: lsp.Position{Line: 5, Character: 20}, Label: "name:", Kind: 2},
 		}, nil
 	})
 	settleInlays(h, d)
-	if len(d.languageInlays) != 1 || d.languageInlays[0].Text != " x " || len(d.parameterInlays) != 1 || d.parameterInlays[0].Text != "name:" {
-		t.Fatalf("language inlays: %+v; parameter inlays: %+v", d.languageInlays, d.parameterInlays)
+	langInlays := docLanguageInlays(d, st)
+	paramInlays := docParameterInlays(d, st)
+	if len(langInlays) != 1 || langInlays[0].Text != " x " || len(paramInlays) != 1 || paramInlays[0].Text != "name:" {
+		t.Fatalf("language inlays: %+v; parameter inlays: %+v", langInlays, paramInlays)
 	}
 }
 
@@ -229,8 +250,8 @@ func TestParameterHintsRemainUntilChangedBufferReplyArrives(t *testing.T) {
 	st.Select(0, 0)
 	st.Insert("// prefix\n")
 	h.tt.Frame()
-	if len(d.parameterInlays) != 2 || len(h.a.editorInlays(d, st)) != 2 {
-		t.Fatalf("parameter hints disappeared after buffer change: %+v", d.parameterInlays)
+	if len(docParameterInlays(d, st)) != 2 || len(h.a.editorInlays(d, st)) != 2 {
+		t.Fatalf("parameter hints disappeared after buffer change: %+v", docParameterInlays(d, st))
 	}
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
@@ -246,7 +267,7 @@ func TestParameterHintsRemainUntilChangedBufferReplyArrives(t *testing.T) {
 	}
 requested:
 	if len(h.a.editorInlays(d, st)) != 2 {
-		t.Fatalf("parameter hints disappeared while updated request was pending: %+v", d.parameterInlays)
+		t.Fatalf("parameter hints disappeared while updated request was pending: %+v", docParameterInlays(d, st))
 	}
 	close(release)
 	settleInlayRequest(h, d)
@@ -258,7 +279,7 @@ requested:
 func TestInlayHintsStaleReplyDropped(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	h, d, _ := inlayHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
+	h, d, st := inlayHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
 		once.Do(func() { close(started) })
 		select {
 		case <-release:
@@ -289,11 +310,12 @@ requested:
 	close(release)
 	testutil.Eventually(t, 5*time.Second, posted, func() bool {
 		drainHarnessPosts(h)
-		return d.inlayCancel == nil
+		p := d.paneInlays(st)
+		return p == nil || p.cancel == nil
 	}, "stale inlay hint reply did not settle")
 	h.tt.Frame()
-	if len(d.parameterInlays) != 0 {
-		t.Fatalf("stale parameter hints applied: %+v", d.parameterInlays)
+	if len(docParameterInlays(d, st)) != 0 {
+		t.Fatalf("stale parameter hints applied: %+v", docParameterInlays(d, st))
 	}
 }
 
@@ -313,8 +335,8 @@ func TestParameterHintsDisappearWhenWorkspaceTrustIsRemoved(t *testing.T) {
 		t.Fatalf("parameter hints exposed after trust removal: %+v", got)
 	}
 	h.tt.Frame()
-	if len(d.parameterInlays) != 0 {
-		t.Fatalf("cached parameter hints survived trust removal: %+v", d.parameterInlays)
+	if len(docParameterInlays(d, st)) != 0 {
+		t.Fatalf("cached parameter hints survived trust removal: %+v", docParameterInlays(d, st))
 	}
 }
 
@@ -337,8 +359,8 @@ func TestParameterHintsUnsupportedEmptyAndErrorsAreSilent(t *testing.T) {
 			if got := h.a.editorInlays(d, st); len(got) != 0 {
 				t.Fatalf("unsupported hints became visible: %+v", got)
 			}
-			if len(d.languageInlays) != 0 || len(d.parameterInlays) != 0 {
-				t.Fatalf("unsupported hints populated lanes: language=%+v parameters=%+v", d.languageInlays, d.parameterInlays)
+			if len(docLanguageInlays(d, st)) != 0 || len(docParameterInlays(d, st)) != 0 {
+				t.Fatalf("unsupported hints populated lanes: language=%+v parameters=%+v", docLanguageInlays(d, st), docParameterInlays(d, st))
 			}
 		})
 	}
@@ -379,7 +401,7 @@ func bigInlaySource(n int) string {
 func TestInlayHintsSurviveScrollWhileNextRequestSettles(t *testing.T) {
 	h, d, st := scrollHintsHarness(t)
 	settleInlays(h, d)
-	before := len(d.languageInlays)
+	before := len(docLanguageInlays(d, st))
 	if before == 0 {
 		t.Fatal("no hints before scrolling")
 	}
@@ -390,20 +412,20 @@ func TestInlayHintsSurviveScrollWhileNextRequestSettles(t *testing.T) {
 	// than blanking until the reply lands.
 	st.SetScrollY(st.LineTop(80))
 	h.tt.Frame()
-	if len(d.languageInlays) != before {
-		t.Fatalf("scrolling blanked the hints: %d -> %d", before, len(d.languageInlays))
+	if len(docLanguageInlays(d, st)) != before {
+		t.Fatalf("scrolling blanked the hints: %d -> %d", before, len(docLanguageInlays(d, st)))
 	}
 	for i := 0; i < 20; i++ {
 		h.tt.Frame()
 		if d.buf.Version() != version {
 			t.Fatal("buffer changed without an edit")
 		}
-		if len(d.languageInlays) == 0 {
+		if len(docLanguageInlays(d, st)) == 0 {
 			t.Fatalf("hints flickered off during the scroll settle, frame %d", i)
 		}
 	}
 	settleInlays(h, d)
-	if len(d.languageInlays) == 0 {
+	if len(docLanguageInlays(d, st)) == 0 {
 		t.Fatal("hints never refilled after the scroll settled")
 	}
 }
@@ -423,8 +445,8 @@ func TestInlayHintsMoveOnEdit(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	settleParameterInlays(h, d)
-	before := d.parameterInlays[0].Offset
-	typeBefore := d.languageInlays[0].Offset
+	before := docParameterInlays(d, st)[0].Offset
+	typeBefore := docLanguageInlays(d, st)[0].Offset
 	st.Select(0, 0)
 	st.Insert("// prefix\n")
 	d.diagnosticVersion = d.buf.Version()
@@ -432,11 +454,13 @@ func TestInlayHintsMoveOnEdit(t *testing.T) {
 	check := func(want int) {
 		t.Helper()
 		h.tt.Frame()
-		if len(d.languageInlays) != 1 || d.languageInlays[0].Offset != typeBefore+want-before {
-			t.Fatalf("type hints: %+v", d.languageInlays)
+		langInlays := docLanguageInlays(d, st)
+		paramInlays := docParameterInlays(d, st)
+		if len(langInlays) != 1 || langInlays[0].Offset != typeBefore+want-before {
+			t.Fatalf("type hints: %+v", langInlays)
 		}
-		if len(d.parameterInlays) != 2 || d.parameterInlays[0].Offset != want {
-			t.Fatalf("cached hints = %+v, want first offset %d", d.parameterInlays, want)
+		if len(paramInlays) != 2 || paramInlays[0].Offset != want {
+			t.Fatalf("cached hints = %+v, want first offset %d", paramInlays, want)
 		}
 	}
 	check(before + len("// prefix\n"))
@@ -467,7 +491,7 @@ func TestInlayHintsRecoverAfterEditLogGap(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	requests := 0
-	h, d, _ := resizeHintsHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
+	h, d, st := resizeHintsHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
 		mu.Lock()
 		requests++
 		n := requests
@@ -491,8 +515,8 @@ func TestInlayHintsRecoverAfterEditLogGap(t *testing.T) {
 		d.buf.Edit(editor.Edit{Start: end, End: end, Text: " "})
 	}
 	h.tt.Frame()
-	if len(d.parameterInlays) != 0 || len(d.languageInlays) != 0 {
-		t.Fatalf("hints survived unavailable edit history: %+v", d.parameterInlays)
+	if len(docParameterInlays(d, st)) != 0 || len(docLanguageInlays(d, st)) != 0 {
+		t.Fatalf("hints survived unavailable edit history: %+v", docParameterInlays(d, st))
 	}
 	h.settle(func() bool {
 		h.tt.Frame()
@@ -502,12 +526,12 @@ func TestInlayHintsRecoverAfterEditLogGap(t *testing.T) {
 	})
 	close(release)
 	settleParameterInlays(h, d)
-	if d.parameterInlays[0].Text != " recovered: " {
-		t.Fatalf("fresh hints not installed: %+v", d.parameterInlays)
+	if docParameterInlays(d, st)[0].Text != " recovered: " {
+		t.Fatalf("fresh hints not installed: %+v", docParameterInlays(d, st))
 	}
 	for i := 0; i < 3; i++ {
 		h.tt.Frame()
-		if len(d.parameterInlays) != 2 {
+		if len(docParameterInlays(d, st)) != 2 {
 			t.Fatal("fresh hints cleared on a later frame")
 		}
 	}
@@ -516,7 +540,7 @@ func TestInlayHintsRecoverAfterEditLogGap(t *testing.T) {
 func TestInlayHintsReplayMultipleEditsBeforeFrame(t *testing.T) {
 	var mu sync.Mutex
 	requests := 0
-	h, d, _ := resizeHintsHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
+	h, d, st := resizeHintsHarness(t, func(ctx context.Context, _ string, _ lsp.Range) ([]lsp.InlayHint, error) {
 		mu.Lock()
 		requests++
 		n := requests
@@ -528,14 +552,15 @@ func TestInlayHintsReplayMultipleEditsBeforeFrame(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	settleParameterInlays(h, d)
-	before := []int{d.parameterInlays[0].Offset, d.parameterInlays[1].Offset}
+	before := []int{docParameterInlays(d, st)[0].Offset, docParameterInlays(d, st)[1].Offset}
 	d.buf.Edit(editor.Edit{Text: "// prefix\n"})
 	at := strings.Index(d.buf.String(), "180")
 	d.buf.Edit(editor.Edit{Start: at, End: at, Text: "  "})
 	for i := 0; i < 3; i++ {
 		h.tt.Frame()
-		if len(d.parameterInlays) != 2 || d.parameterInlays[0].Offset != before[0]+len("// prefix\n") || d.parameterInlays[1].Offset != before[1]+len("// prefix\n")+2 {
-			t.Fatalf("frame %d: hints did not replay both edits exactly once: %+v", i, d.parameterInlays)
+		paramInlays := docParameterInlays(d, st)
+		if len(paramInlays) != 2 || paramInlays[0].Offset != before[0]+len("// prefix\n") || paramInlays[1].Offset != before[1]+len("// prefix\n")+2 {
+			t.Fatalf("frame %d: hints did not replay both edits exactly once: %+v", i, paramInlays)
 		}
 	}
 }

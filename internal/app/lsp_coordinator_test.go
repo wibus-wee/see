@@ -368,11 +368,12 @@ func TestReleaseIfUnusedCancelsInlayTimerAndContext(t *testing.T) {
 	st := h.a.activeEditor()
 	h.a.syncInlayHints(d, st)
 
-	if d.inlayTimer == nil || d.inlayCancel == nil {
+	p := d.paneInlays(st)
+	if p == nil || p.timer == nil || p.cancel == nil {
 		t.Fatal("expected pending inlay timer and cancel func before tab close")
 	}
 	h.a.closeTab(h.a.focus, d.path)
-	if d.inlayTimer != nil || d.inlayCancel != nil {
-		t.Fatalf("releaseIfUnused leaked inlay state: timer=%v cancel=%v", d.inlayTimer != nil, d.inlayCancel != nil)
+	if d.paneInlays(st) != nil || p.timer != nil || p.cancel != nil {
+		t.Fatalf("releaseIfUnused leaked inlay state: pane=%v timer=%v cancel=%v", d.paneInlays(st) != nil, p.timer != nil, p.cancel != nil)
 	}
 }
