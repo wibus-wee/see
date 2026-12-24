@@ -67,8 +67,8 @@ func TestSecondPreviewClickKeepsKeyboardInTree(t *testing.T) {
 	}
 }
 
-// Open Quickly previews a file for the same look, but the user opened it
-// to edit it: the keyboard goes to the editor once its text is there.
+// A focused preview open asks for the keyboard once the document shows,
+// unlike the tree preview that leaves it where it is.
 func TestFocusedPreviewOpenFocusesTheEditor(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
 	a := h.a
@@ -87,4 +87,54 @@ func TestFocusedPreviewOpenFocusesTheEditor(t *testing.T) {
 	}
 	d.buf.Undo()
 	d.buf.Undo()
+}
+
+// Open Quickly is an explicit open: the chosen file gets a tab of its own
+// beside the preview it was opened from, rather than replacing that preview.
+func TestOpenQuicklyOpensNewTabInsteadOfReplacingPreview(t *testing.T) {
+	h, a := newPreviewHarness(t)
+	g := h.a.focus
+	b := filepath.Join(h.a.root, "b.txt")
+	chooseQuickFile(h, "b.txt")
+	h.settle(func() bool { d := h.a.docs[b]; return d != nil && !d.loading })
+	if !g.has(a.path) || !g.has(b) || g.active != b || g.preview != a.path {
+		t.Fatalf("Open Quickly replaced the preview tab: active=%q preview=%q tabs=%v", g.active, g.preview, g.order)
+	}
+	if h.a.activeEditor() != g.eds[b] {
+		t.Fatal("Open Quickly did not hand the keyboard to the new tab's editor")
+	}
+}
+
+// A file already shown in another pane is still opened as a new tab in the
+// focused pane; Open Quickly never pulls focus to the other pane.
+func TestOpenQuicklyOpensInFocusedPane(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a", "c.txt": "c"}))
+	a := h.open("a.txt")
+	left := h.a.focus
+	right := h.a.splitBeside(left, sideRight)
+	h.a.requestGroupFocus(right)
+	h.open("c.txt")
+	h.tt.Frame()
+	for h.a.focus != right {
+		h.tt.Key(0, ui.KeyF6)
+		h.tt.Frame()
+	}
+	if h.a.focus != right || right.has(a.path) {
+		t.Fatalf("setup: focusRight=%v rightTabs=%v leftTabs=%v", h.a.focus == right, right.order, left.order)
+	}
+	chooseQuickFile(h, "a.txt")
+	h.tt.Frame()
+	if h.a.focus != right || !right.has(a.path) || right.active != a.path {
+		t.Fatalf("Open Quickly opened outside the focused pane: focus=%v active=%q tabs=%v", h.a.focus == right, right.active, right.order)
+	}
+	if !left.has(a.path) || h.a.docs[a.path] != a || h.a.activeEditor() != right.eds[a.path] {
+		t.Fatalf("Open Quickly lost the shared document or editor focus: left=%v doc=%v editor=%p", left.order, h.a.docs[a.path] == a, h.a.activeEditor())
+	}
+}
+
+func chooseQuickFile(h *harness, rel string) {
+	h.t.Helper()
+	h.a.quick.files = []string{rel}
+	h.a.openQuickPanel(rel)
+	h.a.chooseQuick(0)
 }

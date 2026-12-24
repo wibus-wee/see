@@ -1363,6 +1363,34 @@ func (a *App) searchSymbols(query string) {
 	})
 }
 
+// openQuickFile opens path as a regular tab in the focused group, at to
+// when given. Open Quickly is an explicit open: it neither reuses the
+// preview slot nor jumps to another group already showing the document.
+func (a *App) openQuickFile(path string, to goTo) *doc {
+	g := a.focus
+	if g == nil {
+		return nil
+	}
+	a.cancelNav()
+	d := a.openIn(g, path, to)
+	if d == nil {
+		return nil
+	}
+	d.previewOpened, d.focusOnLoad = false, false
+	a.pinPreview(g, d.path)
+	a.recordSourceOpen(d)
+	a.focusPreview = ""
+	if isImagePath(a.activePath()) {
+		a.focusPreview = a.activePath()
+	}
+	if st := g.eds[d.path]; st != nil {
+		a.focusEditor = st
+	} else if d.loading && d.buf == nil {
+		d.focusOnLoad = true
+	}
+	return d
+}
+
 func (a *App) chooseQuick(i int) {
 	q := &a.quick
 	a.rankQuick()
@@ -1408,7 +1436,7 @@ func (a *App) chooseQuick(i int) {
 			}
 			a.cancelNav()
 			pos := s.target.pos
-			a.recordSourceOpen(a.openIn(a.focus, s.target.path, goTo{lsp: &pos, enc: s.enc}))
+			a.openQuickFile(s.target.path, goTo{lsp: &pos, enc: s.enc})
 		}
 		a.closeQuickOpen()
 		return
@@ -1429,9 +1457,9 @@ func (a *App) chooseQuick(i int) {
 		if q.col > 0 {
 			pos.Col = q.col - 1
 		}
-		a.recordSourceOpen(a.openFile(path, &pos))
+		a.openQuickFile(path, goTo{pos: &pos})
 	} else {
-		a.previewOpen(a.workspaceFilePath(p), true)
+		a.openQuickFile(a.workspaceFilePath(p), goTo{})
 	}
 }
 
