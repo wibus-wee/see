@@ -497,6 +497,12 @@ func (a *App) escape() {
 			a.cancelCompletions(g, g.eds[g.active])
 			return
 		}
+		if d := a.docs[tabPath(g.active)]; d != nil && (d.largeDoc != nil || (d.buf != nil && d.plain)) {
+			if ctrl := g.inFileFinds[d.path]; ctrl != nil && (ctrl.open || ctrl.running || ctrl.finder != nil || (ctrl.input != nil && ctrl.input.FocusWithin())) {
+				a.closeInFileFind(g, d)
+				return
+			}
+		}
 	}
 	pendingScopeRequest := a.scopeEdit.cancel != nil
 	hasChoices := a.choices != nil
