@@ -241,16 +241,6 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).ObserveInput(a.observeWorkspaceInput).Children(func() {
 		a.toolbar(shown, vibrant)
-		ui.DynamicOn(a.trustBannerSignal().Get, func(show bool) {
-			if show && a.trustBannerShown() {
-				a.trustBanner()
-			}
-		})
-		ui.DynamicOn(a.confirm.Get, func(q *confirmation) {
-			if q != nil && q.inWindow {
-				a.banner(colors().WarnBg, q.message, q.actions)
-			}
-		})
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			hidden := func() bool { return shown() == 0 }
 			ui.Box().Style(s.Width(shown), s.NoShrink(true), s.Height(s.Fill), s.Overflow(s.Clip)).Hidden(hidden).Children(func() {

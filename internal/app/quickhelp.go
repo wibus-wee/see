@@ -502,11 +502,12 @@ func (a *App) inspectorBody() {
 		// Symbol help needs the servers; the editor's banner already
 		// explains what they may do, so the pane carries only the decision
 		// and its button rather than repeating the detail.
+		btnStyle := smallPushButtonStyle()
 		ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(10, 12)).Children(func() {
 			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
-			ui.Row().Style(style.Gap(8)).Children(func() {
-				ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-				ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.PrimaryButton(a.trustButtonLabel()).Style(btnStyle).OnClick(a.trust)
+				ui.Button(locales.NotNow()).Style(btnStyle).OnClick(a.dismissTrust)
 			})
 		})
 	case !in.hasSubject:

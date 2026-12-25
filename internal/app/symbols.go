@@ -218,6 +218,8 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 		return "info.circle.fill"
 	case icons.Info:
 		return "info.circle"
+	case icons.Shield:
+		return "checkmark.shield"
 	}
 	return ""
 }

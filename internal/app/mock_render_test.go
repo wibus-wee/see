@@ -60,6 +60,17 @@ func TestMockRenderUntrusted(t *testing.T) {
 	h.a.setRightSidebarOpen(true)
 	h.tt.Frame()
 	mockSave(t, h, "untrusted.png")
+
+	h.tt.SetDark(true)
+	h.tt.Frame()
+	mockSave(t, h, "untrusted-dark.png")
+
+	h.tt.SetDark(false)
+	h.tt.Resize(1280, 760)
+	h.a.setRightSidebarOpen(false)
+	h.a.closeTab(h.a.focus, d.path)
+	h.tt.Frame()
+	mockSave(t, h, "untrusted-empty.png")
 }
 
 // The trusted workspace with the caret on a documented symbol: the

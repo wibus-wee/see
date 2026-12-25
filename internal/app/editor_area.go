@@ -35,7 +35,17 @@ func (a *App) editorArea() {
 		a.focusGroupTarget = nil
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Overflow(style.ClipX)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Overflow(style.ClipX)).Children(func() {
+			ui.DynamicOn(a.trustBannerSignal().Get, func(show bool) {
+				if show && a.trustBannerShown() {
+					a.trustBanner()
+				}
+			})
+			ui.DynamicOn(a.confirm.Get, func(q *confirmation) {
+				if q != nil && q.inWindow {
+					a.banner(colors().WarnBg, q.message, q.actions)
+				}
+			})
 			a.editorsAndPanel(func() {
 				var workspace ui.Element
 				ui.Column().Key("regex-tool-editor-workspace").Style(style.Width(style.Fill), style.Height(style.Fill)).Ref(&workspace).Children(func() {
@@ -779,11 +789,26 @@ type action struct {
 	fn    func()
 }
 
+func smallPushButtonStyle() style.Attr {
+	btnShadow := style.LightDark(style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.28))
+	return style.Of(
+		style.Height(22), style.Padding(0, 10), style.Radius(5),
+		style.FontSize(11.5), style.FontWeight(500), style.NoShrink(true),
+		style.Shadow(style.BoxShadow{Y: 0.5, Blur: 1, Color: btnShadow}),
+	)
+}
+
 func (a *App) banner(bg style.Color, msg string, actions []action) {
-	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.Background(bg)).Children(func() {
-		ui.Text(msg).Style(style.FontSize(12), style.Grow(1), style.Shrink(1))
+	pal := colors()
+	btnStyle := smallPushButtonStyle()
+	ui.Row().Style(
+		style.Width(style.Fill), style.Padding(6, 12), style.Gap(8), style.Align(style.Center),
+		style.Background(bg), style.BorderWidth(0, 0, 1, 0), style.BorderColor(pal.Hairline),
+	).Children(func() {
+		symbolIcon(icons.Warning, 14, style.LightDark(style.RGB(0xb8, 0x74, 0x00), style.RGB(0xf0, 0xb4, 0x29)))
+		ui.Text(msg).Style(style.FontSize(12), style.TextColor(pal.Text), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		for _, ac := range actions {
-			ui.Button(ac.label).OnClick(ac.fn)
+			ui.Button(ac.label).Style(btnStyle).OnClick(ac.fn)
 		}
 	})
 }
@@ -799,15 +824,66 @@ func (a *App) message(title, detail, button string, fn func()) {
 }
 
 func (a *App) trustBanner() {
-	// The decision is the lead; what servers may do reads as the detail
-	// under it, or the wall of text buried the buttons the banner exists
-	// for.
-	ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12), style.Gap(12), style.Align(style.Center), style.Background(colors().InfoBg)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
-			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.Width(style.Fill))
-			ui.Text(locales.TrustBannerDetail()).Style(style.FontSize(11), style.TextColor(colors().Muted), style.Width(style.Fill))
+	c := ui.Current()
+	winSize := c.Size()
+	pal := colors()
+	// Native macOS inline bar (Finder / Mail / Xcode pattern): flush
+	// edge-to-edge inside the editor column, hairline-bounded at the bottom,
+	// with standard macOS small push buttons (secondary left, primary right).
+	barBg := style.LightDark(style.RGB(0xf5, 0xf5, 0xf7), style.RGB(0x26, 0x26, 0x2a))
+	btnStyle := smallPushButtonStyle()
+	copyBlock := func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			ui.Text(a.trustBannerLead()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(pal.Text), style.Width(style.Fill))
+			ui.Text(locales.TrustBannerDetail()).Style(style.FontSize(11), style.TextColor(pal.Muted), style.Width(style.Fill))
 		})
-		ui.Button(a.trustButtonLabel()).OnClick(a.trust)
-		ui.Button(locales.NotNow()).OnClick(a.dismissTrust)
+	}
+	actions := func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Button(locales.NotNow()).Style(btnStyle).OnClick(a.dismissTrust)
+			ui.PrimaryButton(a.trustButtonLabel()).Style(btnStyle).OnClick(a.trust)
+		})
+	}
+	isCompact := func() bool {
+		w := winSize.Get().Width
+		if w <= 0 {
+			return false
+		}
+		if !a.sidebarOff.Get() && a.workspace.Get() != "" {
+			w -= a.sidebarW.Get() + 1
+		}
+		if a.rightSidebarLayoutRev != nil {
+			a.rightSidebarLayoutRev.Get()
+		}
+		if a.rightSidebarOpen() {
+			w -= a.rightSidebarW()
+		}
+		return w < 640
+	}
+	barStyle := style.Of(
+		style.Width(style.Fill),
+		style.Padding(8, 12),
+		style.Background(barBg),
+		style.BorderWidth(0, 0, 1, 0),
+		style.BorderColor(pal.Hairline),
+	)
+	ui.DynamicOn(isCompact, func(compact bool) {
+		if compact {
+			ui.Column().Style(barStyle, style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
+					ui.Box().Style(style.Padding(1, 0, 0, 0), style.NoShrink(true)).Children(func() {
+						symbolIcon(icons.Shield, 15, pal.Muted)
+					})
+					copyBlock()
+				})
+				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(actions)
+			})
+			return
+		}
+		ui.Row().Style(barStyle, style.Gap(10), style.Align(style.Center)).Children(func() {
+			symbolIcon(icons.Shield, 15, pal.Muted)
+			copyBlock()
+			actions()
+		})
 	})
 }
