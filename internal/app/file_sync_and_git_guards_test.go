@@ -238,10 +238,7 @@ func TestLocalHistoryRestoreUnmountedTriggersRecoveryLSPAndPinsPreview(t *testin
 	// Seed a Local History snapshot with older content.
 	now := time.Now().Add(-time.Minute)
 	h.a.writeLocalHistory(d, "line1\nold line\nline3\n", now)
-	h.settle(func() bool {
-		snaps, err := h.a.localHistoryStore.List(d.path)
-		return err == nil && len(snaps) > 0
-	})
+	h.a.localHistoryWrites.Wait()
 
 	// Open Local History tab (unmounting the editor view for app.txt).
 	h.a.showLocalHistory(h.a.focus, d)
