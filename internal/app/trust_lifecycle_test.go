@@ -93,6 +93,59 @@ func TestTrustTriggerFromTasksPRReviewAndQuickOpenOnEmptyWorkspace(t *testing.T)
 	}
 }
 
+func TestTrustAndConfirmBannersStayWithinEditorColumn(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.go": "package a\nfunc f() {}\n"})
+	h := newHarness(t, root)
+	h.tt.Resize(1280, 760)
+	h.a.sidebarOff.Set(false)
+	h.open("a.go")
+	h.a.setRightSidebarTab("file")
+	h.a.setRightSidebarOpen(true)
+	h.a.requestTrust(nil)
+	h.tt.Frame()
+
+	sidebarRight := h.a.sidebarW.Peek()
+	inspector, ok := h.tt.Find(rightSidebarText("inspectorIdentity"))
+	if !ok {
+		t.Fatalf("right sidebar not visible")
+	}
+
+	lead, ok := h.tt.Find(h.a.trustBannerLead())
+	if !ok {
+		t.Fatalf("trust banner lead not found")
+	}
+	if lead.X < sidebarRight {
+		t.Fatalf("trust banner overlapped left sidebar: lead.X=%.1f < sidebarRight=%.1f", lead.X, sidebarRight)
+	}
+	trustBtn, ok := h.tt.Find(h.a.trustButtonLabel())
+	if !ok {
+		t.Fatalf("trust button not found")
+	}
+	if trustBtn.X+trustBtn.W > inspector.X {
+		t.Fatalf("trust banner overlapped right sidebar: button right=%.1f > inspector.X=%.1f", trustBtn.X+trustBtn.W, inspector.X)
+	}
+
+	// Confirm in-window fallback banner must also stay strictly inside the editor column.
+	const confirmMsg = "Discard unsaved changes before closing?"
+	h.a.confirm.Set(&confirmation{
+		message:  confirmMsg,
+		inWindow: true,
+		actions:  []action{{label: "Cancel", fn: func() {}}},
+	})
+	h.tt.Frame()
+
+	confirmRect, ok := h.tt.Find(confirmMsg)
+	if !ok {
+		t.Fatalf("in-window confirm banner not found")
+	}
+	if confirmRect.X < sidebarRight {
+		t.Fatalf("in-window confirm banner overlapped left sidebar: X=%.1f < sidebarRight=%.1f", confirmRect.X, sidebarRight)
+	}
+	if confirmRect.X+confirmRect.W > inspector.X {
+		t.Fatalf("in-window confirm banner overlapped right sidebar: right=%.1f > inspector.X=%.1f", confirmRect.X+confirmRect.W, inspector.X)
+	}
+}
+
 func installDelayedStarter(h *harness, client langserver.Client) (started <-chan struct{}, release func()) {
 	startedCh := make(chan struct{}, 4)
 	releaseCh := make(chan struct{})

@@ -575,12 +575,13 @@ func (a *App) referencesView() {
 			case rl.noServer:
 				ui.Text(locales.MsgNoLanguageServerIsConfiguredForThisFile()).Style(s.FontSize(12), s.TextColor(pal.Muted), s.Padding(12))
 			case rl.pending && a.trustAsk:
+				btnStyle := smallPushButtonStyle()
 				ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8)).Children(func() {
 					ui.Text(a.trustBannerLead()).Style(s.FontSize(12), s.FontWeight(600), s.Width(s.Fill))
 					ui.Text(locales.TrustBannerDetail()).Style(s.FontSize(11), s.TextColor(pal.Muted), s.Width(s.Fill))
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						ui.Button(a.trustButtonLabel()).Label(a.trustButtonLabel()).OnClick(a.trust)
-						ui.Button(locales.NotNow()).Label(locales.NotNow()).OnClick(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.PrimaryButton(a.trustButtonLabel()).Label(a.trustButtonLabel()).Style(btnStyle).OnClick(a.trust)
+						ui.Button(locales.NotNow()).Label(locales.NotNow()).Style(btnStyle).OnClick(func() {
 							rl.pending = false
 							a.dismissTrust()
 						})
