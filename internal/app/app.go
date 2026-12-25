@@ -2283,8 +2283,8 @@ func (a *App) userOpen(path string) {
 }
 
 // previewOpen previews path in the focused group. focus asks the
-// keyboard for the document once it shows, as Open Quickly does; without
-// it the keyboard stays where it is, as in the tree the click came from.
+// keyboard for the document once it shows; without it the keyboard stays
+// where it is, as in the tree the click came from.
 func (a *App) previewOpen(path string, focus ...bool) {
 	focusEditor := len(focus) > 0 && focus[0]
 	g := a.focus
