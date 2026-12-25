@@ -402,6 +402,7 @@ type docBlameState struct {
 type docInlayState struct {
 	inlayPanes        map[*editor.State]*paneInlayState
 	readerCache       *readerCache
+	readerRevision    *ui.Signal[uint64]
 	readerSeq         uint64
 	readerTimer       *time.Timer
 	readerCancel      context.CancelFunc
@@ -1890,6 +1891,7 @@ func (a *App) loadDoc(d *doc) {
 			}
 			if initialReader != nil && d.buf != nil && d.buf.Version() == initialReader.version && d.buf.Language() != nil && d.buf.Language().Name == initialReader.language {
 				d.readerCache = initialReader
+				d.notifyReaderCache()
 			}
 			if err == nil && (d.buf == nil || !d.buf.Modified()) {
 				a.resetHexView(d)
