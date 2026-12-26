@@ -12,7 +12,7 @@ body:
     attributes:
       label: See Version
       description: Version shown in About or copied via Copy Diagnostic Info (see mygo.json)
-      placeholder: "0.4.5"
+      placeholder: "0.4.6"
     validations:
       required: true
   - type: input
