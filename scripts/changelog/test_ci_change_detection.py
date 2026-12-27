@@ -168,6 +168,35 @@ class TestWorkflowChangeDetectionTest(unittest.TestCase):
             with self.subTest(files=list(files)):
                 outputs = run_workflow_filter(files)
                 self.assertEqual(outputs.get("code_changed"), "false")
+                self.assertEqual(outputs.get("macos_needed"), "false")
+
+    def test_macos_needed_only_for_darwin_or_boundary_changes(self):
+        skip_cases = [
+            {"internal/search/files.go": "package search\n"},
+            {"internal/ui/button.go": "package ui\n"},
+            {"CHANGELOG.md": "# Changelog\n\n## 1.2.3\n- Fix\n"},
+        ]
+        for files in skip_cases:
+            with self.subTest(expect_macos=False, files=list(files)):
+                outputs = run_workflow_filter(files)
+                self.assertEqual(outputs.get("code_changed"), "true")
+                self.assertEqual(outputs.get("macos_needed"), "false")
+
+        need_cases = [
+            {"internal/app/symbols_darwin.go": "package app\n"},
+            {"internal/app/window_tabs_other.go": "package app\n"},
+            {"internal/platform/helper.go": "package platform\n"},
+            {"internal/atomicfile/save.go": "package atomicfile\n"},
+            {"go.mod": "module see\n"},
+            {"mygo.json": "{}\n"},
+            {"scripts/verify.sh": "#!/usr/bin/env bash\n"},
+            {".github/workflows/test.yml": "name: Tests\n"},
+        ]
+        for files in need_cases:
+            with self.subTest(expect_macos=True, files=list(files)):
+                outputs = run_workflow_filter(files)
+                self.assertEqual(outputs.get("code_changed"), "true")
+                self.assertEqual(outputs.get("macos_needed"), "true")
 
 
 class ChangedTestSelectionTest(unittest.TestCase):
