@@ -1,5 +1,8 @@
 import hashlib
+import os
+import plistlib
 import re
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -291,6 +294,107 @@ class CheckABITest(unittest.TestCase):
             self.assertNotEqual(res_empty.returncode, 0)
             self.assertIn("missing app executable in bundle", res_empty.stderr)
 
+    @staticmethod
+    def _make_macho64(minos: tuple[int, int, int], *, include_sig: bool = False) -> bytes:
+        major, minor, patch = minos
+        ver = (major << 16) | (minor << 8) | patch
+        cmds = struct.pack("<IIIIII", 0x32, 24, 1, ver, ver, 0)  # LC_BUILD_VERSION
+        ncmds = 1
+        if include_sig:
+            cmds += struct.pack("<IIII", 0x1D, 16, 0, 0)  # LC_CODE_SIGNATURE
+            ncmds += 1
+        header = struct.pack(
+            "<IIIIIIII",
+            0xFEEDFACF,  # MH_MAGIC_64 (little-endian)
+            0x0100000C,  # CPU_TYPE_ARM64
+            0,
+            2,  # MH_EXECUTE
+            ncmds,
+            len(cmds),
+            0,
+            0,
+        )
+        return header + cmds
+
+    def _make_bin_dir_with_only(self, root: Path, tools: list[str], extra_scripts: dict[str, str] | None = None) -> Path:
+        bin_dir = root / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        for tool in tools:
+            for d in ("/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"):
+                cand = Path(d) / tool
+                if cand.exists():
+                    (bin_dir / tool).symlink_to(cand)
+                    break
+        for name, body in (extra_scripts or {}).items():
+            p = bin_dir / name
+            p.write_text(body, encoding="utf-8")
+            p.chmod(0o755)
+        return bin_dir
+
+    def test_macos_fallback_macho_parser_and_adhoc_check_without_otool_or_codesign(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "See Canary.app"
+            exe = app / "Contents" / "MacOS" / "See Canary"
+            exe.parent.mkdir(parents=True)
+            (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "See Canary"}))
+            sig_dir = app / "Contents" / "_CodeSignature"
+            sig_dir.mkdir(parents=True)
+            (sig_dir / "CodeResources").write_text("<plist/>", encoding="utf-8")
+
+            bin_dir = self._make_bin_dir_with_only(
+                root,
+                ["bash", "python3", "mktemp", "rm", "grep", "dirname", "basename"],
+                {"rcodesign": "#!/usr/bin/env bash\ntest \"$1\" = \"print-signature-info\"\necho 'signature: adhoc'\n"},
+            )
+            env = {**os.environ, "PATH": str(bin_dir)}
+
+            # Passing thin Mach-O 64 with LC_BUILD_VERSION 13.0 and LC_CODE_SIGNATURE
+            exe.write_bytes(self._make_macho64((13, 0, 0), include_sig=True))
+            exe.chmod(0o755)
+            res_ok = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(app), "--max-minos", "13.0", "--adhoc"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            self.assertIn("macOS minos check passed", res_ok.stdout)
+
+            # Failing minos 15.1
+            exe.write_bytes(self._make_macho64((15, 1, 0), include_sig=True))
+            res_bad_minos = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(app), "--max-minos", "13.0", "--adhoc"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_bad_minos.returncode, 0)
+            self.assertIn("15.1", res_bad_minos.stderr)
+
+            # Missing LC_CODE_SIGNATURE fails --adhoc
+            exe.write_bytes(self._make_macho64((13, 0, 0), include_sig=False))
+            res_no_sig = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(app), "--max-minos", "13.0", "--adhoc"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_no_sig.returncode, 0)
+            self.assertIn("LC_CODE_SIGNATURE", res_no_sig.stderr)
+
+            # Missing CodeResources fails --adhoc
+            exe.write_bytes(self._make_macho64((13, 0, 0), include_sig=True))
+            (sig_dir / "CodeResources").unlink()
+            res_no_cr = subprocess.run(
+                [str(RELEASE_DIR / "check-abi.sh"), "--macos", str(app), "--max-minos", "13.0", "--adhoc"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_no_cr.returncode, 0)
+            self.assertIn("CodeResources", res_no_cr.stderr)
+
 
 class ReleaseWorkflowTest(unittest.TestCase):
     @staticmethod
@@ -347,8 +451,12 @@ class CanaryWorkflowTest(unittest.TestCase):
         workflow = self.workflow()
         self.assertIn("os: ubuntu-22.04", workflow)
         self.assertNotIn("os: ubuntu-24.04", workflow)
+        self.assertNotIn("macos-latest", workflow)
+        self.assertIn("MACOS_SIGN_COMMAND", workflow)
+        self.assertIn("./scripts/canary/build-dmg-linux.sh", workflow)
         self.assertIn('./scripts/release/check-abi.sh --linux "$f" --max-glibc 2.35', workflow)
         self.assertIn('./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0', workflow)
+        self.assertIn('./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0 --adhoc', workflow)
 
     def test_canary_workflow_isolates_signing_key_and_permissions(self):
         workflow = self.workflow()

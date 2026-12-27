@@ -9,6 +9,7 @@ symbols_file=""
 otool_file=""
 bundle_libs_file=""
 skip_codesign=0
+adhoc=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,6 +45,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-codesign)
       skip_codesign=1
+      shift
+      ;;
+    --adhoc)
+      adhoc=1
       shift
       ;;
     *)
@@ -121,8 +126,22 @@ elif [[ "$mode" == "macos" ]]; then
   bundle="$target"
   if [[ -d "$target" ]]; then
     executable=""
-    if [[ -f "$target/Contents/Info.plist" && -x /usr/libexec/PlistBuddy ]]; then
-      executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$target/Contents/Info.plist" 2>/dev/null || true)"
+    if [[ -f "$target/Contents/Info.plist" ]]; then
+      if [[ -x /usr/libexec/PlistBuddy ]]; then
+        executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$target/Contents/Info.plist" 2>/dev/null || true)"
+      else
+        executable="$(python3 - "$target/Contents/Info.plist" <<'PY' 2>/dev/null || true
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as f:
+    data = plistlib.load(f)
+val = data.get("CFBundleExecutable", "")
+if isinstance(val, str):
+    print(val)
+PY
+)"
+      fi
     fi
     if [[ -z "$executable" ]]; then
       for candidate in "$target/Contents/MacOS"/*; do
@@ -139,10 +158,95 @@ elif [[ "$mode" == "macos" ]]; then
   trap 'rm -rf "$work"' EXIT
   if [[ -n "$otool_file" ]]; then
     otool_path="$otool_file"
-  else
-    command -v otool >/dev/null 2>&1 || { echo "missing otool" >&2; exit 1; }
+  elif command -v otool >/dev/null 2>&1; then
     otool_path="$work/otool.txt"
     otool -l "$target" > "$otool_path"
+  else
+    otool_path="$work/otool.txt"
+    python3 - "$target" > "$otool_path" <<'PY'
+import struct
+import sys
+
+LC_VERSION_MIN_MACOSX = 0x24
+LC_CODE_SIGNATURE = 0x1D
+LC_BUILD_VERSION = 0x32
+PLATFORM_MACOS = 1
+
+def fmt_ver(val):
+    major = (val >> 16) & 0xFFFF
+    minor = (val >> 8) & 0xFF
+    patch = val & 0xFF
+    if patch:
+        return f"{major}.{minor}.{patch}"
+    return f"{major}.{minor}"
+
+def parse_macho(data, offset, size):
+    if size < 28:
+        raise ValueError("truncated Mach-O header")
+    magic = data[offset:offset + 4]
+    if magic == b"\xcf\xfa\xed\xfe":
+        endian, header_size = "<", 32
+    elif magic == b"\xfe\xed\xfa\xcf":
+        endian, header_size = ">", 32
+    elif magic == b"\xce\xfa\xed\xfe":
+        endian, header_size = "<", 28
+    elif magic == b"\xfe\xed\xfa\xce":
+        endian, header_size = ">", 28
+    else:
+        raise ValueError(f"unsupported Mach-O magic: {magic!r}")
+    if size < header_size:
+        raise ValueError("truncated Mach-O header")
+    ncmds = struct.unpack_from(endian + "I", data, offset + 16)[0]
+    sizeofcmds = struct.unpack_from(endian + "I", data, offset + 20)[0]
+    pos = offset + header_size
+    end = min(offset + size, pos + sizeofcmds)
+    for _ in range(ncmds):
+        if pos + 8 > end:
+            raise ValueError("truncated Mach-O load command")
+        cmd, cmdsize = struct.unpack_from(endian + "II", data, pos)
+        if cmdsize < 8 or pos + cmdsize > end:
+            raise ValueError("invalid Mach-O load command size")
+        if cmd == LC_BUILD_VERSION and cmdsize >= 24:
+            platform, minos, sdk = struct.unpack_from(endian + "III", data, pos + 8)
+            print(f"      cmd LC_BUILD_VERSION")
+            print(f" platform {platform}")
+            print(f"    minos {fmt_ver(minos)}")
+            print(f"      sdk {fmt_ver(sdk)}")
+        elif cmd == LC_VERSION_MIN_MACOSX and cmdsize >= 16:
+            version, sdk = struct.unpack_from(endian + "II", data, pos + 8)
+            print(f"      cmd LC_VERSION_MIN_MACOSX")
+            print(f" platform {PLATFORM_MACOS}")
+            print(f"    minos {fmt_ver(version)}")
+            print(f"      sdk {fmt_ver(sdk)}")
+        elif cmd == LC_CODE_SIGNATURE:
+            print(f"      cmd LC_CODE_SIGNATURE")
+        pos += cmdsize
+
+with open(sys.argv[1], "rb") as f:
+    blob = f.read()
+
+if len(blob) < 8:
+    raise SystemExit("Mach-O file too short")
+
+fat_magic = blob[:4]
+if fat_magic in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+    nfat = struct.unpack_from(">I", blob, 4)[0]
+    is_64 = fat_magic == b"\xca\xfe\xba\xbf"
+    entry_size = 32 if is_64 else 20
+    if 8 + nfat * entry_size > len(blob):
+        raise SystemExit("truncated fat Mach-O header")
+    for i in range(nfat):
+        base = 8 + i * entry_size
+        if is_64:
+            _, _, off, sz = struct.unpack_from(">IIQQ", blob, base)
+        else:
+            _, _, off, sz = struct.unpack_from(">IIII", blob, base)
+        if off + sz > len(blob):
+            raise SystemExit("truncated fat Mach-O slice")
+        parse_macho(blob, off, sz)
+else:
+    parse_macho(blob, 0, len(blob))
+PY
   fi
 
   python3 - "$max_minos" "$otool_path" <<'PY'
@@ -170,7 +274,24 @@ print(f"macOS minos check passed ({found}, max {sys.argv[1]})")
 PY
 
   if [[ "$skip_codesign" -eq 0 ]]; then
-    command -v codesign >/dev/null 2>&1 || { echo "missing codesign" >&2; exit 1; }
-    codesign --verify --deep --strict "$bundle"
+    if command -v codesign >/dev/null 2>&1; then
+      codesign --verify --deep --strict "$bundle"
+    elif [[ "$adhoc" -eq 1 ]]; then
+      if [[ -d "$bundle" && ! -s "$bundle/Contents/_CodeSignature/CodeResources" ]]; then
+        echo "missing or empty Contents/_CodeSignature/CodeResources in bundle: $bundle" >&2
+        exit 1
+      fi
+      if ! grep -q "LC_CODE_SIGNATURE" "$otool_path"; then
+        echo "missing LC_CODE_SIGNATURE load command in executable: $target" >&2
+        exit 1
+      fi
+      command -v rcodesign >/dev/null 2>&1 || { echo "missing codesign and rcodesign" >&2; exit 1; }
+      rcodesign print-signature-info "$bundle" >/dev/null
+    elif command -v rcodesign >/dev/null 2>&1; then
+      rcodesign verify "$bundle"
+    else
+      echo "missing codesign" >&2
+      exit 1
+    fi
   fi
 fi

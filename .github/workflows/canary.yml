@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest
+            os: ubuntu-22.04
             platform: darwin/arm64,darwin/amd64
             files: |
               build/*/*.dmg
@@ -59,17 +59,51 @@ jobs:
       - name: Install GTK 4
         if: matrix.name == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+      - name: Install macOS cross-packaging tools
+        if: matrix.name == 'macOS'
+        run: |
+          sudo apt-get update && sudo apt-get install -y \
+            genisoimage \
+            build-essential \
+            cmake \
+            zlib1g-dev \
+            libssl-dev \
+            libbz2-dev
+          rcodesign_ver="0.29.0"
+          curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${rcodesign_ver}/apple-codesign-${rcodesign_ver}-x86_64-unknown-linux-musl.tar.gz" \
+            -o "$RUNNER_TEMP/rcodesign.tar.gz"
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/apple-codesign-${rcodesign_ver}-x86_64-unknown-linux-musl/rcodesign" /usr/local/bin/rcodesign
+          git clone --depth 1 https://github.com/fanquake/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg-hfsplus"
+          cmake -S "$RUNNER_TEMP/libdmg-hfsplus" -B "$RUNNER_TEMP/libdmg-hfsplus/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/libdmg-hfsplus/build" --target dmg -j"$(nproc)"
+          sudo install -m 0755 "$RUNNER_TEMP/libdmg-hfsplus/build/dmg/dmg" /usr/local/bin/dmg
       - name: Prepare the canary build
         env:
           CANARY_BUILD_NUMBER: ${{ github.run_number }}
           MYGO_CANARY_UPDATER_PUBLIC_KEY: ${{ vars.MYGO_CANARY_UPDATER_PUBLIC_KEY }}
           MYGO_CANARY_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_CANARY_UPDATER_PRIVATE_KEY }}
+          MACOS_SIGN_COMMAND: ${{ matrix.name == 'macOS' && './scripts/canary/sign-macos.sh %1' || '' }}
         run: python3 scripts/canary/canary.py prepare
       - name: Build packages
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_CANARY_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_CANARY_UPDATER_PRIVATE_KEY }}
         run: python3 scripts/canary/canary.py build --platform '${{ matrix.platform }}'
+      - name: Package macOS DMG images on Linux
+        if: matrix.name == 'macOS'
+        env:
+          CANARY_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          canary_version="$(python3 scripts/canary/canary.py version)"
+          for arch in amd64 arm64; do
+            app="$(find "build/darwin-$arch" -maxdepth 1 -type d -name '*.app' | head -n 1)"
+            test -n "$app" && test -d "$app" || { echo "Missing macOS app bundle for darwin/$arch" >&2; exit 1; }
+            ./scripts/canary/build-dmg-linux.sh \
+              --app "$app" \
+              --out "build/darwin-$arch/see-canary-${canary_version}-${arch}.dmg" \
+              --volname "See Canary"
+          done
       - name: Normalize Linux package filenames
         if: matrix.name == 'Linux'
         run: |
@@ -130,7 +164,7 @@ jobs:
             checked=0
             for app in build/darwin-*/*.app; do
               if [[ -d "$app" ]]; then
-                ./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0
+                ./scripts/release/check-abi.sh --macos "$app" --max-minos 13.0 --adhoc
                 checked=$((checked + 1))
               fi
             done
