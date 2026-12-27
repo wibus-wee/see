@@ -1332,7 +1332,7 @@
   "gitWorktreeRemoveQuestion": "删除工作树“{worktree}”？其文件夹会被删除，分支保留。",
   "gitWorktreeRemoveMissingQuestion": "忘记工作树“{worktree}”？其文件夹已不存在，分支保留。",
   "gitWorktreeRemoveDirtyQuestion": "“{worktree}”有已修改或未跟踪的文件。删除工作树并一并删除这些文件？分支保留。",
-  "gitWorktreeRemoveLockedQuestion": "“{worktree}”已锁定。解锁并删除它？分支保留。",
+  "gitWorktreeRemoveLockedQuestion": "“{worktree}”已锁定。解锁并删除它？工作树中已修改或未跟踪的文件将一并删除。分支保留。",
   "gitWorktreeRemoveAnyway": "仍要删除",
   "gitWorktreeRemoved": "已删除工作树 {worktree}。",
   "gitNoRemotes": "没有远程仓库",

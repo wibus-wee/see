@@ -30,6 +30,14 @@ func TestChineseMessagesAndPlurals(t *testing.T) {
 	}
 }
 
+func TestLockedWorktreeRemovalWarnsAboutFilesInChinese(t *testing.T) {
+	got := In("zh-Hans").GitWorktreeRemoveLockedQuestion("topic")
+	want := "“topic”已锁定。解锁并删除它？工作树中已修改或未跟踪的文件将一并删除。分支保留。"
+	if got != want {
+		t.Fatalf("locked worktree warning = %q, want %q", got, want)
+	}
+}
+
 func TestLocaleMatrixCompleteValidAndBiDiClean(t *testing.T) {
 	files, err := filepath.Glob("*.json")
 	if err != nil {

@@ -1332,7 +1332,7 @@
   "gitWorktreeRemoveQuestion": "Remove worktree “{worktree}”? Its folder is deleted; its branch stays.",
   "gitWorktreeRemoveMissingQuestion": "Forget worktree “{worktree}”? Its folder is already gone; its branch stays.",
   "gitWorktreeRemoveDirtyQuestion": "“{worktree}” has modified or untracked files. Remove it and delete those files? Its branch stays.",
-  "gitWorktreeRemoveLockedQuestion": "“{worktree}” is locked. Unlock and remove it? Its branch stays.",
+  "gitWorktreeRemoveLockedQuestion": "“{worktree}” is locked. Unlock and remove it? Modified and untracked files in the worktree will be deleted. Its branch stays.",
   "gitWorktreeRemoveAnyway": "Remove Anyway",
   "gitWorktreeRemoved": "Removed worktree {worktree}.",
   "gitNoRemotes": "No remotes",

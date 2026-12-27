@@ -15946,13 +15946,13 @@ func (msgs Messages) GitWorktreeRemoveDirtyQuestion(worktree string) string {
 	return Catalog.Format(msgs.locale, "gitWorktreeRemoveDirtyQuestion", map[string]any{"worktree": worktree})
 }
 
-// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Its branch stays."
+// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Modified and untracked files in the worktree will be deleted. Its b…"
 // in the language the app shows.
 func GitWorktreeRemoveLockedQuestion(worktree string) string {
 	return i18n.Say(func(l string) string { return In(l).GitWorktreeRemoveLockedQuestion(worktree) })
 }
 
-// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Its branch stays."
+// GitWorktreeRemoveLockedQuestion says "“{worktree}” is locked. Unlock and remove it? Modified and untracked files in the worktree will be deleted. Its b…"
 // in the language of msgs.
 func (msgs Messages) GitWorktreeRemoveLockedQuestion(worktree string) string {
 	return Catalog.Format(msgs.locale, "gitWorktreeRemoveLockedQuestion", map[string]any{"worktree": worktree})

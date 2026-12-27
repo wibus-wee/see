@@ -485,6 +485,8 @@ func (a *App) confirmForceRemoveGitWorktree(worktree git.Worktree, cause error, 
 	}
 	message := locales.GitWorktreeRemoveDirtyQuestion(label)
 	if worktree.Locked || git.WorktreeRemoveLocked(cause) {
+		// Git can report the lock before checking for changes. Double-force
+		// removal deletes those files too, regardless of cached status.
 		message = locales.GitWorktreeRemoveLockedQuestion(label)
 	}
 	q := &confirmation{message: message}
