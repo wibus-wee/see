@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code_changed: ${{ steps.filter.outputs.code_changed }}
+      macos_needed: ${{ steps.filter.outputs.macos_needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,6 +28,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            echo "macos_needed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base="origin/${{ github.base_ref }}"
@@ -40,6 +42,12 @@ jobs:
           else
             echo "code_changed=false" >> "$GITHUB_OUTPUT"
           fi
+          macos_hits="$(printf '%s\n' "$changed" | grep -E '(_darwin(_test)?\.go$|_other(_test)?\.go$|^internal/(platform|atomicfile)/|^(go\.mod|go\.sum|mygo\.json)$|^scripts/(verify\.sh|release/|canary/)|^\.github/workflows/test\.yml$)' || true)"
+          if [ -n "$macos_hits" ]; then
+            echo "macos_needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos_needed=false" >> "$GITHUB_OUTPUT"
+          fi
 
   behavior:
     name: Behavior (${{ matrix.os }})
@@ -50,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ (needs.changes.outputs.macos_needed == 'true' || contains(github.event.pull_request.labels.*.name, 'run-macos')) && fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     defaults:
       run:
         shell: bash

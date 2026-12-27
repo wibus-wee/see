@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -194,6 +195,128 @@ class CanaryScriptTest(unittest.TestCase):
             self.assertIn("## 0.4.5-canary.99", text)
             self.assertIn("one-time manual reinstall", text)
             self.assertIn("production public key", text)
+
+    def test_prepare_sets_macos_sign_command_only_when_requested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mygo_path = self._write_mygo(root, version="0.4.5")
+            base_env = {
+                "CANARY_BUILD_NUMBER": "12",
+                "MYGO_CANARY_UPDATER_PRIVATE_KEY": CANARY_PRIV,
+                "MYGO_CANARY_UPDATER_PUBLIC_KEY": "",
+                "MACOS_SIGN_COMMAND": "",
+            }
+            with (
+                mock.patch.object(canary, "ROOT", root),
+                mock.patch.object(canary, "commit", return_value=("deadbeef1234567890", "feat: test")),
+                mock.patch.dict(os.environ, base_env, clear=False),
+                redirect_stdout(io.StringIO()),
+            ):
+                canary.prepare()
+            data = json.loads(mygo_path.read_text(encoding="utf-8"))
+            self.assertNotIn("macos", data)
+
+            self._write_mygo(root, version="0.4.5")
+            with (
+                mock.patch.object(canary, "ROOT", root),
+                mock.patch.object(canary, "commit", return_value=("deadbeef1234567890", "feat: test")),
+                mock.patch.dict(os.environ, {**base_env, "MACOS_SIGN_COMMAND": "./scripts/canary/sign-macos.sh %1"}, clear=False),
+                redirect_stdout(io.StringIO()),
+            ):
+                canary.prepare()
+            data = json.loads(mygo_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["macos"]["signCommand"], "./scripts/canary/sign-macos.sh %1")
+
+    def test_sign_macos_invokes_rcodesign_adhoc_and_fails_without_tool(self):
+        script = Path(__file__).resolve().parent / "sign-macos.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "See Canary.app"
+            app.mkdir()
+            log = root / "calls.txt"
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            fake = bin_dir / "rcodesign"
+            fake.write_text(f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> {log}\n", encoding="utf-8")
+            fake.chmod(0o755)
+
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+            res = subprocess.run([str(script), str(app)], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(log.read_text(encoding="utf-8").strip(), f"sign {app}")
+
+            res_missing = subprocess.run(["/bin/bash", str(script), str(app)], env={**os.environ, "PATH": ""}, capture_output=True, text=True)
+            self.assertNotEqual(res_missing.returncode, 0)
+            self.assertIn("rcodesign", res_missing.stderr)
+
+    def test_build_dmg_linux_stages_bundle_and_builds_dmg(self):
+        script = Path(__file__).resolve().parent / "build-dmg-linux.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "See Canary.app"
+            res_dir = app / "Contents" / "Resources"
+            res_dir.mkdir(parents=True)
+            (res_dir / "icon.icns").write_bytes(b"icnsdata")
+            exe = app / "Contents" / "MacOS" / "See Canary"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"bin")
+            exe.chmod(0o755)
+
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            stage_log = root / "stage.txt"
+            dmg_log = root / "dmg.txt"
+
+            fake_geniso = bin_dir / "genisoimage"
+            fake_geniso.write_text(
+                f"""#!/usr/bin/env bash
+out=""
+src=""
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "-o" ]]; then
+    out="$2"
+    shift 2
+  else
+    src="$1"
+    shift
+  fi
+done
+ls -la "$src" > "{stage_log}"
+test -L "$src/Applications"
+test "$(readlink "$src/Applications")" = "/Applications"
+test -f "$src/.VolumeIcon.icns"
+test -x "$src/See Canary.app/Contents/MacOS/See Canary"
+printf 'rawiso' > "$out"
+""",
+                encoding="utf-8",
+            )
+            fake_geniso.chmod(0o755)
+
+            fake_dmg = bin_dir / "dmg"
+            fake_dmg.write_text(
+                f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" > "{dmg_log}"
+test "$1" = "build"
+test -s "$2"
+printf 'udzo-dmg' > "$3"
+""",
+                encoding="utf-8",
+            )
+            fake_dmg.chmod(0o755)
+
+            out_dmg = root / "out" / "see-canary-0.4.6-canary.1-arm64.dmg"
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+            res = subprocess.run(
+                [str(script), "--app", str(app), "--out", str(out_dmg), "--volname", "See Canary"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(out_dmg.exists())
+            self.assertEqual(out_dmg.read_bytes(), b"udzo-dmg")
+            self.assertIn("See Canary.app", stage_log.read_text(encoding="utf-8"))
+            self.assertIn("build ", dmg_log.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

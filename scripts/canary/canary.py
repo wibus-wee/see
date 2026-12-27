@@ -104,6 +104,9 @@ def prepare(public_key=None):
     updates["url"] = f"https://github.com/{repo()}/releases/download/{CANARY_TAG}"
     updates["changelog"] = "CANARY.md"
     updates["deltas"] = 1
+    sign_command = os.environ.get("MACOS_SIGN_COMMAND", "").strip()
+    if sign_command:
+        data.setdefault("macos", {})["signCommand"] = sign_command
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (ROOT / "CANARY.md").write_text(notes_text(ver, sha, subject), encoding="utf-8")
     print(ver)
