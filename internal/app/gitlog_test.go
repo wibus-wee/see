@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"see/internal/git"
+	"see/locales"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -176,5 +177,48 @@ func TestGitLogClickKeepsScrollPosition(t *testing.T) {
 	}
 	if v.detail == nil || v.detail.commit.Subject != "Commit 15" {
 		t.Fatalf("chosen commit detail = %+v", v.detail)
+	}
+}
+
+// The log's all-branches toggle redraws its own header and toolbar at
+// once, rather than when the walk it starts answers.
+func TestGitLogAllBranchesToggleRefreshesImmediately(t *testing.T) {
+	h := newHarness(t, historyRepo(t))
+	h.a.sidebarOff.Set(true)
+	h.readGit()
+	h.a.openGitLog()
+	h.settle(func() bool { return !h.a.git.history.loading })
+	v := h.a.focus.diffs[gitLogTab].log
+	h.settle(func() bool { return v.detail != nil && !v.detail.loading })
+	h.tt.Frame()
+
+	b, ok := h.tt.AccessByRole(ui.RoleToggleButton, locales.MsgAllBranches())
+	if !ok {
+		t.Fatalf("log has no all-branches toggle: %v", h.tt.AccessAll())
+	}
+	if b.Checked || b.Description != locales.MsgShowEveryBranch() {
+		t.Fatalf("initial toggle checked=%v tooltip=%q", b.Checked, b.Description)
+	}
+	progress := loadingProgressCount(h.tt)
+
+	if err := h.tt.Click(locales.MsgAllBranches()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	b, ok = h.tt.AccessByRole(ui.RoleToggleButton, locales.MsgAllBranches())
+	if !ok || !b.Checked {
+		t.Fatalf("toggle did not turn on at once: ok=%v checked=%v", ok, b.Checked)
+	}
+	wantTip := fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), h.a.git.branch)
+	if b.Description != wantTip {
+		t.Fatalf("tooltip = %q, want %q", b.Description, wantTip)
+	}
+	if got := loadingProgressCount(h.tt); got <= progress {
+		t.Fatalf("the walk raised no spinner: progress %d, want more than %d", got, progress)
+	}
+
+	h.settle(func() bool { return !h.a.git.history.loading })
+	if !h.tt.HasText("Add B on the side") {
+		t.Fatalf("every branch's log lacks the side commit: %q", h.tt.Texts())
 	}
 }

@@ -1799,3 +1799,28 @@ func TestCommitFileDiffScrollsWithUnchangedLinesShown(t *testing.T) {
 		t.Fatal("the commit file diff did not scroll")
 	}
 }
+
+// Switching the history to every branch redraws the header at once: the
+// toggle and its tooltip change, and the running walk shows its spinner.
+func TestHistoryAllBranchesToggleRefreshesImmediately(t *testing.T) {
+	h := newHarness(t, historyRepo(t))
+	h.readGit()
+	h.a.navigator.Set(navGit)
+	h.tt.Frame()
+	h.settle(func() bool { return !h.a.git.history.loading })
+	h.tt.Frame()
+	progress := loadingProgressCount(h.tt)
+	if err := h.tt.Click(locales.MsgAllBranches()); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	b, ok := h.tt.AccessByRole(ui.RoleToggleButton, locales.MsgAllBranches())
+	want := fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), h.a.git.branch)
+	if !ok || !b.Checked || b.Description != want || loadingProgressCount(h.tt) <= progress {
+		t.Fatalf("toggle after click: ok=%v checked=%v tooltip=%q want %q progress=%d/%d", ok, b.Checked, b.Description, want, loadingProgressCount(h.tt), progress)
+	}
+	h.settle(func() bool { return !h.a.git.history.loading })
+	if !h.tt.HasText("Add B on the side") {
+		t.Fatalf("history lacks the side commit: %q", h.tt.Texts())
+	}
+}

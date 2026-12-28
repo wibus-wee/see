@@ -211,10 +211,8 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 			if h.all {
 				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
 			}
-			// TODO(mygo 1.0): this handler changes h.all, h.stale, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			glyphToggle(icons.Branches, locales.MsgAllBranches(), tip, h.all, false).OnClick(func() {
-				h.all, h.stale = !h.all, true
-				a.syncHistory()
+				a.setHistoryAll(!h.all)
 			})
 			jump := ui.ButtonBase().Key("log-jump").Label(logText("gitLogJump")).Tooltip(logText("gitLogJump")).Style(s.Padding(4, 6), s.Radius(5)).KeepFocus()
 			jump.Style(pressBackground(pillColor))
