@@ -383,6 +383,40 @@ func TestGitWorktreeRemoveLockedAsksAgain(t *testing.T) {
 	}
 }
 
+// A lock can hide Git's dirty-worktree refusal. The force confirmation
+// must disclose that both modified and untracked files can be deleted.
+func TestGitWorktreeRemoveLockedDirtyWarnsAndCancelPreservesFiles(t *testing.T) {
+	root, linked, _ := worktreeRepo(t)
+	writeFile(t, linked, "a.txt", "saved change\n")
+	writeFile(t, linked, "untracked.txt", "new file\n")
+	gitRun(t, root, "worktree", "lock", linked)
+	h := newHarness(t, root)
+	h.readGit()
+	h.showRepositories()
+	worktreeMenu(t, h, linked)
+
+	h.a.deleteConfirm.Get().actions[0].fn()
+	h.settle(func() bool { return !h.a.git.busy && h.a.deleteConfirm.Get() != nil })
+	q := h.a.deleteConfirm.Get()
+	want := "“" + filepath.Base(linked) + " topic” is locked. Unlock and remove it? Modified and untracked files in the worktree will be deleted. Its branch stays."
+	if q.message != want {
+		t.Fatalf("force confirmation = %q, want %q", q.message, want)
+	}
+	q.actions[1].fn()
+	if h.a.deleteConfirm.Get() != nil {
+		t.Fatal("cancel did not close the force confirmation")
+	}
+	for name, want := range map[string]string{"a.txt": "saved change\n", "untracked.txt": "new file\n"} {
+		got, err := os.ReadFile(filepath.Join(linked, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("cancel changed %s: %q, %v", name, got, err)
+		}
+	}
+	if git.Resolve(context.Background(), root, "refs/heads/topic") == "" {
+		t.Fatal("cancel removed the branch")
+	}
+}
+
 // The current checkout and a bare repository are no rows to remove.
 func TestGitWorktreeRemoveSkipsTheMainCheckout(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
