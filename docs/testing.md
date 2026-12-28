@@ -12,11 +12,19 @@ The verification script runs the app tests in separate processes, one shard per
 available logical CPU, alongside the other Go packages. It checks that every
 app test listed by the test binary runs exactly once.
 
-The PR workflow runs this command on Linux, macOS and Windows with gopls
-v0.24.0. The Python release fixtures run on Linux/macOS because they execute a
-POSIX shell script. Linux also runs race checks for the concurrent task,
+The PR workflow runs this command on Linux and Windows with gopls v0.24.0, and
+adds macOS when the change touches macOS-specific paths (`*_darwin*.go`,
+`*_other*.go`, `internal/platform/`, `internal/atomicfile/`, module files,
+release or canary scripts, or the test workflow itself) or when the PR carries
+the `run-macos` label; pushes to main always run all three. The Python release
+fixtures run wherever the shell is POSIX, so they run on Linux and on macOS when
+it joins the matrix. Linux also runs race checks for the concurrent task,
 language-server, RPC, log and avatar boundaries. These are repository checks;
-branch protection must separately require the workflow if merges must be blocked.
+the repository ruleset separately requires the aggregate `CI` check. That check
+is reported on every run and fails whenever any generated platform job fails or
+cancels, which is why the ruleset does not require the per-platform job names:
+a matrix leg that was never generated (for example macOS on a PR that does not
+need it) reports no status at all.
 
 For quick local feedback, `CGO_ENABLED=0 go test ./...` still works. It may skip
 ripgrep tests if rg is missing and skips real-gopls tests unless `SEE_GOPLS` is
