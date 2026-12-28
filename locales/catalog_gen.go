@@ -9730,6 +9730,30 @@ func (msgs Messages) MsgCopyPath() string {
 	return Catalog.Format(msgs.locale, "msgCopyPath", nil)
 }
 
+// MsgCopyRelativePath says "Copy Relative Path"
+// in the language the app shows.
+func MsgCopyRelativePath() string {
+	return i18n.Say(func(l string) string { return In(l).MsgCopyRelativePath() })
+}
+
+// MsgCopyRelativePath says "Copy Relative Path"
+// in the language of msgs.
+func (msgs Messages) MsgCopyRelativePath() string {
+	return Catalog.Format(msgs.locale, "msgCopyRelativePath", nil)
+}
+
+// MsgCopyFileName says "Copy File Name"
+// in the language the app shows.
+func MsgCopyFileName() string {
+	return i18n.Say(func(l string) string { return In(l).MsgCopyFileName() })
+}
+
+// MsgCopyFileName says "Copy File Name"
+// in the language of msgs.
+func (msgs Messages) MsgCopyFileName() string {
+	return Catalog.Format(msgs.locale, "msgCopyFileName", nil)
+}
+
 // MsgNewFolderEllipsis says "New Folder…"
 // in the language the app shows.
 func MsgNewFolderEllipsis() string {
@@ -9756,14 +9780,14 @@ func (msgs Messages) MsgRenameEllipsis() string {
 
 // MsgOpenWithExternalEditor says "Open with External Editor"
 // in the language the app shows.
-func MsgOpenWithExternalEditor() string {
-	return i18n.Say(func(l string) string { return In(l).MsgOpenWithExternalEditor() })
+func MsgOpenWithDefaultApp() string {
+	return i18n.Say(func(l string) string { return In(l).MsgOpenWithDefaultApp() })
 }
 
-// MsgOpenWithExternalEditor says "Open with External Editor"
+// MsgOpenWithDefaultApp says "Open with Default App"
 // in the language of msgs.
-func (msgs Messages) MsgOpenWithExternalEditor() string {
-	return Catalog.Format(msgs.locale, "msgOpenWithExternalEditor", nil)
+func (msgs Messages) MsgOpenWithDefaultApp() string {
+	return Catalog.Format(msgs.locale, "msgOpenWithDefaultApp", nil)
 }
 
 // MsgNewTerminalHere says "New Terminal Here"
@@ -12320,6 +12344,30 @@ func CommandRevealInProjectNavigator() string {
 // in the language of msgs.
 func (msgs Messages) CommandRevealInProjectNavigator() string {
 	return Catalog.Format(msgs.locale, "commandRevealInProjectNavigator", nil)
+}
+
+// CommandRevealInFinder says "Reveal in Finder"
+// in the language the app shows.
+func CommandRevealInFinder() string {
+	return i18n.Say(func(l string) string { return In(l).CommandRevealInFinder() })
+}
+
+// CommandRevealInFinder says "Reveal in Finder"
+// in the language of msgs.
+func (msgs Messages) CommandRevealInFinder() string {
+	return Catalog.Format(msgs.locale, "commandRevealInFinder", nil)
+}
+
+// CommandFocusProjectNavigator says "Focus Project Navigator"
+// in the language the app shows.
+func CommandFocusProjectNavigator() string {
+	return i18n.Say(func(l string) string { return In(l).CommandFocusProjectNavigator() })
+}
+
+// CommandFocusProjectNavigator says "Focus Project Navigator"
+// in the language of msgs.
+func (msgs Messages) CommandFocusProjectNavigator() string {
+	return Catalog.Format(msgs.locale, "commandFocusProjectNavigator", nil)
 }
 
 // CommandShowOrHideTheNavigator says "Sidebar"

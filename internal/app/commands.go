@@ -83,8 +83,8 @@ func commandsFor(goos string) []command {
 			a.find.showReplace = true
 			a.find.replace.Set(true)
 		}},
-		{"outline.show", "Show Outline", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
-		{"bookmarks.show", "Show Bookmarks", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
+		{"outline.show", "Show Outline", "Alt+Cmd+", "3", ui.Cmd | ui.Alt, ui.Key3, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
+		{"bookmarks.show", "Show Bookmarks", "Alt+Cmd+", "4", ui.Cmd | ui.Alt, ui.Key4, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
 		{"bookmark.toggle", "Toggle Bookmark", "Shift+Alt+Cmd+", "B", ui.Shift | ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
 		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
 		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) {
@@ -95,7 +95,7 @@ func commandsFor(goos string) []command {
 		}},
 		{"counterpart.next", "Next Counterpart", counterpartLabel, "↓", counterpartMods, ui.KeyDown, func(a *App) { a.switchCounterpart(1) }},
 		{"counterpart.previous", "Previous Counterpart", counterpartLabel, "↑", counterpartMods, ui.KeyUp, func(a *App) { a.switchCounterpart(-1) }},
-		{"git.show", "Show Git", "", "", 0, 0, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navGit); a.refreshGitForUser() }},
+		{"git.show", "Show Git", "Ctrl+Shift+", "G", ui.Ctrl | ui.Shift, ui.KeyG, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navGit); a.refreshGitForUser() }},
 		{"git.showHistory", "Git: Show History", "", "", 0, 0, func(a *App) {
 			a.sidebarOff.Set(false)
 			a.navigator.Set(navGit)
@@ -131,6 +131,18 @@ func commandsFor(goos string) []command {
 			a.navigator.Set(navFiles)
 			a.filter.focus = true
 		}},
+		{"files.focus", "Focus Project Navigator", "Alt+Cmd+", "E", ui.Cmd | ui.Alt, ui.KeyE, func(a *App) { a.focusProjectNavigator() }},
+		{"files.newFile", "New File in Project", "", "", 0, 0, func(a *App) { a.beginEntryInTree(false) }},
+		{"files.newFolder", "New Folder in Project", "", "", 0, 0, func(a *App) { a.beginEntryInTree(true) }},
+		{"files.rename", "Rename…", "", "", 0, 0, func(a *App) { a.renameTarget() }},
+		{"files.trash", "Move to Trash", "", "", 0, 0, func(a *App) { a.trashTarget() }},
+		{"files.copyPath", "Copy Path", "Alt+Cmd+", "C", ui.Cmd | ui.Alt, ui.KeyC, func(a *App) { a.copyTargetPath() }},
+		{"files.copyRelativePath", "Copy Relative Path", "Alt+Shift+Cmd+", "C", ui.Cmd | ui.Alt | ui.Shift, ui.KeyC, func(a *App) { a.copyTargetRelativePath() }},
+		{"files.copyFileName", "Copy File Name", "", "", 0, 0, func(a *App) { a.copyTargetFileName() }},
+		{"files.revealInFinder", "Reveal in Finder", "Alt+Cmd+", "R", ui.Cmd | ui.Alt, ui.KeyR, func(a *App) { a.revealTarget() }},
+		{"files.openInDefaultApp", "Open with Default App", "", "", 0, 0, func(a *App) { a.openTargetInDefaultApp() }},
+		{"files.collapseAll", "Collapse All Folders", "", "", 0, 0, func(a *App) { a.collapseProjectTree() }},
+		{"files.refresh", "Refresh", "", "", 0, 0, func(a *App) { a.refreshAll() }},
 		{"navigator.toggle", "Sidebar", "Cmd+", "B", ui.Cmd, ui.KeyB, func(a *App) { a.sidebarOff.Set(!a.sidebarOff.Get()) }},
 		{"nav.back", "Go Back", backMods, "-", 0, ui.KeyMinus, func(a *App) { a.goBack() }},
 		{"nav.forward", "Go Forward", forwardMods, "-", 0, ui.KeyMinus, func(a *App) { a.goForward() }},

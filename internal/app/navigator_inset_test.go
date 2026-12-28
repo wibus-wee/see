@@ -43,7 +43,7 @@ func TestNavigatorViewsStartTheirContentOnOneLine(t *testing.T) {
 		nav  int
 		top  func() float32
 	}{
-		{"project", navFiles, func() float32 { return top(commandLabel("file.new")) }},
+		{"project", navFiles, func() float32 { return top(commandLabel("files.newFile")) }},
 		{"find", navFind, searchTop},
 		{"git", navGit, func() float32 { return top(locales.MsgChanges()) }},
 		{"problems", navProblems, searchTop},

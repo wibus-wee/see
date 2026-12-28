@@ -152,8 +152,14 @@ func (a *App) commandEnabled(id string) bool {
 			ok && (a.serverFor(path) != nil || staticnav.SupportsLanguage(path))
 	// Workspace-wide views and searches need an open folder.
 	case "search.workspace", "search.replaceWorkspace", "symbols.workspace",
-		"files.filter", "file.openQuickly", "outline.show", "jumpbar.groupFiles":
+		"files.filter", "files.focus", "files.newFile", "files.newFolder",
+		"files.collapseAll", "files.refresh",
+		"file.openQuickly", "outline.show", "jumpbar.groupFiles":
 		return a.root != ""
+	// The project tree's row actions need a file or folder to act on.
+	case "files.rename", "files.trash", "files.copyPath", "files.copyRelativePath",
+		"files.copyFileName", "files.revealInFinder", "files.openInDefaultApp":
+		return a.fileCommandTarget() != ""
 	case "search.editResults":
 		return len(a.find.results) > 0 && !a.find.running
 	case "navigator.reveal":

@@ -492,6 +492,7 @@ type fakeHost struct {
 	openFile    func() (string, error)
 	confirm     func(message string) (int, error)
 	trash       func(path string) error
+	preview     func(path string) error
 	copy        func(paths ...string) error
 	copyPNG     func(png []byte) error
 	revealFile  func(path string) bool
@@ -526,6 +527,13 @@ func (f *fakeHost) TrashItem(path string) error {
 		return f.NoDesktop.TrashItem(path)
 	}
 	return f.trash(path)
+}
+
+func (f *fakeHost) PreviewItem(path string) error {
+	if f.preview == nil {
+		return f.NoDesktop.PreviewItem(path)
+	}
+	return f.preview(path)
 }
 
 func (f *fakeHost) CopyFiles(paths ...string) error {
