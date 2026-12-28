@@ -532,19 +532,7 @@ func Open(ctx context.Context, endpoint string, req OpenPayload) (*WaitSession, 
 		return nil, err
 	}
 
-	doneWatch := make(chan struct{})
-	if ctx != nil {
-		safego.Go("ipc/open-cancel", func() {
-			select {
-			case <-ctx.Done():
-				_ = conn.Close()
-			case <-doneWatch:
-			}
-		})
-	}
-	finishHandshake := func() {
-		close(doneWatch)
-	}
+	finishHandshake := watchHandshakeCancel(ctx, conn)
 
 	if err := writeEnvelope(conn, Envelope{
 		Version:   ProtocolVersion,
@@ -560,11 +548,12 @@ func Open(ctx context.Context, endpoint string, req OpenPayload) (*WaitSession, 
 	reader := bufio.NewReaderSize(conn, 64<<10)
 	ackLine, err := reader.ReadBytes('\n')
 	finishHandshake()
+	if ctx != nil && ctx.Err() != nil {
+		_ = conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		_ = conn.Close()
-		if ctx != nil && ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
 		return nil, ErrHostDisconnected
 	}
 	var ack Envelope
@@ -593,6 +582,33 @@ func Open(ctx context.Context, endpoint string, req OpenPayload) (*WaitSession, 
 		reader:    reader,
 		sessionID: ack.Ack.SessionID,
 	}, nil
+}
+
+// watchHandshakeCancel closes conn if ctx is canceled before the handshake
+// finishes. finish ends the watch before returning the connection to a caller,
+// so canceling the context after Open returned leaves the session usable.
+func watchHandshakeCancel(ctx context.Context, conn net.Conn) (finish func()) {
+	if ctx == nil {
+		return func() {}
+	}
+	var mu sync.Mutex
+	finished := false
+	stop := context.AfterFunc(ctx, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !finished {
+			_ = conn.Close()
+		}
+	})
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			mu.Lock()
+			finished = true
+			mu.Unlock()
+			stop()
+		})
+	}
 }
 
 // Send dispatches an OpenPayload to an existing See instance on endpoint.

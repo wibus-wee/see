@@ -249,6 +249,11 @@ func (a *App) wireApplyEdit(m *langserver.Server) {
 // diagnostic, the file's server must answer code actions, and the menu
 // the click opens is the one a.codeActions built.
 func (a *App) codeActionLightbulb(g *group, d *doc, st *editor.State, bounds ui.Rect, gutter, fontSize, lineHeight float32) {
+	if m := a.serverFor(d.path); m != nil {
+		// The server is not current yet when the editor first mounts; follow
+		// its readiness so the lightbulb appears once it can answer.
+		a.serverEpochValue(m)
+	}
 	if a.codeActionsSignal().Get() != nil || !a.codeActionsEnabled(d.path) {
 		return
 	}
