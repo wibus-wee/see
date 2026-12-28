@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -133,6 +134,81 @@ func TestIPCRoundTripWaitAndHostCrashUnblock(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for crash-wait session to unblock")
+	}
+}
+
+// TestWaitSessionSurvivesCancelAfterOpen pins the handshake boundary: the
+// context of Open covers the dial and handshake only. Cancelling it once Open
+// returned must not close the session the caller is about to wait on.
+func TestWaitSessionSurvivesCancelAfterOpen(t *testing.T) {
+	oldProcs := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(oldProcs)
+
+	ep := testEndpoint(t)
+	sessions := make(chan string, 1)
+	srv, err := Listen(ep, func(sessionID string, _ OpenPayload) error {
+		if sessionID == "" {
+			return errors.New("wait request without a session")
+		}
+		sessions <- sessionID
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	for i := range 200 {
+		ctx, cancel := context.WithCancel(context.Background())
+		sess, err := Open(ctx, ep, OpenPayload{Wait: true})
+		if err != nil {
+			cancel()
+			t.Fatalf("iteration %d: Open: %v", i, err)
+		}
+		var sid string
+		select {
+		case sid = <-sessions:
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatalf("iteration %d: handler never registered a session", i)
+		}
+		cancel()
+		runtime.Gosched() // let the handshake watcher observe the cancellation
+		srv.CompleteSession(sid, 0)
+		code, err := sess.Wait(context.Background())
+		if err != nil || code != 0 {
+			t.Fatalf("iteration %d: Wait after cancel = (code=%d, err=%v), want (0, nil)", i, code, err)
+		}
+	}
+}
+
+type closeSpyConn struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closeSpyConn) Close() error {
+	c.closed.Store(true)
+	return nil
+}
+
+// TestHandshakeCancelDoesNotCloseSessionAfterFinish pins the handshake
+// boundary: canceling the context once the handshake finished must leave the
+// connection open for the returned session.
+func TestHandshakeCancelDoesNotCloseSessionAfterFinish(t *testing.T) {
+	oldProcs := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(oldProcs)
+
+	for i := range 200 {
+		ctx, cancel := context.WithCancel(context.Background())
+		conn := &closeSpyConn{}
+		finish := watchHandshakeCancel(ctx, conn)
+		finish()
+		cancel()
+		runtime.Gosched()
+		if conn.closed.Load() {
+			t.Fatalf("iteration %d: cancel after handshake closed the connection", i)
+		}
 	}
 }
 
