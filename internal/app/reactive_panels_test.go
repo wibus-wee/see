@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -84,6 +85,57 @@ func TestReactiveCodeActionLightbulbAndMenu(t *testing.T) {
 		_, ok := h.tt.Find(commandLabel("codeAction.show"))
 		return ok
 	})
+}
+
+func TestReactiveCodeActionLightbulbFollowsServerReady(t *testing.T) {
+	actions := []lsp.CodeAction{
+		{Title: "Fix unused variable", Kind: "quickfix", IsPreferred: true},
+	}
+	root := writeTree(t, map[string]string{
+		"main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tx := 1\n\tfmt.Println(x)\n}\n",
+	})
+	h := newHarness(t, root)
+	h.a.cfg.Trust(root)
+	release := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	h.a.startLSP = func(func(string, ...any)) langserver.Starter {
+		return func(ctx context.Context, root string, _ []lsp.WorkspaceFolder, onExit func(error)) (langserver.Client, error) {
+			<-release
+			return h.fc, nil
+		}
+	}
+	h.a.initLanguageServers()
+	h.fc.codeActions = actions
+	d := h.open("main.go")
+	st := h.a.activeEditor()
+
+	line5Start := d.buf.Snapshot().LineStart(5)
+	d.diagnostics = []editor.Diagnostic{{
+		Start:    line5Start,
+		End:      line5Start + 3,
+		Severity: editor.SeverityError,
+		Message:  "unused x",
+	}}
+	d.diagnosticVersion = d.buf.Version()
+	d.notifyDiagnostics()
+	st.GoTo(editor.Pos{Line: 5, Col: 1})
+	st.Refresh()
+	h.tt.Frame()
+	if _, ok := h.tt.Find(commandLabel("codeAction.show")); ok {
+		t.Fatal("did not expect lightbulb before the language server is ready")
+	}
+
+	released = true
+	close(release)
+	h.settleFrames(func() bool { return h.a.serverEpochPeek(h.a.lsp) > 0 })
+	if _, ok := h.tt.Find(commandLabel("codeAction.show")); !ok {
+		t.Fatal("lightbulb did not appear once the language server was ready")
+	}
 }
 
 func TestReactiveTrustBannerAndReferencesPrompt(t *testing.T) {
