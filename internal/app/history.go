@@ -81,6 +81,17 @@ func (a *App) syncHistory() {
 	}
 }
 
+// setHistoryAll switches the history between HEAD's commits and every
+// branch's, redrawing the navigator and the log at once rather than when
+// the walk it starts answers.
+func (a *App) setHistoryAll(all bool) {
+	h := &a.git.history
+	h.all, h.stale = all, true
+	a.syncHistory()
+	bumpGitView(a.git.viewRevision)
+	bumpGitView(h.viewRevision)
+}
+
 // loadHistory reads a page of the history: the first again with reset,
 // else the one after the commits read.
 func (a *App) loadHistory(reset bool) {
@@ -203,10 +214,8 @@ func (a *App) gitHistoryHeader() {
 			if h.all {
 				tip = fmt.Sprintf(locales.MsgShowOnlySAndUpstream(), a.git.branch)
 			}
-			// TODO(mygo 1.0): this handler changes h.all, h.stale, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			glyphToggle(icons.Branches, locales.MsgAllBranches(), tip, h.all, false).OnClick(func() {
-				h.all, h.stale = !h.all, true
-				a.syncHistory()
+				a.setHistoryAll(!h.all)
 			})
 			glyphButton(icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab(), false, false).OnClick(func() {
 				a.openGitLog()

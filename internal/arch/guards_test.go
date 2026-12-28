@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/wakatime":     {"see/internal/datadir", "see/internal/proc", "see/internal/safego"},
 
 	// Layer 3 domain orchestrators
-	"see/internal/cli":        {"see/internal/datadir", "see/internal/ipc", "see/internal/proc", "see/internal/safego"},
+	"see/internal/cli":        {"see/internal/ipc", "see/internal/proc", "see/internal/safego"},
 	"see/internal/langserver": {"see/internal/lsp", "see/internal/operr", "see/internal/safego", "see/internal/uri"},
 	"see/internal/languages":  {"see/internal/config", "see/internal/datadir", "see/internal/langserver", "see/internal/lsp", "see/internal/proc", "see/internal/shellpath", "see/internal/uri"},
 	"see/internal/modal":      {"see/internal/config"},
@@ -137,6 +138,35 @@ var allowedInternalDeps = map[string][]string{
 	},
 }
 
+// productionImports lists the internal packages a package's non-test files
+// import, whatever build tags those files carry.
+func productionImports(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	imports := map[string]bool{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range file.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err == nil && strings.HasPrefix(path, "see/internal/") {
+				imports[path] = true
+			}
+		}
+	}
+	return imports
+}
+
 func TestPackageLayerDAG(t *testing.T) {
 	pkgs := internalPackages(t)
 	graph := make(map[string][]string, len(pkgs))
@@ -158,6 +188,16 @@ func TestPackageLayerDAG(t *testing.T) {
 			graph[pkg] = append(graph[pkg], imp)
 			if !slices.Contains(allowed, imp) {
 				t.Errorf("%s imports %s, which is not permitted in allowedInternalDeps", pkg, imp)
+			}
+		}
+		// build.ImportDir resolves build constraints for the host, so an
+		// edge only a platform file imports (ipc_windows.go) looks unused
+		// elsewhere. Parse every non-test file instead: test-only imports
+		// stay out while production imports on every platform count.
+		used := productionImports(t, dir)
+		for _, dep := range allowed {
+			if !used[dep] {
+				t.Errorf("%s registers %s in allowedInternalDeps, but no production file imports it", pkg, dep)
 			}
 		}
 	}
@@ -453,10 +493,10 @@ var legacyMyGoReactivityTODOCaps = map[string]int{
 	"internal/app/git_repositories.go":         14,
 	"internal/app/git_working_copies.go":       4,
 	"internal/app/git_worktrees.go":            3,
-	"internal/app/gitlog.go":                   9,
+	"internal/app/gitlog.go":                   8,
 	"internal/app/gitlog_actions.go":           2,
 	"internal/app/hex_preview.go":              4,
-	"internal/app/history.go":                  10,
+	"internal/app/history.go":                  9,
 	"internal/app/hover.go":                    6,
 	"internal/app/local_history_diff.go":       3,
 	"internal/app/quickhelp.go":                19,
@@ -465,9 +505,8 @@ var legacyMyGoReactivityTODOCaps = map[string]int{
 	"internal/app/revision_diff.go":            4,
 	"internal/app/signature.go":                8,
 	"internal/app/stash.go":                    1,
-	"internal/app/tasks.go":                    8,
 	"internal/app/terminal_panel_beta.go":      2,
-	"internal/app/terminal_panel_legacy.go":    4,
+	"internal/app/terminal_panel_legacy.go":    2,
 	"internal/app/terminal_tabs.go":            3,
 	"internal/app/terminal_view.go":            3,
 }
