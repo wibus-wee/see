@@ -76,7 +76,7 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/apple-codesign-${rcodesign_ver}-x86_64-unknown-linux-musl/rcodesign" /usr/local/bin/rcodesign
           git clone --depth 1 https://github.com/fanquake/libdmg-hfsplus.git "$RUNNER_TEMP/libdmg-hfsplus"
           cmake -S "$RUNNER_TEMP/libdmg-hfsplus" -B "$RUNNER_TEMP/libdmg-hfsplus/build" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/libdmg-hfsplus/build" --target dmg -j"$(nproc)"
+          cmake --build "$RUNNER_TEMP/libdmg-hfsplus/build" --target dmg-bin -j"$(nproc)"
           sudo install -m 0755 "$RUNNER_TEMP/libdmg-hfsplus/build/dmg/dmg" /usr/local/bin/dmg
       - name: Prepare the canary build
         env:
