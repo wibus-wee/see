@@ -4,13 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"see/locales"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -407,20 +405,17 @@ func (a *App) treeHeading() {
 		if len(a.workspaceFolders) > 0 && a.multiRootWorkspacesEnabled() {
 			glyphButton(icons.Folder, workspaceAddFolderLabel(), workspaceAddFolderLabel(), false, a.find.replacing).OnClick(a.addWorkspaceFolderDialog)
 		}
-		glyphButton(icons.Add, commandLabel("file.new"), locales.MsgNewFileInProject(), false, false).OnClick(func() {
+		glyphButton(icons.Add, commandLabel("files.newFile"), commandLabel("files.newFile"), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), false)
 		})
-		glyphButton(icons.NewFolder, locales.MsgNewFolder(), locales.MsgNewFolderInProject(), false, false).OnClick(func() {
+		glyphButton(icons.NewFolder, commandLabel("files.newFolder"), commandLabel("files.newFolder"), false, false).OnClick(func() {
 			a.beginEntry(a.entryTarget(), true)
 		})
 
-		glyphButton(icons.Collapse, locales.MsgCollapseAllFolders(), locales.MsgCollapseAllFolders(), false, a.filtering()).OnClick(func() {
-			a.treeOpen.Clear()
-			a.filter.selected.Set("")
-			a.reveal = ""
-			a.treeRow = -1
+		glyphButton(icons.Collapse, commandLabel("files.collapseAll"), commandLabel("files.collapseAll"), false, a.filtering()).OnClick(func() {
+			a.collapseProjectTree()
 		})
-		glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgReadTheFoldersAgain(), false, false).OnClick(func() {
+		glyphButton(icons.Refresh, commandLabel("files.refresh"), locales.MsgReadTheFoldersAgain(), false, false).OnClick(func() {
 			a.refreshAll()
 		})
 	})
@@ -551,15 +546,7 @@ func (a *App) fileTree(roots []string) {
 			a.copyFile(p)
 		}
 	}).OnKey(func(ev ui.KeyEvent) bool {
-		if a.handleFileTreeModalKey(ev, tree, items, children) {
-			return true
-		}
-		p := f.selected.Peek()
-		if ev.Key == ui.KeyEnter && ev.Mods == 0 && runtime.GOOS == "darwin" && p != "" && !isPlaceholder(p) && !a.isWorkspaceFolder(p) {
-			a.beginRename(p)
-			return true
-		}
-		return false
+		return a.handleProjectTreeKey(ev, tree, items, children)
 	})
 	tree.OnActivate(func(p string) {
 		if isPlaceholder(p) {
@@ -743,78 +730,7 @@ func (a *App) treeItem(p string) {
 	})
 
 	row.ContextMenu(func(m *ui.Menu) {
-		if isWorkspaceRoot && a.multiRootWorkspacesEnabled() {
-			m.Item(workspaceAddFolderLabel()).Disabled(a.find.replacing).OnClick(func() {
-				a.addWorkspaceFolderDialog()
-			})
-			m.Item(workspaceRemoveFolderLabel()).Disabled(len(a.workspaceFolders) <= 1 || a.find.replacing).OnClick(func() {
-				a.removeWorkspaceFolder(p)
-			})
-			m.Separator()
-		}
-		dir := p
-		if !e.Dir {
-			dir = filepath.Dir(p)
-		}
-		m.Item(locales.MsgNewFile()).OnClick(func() {
-			a.beginEntry(dir, false)
-		})
-		m.Item(locales.MsgNewFolderEllipsis()).OnClick(func() {
-			a.beginEntry(dir, true)
-		})
-		m.Separator()
-		if !isWorkspaceRoot {
-			m.Item(locales.MsgRenameEllipsis()).OnClick(func() {
-				a.beginRename(p)
-			})
-		}
-		m.Item(locales.Copy()).OnClick(func() {
-			a.copyFile(p)
-		})
-		m.Item(locales.MsgCopyPath()).OnClick(func() {
-			a.copyText(p)
-		})
-		if runtime.GOOS == "darwin" && !isWorkspaceRoot && !e.Dir {
-			m.Item(locales.QuickLook()).OnClick(func() {
-				if err := a.host.PreviewItem(p); err != nil {
-					a.fail(locales.MsgCouldNotPreviewFile() + err.Error())
-				}
-			})
-		}
-		m.Item(showInFolderLabel()).OnClick(func() {
-			mygo.Shell.ShowItemInFolder(p)
-		})
-		if !e.Dir {
-			m.Item(locales.MsgOpenWithExternalEditor()).OnClick(func() {
-				if err := mygo.Shell.OpenPath(p); err != nil {
-					a.fail(locales.MsgCouldNotOpen() + filepath.Base(p) + ": " + err.Error())
-				}
-			})
-		}
-		if !e.Dir {
-			m.Item(commandLabel("history.file")).OnClick(func() {
-				a.showFileHistory(p)
-			})
-			m.Separator()
-			m.Item(locales.MsgOpen()).OnClick(func() {
-				a.openFromTree(p, false)
-			})
-		}
-		if e.Dir {
-			m.Separator()
-			m.Item(locales.MsgNewTerminalHere()).OnClick(func() {
-				a.newTerminalTabAt(p)
-			})
-			m.Item(locales.MsgOpenInExternalTerminalHere()).Disabled(!a.terminalDirOK(p)).OnClick(func() {
-				a.openExternalTerminalAt(p)
-			})
-		}
-		m.Separator()
-		if !isWorkspaceRoot {
-			m.Item(locales.MoveToTrash()).OnClick(func() {
-				a.requestTrash(p)
-			})
-		}
+		a.projectTreeMenu(m, p, e.Dir, isWorkspaceRoot)
 	})
 	if e.Dir {
 		nativeOver, localOver := ui.NewSignal(false), ui.NewSignal(false)

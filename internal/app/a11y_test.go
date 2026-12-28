@@ -48,10 +48,10 @@ func TestAccessibleNamesFollowTheLocale(t *testing.T) {
 		{ui.RoleButton, commandLabel("editorGroup.splitRight")},
 		{ui.RoleButton, commandLabel("editorGroup.splitDown")},
 		{ui.RoleButton, locales.MsgOpenQuickly()},
-		{ui.RoleButton, commandLabel("file.new")},
-		{ui.RoleButton, locales.MsgNewFolder()},
-		{ui.RoleButton, locales.MsgCollapseAllFolders()},
-		{ui.RoleButton, locales.MsgRefresh()},
+		{ui.RoleButton, commandLabel("files.newFile")},
+		{ui.RoleButton, commandLabel("files.newFolder")},
+		{ui.RoleButton, commandLabel("files.collapseAll")},
+		{ui.RoleButton, commandLabel("files.refresh")},
 	} {
 		check("main", h.tt, c.role, c.name)
 	}

@@ -1,7 +1,10 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -413,5 +416,260 @@ func TestProjectTreeRowsStayInsideSidebarInset(t *testing.T) {
 	}
 	if gap := visibleEnd - (statusRect.X + statusRect.W); gap < 4.5 || gap > 7.5 {
 		t.Fatalf("git status does not keep the row's trailing padding: gap=%v status=%+v", gap, statusRect)
+	}
+}
+
+// commandByID is the command of the window with id.
+func commandByID(t *testing.T, id string) command {
+	t.Helper()
+	for _, c := range commands() {
+		if c.id == id {
+			return c
+		}
+	}
+	t.Fatalf("no command %q", id)
+	return command{}
+}
+
+// menuAccelerator is the key a context menu item shows, "" for none, and
+// false when the showing menu does not hold the item.
+func menuAccelerator(h *harness, label string) (string, bool) {
+	menu := h.tt.SystemMenu()
+	if menu == nil {
+		return "", false
+	}
+	for _, it := range menu.Items {
+		if it.Label == label {
+			return it.Accelerator, true
+		}
+	}
+	return "", false
+}
+
+// The project tree's context menu reads as the menus of a file browser:
+// new items, openers, copies, rename and delete, then Git. Items a folder
+// or a non-repository does not have leave no empty section behind.
+func TestProjectTreeMenuSectionsAndShortcuts(t *testing.T) {
+	fileSections := func(git bool) []string {
+		want := []string{locales.MsgNewFile(), locales.MsgNewFolderEllipsis(), "-",
+			locales.MsgOpen(), locales.MsgOpenWithDefaultApp()}
+		if runtime.GOOS == "darwin" {
+			want = append(want, locales.QuickLook())
+		}
+		want = append(want, showInFolderLabel(), commandLabel("terminal.openExternal"), "-",
+			locales.Copy(), locales.MsgCopyPath(), locales.MsgCopyRelativePath(), locales.MsgCopyFileName(), "-",
+			locales.MsgRenameEllipsis(), locales.MoveToTrash())
+		if git {
+			want = append(want, "-", locales.MsgGitNavigator())
+		}
+		return want
+	}
+
+	h := newHarness(t, gitRepo(t, map[string]string{"a.txt": "a\n", "dir/b.txt": "b\n"}))
+	h.readGit()
+	h.tt.Frame()
+	if err := h.tt.RightClick("a.txt"); err != nil {
+		t.Fatalf("right click a.txt: %v", err)
+	}
+	h.tt.Frame()
+	if got, want := h.tt.Menu(), fileSections(true); !slices.Equal(got, want) {
+		t.Fatalf("file menu = %q, want %q", got, want)
+	}
+	for _, label := range []string{
+		locales.Copy(), locales.MsgCopyPath(), locales.MsgCopyRelativePath(),
+		showInFolderLabel(), commandLabel("terminal.openExternal"),
+		locales.MsgRenameEllipsis(), locales.MoveToTrash(),
+	} {
+		if acc, ok := menuAccelerator(h, label); !ok || acc == "" {
+			t.Errorf("menu item %q shows no shortcut", label)
+		}
+	}
+	for _, label := range []string{
+		locales.MsgNewFile(), locales.MsgNewFolderEllipsis(), locales.MsgOpen(),
+		locales.MsgOpenWithDefaultApp(), locales.MsgCopyFileName(),
+	} {
+		if acc, ok := menuAccelerator(h, label); !ok || acc != "" {
+			t.Errorf("menu item %q shows shortcut %q", label, acc)
+		}
+	}
+
+	if err := h.tt.RightClick("dir"); err != nil {
+		t.Fatalf("right click dir: %v", err)
+	}
+	h.tt.Frame()
+	wantDir := []string{
+		locales.MsgNewFile(), locales.MsgNewFolderEllipsis(), "-",
+		showInFolderLabel(), commandLabel("terminal.openExternal"), locales.MsgNewTerminalHere(), "-",
+		locales.Copy(), locales.MsgCopyPath(), locales.MsgCopyRelativePath(), locales.MsgCopyFileName(), "-",
+		locales.MsgRenameEllipsis(), locales.MoveToTrash(),
+	}
+	if got := h.tt.Menu(); !slices.Equal(got, wantDir) {
+		t.Fatalf("folder menu = %q, want %q", got, wantDir)
+	}
+
+	// Without a repository the Git section is left out whole, and with it
+	// the separator that would have led it: nothing trails the last item.
+	plain := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	plain.tt.Frame()
+	if err := plain.tt.RightClick("a.txt"); err != nil {
+		t.Fatalf("right click in a folder: %v", err)
+	}
+	plain.tt.Frame()
+	if got, want := plain.tt.Menu(), fileSections(false); !slices.Equal(got, want) {
+		t.Fatalf("menu outside a repository = %q, want %q", got, want)
+	}
+}
+
+// A workspace folder's row has no rename or delete, and its menu ends with
+// the copies: the menu keeps no separator where the items it groups are
+// absent.
+func TestWorkspaceRootMenuEndsWithoutATrailingSeparator(t *testing.T) {
+	base := t.TempDir()
+	alpha, beta := filepath.Join(base, "alpha"), filepath.Join(base, "beta")
+	for _, dir := range []string{alpha, beta, filepath.Join(base, "ws")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{alpha, beta} {
+		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workspaceFile := filepath.Join(base, "ws", "roots.code-workspace")
+	body := `{"folders":[{"name":"Alpha","path":"../alpha"},{"name":"Beta","path":"../beta"}]}`
+	if err := os.WriteFile(workspaceFile, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newMultiRootHarness(t, workspaceFile)
+	h.tt.Frame()
+	if err := h.tt.RightClick("Alpha"); err != nil {
+		t.Fatalf("right click workspace root: %v", err)
+	}
+	h.tt.Frame()
+	got := h.tt.Menu()
+	if len(got) == 0 || got[len(got)-1] == "-" {
+		t.Fatalf("workspace root menu ends with a separator: %q", got)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i] == "-" && got[i-1] == "-" {
+			t.Fatalf("workspace root menu has a doubled separator: %q", got)
+		}
+	}
+	for _, label := range []string{locales.MsgRenameEllipsis(), locales.MoveToTrash()} {
+		if slices.Contains(got, label) {
+			t.Errorf("workspace root menu offers %q: %q", label, got)
+		}
+	}
+}
+
+// The keys the project tree's menu shows work on the row chosen, and
+// Escape leaves the tree for the document.
+func TestProjectTreeKeysActOnChosenRow(t *testing.T) {
+	root := writeTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	h := newHarness(t, root)
+	h.open("a.txt")
+	h.a.sidebarOff.Set(true)
+	h.tt.Frame()
+
+	focus := commandByID(t, "files.focus")
+	h.tt.Key(focus.shortcutMods, focus.shortcutKey)
+	h.tt.Frame()
+	if h.a.sidebarOff.Get() || h.a.navigator.Get() != navFiles || !h.tt.Focused(locales.Files()) {
+		t.Fatalf("focus project navigator: sidebarOff=%v navigator=%d focused=%v", h.a.sidebarOff.Get(), h.a.navigator.Get(), h.tt.Focused(locales.Files()))
+	}
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	sel := h.a.filter.selected.Peek()
+	if sel == "" || isPlaceholder(sel) {
+		t.Fatalf("Down chose %q in the tree", sel)
+	}
+
+	rename := func(key ui.Key, mods ui.Modifiers) {
+		t.Helper()
+		h.tt.Key(mods, key)
+		h.tt.Frame()
+		if h.a.renameEntry == nil || h.a.renameEntry.path != sel {
+			t.Fatalf("key %v renamed %v, want %q", key, h.a.renameEntry, sel)
+		}
+		h.a.endRename()
+		h.tt.Frame()
+	}
+	if runtime.GOOS == "darwin" {
+		rename(ui.KeyEnter, 0)
+	}
+	rename(ui.KeyF2, 0)
+
+	if runtime.GOOS == "darwin" {
+		previewed := ""
+		h.host.preview = func(path string) error { previewed = path; return nil }
+		h.tt.Key(0, ui.KeySpace)
+		h.tt.Frame()
+		if previewed != sel {
+			t.Fatalf("Space previewed %q, want %q", previewed, sel)
+		}
+	}
+
+	trashMods, trashKey := trashShortcut()
+	h.tt.Key(trashMods, trashKey)
+	h.tt.Frame()
+	if q := h.a.deleteConfirm.Get(); q == nil {
+		t.Fatal("the trash shortcut did not ask to move the row to Trash")
+	}
+	h.a.deleteConfirm.Set(nil)
+	h.tt.Frame()
+
+	// The copies the menu shows as keys write the row's path, its path in
+	// the workspace and its name.
+	for _, c := range []struct {
+		id   string
+		want string
+	}{
+		{"files.copyPath", sel},
+		{"files.copyRelativePath", h.a.workspacePath(sel)},
+	} {
+		cmd := commandByID(t, c.id)
+		h.tt.Key(cmd.shortcutMods, cmd.shortcutKey)
+		h.tt.Frame()
+		if got := h.tt.Clipboard(); got != c.want {
+			t.Fatalf("%s copied %q, want %q", c.id, got, c.want)
+		}
+	}
+	commandByID(t, "files.copyFileName").run(h.a)
+	if got := h.tt.Clipboard(); got != filepath.Base(sel) {
+		t.Fatalf("files.copyFileName copied %q, want %q", got, filepath.Base(sel))
+	}
+
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if st := h.a.activeEditor(); st == nil || !st.Focused() {
+		t.Fatal("Escape in the tree did not return the keyboard to the document")
+	}
+}
+
+// The navigators have keys of their own: the project tree, Git, Outline
+// and Bookmarks each come to the front from anywhere in the window.
+func TestNavigatorSwitchingShortcuts(t *testing.T) {
+	h := newHarness(t, gitRepo(t, map[string]string{"a.txt": "a\n"}))
+	h.open("a.txt")
+	h.tt.Frame()
+	for _, c := range []struct {
+		id        string
+		navigator int
+	}{
+		{"outline.show", navOutline},
+		{"bookmarks.show", navBookmarks},
+		{"git.show", navGit},
+		{"files.focus", navFiles},
+	} {
+		cmd := commandByID(t, c.id)
+		if cmd.shortcutKey == 0 {
+			t.Fatalf("%s has no shortcut", c.id)
+		}
+		h.tt.Key(cmd.shortcutMods, cmd.shortcutKey)
+		h.tt.Frame()
+		if h.a.navigator.Get() != c.navigator {
+			t.Fatalf("%s chose navigator %d, want %d", c.id, h.a.navigator.Get(), c.navigator)
+		}
 	}
 }
