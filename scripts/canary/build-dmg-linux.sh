@@ -63,7 +63,8 @@ raw_img="$work/raw.img"
 genisoimage -D -V "$volname" -no-pad -r -apple -o "$raw_img" "$staging"
 
 mkdir -p "$(dirname "$out")"
-dmg build "$raw_img" "$out"
+# libdmg-hfsplus's dmg converter takes the ISO and DMG paths positionally.
+dmg "$raw_img" "$out"
 
 if [[ ! -s "$out" ]]; then
   echo "build-dmg-linux: generated DMG is missing or empty: $out" >&2
