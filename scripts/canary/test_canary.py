@@ -295,19 +295,35 @@ printf 'rawiso' > "$out"
             fake_dmg = bin_dir / "dmg"
             fake_dmg.write_text(
                 f"""#!/usr/bin/env bash
-printf '%s\\n' "$*" > "{dmg_log}"
-test "$1" = "build"
-test -s "$2"
-printf 'udzo-dmg' > "$3"
+set -euo pipefail
+printf '%s\\n' "$@" > "{dmg_log}"
+if [[ $# -lt 2 ]]; then
+  echo "usage: $0 path/to/.iso path/to/.dmg" >&2
+  exit 1
+fi
+source="$1"
+out="$2"
+if [[ -d "$source" ]]; then
+  echo "error: mRead" >&2
+  echo "error: Is a directory" >&2
+  exit 1
+fi
+test -s "$source"
+printf 'udzo-dmg' > "$out"
 """,
                 encoding="utf-8",
             )
             fake_dmg.chmod(0o755)
 
+            cwd = root / "work"
+            cwd.mkdir()
+            (cwd / "build").mkdir()
+
             out_dmg = root / "out" / "see-canary-0.4.6-canary.1-arm64.dmg"
             env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
             res = subprocess.run(
                 [str(script), "--app", str(app), "--out", str(out_dmg), "--volname", "See Canary"],
+                cwd=cwd,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -316,7 +332,19 @@ printf 'udzo-dmg' > "$3"
             self.assertTrue(out_dmg.exists())
             self.assertEqual(out_dmg.read_bytes(), b"udzo-dmg")
             self.assertIn("See Canary.app", stage_log.read_text(encoding="utf-8"))
-            self.assertIn("build ", dmg_log.read_text(encoding="utf-8"))
+            dmg_args = dmg_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(dmg_args), 2)
+            self.assertEqual(Path(dmg_args[0]).name, "raw.img")
+            self.assertEqual(dmg_args[1], str(out_dmg))
+
+
+class CanaryPackagingWorkflowTest(unittest.TestCase):
+    def test_macos_dmg_toolchain_is_pinned_to_iso_converter_revision(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "canary.yml"
+        text = workflow.read_text(encoding="utf-8")
+        self.assertRegex(text, r'libdmg_commit="[0-9a-f]{40}"')
+        self.assertIn('https://github.com/fanquake/libdmg-hfsplus/archive/${libdmg_commit}.tar.gz', text)
+        self.assertNotIn("git clone --depth 1 https://github.com/fanquake/libdmg-hfsplus.git", text)
 
 
 if __name__ == "__main__":
