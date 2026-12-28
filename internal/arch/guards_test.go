@@ -255,7 +255,6 @@ var legacyFileLineCaps = map[string]int{
 	"internal/app/git.go":        2000,
 	"internal/modal/modal.go":    1860,
 	"internal/app/git_test.go":   1830,
-	"internal/app/find.go":       1560,
 	"internal/search/matcher.go": 1260,
 	"internal/lsp/client.go":     1230,
 }
