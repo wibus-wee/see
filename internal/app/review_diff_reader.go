@@ -325,7 +325,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			if a.diffChangesHidden(d) {
 				a.hiddenWhitespaceDiff()
 			} else {
-				editor.DiffView(d).Key("pr-single-diff:" + f.path).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+				editor.DiffView(d).Key("pr-single-diff:"+f.path).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 			}
 		} else {
 			key := "prDiffNoText"

@@ -365,7 +365,7 @@ func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *revi
 					if note.EndLine > note.StartLine {
 						loc = fmt.Sprintf("%s:%d–%d", note.Path, note.StartLine, note.EndLine)
 					}
-					ui.Text(loc + " · " + note.Body).Style(s.FontSize(12), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Text(loc+" · "+note.Body).Style(s.FontSize(12), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
 					ui.Button(prText("prRemove")).Style(s.FontSize(11)).OnClick(func() {
 						a.deleteLocalNote(root, scope, state, note.ID)
 						bump()

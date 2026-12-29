@@ -187,21 +187,21 @@ type App struct {
 	term                   termPanel
 	logs                   logs.Store
 	logState
-	lspWorkerLog  lspWorkerLogger
-	settings      settingsState
-	find          findState
-	problems      problemsState
-	problemGroups problemGroups // the Problems navigator's rows of the frame being built
-	bookmarksUI   bookmarksState
-	quick         quickOpen
-	jumpDate      jumpToDate
-	confirm       *ui.Signal[*confirmation]
+	lspWorkerLog   lspWorkerLogger
+	settings       settingsState
+	find           findState
+	problems       problemsState
+	problemGroups  problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI    bookmarksState
+	quick          quickOpen
+	jumpDate       jumpToDate
+	confirm        *ui.Signal[*confirmation]
 	deleteConfirm  *ui.Signal[*confirmation]
 	reviewHelpOpen *ui.Signal[bool]
-	createEntry   *entryPrompt
-	renameEntry   *renamePrompt
-	allowDirty    bool
-	quitApproved  bool
+	createEntry    *entryPrompt
+	renameEntry    *renamePrompt
+	allowDirty     bool
+	quitApproved   bool
 
 	navigator             *ui.Signal[int]    // the primary sidebar's navigator
 	workspace             *ui.Signal[string] // root, for the views that follow it

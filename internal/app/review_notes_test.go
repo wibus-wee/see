@@ -18,17 +18,17 @@ type fakePasteTerminal struct {
 	sent   [][]byte
 }
 
-func (f *fakePasteTerminal) Close()                              {}
-func (f *fakePasteTerminal) Dir() string                         { return "" }
-func (f *fakePasteTerminal) ClearScreen()                        {}
+func (f *fakePasteTerminal) Close()                                   {}
+func (f *fakePasteTerminal) Dir() string                              { return "" }
+func (f *fakePasteTerminal) ClearScreen()                             {}
 func (f *fakePasteTerminal) SetScrollMultiplier(termScrollMultiplier) {}
-func (f *fakePasteTerminal) SetFont(termFont)                    {}
-func (f *fakePasteTerminal) SetCopyOnSelect(termCopyOnSelect)    {}
-func (f *fakePasteTerminal) SetMinimumContrast(float32)          {}
-func (f *fakePasteTerminal) SetTheme(string)                     {}
-func (f *fakePasteTerminal) Send(b []byte)                       { f.sent = append(f.sent, append([]byte(nil), b...)) }
-func (f *fakePasteTerminal) Paste(s string)                      { f.pasted = append(f.pasted, s) }
-func (f *fakePasteTerminal) PasteData(transfer.Data)             {}
+func (f *fakePasteTerminal) SetFont(termFont)                         {}
+func (f *fakePasteTerminal) SetCopyOnSelect(termCopyOnSelect)         {}
+func (f *fakePasteTerminal) SetMinimumContrast(float32)               {}
+func (f *fakePasteTerminal) SetTheme(string)                          {}
+func (f *fakePasteTerminal) Send(b []byte)                            { f.sent = append(f.sent, append([]byte(nil), b...)) }
+func (f *fakePasteTerminal) Paste(s string)                           { f.pasted = append(f.pasted, s) }
+func (f *fakePasteTerminal) PasteData(transfer.Data)                  {}
 
 func TestLocalReviewNotesPersistFormatAndPasteWithoutNewline(t *testing.T) {
 	home := t.TempDir()

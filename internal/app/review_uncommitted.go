@@ -616,7 +616,7 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 				if a.diffChangesHidden(f.diff) {
 					a.hiddenWhitespaceDiff()
 				} else {
-					editor.DiffView(f.diff).Key("uncommitted-single:" + f.key).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+					editor.DiffView(f.diff).Key("uncommitted-single:"+f.key).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 				}
 			} else if f.binary {
 				ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
@@ -625,7 +625,7 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 			}
 		})
 	default:
-		ui.ScrollView().Key("uncommitted:" + v.root).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(locales.CommandReviewUncommittedChanges()).Children(func() {
+		ui.ScrollView().Key("uncommitted:"+v.root).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(locales.CommandReviewUncommittedChanges()).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16)).Children(func() {
 				rendered := 0
 				for i, f := range v.files {

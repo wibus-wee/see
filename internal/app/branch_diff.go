@@ -641,7 +641,7 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 				if a.diffChangesHidden(f.diff) {
 					a.hiddenWhitespaceDiff()
 				} else {
-					editor.DiffView(f.diff).Key("branch-single:" + f.Path).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+					editor.DiffView(f.diff).Key("branch-single:"+f.Path).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 				}
 			} else if f.binary {
 				ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
