@@ -453,11 +453,11 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 					ui.Box().Style(s.Grow(1))
 					f := item.item
 					if prs := v.fileStackPRs(f.path); len(prs) > 0 {
-						tags := make([]string, len(prs))
-						for i, num := range prs {
-							tags[i] = "#" + strconv.Itoa(num)
+						label := fmt.Sprintf("#%d", prs[0])
+						if len(prs) > 1 {
+							label = fmt.Sprintf("#%d+%d", prs[0], len(prs)-1)
 						}
-						ui.Text(strings.Join(tags, " ")).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+						ui.Text(label).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.NoShrink(true))
 					}
 					if v.isFileViewed(f) {
 						symbolIcon(icons.Check, 11, p.Muted)

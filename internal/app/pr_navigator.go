@@ -956,14 +956,14 @@ func (a *App) prNavigatorStackGroup(list *github.PullRequestList, group github.S
 
 func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, stackPos string, indent int, stackPath []github.PullRequestSummary) {
 	p := colors()
-	leftPad := float32(8 + min(indent, 4)*12)
+	leftPad := float32(6 + min(indent, 3)*8)
 	row := ui.ButtonBase().Key(fmt.Sprintf("pr-row-%d", pr.Number)).Style(
-		s.Direction(s.Vertical), s.Width(s.Fill), s.Padding(5, 8, 5, leftPad),
+		s.Direction(s.Vertical), s.Width(s.Fill), s.Padding(5, 6, 5, leftPad),
 		s.Gap(2), s.Radius(5), s.Align(s.Start), s.Hover(s.Background(p.Pill)),
 	).Label(fmt.Sprintf("#%d %s", pr.Number, pr.Title)).Tooltip(fmt.Sprintf("#%d · %s → %s", pr.Number, pr.HeadRefName, pr.BaseRefName))
 
 	row.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 			stateColor := a.gitStatusColor('A')
 			if pr.IsDraft {
 				stateColor = p.Muted
@@ -974,31 +974,31 @@ func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, 
 			}
 			symbolIcon(icons.ReviewPR, 12, stateColor)
 			if stackPos != "" {
-				ui.Text(stackPos).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true))
+				ui.Text(stackPos).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 			}
 			ui.Text(pr.Title).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Textf("#%d", pr.Number).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Textf("#%d", pr.Number).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 			if pr.Author != "" {
 				ui.Text(pr.Author).Style(s.FontSize(10), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 			}
 			if badge, col := prReviewDecisionBadge(pr.ReviewDecision, a); badge != "" {
-				ui.Text(badge).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(col), s.SingleLine(true))
+				ui.Text(badge).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(col), s.SingleLine(true), s.NoShrink(true))
 			}
 			if dot, col := prCheckStateBadge(pr.CheckState, a); dot != "" {
-				ui.Text(dot).Style(s.FontSize(10), s.TextColor(col), s.SingleLine(true))
+				ui.Text(dot).Style(s.FontSize(10), s.TextColor(col), s.SingleLine(true), s.NoShrink(true))
 			}
 			if pr.Additions > 0 || pr.Deletions > 0 {
-				ui.Textf("+%d", pr.Additions).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
-				ui.Textf("−%d", pr.Deletions).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
+				ui.Textf("+%d", pr.Additions).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true), s.NoShrink(true))
+				ui.Textf("−%d", pr.Deletions).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true), s.NoShrink(true))
 			}
 			if pr.UnresolvedThreads > 0 {
-				ui.Textf("💬%d", pr.UnresolvedThreads).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true))
+				ui.Textf("💬%d", pr.UnresolvedThreads).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 			}
 			ui.Box().Style(s.Grow(1))
 			if !pr.UpdatedAt.IsZero() {
-				ui.Text(relativeTime(pr.UpdatedAt, time.Now())).Style(s.FontSize(10), s.TextColor(p.Muted), s.SingleLine(true))
+				ui.Text(relativeTime(pr.UpdatedAt, time.Now())).Style(s.FontSize(10), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 			}
 		})
 	})

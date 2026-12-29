@@ -599,8 +599,8 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 				reasons = append(reasons, st.Reason)
 			}
 			ui.Row().Key("stack-stale-banner").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(p.InfoBg), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("Stale stack: "+strings.Join(reasons, "; ")).Style(s.FontSize(12), s.TextColor(a.gitStatusColor('M')), s.Grow(1), s.MinWidth(0))
-				ui.Button(prText("prStackStaleAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8)).OnClick(func() {
+				ui.Text("⚠ Stale stack: "+strings.Join(reasons, "; ")).Style(s.FontSize(12), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+				ui.Button(prText("prStackStaleAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8), s.NoShrink(true)).OnClick(func() {
 					a.switchStackToPR(v, path[0].Number)
 				})
 			})

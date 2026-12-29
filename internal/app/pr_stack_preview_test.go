@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -290,4 +293,220 @@ func TestStackLayerSwitchPreservesPerPRStateAndGuardsMutation(t *testing.T) {
 	if v.review.Number != 101 || v.body != "draft for 101" || v.state.Viewed["x.go"] != "fp101" {
 		t.Fatalf("layer #101 state was not restored cleanly: num=%d body=%q viewed=%+v", v.review.Number, v.body, v.state.Viewed)
 	}
+}
+
+// TestRenderGitHubIntegrationShots captures real native See screenshots of the
+// Pull Requests navigator, Stacked PR grouping, Combined Stack Preview, Approve
+// Stack confirmation panel, and auth-required fallback when SEE_GH_PREVIEW_SHOTS is set.
+func TestRenderGitHubIntegrationShots(t *testing.T) {
+	dir := os.Getenv("SEE_GH_PREVIEW_SHOTS")
+	if dir == "" {
+		t.Skip("SEE_GH_PREVIEW_SHOTS not set")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	save := func(h *harness, name string) {
+		t.Helper()
+		h.tt.Frame()
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, h.tt.Image()); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("wrote %s", filepath.Join(dir, name))
+	}
+
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.tt.Resize(1360, 860)
+	h.a.git.root = root
+	h.a.git.branch = "feat/github-client"
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "wibus-wee", Name: "see"}
+	now := time.Now()
+	prs := []github.PullRequestSummary{
+		{
+			Number: 420, Title: "feat(github): zero-persistence gh token provider & ETag HTTP/2 client",
+			URL: "https://github.com/wibus-wee/see/pull/420", State: "OPEN", Author: "wibus",
+			BaseRefName: "main", HeadRefName: "feat/github-core", BaseSHA: "ba4811b", HeadSHA: "a4dfffe",
+			HeadRepoFullName: repo.FullName(), Additions: 482, Deletions: 14, ChangedFiles: 5,
+			ReviewDecision: github.ReviewDecisionApproved, CheckState: github.CheckStateSuccess,
+			AuthoredByViewer: true, UpdatedAt: now.Add(-3 * time.Hour),
+		},
+		{
+			Number: 421, Title: "feat(github): dedicated Pull Requests sidebar with triage presets",
+			URL: "https://github.com/wibus-wee/see/pull/421", State: "OPEN", Author: "wibus",
+			BaseRefName: "feat/github-core", HeadRefName: "feat/github-client", BaseSHA: "a4dfffe", HeadSHA: "1de5988",
+			HeadRepoFullName: repo.FullName(), Additions: 615, Deletions: 28, ChangedFiles: 7,
+			ReviewDecision: github.ReviewDecisionReviewRequired, CheckState: github.CheckStatePending,
+			ReviewRequested: true, AuthoredByViewer: true, UnresolvedThreads: 2, UpdatedAt: now.Add(-25 * time.Minute),
+		},
+		{
+			Number: 422, Title: "feat(github): Stacked PR grouping & Combined Stack Preview",
+			URL: "https://github.com/wibus-wee/see/pull/422", State: "OPEN", IsDraft: true, Author: "wibus",
+			BaseRefName: "feat/github-client", HeadRefName: "feat/github-stack-ui", BaseSHA: "1de5980", HeadSHA: "a5f3b0d",
+			HeadRepoFullName: repo.FullName(), Additions: 390, Deletions: 12, ChangedFiles: 4,
+			CheckState: github.CheckStateSuccess, AuthoredByViewer: true, UpdatedAt: now.Add(-6 * time.Minute),
+		},
+		{
+			Number: 418, Title: "fix(config): treat empty diffLayout as auto",
+			URL: "https://github.com/wibus-wee/see/pull/418", State: "OPEN", Author: "alice",
+			BaseRefName: "main", HeadRefName: "fix/diff-layout", BaseSHA: "ba4811b", HeadSHA: "b06f228",
+			HeadRepoFullName: repo.FullName(), Additions: 24, Deletions: 6, ChangedFiles: 2,
+			ReviewDecision: github.ReviewDecisionReviewRequired, CheckState: github.CheckStateSuccess,
+			ReviewRequested: true, UnresolvedThreads: 1, UpdatedAt: now.Add(-42 * time.Minute),
+		},
+		{
+			Number: 415, Title: "fix(app): offer preview and hex for untitled language-marked docs",
+			URL: "https://github.com/wibus-wee/see/pull/415", State: "OPEN", Author: "bob",
+			BaseRefName: "main", HeadRefName: "fix/untitled-preview", BaseSHA: "ba4811b", HeadSHA: "3f0c623",
+			HeadRepoFullName: repo.FullName(), Additions: 88, Deletions: 19, ChangedFiles: 3,
+			ReviewDecision: github.ReviewDecisionChangesRequested, CheckState: github.CheckStateFailure,
+			UnresolvedThreads: 3, UpdatedAt: now.Add(-5 * time.Hour),
+		},
+	}
+
+	richStackDiff := strings.Join([]string{
+		"diff --git a/internal/github/auth.go b/internal/github/auth.go",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/internal/github/auth.go",
+		"@@ -0,0 +1,11 @@",
+		"+package github",
+		"+",
+		"+// GHTokenProvider reads ephemeral tokens via `gh auth token --hostname`.",
+		"+// Tokens remain strictly in memory per host and are zeroed on Clear().",
+		"+func (p *GHTokenProvider) Token(ctx context.Context, host string) (string, error) {",
+		"+    normHost, err := NormalizeHost(host)",
+		"+    if err != nil {",
+		"+        return \"\", err",
+		"+    }",
+		"+    return p.cachedOrFetch(ctx, normHost)",
+		"+}",
+		"diff --git a/internal/app/pr_navigator.go b/internal/app/pr_navigator.go",
+		"--- a/internal/app/pr_navigator.go",
+		"+++ b/internal/app/pr_navigator.go",
+		"@@ -12,3 +12,9 @@",
+		" func (a *App) prReviewRequestedCount() int {",
+		"-    return 0",
+		"+    if !a.workspaceTrusted() || !a.prNavEnabled() {",
+		"+        return 0",
+		"+    }",
+		"+    if list := a.currentPRList(); list != nil {",
+		"+        return list.ReviewRequestedCount",
+		"+    }",
+		"+    return 0",
+		" }",
+		"diff --git a/internal/app/pr_stack_preview.go b/internal/app/pr_stack_preview.go",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/internal/app/pr_stack_preview.go",
+		"@@ -0,0 +1,6 @@",
+		"+package app",
+		"+",
+		"+// openStackPreview opens or focuses the unified Combined Stack Preview tab.",
+		"+func (a *App) openStackPreview(repo github.RepoRef, path []github.PullRequestSummary) {",
+		"+    a.openStackTab(repo, path, 0, true)",
+		"+}",
+		"",
+	}, "\n")
+
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{
+				{Name: "upstream", Repo: repo, GHResolved: "base"},
+				{Name: "origin", Repo: github.RepoRef{Host: "github.com", Owner: "contributor", Name: "see"}},
+			}
+		},
+		func(context.Context, *github.Client, github.RepoRef, github.ListOptions) (*github.PullRequestList, error) {
+			return &github.PullRequestList{
+				Repo:                 repo,
+				DefaultBranch:        "main",
+				ViewerLogin:          "wibus",
+				Open:                 prs,
+				BranchPR:             &prs[1],
+				ReviewRequestedCount: 2,
+				Forest:               github.BuildStacks(repo.FullName(), "main", prs),
+				FetchedAt:            now,
+			}, nil
+		},
+	)
+	stubStackPreview(t,
+		func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, path []github.PullRequestSummary) (*github.StackOverview, error) {
+			return &github.StackOverview{
+				Repo: gotRepo,
+				Path: path,
+				Diff: richStackDiff,
+				FilePRs: map[string][]int{
+					"internal/github/auth.go":          {420},
+					"internal/app/pr_navigator.go":     {421, 422},
+					"internal/app/pr_stack_preview.go": {422},
+				},
+				StaleLinks: []github.StaleLink{
+					{ParentNumber: 421, ChildNumber: 422, Reason: "#422 is diverged relative to #421 (needs rebase)"},
+				},
+				Threads: []github.StackThread{
+					{
+						PRNumber: 421,
+						Thread: github.Thread{
+							ID: "t421", Path: "internal/app/pr_navigator.go", Line: 15, DiffSide: "RIGHT",
+							Comments: []github.Comment{{Body: "Nice SWR throttle — check edge case when switching remote."}},
+						},
+					},
+				},
+			}, nil
+		},
+		nil,
+	)
+
+	h.a.showPullRequestsNavigator()
+	h.settle(func() bool { return !h.a.github.nav.loading && h.a.currentPRList() != nil })
+	h.a.openStackPreview(repo, prs[:3])
+	key := prStackTabKey(repo, 420)
+	v := h.a.focus.diffs[key].review
+	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
+
+	// 1. Light + Dark: Pull Requests sidebar (with Stack grouping) + Combined Stack Preview.
+	h.tt.SetDark(false)
+	save(h, "stack-preview-light.png")
+
+	h.tt.SetDark(true)
+	save(h, "stack-preview-dark.png")
+
+	// 2. Dark: Approve Stack confirmation panel open.
+	h.a.openApproveStackModal(v)
+	save(h, "stack-approve-dark.png")
+
+	// 3. Light: Untrusted workspace CTA & gh Auth-Required state.
+	h2 := newHarness(t, t.TempDir())
+	h2.tt.Resize(900, 620)
+	h2.a.showPullRequestsNavigator()
+	h2.tt.SetDark(false)
+	save(h2, "pr-nav-untrusted-light.png")
+
+	h3 := newHarness(t, t.TempDir())
+	h3.tt.Resize(900, 620)
+	h3.a.git.root = h3.a.root
+	h3.a.trust()
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{{Name: "origin", Repo: github.RepoRef{Host: "ghe.corp.internal", Owner: "platform", Name: "see"}}}
+		},
+		func(context.Context, *github.Client, github.RepoRef, github.ListOptions) (*github.PullRequestList, error) {
+			return nil, &github.NotAuthenticatedError{Host: "ghe.corp.internal"}
+		},
+	)
+	h3.a.showPullRequestsNavigator()
+	h3.settle(func() bool { return !h3.a.github.nav.loading })
+	h3.tt.SetDark(true)
+	save(h3, "pr-nav-auth-ghe-dark.png")
 }
