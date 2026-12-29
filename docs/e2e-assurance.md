@@ -69,7 +69,7 @@ automation primitive.
 | Terminal panel | `termPanel` tabs, split tree, terminal processes, callbacks, focus, session layout | Terminal callbacks arrive from goroutines after panes close. Process exit, workspace close, library load failure, paste/clipboard policy, bell/notification, restart layout restoration, and split focus are lifecycle boundaries. |
 | Tasks | `taskRun`, task output, process context, workspace cancellation | Only one Go task runs per window. Output is bounded; source links navigate into editors; Stop and workspace close must cancel the real child process, not merely update status text. |
 | Settings and integrations | `config.Config`, beta migrations, tool installers, shell command, updater, WakaTime, appearance/language | Settings are shared across windows and versions. Corruption backup, unknown-key preservation, beta graduation, failed atomic save, install/remove races, checksum rejection, secret handling, and cross-window application are release-critical. |
-| Preview and media resources | Document kind-specific state: Markdown preview, image, video player, hex view | Hidden videos pause, split video positions stay independent, closing views release native players, hex reads disk rather than unsaved buffers, and Markdown preview follows the live buffer. |
+| Preview and media resources | Document kind-specific state: Markdown preview, image, video player, hex view | Hidden videos pause, split video positions stay independent, closing views release native players, hex reads disk rather than unsaved buffers for saved files (an untitled draft pins a snapshot of its buffer), and Markdown preview follows the live buffer. |
 
 ## Priority meaning
 
@@ -451,7 +451,8 @@ buffer, split view state.
    one view, and reopen.
 
 **Observable oracle:** Markdown preview follows the live unsaved buffer; hex
-shows disk bytes and never implies unsaved text is present; selection/search
+shows disk bytes for saved files and never implies unsaved text is present,
+while an untitled draft shows a snapshot of its buffer; selection/search
 limits are honest; hidden videos pause and separate splits retain independent
 positions; closing a view releases its player without affecting another view;
 unsupported codecs produce retryable errors rather than a blank player.

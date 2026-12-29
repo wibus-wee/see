@@ -555,6 +555,7 @@ func (a *App) saveUntitled(d *doc, done func(bool)) {
 						d.blameKey = ""
 						a.syncBlame(d)
 						a.rebindPath(old, path, true, true)
+						a.resetHexView(d)
 						if m := a.serverFor(path); m != nil {
 							if a.workspaceTrusted() {
 								wsCtx, docURI := a.wsCtx, d.uri

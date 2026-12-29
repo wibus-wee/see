@@ -401,10 +401,15 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 		return
 	}
 	d := a.docs[p]
+	if d != nil {
+		// The preview toggle follows the language the status bar shows;
+		// re-run this bar when the document's language changes.
+		d.languageSignal().Get()
+	}
 	modified := d != nil && d.buf != nil && d.buf.Modified()
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
-	showPreview := isMarkdown(p)
+	showPreview := markdownDocument(d) || isMarkdownTab(tab)
 	segments := a.jumpBarSegments(g, p)
 	windowWidth := c.Size().Get().Width
 	if pane := g.focusHandle.Bounds(); pane.W > 0 {

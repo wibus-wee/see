@@ -12,6 +12,8 @@
 // A Session holds no resources between calls: every read opens, reads and
 // closes the file, so a canceled or abandoned operation leaves nothing
 // behind but what the operating system reclaims with the file descriptor.
+// NewBytes pins an immutable in-memory copy instead, for bytes that have
+// no file behind them.
 package rangeio
 
 import (
@@ -95,6 +97,18 @@ type Session struct {
 	path    string
 	stamp   Stamp
 	limiter *Limiter
+	data    []byte
+	memory  bool
+}
+
+// NewBytes pins a session to a copy of data: an immutable version in
+// memory, for a view of bytes that have no file behind them, as an
+// untitled document's buffer. Reads never wait on the I/O limiter and
+// never report ErrChanged.
+func NewBytes(data []byte) *Session {
+	buf := make([]byte, len(data))
+	copy(buf, data)
+	return &Session{data: buf, memory: true, stamp: Stamp{Size: int64(len(buf))}}
 }
 
 // Open pins a session to the version of path as it is right now.
@@ -117,6 +131,9 @@ func OpenWithLimiter(path string, l *Limiter) (*Session, error) {
 
 // Size is the size of the pinned version.
 func (s *Session) Size() int64 {
+	if s.memory {
+		return int64(len(s.data))
+	}
 	return s.stamp.Size
 }
 
@@ -146,6 +163,21 @@ const ScanChunk = 256 << 10
 func (s *Session) ReadAt(ctx context.Context, off, length int64) (data []byte, eof bool, err error) {
 	if off < 0 || length < 0 {
 		return nil, false, fmt.Errorf("rangeio: negative offset %d or length %d", off, length)
+	}
+	if s.memory {
+		size := int64(len(s.data))
+		if off >= size {
+			return nil, true, nil
+		}
+		if length == 0 {
+			return nil, false, nil
+		}
+		if length > size-off {
+			length = size - off
+		}
+		data = make([]byte, length)
+		copy(data, s.data[off:off+length])
+		return data, off+length >= size, nil
 	}
 	size := s.stamp.Size
 	if off >= size {
@@ -202,6 +234,20 @@ func (s *Session) Scan(ctx context.Context, start, chunk int64, yield func(off i
 	}
 	if chunk <= 0 {
 		chunk = ScanChunk
+	}
+	if s.memory {
+		size := int64(len(s.data))
+		for off := start; off < size; {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			want := min(chunk, size-off)
+			if !yield(off, s.data[off:off+want]) {
+				return nil
+			}
+			off += want
+		}
+		return nil
 	}
 	size := s.stamp.Size
 	if start >= size {

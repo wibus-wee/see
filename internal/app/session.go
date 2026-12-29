@@ -565,7 +565,7 @@ func (a *App) restoreSession() {
 				a.restoreDiffTab(g, *tab.Diff)
 				continue
 			}
-			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !isMarkdown(tab.Path)) {
+			if !filepath.IsAbs(tab.Path) || (tab.PreviewTab && !isMarkdown(tab.Path) && !tab.Untitled) {
 				continue
 			}
 			// A stored path is input like any other: the file may have been

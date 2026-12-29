@@ -360,3 +360,45 @@ func BenchmarkReadSparseFileWindow(b *testing.B) {
 		}
 	}
 }
+
+func TestBytesSessionRangeContract(t *testing.T) {
+	src := []byte("hello world")
+	s := NewBytes(src)
+	// NewBytes pins its own copy: a later change to the caller's slice
+	// does not change the session's version.
+	src[0] = 'H'
+	if s.Size() != int64(len("hello world")) {
+		t.Fatalf("size = %d", s.Size())
+	}
+	data, eof, err := s.ReadAt(context.Background(), 6, 32)
+	if err != nil || string(data) != "world" || !eof {
+		t.Fatalf("past-end read = %q eof=%v err=%v", data, eof, err)
+	}
+	if data, eof, err = s.ReadAt(context.Background(), 11, 4); err != nil || len(data) != 0 || !eof {
+		t.Fatalf("read at end = %q eof=%v err=%v", data, eof, err)
+	}
+	if data, eof, err = s.ReadAt(context.Background(), 0, 0); err != nil || len(data) != 0 || eof {
+		t.Fatalf("zero-length read = %q eof=%v err=%v", data, eof, err)
+	}
+
+	var scanned []byte
+	var offsets []int64
+	if err = s.Scan(context.Background(), 0, 4, func(off int64, chunk []byte) bool {
+		offsets = append(offsets, off)
+		scanned = append(scanned, chunk...)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if string(scanned) != "hello world" || len(offsets) != 3 || offsets[0] != 0 || offsets[1] != 4 || offsets[2] != 8 {
+		t.Fatalf("scan chunks = %q at %v", scanned, offsets)
+	}
+
+	var stopped []byte
+	if err = s.Scan(context.Background(), 6, 0, func(_ int64, chunk []byte) bool {
+		stopped = append(stopped, chunk...)
+		return false
+	}); err != nil || string(stopped) != "world" {
+		t.Fatalf("early stop = %q err=%v", stopped, err)
+	}
+}
