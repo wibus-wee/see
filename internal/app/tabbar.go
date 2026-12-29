@@ -50,7 +50,7 @@ func (a *App) tabBar(g *group) {
 			button := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Label(label).Tooltip(label)
 			button.Style(hoverBackground(pillColor))
 			button.Children(func() { symbolIcon(icons.SplitH, 14, colors().Muted) })
-			button.OnClick(func() { a.maximized = nil; a.layout.touch() })
+			button.OnClick(func() { a.maximized = nil; a.touchLayout() })
 		}
 	})
 }

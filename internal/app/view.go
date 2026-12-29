@@ -122,7 +122,7 @@ func (a *App) view() {
 		if a.workspace.Get() != "" || !a.hasWelcome {
 			return false
 		}
-		a.layout.revisionSignal().Get()
+		a.layoutRevisionSignal().Get()
 		for _, g := range a.groups() {
 			g.revisionSignal().Get()
 		}
@@ -163,9 +163,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	ui.Effect(func() {
 		a.counterpartSignal().Get()
 		a.focusSignal().Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		if a.focus != nil {
 			a.focus.revisionSignal().Get()
 		}
@@ -176,9 +174,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		a.trustSignal().Get()
 		a.trustGenSignal().Get()
 		a.focusSignal().Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		if a.focus != nil {
 			a.focus.revisionSignal().Get()
 		}
@@ -199,9 +195,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 		a.trustSignal().Get()
 		a.trustGenSignal().Get()
 		a.focusSignal().Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		if a.focus != nil {
 			a.focus.revisionSignal().Get()
 			if isDiffTab(a.focus.active) {

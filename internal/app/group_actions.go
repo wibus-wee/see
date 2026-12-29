@@ -37,7 +37,7 @@ func (a *App) moveTabToNextEditor() {
 func (a *App) requestGroupFocus(g *group) {
 	if a.maximized != nil && a.maximized != g {
 		a.maximized = nil
-		a.layout.touch()
+		a.touchLayout()
 	}
 	changed := a.focus != g
 	a.setFocusedGroup(g)
@@ -87,7 +87,7 @@ func (a *App) toggleMaximizeEditor() {
 	} else {
 		return
 	}
-	a.layout.touch()
+	a.touchLayout()
 }
 
 func (a *App) groupHasFocusTarget(g *group) bool {

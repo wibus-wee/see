@@ -360,3 +360,56 @@ func TestRestoreSessionDoesNotReopenCleanStandaloneFile(t *testing.T) {
 		t.Fatalf("clean standalone file with no recovery record was reopened: docs=%v", next.a.docs)
 	}
 }
+
+func TestRestoreSessionMountsRestoredLayoutInEditorView(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"alpha.go": "package alpha\nfunc Alpha() {}\n",
+		"beta.go":  "package beta\nfunc Beta() {}\n",
+		"gamma.go": "package gamma\nfunc Gamma() {}\n",
+	})
+	configPath := filepath.Join(t.TempDir(), "config.json")
+
+	// Seed a workspace session with two tabs and the first tab active.
+	seed := newHarnessWithConfig(t, root, config.Load(configPath))
+	alpha := seed.open("alpha.go")
+	seed.settle(func() bool { return !alpha.loading })
+	beta := seed.open("beta.go")
+	seed.settle(func() bool { return !beta.loading })
+	seed.a.activateIn(seed.a.focus, alpha.path)
+	seed.tt.Frame()
+	seed.a.saveConfig()
+
+	// Reopen the workspace in a fresh window: the mounted editor view must
+	// display the restored layout and active tab rather than staying stuck on
+	// the empty pre-restore group.
+	next := newHarnessWithConfig(t, root, config.Load(configPath))
+	next.settle(func() bool {
+		doc := next.a.docs[alpha.path]
+		return doc != nil && !doc.loading
+	})
+	next.tt.Frame()
+
+	if next.tt.HasText("No Editor") {
+		t.Fatalf("editor stayed blank after session restore; texts=%q", next.tt.Texts())
+	}
+	if !next.tt.HasText("alpha.go") || !next.tt.HasText("beta.go") {
+		t.Fatalf("restored tabs missing from rendered view; texts=%q", next.tt.Texts())
+	}
+	if b := next.a.focus.textFocusHandle.Bounds(); b.W <= 0 || b.H <= 0 {
+		t.Fatalf("restored editor view was not mounted (textFocusHandle bounds=%+v)", b)
+	}
+	if got := next.a.focus.tabSel.Peek(); got != 0 {
+		t.Fatalf("restored tab selection = %d, want 0 for active tab %q", got, next.a.focus.active)
+	}
+
+	// Opening another file after restore must also render in the mounted view.
+	gamma := next.open("gamma.go")
+	next.settle(func() bool { return !gamma.loading })
+	next.tt.Frame()
+	if !next.tt.HasText("gamma.go") {
+		t.Fatalf("newly opened file missing from rendered view after restore; texts=%q", next.tt.Texts())
+	}
+	if b := next.a.focus.textFocusHandle.Bounds(); b.W <= 0 || b.H <= 0 {
+		t.Fatalf("editor view unmounted after opening gamma.go (bounds=%+v)", b)
+	}
+}
