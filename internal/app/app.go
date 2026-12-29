@@ -107,6 +107,7 @@ type App struct {
 	workspaceFileStamp  fileStamp
 	ignored             map[string]*git.Ignored // what Git ignores under each folder root
 	git                 gitState
+	github              githubAppState
 
 	// Documents, by path, and the editor groups showing them.
 	docs              map[string]*doc
@@ -302,6 +303,7 @@ const (
 	navProblems
 	navOutline
 	navBookmarks
+	navPullRequests
 )
 
 // dirState is a directory of the tree: unread until opened.
@@ -954,6 +956,7 @@ func (a *App) closeWorkspace() {
 	if a.wsCancel != nil {
 		a.wsCancel()
 	}
+	a.clearGitHubClient()
 	a.cancelNav()
 	a.endTabCycle()
 	a.taskCoordinator.resetForBoundary(a.taskList)

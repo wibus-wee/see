@@ -18,10 +18,10 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
+	"see/internal/github"
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/preview"
-	"see/internal/prreview"
 	"see/internal/reviewstate"
 	"see/internal/tasks"
 	"see/locales"
@@ -217,7 +217,7 @@ func TestReactivePRReviewControls(t *testing.T) {
 	v := &pullRequestReview{
 		root: root,
 		key:  key,
-		review: &prreview.Review{
+		review: &github.Review{
 			URL:         "https://example.test/o/r/pull/42",
 			Number:      42,
 			Title:       "Reactive PR Review",
@@ -226,12 +226,12 @@ func TestReactivePRReviewControls(t *testing.T) {
 			HeadRefName: "feat/reactive",
 			BaseRefName: "main",
 			State:       "OPEN",
-			Threads: []prreview.Thread{{
+			Threads: []github.Thread{{
 				ID:       "thread-1",
 				Path:     "file_00.go",
 				Line:     1,
 				DiffSide: "RIGHT",
-				Comments: []prreview.Comment{{
+				Comments: []github.Comment{{
 					Author: struct{ Login string }{Login: "bob"},
 					Body:   "Please simplify this line",
 				}},

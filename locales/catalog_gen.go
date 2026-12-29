@@ -1042,6 +1042,330 @@ func (msgs Messages) PrSubmitted() string {
 	return Catalog.Format(msgs.locale, "prSubmitted", nil)
 }
 
+// PrNavTitle says "Pull Requests"
+// in the language the app shows.
+func PrNavTitle() string {
+	return Catalog.Say("prNavTitle", nil)
+}
+
+// PrNavTitle says "Pull Requests"
+// in the language of msgs.
+func (msgs Messages) PrNavTitle() string {
+	return Catalog.Format(msgs.locale, "prNavTitle", nil)
+}
+
+// PrNavTrustRequired says "Trust this workspace to load Pull Requests from GitHub."
+// in the language the app shows.
+func PrNavTrustRequired() string {
+	return Catalog.Say("prNavTrustRequired", nil)
+}
+
+// PrNavTrustRequired says "Trust this workspace to load Pull Requests from GitHub."
+// in the language of msgs.
+func (msgs Messages) PrNavTrustRequired() string {
+	return Catalog.Format(msgs.locale, "prNavTrustRequired", nil)
+}
+
+// PrNavTrustAction says "Trust Workspace"
+// in the language the app shows.
+func PrNavTrustAction() string {
+	return Catalog.Say("prNavTrustAction", nil)
+}
+
+// PrNavTrustAction says "Trust Workspace"
+// in the language of msgs.
+func (msgs Messages) PrNavTrustAction() string {
+	return Catalog.Format(msgs.locale, "prNavTrustAction", nil)
+}
+
+// PrNavGHMissing says "GitHub CLI (gh) was not found on PATH. Install gh and sign in to view Pull Requests."
+// in the language the app shows.
+func PrNavGHMissing() string {
+	return Catalog.Say("prNavGHMissing", nil)
+}
+
+// PrNavGHMissing says "GitHub CLI (gh) was not found on PATH. Install gh and sign in to view Pull Requests."
+// in the language of msgs.
+func (msgs Messages) PrNavGHMissing() string {
+	return Catalog.Format(msgs.locale, "prNavGHMissing", nil)
+}
+
+// PrNavAuthRequired says "Sign in with GitHub CLI to access this host:"
+// in the language the app shows.
+func PrNavAuthRequired() string {
+	return Catalog.Say("prNavAuthRequired", nil)
+}
+
+// PrNavAuthRequired says "Sign in with GitHub CLI to access this host:"
+// in the language of msgs.
+func (msgs Messages) PrNavAuthRequired() string {
+	return Catalog.Format(msgs.locale, "prNavAuthRequired", nil)
+}
+
+// PrNavCopyCommand says "Copy command"
+// in the language the app shows.
+func PrNavCopyCommand() string {
+	return Catalog.Say("prNavCopyCommand", nil)
+}
+
+// PrNavCopyCommand says "Copy command"
+// in the language of msgs.
+func (msgs Messages) PrNavCopyCommand() string {
+	return Catalog.Format(msgs.locale, "prNavCopyCommand", nil)
+}
+
+// PrNavRecheck says "Re-check"
+// in the language the app shows.
+func PrNavRecheck() string {
+	return Catalog.Say("prNavRecheck", nil)
+}
+
+// PrNavRecheck says "Re-check"
+// in the language of msgs.
+func (msgs Messages) PrNavRecheck() string {
+	return Catalog.Format(msgs.locale, "prNavRecheck", nil)
+}
+
+// PrNavNoRemote says "No GitHub remote detected in this repository. Paste any GitHub PR URL below to open it."
+// in the language the app shows.
+func PrNavNoRemote() string {
+	return Catalog.Say("prNavNoRemote", nil)
+}
+
+// PrNavNoRemote says "No GitHub remote detected in this repository. Paste any GitHub PR URL below to open it."
+// in the language of msgs.
+func (msgs Messages) PrNavNoRemote() string {
+	return Catalog.Format(msgs.locale, "prNavNoRemote", nil)
+}
+
+// PrNavOpenURLPlaceholder says "Paste PR URL or #number…"
+// in the language the app shows.
+func PrNavOpenURLPlaceholder() string {
+	return Catalog.Say("prNavOpenURLPlaceholder", nil)
+}
+
+// PrNavOpenURLPlaceholder says "Paste PR URL or #number…"
+// in the language of msgs.
+func (msgs Messages) PrNavOpenURLPlaceholder() string {
+	return Catalog.Format(msgs.locale, "prNavOpenURLPlaceholder", nil)
+}
+
+// PrNavOpenURLAction says "Open"
+// in the language the app shows.
+func PrNavOpenURLAction() string {
+	return Catalog.Say("prNavOpenURLAction", nil)
+}
+
+// PrNavOpenURLAction says "Open"
+// in the language of msgs.
+func (msgs Messages) PrNavOpenURLAction() string {
+	return Catalog.Format(msgs.locale, "prNavOpenURLAction", nil)
+}
+
+// PrNavCurrentBranch says "Current branch"
+// in the language the app shows.
+func PrNavCurrentBranch() string {
+	return Catalog.Say("prNavCurrentBranch", nil)
+}
+
+// PrNavCurrentBranch says "Current branch"
+// in the language of msgs.
+func (msgs Messages) PrNavCurrentBranch() string {
+	return Catalog.Format(msgs.locale, "prNavCurrentBranch", nil)
+}
+
+// PrNavPresetReviewRequested says "Review requested"
+// in the language the app shows.
+func PrNavPresetReviewRequested() string {
+	return Catalog.Say("prNavPresetReviewRequested", nil)
+}
+
+// PrNavPresetReviewRequested says "Review requested"
+// in the language of msgs.
+func (msgs Messages) PrNavPresetReviewRequested() string {
+	return Catalog.Format(msgs.locale, "prNavPresetReviewRequested", nil)
+}
+
+// PrNavPresetMine says "Mine"
+// in the language the app shows.
+func PrNavPresetMine() string {
+	return Catalog.Say("prNavPresetMine", nil)
+}
+
+// PrNavPresetMine says "Mine"
+// in the language of msgs.
+func (msgs Messages) PrNavPresetMine() string {
+	return Catalog.Format(msgs.locale, "prNavPresetMine", nil)
+}
+
+// PrNavPresetOpen says "Open"
+// in the language the app shows.
+func PrNavPresetOpen() string {
+	return Catalog.Say("prNavPresetOpen", nil)
+}
+
+// PrNavPresetOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) PrNavPresetOpen() string {
+	return Catalog.Format(msgs.locale, "prNavPresetOpen", nil)
+}
+
+// PrNavPresetDraft says "Draft"
+// in the language the app shows.
+func PrNavPresetDraft() string {
+	return Catalog.Say("prNavPresetDraft", nil)
+}
+
+// PrNavPresetDraft says "Draft"
+// in the language of msgs.
+func (msgs Messages) PrNavPresetDraft() string {
+	return Catalog.Format(msgs.locale, "prNavPresetDraft", nil)
+}
+
+// PrNavPresetClosed says "Closed"
+// in the language the app shows.
+func PrNavPresetClosed() string {
+	return Catalog.Say("prNavPresetClosed", nil)
+}
+
+// PrNavPresetClosed says "Closed"
+// in the language of msgs.
+func (msgs Messages) PrNavPresetClosed() string {
+	return Catalog.Format(msgs.locale, "prNavPresetClosed", nil)
+}
+
+// PrNavFilterPlaceholder says "Filter pull requests"
+// in the language the app shows.
+func PrNavFilterPlaceholder() string {
+	return Catalog.Say("prNavFilterPlaceholder", nil)
+}
+
+// PrNavFilterPlaceholder says "Filter pull requests"
+// in the language of msgs.
+func (msgs Messages) PrNavFilterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "prNavFilterPlaceholder", nil)
+}
+
+// PrNavLoadMore says "Load more"
+// in the language the app shows.
+func PrNavLoadMore() string {
+	return Catalog.Say("prNavLoadMore", nil)
+}
+
+// PrNavLoadMore says "Load more"
+// in the language of msgs.
+func (msgs Messages) PrNavLoadMore() string {
+	return Catalog.Format(msgs.locale, "prNavLoadMore", nil)
+}
+
+// PrNavEmpty says "No matching pull requests"
+// in the language the app shows.
+func PrNavEmpty() string {
+	return Catalog.Say("prNavEmpty", nil)
+}
+
+// PrNavEmpty says "No matching pull requests"
+// in the language of msgs.
+func (msgs Messages) PrNavEmpty() string {
+	return Catalog.Format(msgs.locale, "prNavEmpty", nil)
+}
+
+// PrNavRateLimited says "GitHub rate limit reached; showing cached data."
+// in the language the app shows.
+func PrNavRateLimited() string {
+	return Catalog.Say("prNavRateLimited", nil)
+}
+
+// PrNavRateLimited says "GitHub rate limit reached; showing cached data."
+// in the language of msgs.
+func (msgs Messages) PrNavRateLimited() string {
+	return Catalog.Format(msgs.locale, "prNavRateLimited", nil)
+}
+
+// PrStackBadge says "Stack"
+// in the language the app shows.
+func PrStackBadge() string {
+	return Catalog.Say("prStackBadge", nil)
+}
+
+// PrStackBadge says "Stack"
+// in the language of msgs.
+func (msgs Messages) PrStackBadge() string {
+	return Catalog.Format(msgs.locale, "prStackBadge", nil)
+}
+
+// PrStackPreview says "Preview Stack"
+// in the language the app shows.
+func PrStackPreview() string {
+	return Catalog.Say("prStackPreview", nil)
+}
+
+// PrStackPreview says "Preview Stack"
+// in the language of msgs.
+func (msgs Messages) PrStackPreview() string {
+	return Catalog.Format(msgs.locale, "prStackPreview", nil)
+}
+
+// PrStackAllTab says "All Stack"
+// in the language the app shows.
+func PrStackAllTab() string {
+	return Catalog.Say("prStackAllTab", nil)
+}
+
+// PrStackAllTab says "All Stack"
+// in the language of msgs.
+func (msgs Messages) PrStackAllTab() string {
+	return Catalog.Format(msgs.locale, "prStackAllTab", nil)
+}
+
+// PrStackApprove says "Approve Stack…"
+// in the language the app shows.
+func PrStackApprove() string {
+	return Catalog.Say("prStackApprove", nil)
+}
+
+// PrStackApprove says "Approve Stack…"
+// in the language of msgs.
+func (msgs Messages) PrStackApprove() string {
+	return Catalog.Format(msgs.locale, "prStackApprove", nil)
+}
+
+// PrStackApproveConfirm says "Approve selected PRs on GitHub"
+// in the language the app shows.
+func PrStackApproveConfirm() string {
+	return Catalog.Say("prStackApproveConfirm", nil)
+}
+
+// PrStackApproveConfirm says "Approve selected PRs on GitHub"
+// in the language of msgs.
+func (msgs Messages) PrStackApproveConfirm() string {
+	return Catalog.Format(msgs.locale, "prStackApproveConfirm", nil)
+}
+
+// PrStackStaleAction says "Inspect layer by layer"
+// in the language the app shows.
+func PrStackStaleAction() string {
+	return Catalog.Say("prStackStaleAction", nil)
+}
+
+// PrStackStaleAction says "Inspect layer by layer"
+// in the language of msgs.
+func (msgs Messages) PrStackStaleAction() string {
+	return Catalog.Format(msgs.locale, "prStackStaleAction", nil)
+}
+
+// PrStackLayerFilterAll says "All layers"
+// in the language the app shows.
+func PrStackLayerFilterAll() string {
+	return Catalog.Say("prStackLayerFilterAll", nil)
+}
+
+// PrStackLayerFilterAll says "All layers"
+// in the language of msgs.
+func (msgs Messages) PrStackLayerFilterAll() string {
+	return Catalog.Format(msgs.locale, "prStackLayerFilterAll", nil)
+}
+
 // CommandGitReviewPullRequest says "Git: Review Pull Request"
 // in the language the app shows.
 func CommandGitReviewPullRequest() string {
@@ -1052,6 +1376,42 @@ func CommandGitReviewPullRequest() string {
 // in the language of msgs.
 func (msgs Messages) CommandGitReviewPullRequest() string {
 	return Catalog.Format(msgs.locale, "commandGitReviewPullRequest", nil)
+}
+
+// CommandGitHubShowPullRequests says "GitHub: Show Pull Requests"
+// in the language the app shows.
+func CommandGitHubShowPullRequests() string {
+	return Catalog.Say("commandGitHubShowPullRequests", nil)
+}
+
+// CommandGitHubShowPullRequests says "GitHub: Show Pull Requests"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubShowPullRequests() string {
+	return Catalog.Format(msgs.locale, "commandGitHubShowPullRequests", nil)
+}
+
+// CommandGitHubOpenPRFromURL says "GitHub: Open Pull Request from URL…"
+// in the language the app shows.
+func CommandGitHubOpenPRFromURL() string {
+	return Catalog.Say("commandGitHubOpenPRFromURL", nil)
+}
+
+// CommandGitHubOpenPRFromURL says "GitHub: Open Pull Request from URL…"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubOpenPRFromURL() string {
+	return Catalog.Format(msgs.locale, "commandGitHubOpenPRFromURL", nil)
+}
+
+// CommandGitHubRefreshPullRequests says "GitHub: Refresh Pull Requests"
+// in the language the app shows.
+func CommandGitHubRefreshPullRequests() string {
+	return Catalog.Say("commandGitHubRefreshPullRequests", nil)
+}
+
+// CommandGitHubRefreshPullRequests says "GitHub: Refresh Pull Requests"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubRefreshPullRequests() string {
+	return Catalog.Format(msgs.locale, "commandGitHubRefreshPullRequests", nil)
 }
 
 // RevisionTitle says "Code Review"

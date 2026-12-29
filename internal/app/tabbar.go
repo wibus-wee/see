@@ -112,7 +112,7 @@ func (a *App) tabStrip(g *group) {
 				} else if diff.localHistory != nil {
 					path = diff.localHistory.path
 					d = &doc{name: diff.localHistory.name}
-				} else if diff.branch != nil || diff.search != nil {
+				} else if diff.branch != nil || diff.search != nil || diff.prList {
 					path = ""
 					d = &doc{name: diff.name}
 				} else {
@@ -174,7 +174,7 @@ func (a *App) tabStrip(g *group) {
 			hovered := ui.NewSignal(false)
 			tab.OnHover(hovered.Set).Style(hoverBackground(func() s.Color { return colors().TabHover }),
 				s.Dynamic(func() s.Attr { return s.Checked(s.Background(colors().TabActive)) }))
-			if diff != nil && (diff.branch != nil || diff.search != nil) {
+			if diff != nil && (diff.branch != nil || diff.search != nil || diff.prList) {
 				tab.Tooltip(diff.name)
 			} else if d.untitled {
 				tab.Tooltip(d.name)
@@ -204,6 +204,8 @@ func (a *App) tabStrip(g *group) {
 				cl.OnClick(func() { a.closeTab(g, p) })
 				if diff != nil && diff.search != nil {
 					symbolIcon(icons.Search, 13, colors().Muted)
+				} else if diff != nil && (diff.prList || diff.review != nil) {
+					symbolIcon(icons.ReviewPR, 13, colors().Muted)
 				} else if diff != nil && diff.page() {
 					symbolIcon(icons.Git, 13, colors().Muted)
 				} else {
@@ -257,7 +259,7 @@ func (a *App) tabStrip(g *group) {
 
 func (a *App) diffJumpBar(g *group) {
 	v := g.diffs[g.active]
-	if v == nil {
+	if v == nil || v.prList {
 		return
 	}
 	ui.Dynamic(func() {

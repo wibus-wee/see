@@ -76,3 +76,30 @@ func TestTracking(t *testing.T) {
 		t.Fatalf("tracking %q ↑%d ↓%d", up, ahead, behind)
 	}
 }
+
+func TestRemoteTargetsPriority(t *testing.T) {
+	root, run := newRepo(t)
+	ctx := context.Background()
+	run("remote", "add", "origin", "git@github.com:me/see.git")
+	run("remote", "add", "upstream", "https://github.com/wibus-wee/see.git")
+	run("remote", "add", "fork2", "https://ghe.internal.example/team/see.git")
+
+	// Default order without gh-resolved: upstream -> tracking -> origin -> rest.
+	targets := RemoteTargets(ctx, root, "origin/main")
+	if len(targets) != 3 {
+		t.Fatalf("got %d targets, want 3: %+v", len(targets), targets)
+	}
+	if targets[0].Name != "upstream" || targets[1].Name != "origin" || !targets[1].IsTracking || targets[2].Name != "fork2" {
+		t.Fatalf("unexpected default order: %+v", targets)
+	}
+
+	// Setting gh-resolved=base on fork2 elevates it to first priority.
+	run("config", "remote.fork2.gh-resolved", "base")
+	targets = RemoteTargets(ctx, root, "origin/main")
+	if targets[0].Name != "fork2" || targets[0].GHResolved != "base" {
+		t.Fatalf("expected fork2 with gh-resolved=base first, got %+v", targets)
+	}
+	if targets[0].WebURL != "https://ghe.internal.example/team/see" {
+		t.Fatalf("unexpected WebURL %q", targets[0].WebURL)
+	}
+}

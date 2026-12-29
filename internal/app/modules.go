@@ -103,11 +103,18 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 	}
 
 	// Remote / PR Review module: close active remote review tabs if disabled.
-	if !mods.RemoteEnabled() {
+	if !mods.RemoteEnabled() || !mods.GitEnabled() {
+		if a.navigator != nil && a.navigator.Peek() == navPullRequests {
+			a.navigator.Set(navFiles)
+		}
+		if a.rightNavigator == navPullRequests {
+			a.setRightNavigator(navNone)
+		}
+		a.clearGitHubClient()
 		for _, g := range a.groups() {
 			for p, d := range g.diffs {
-				if d != nil && d.review != nil {
-					if d.review.cancel != nil {
+				if d != nil && (d.review != nil || d.prList) {
+					if d.review != nil && d.review.cancel != nil {
 						d.review.cancel()
 					}
 					a.closeTab(g, p)
@@ -115,6 +122,9 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 			}
 		}
 		bumpGitView(a.gitViewRevision())
+		bumpGitView(a.rightNavigatorRevision())
+	} else if (!prev.RemoteEnabled() || !prev.GitEnabled()) && a.root != "" && a.wsCtx != nil && a.workspaceTrusted() {
+		a.refreshPullRequestsIfStale(false)
 	}
 
 	bumpGitView(a.rightNavigatorRevision())
@@ -295,7 +305,7 @@ func (a *App) commandModuleEnabled(id string) bool {
 	}
 	mods := a.cfg.Modules
 	switch {
-	case id == "git.reviewPullRequest":
+	case id == "git.reviewPullRequest" || strings.HasPrefix(id, "github."):
 		return mods.GitEnabled() && mods.RemoteEnabled()
 	case strings.HasPrefix(id, "git."):
 		return mods.GitEnabled()

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/locales"
 )
@@ -108,7 +108,7 @@ func (v *pullRequestReview) visibleIndices() []int {
 	}
 	var idx []int
 	for i, f := range files {
-		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+		if !v.isFileViewed(f) {
 			idx = append(idx, i)
 		}
 	}
@@ -122,7 +122,7 @@ func (v *pullRequestReview) activeFileIndex() int {
 	}
 	for i, f := range files {
 		if f.path == v.selected {
-			if !v.unviewedOnly || v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+			if !v.unviewedOnly || !v.isFileViewed(f) {
 				return i
 			}
 			break
@@ -138,7 +138,7 @@ func (v *pullRequestReview) viewedCount() (int, int) {
 	files := v.activeFiles()
 	viewed := 0
 	for _, f := range files {
-		if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+		if v.isFileViewed(f) {
 			viewed++
 		}
 	}
@@ -159,7 +159,7 @@ func (v *pullRequestReview) nextUnviewedPath(after string) string {
 	}
 	for off := 1; off <= len(files); off++ {
 		f := files[(start+off)%len(files)]
-		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+		if !v.isFileViewed(f) {
 			return f.path
 		}
 	}
@@ -167,10 +167,30 @@ func (v *pullRequestReview) nextUnviewedPath(after string) string {
 }
 
 func (a *App) setPRFileViewed(v *pullRequestReview, f reviewFile, on, advance bool) {
-	key := v.viewKey(f.path)
 	if v.expanded == nil {
 		v.expanded = map[string]bool{}
 	}
+	if v.stack.overviewMode {
+		if on {
+			if v.stack.overviewViewed == nil {
+				v.stack.overviewViewed = map[string]string{}
+			}
+			v.stack.overviewViewed[f.path] = f.fingerprint
+			v.expanded["\x00fold:"+f.path] = true
+		} else {
+			delete(v.stack.overviewViewed, f.path)
+			v.expanded["\x00fold:"+f.path] = false
+		}
+		if on && advance {
+			if next := v.nextUnviewedPath(f.path); next != "" {
+				v.revealPath(next)
+			}
+		}
+		v.refreshNav()
+		v.refreshView()
+		return
+	}
+	key := v.viewKey(f.path)
 	if on {
 		if v.state.Viewed == nil {
 			v.state.Viewed = map[string]string{}
@@ -227,7 +247,7 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			})
 			return
 		}
-		if r == nil || v.choosing {
+		if !v.stack.overviewMode && (r == nil || v.choosing) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Align(s.Center)).Children(func() {
 				number := ui.NewSignal(v.numberText)
 				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
@@ -245,6 +265,9 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				return
 			}
 		}
+		if v.stack.overviewMode && v.stack.overview == nil {
+			return
+		}
 		if v.expanded == nil {
 			v.expanded = map[string]bool{}
 		}
@@ -253,8 +276,8 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 		}
 		width := g.focusHandle.Bounds().W
 		compact := width > 0 && width < 680
-		rail := min(float32(228), max(float32(176), width*.19))
-		inset := float32(24)
+		rail := min(float32(276), max(float32(224), width*.24))
+		inset := float32(20)
 		if compact {
 			inset = 12
 		}
@@ -263,8 +286,18 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				a.prNavigation(v, rail, compact)
 			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
+				ui.Column().Style(
+					s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
+					s.Padding(14, inset, 12, inset),
+					s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
+				).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() {
+						if v.stack.overviewMode {
+							a.prStackOverviewHeading(v, compact)
+						} else {
+							a.prHeading(v, compact)
+						}
+					})
 				})
 				if v.singleFile {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -272,8 +305,8 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 					})
 				} else {
 					ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
-							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, inset, inset, inset)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(16)).Children(func() { a.prFiles(g, v) })
 						})
 					})
 				}
@@ -286,49 +319,64 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				}
 			})
 		})
+		if v.stack.approving {
+			a.prApproveStackSheet(v)
+		}
 	})
 }
 func (a *App) prHeading(v *pullRequestReview, compact bool) {
 	r := v.review
 	p := colors()
-	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			if compact {
 				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
 					v.mutate(func() { v.showNavigation = !v.showNavigation })
 				})
 			}
-			symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
-			ui.Button(fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Style(s.Height(25), s.FontSize(12)).Tooltip(prText("prChoose")).OnClick(func() {
-				v.mutate(func() { v.choosing = true; v.numberText = "" })
-			})
-			ui.Box().Style(s.Grow(1))
-			a.prThreadPicker(v)
-			if len(v.state.Drafts) > 0 {
-				ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(28), s.FontSize(12)).OnClick(func() {
-					v.mutate(func() {
-						v.draftsOpen = !v.draftsOpen
-						v.submitting = false
-						v.anchor = prreview.Draft{}
-					})
+			if v.stack.hasStack() {
+				a.prStackBar(v)
+			} else {
+				symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
+				repoLabel := filepath.Base(v.root)
+				if r.Repo.Valid() {
+					repoLabel = r.Repo.FullName()
+				}
+				ui.Button(fmt.Sprintf("%s / #%d ▾", repoLabel, r.Number)).Style(s.Height(25), s.FontSize(12), s.Radius(6)).Tooltip(prText("prChoose")).OnClick(func() {
+					v.mutate(func() { v.choosing = true; v.numberText = "" })
 				})
+				ui.Box().Style(s.Grow(1))
 			}
-			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
-				v.numberText = strconv.Itoa(r.Number)
-				a.loadPullRequestReview(v)
-			})
-			ui.PrimaryButton(prText("prFinish")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 12)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() {
-				v.mutate(func() { v.submitting = true; v.event = "COMMENT" })
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.prThreadPicker(v)
+				if len(v.state.Drafts) > 0 {
+					ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(26), s.FontSize(12), s.Radius(6)).OnClick(func() {
+						v.mutate(func() {
+							v.draftsOpen = !v.draftsOpen
+							v.submitting = false
+							v.anchor = github.Draft{}
+						})
+					})
+				}
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
+					v.numberText = strconv.Itoa(r.Number)
+					a.loadPullRequestReview(v)
+				})
+				ui.PrimaryButton(prText("prFinish")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() {
+					v.mutate(func() { v.submitting = true; v.event = "COMMENT" })
+				})
 			})
 		})
-		ui.Text(r.Title).Style(s.FontSize(22), s.FontWeight(600), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
-			a.personAvatar(r.Author, "", 16)
-			ui.Text(r.Author).Style(s.FontSize(12))
-			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
-			a.prScopePicker(v)
-			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
-			ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			ui.Text(r.Title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+				a.personAvatar(r.Author, "", 15)
+				ui.Text(r.Author).Style(s.FontSize(11.5), s.TextColor(p.Muted))
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator))
+				a.prScopePicker(v)
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator))
+				ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			})
 		})
 	})
 }
@@ -359,9 +407,14 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 			})
 		})
 		filter := ui.NewSignal(v.fileFilter)
-		ui.SearchField(filter).OnChange(func() {
-			v.mutateNav(func() { v.fileFilter = filter.Peek() })
-		}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
+		ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 4, 2, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.SearchField(filter).OnChange(func() {
+				v.mutateNav(func() { v.fileFilter = filter.Peek() })
+			}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(
+				s.Grow(1), s.MinWidth(0), s.Height(28), s.FontSize(12), s.Radius(14), s.Background(pillColor), s.BorderWidth(0),
+			)
+			a.prStackLayerFilterMenu(v)
+		})
 	})
 }
 
@@ -371,7 +424,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope || v.unviewedOnly {
 		filtered := make([]reviewFile, 0, len(files))
 		for _, f := range files {
-			if v.unviewedOnly && v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+			if v.unviewedOnly && v.isFileViewed(f) {
 				continue
 			}
 			if strings.Contains(strings.ToLower(f.path), query) {
@@ -415,7 +468,14 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 				if !isDir {
 					ui.Box().Style(s.Grow(1))
 					f := item.item
-					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+					if prs := v.fileStackPRs(f.path); len(prs) > 0 {
+						label := fmt.Sprintf("#%d", prs[0])
+						if len(prs) > 1 {
+							label = fmt.Sprintf("#%d+%d", prs[0], len(prs)-1)
+						}
+						ui.Text(label).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
+					}
+					if v.isFileViewed(f) {
 						symbolIcon(icons.Check, 11, p.Muted)
 					}
 					status := byte('M')
@@ -485,7 +545,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 				v.scope = i
 				v.commitIndex = 0
 				v.readerScroll.ScrollTo(0, 0)
-				v.anchor = prreview.Draft{}
+				v.anchor = github.Draft{}
 				v.note = ""
 				v.selected = ""
 				v.navTree = nil
@@ -518,7 +578,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	}
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
-	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
+	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t github.Thread) bool { return t.IsResolved })
 	if len(unresolved) == 0 {
 		return
 	}
@@ -560,11 +620,11 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			}
 			prCaption(fmt.Sprintf("%s · %s", loc, d.Side))
 			ui.Box().Style(s.Grow(1))
-			if d.Side == "RIGHT" {
+			if d.Side == "RIGHT" && !v.externalRepo {
 				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
 			ui.Button(locales.Cancel()).OnClick(func() {
-				v.mutate(func() { v.anchor = prreview.Draft{}; v.setNote(""); v.editingDraftID = "" })
+				v.mutate(func() { v.anchor = github.Draft{}; v.setNote(""); v.editingDraftID = "" })
 			})
 		})
 		if !allowed {
@@ -586,7 +646,7 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 					v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: v.note})
 				}
 				a.savePRReviewState(v)
-				v.anchor = prreview.Draft{}
+				v.anchor = github.Draft{}
 				v.setNote("")
 				v.editingDraftID = ""
 				v.refreshView()
@@ -594,7 +654,7 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 		})
 	})
 }
-func (v *pullRequestReview) inFullPatch(d prreview.Draft) bool {
+func (v *pullRequestReview) inFullPatch(d github.Draft) bool {
 	for _, f := range v.scopes[0] {
 		if f.path == d.Path {
 			for _, h := range f.Hunks {
@@ -623,7 +683,7 @@ func (a *App) prDraftList(v *pullRequestReview) {
 					ui.Button(locales.MsgEdit()).OnClick(func() {
 						v.mutate(func() {
 							v.editingDraftID = d.ID
-							v.anchor = prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
+							v.anchor = github.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
 							v.setNote(d.Body)
 							v.draftsOpen = false
 						})

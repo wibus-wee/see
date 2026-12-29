@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/locales"
 )
 
@@ -190,7 +190,7 @@ func (a *App) reviewAddCommentAtActive() bool {
 			r.selected = f.path
 			r.editingDraftID = ""
 			r.setNote("")
-			r.anchor = prreview.Draft{Path: f.path, Side: side, StartLine: startLine, Line: line1}
+			r.anchor = github.Draft{Path: f.path, Side: side, StartLine: startLine, Line: line1}
 		})
 		return true
 	case v.uncommitted != nil:

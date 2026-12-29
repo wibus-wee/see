@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/config"
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/reviewstate"
 )
 
@@ -96,19 +96,19 @@ func TestPRReplyThreadAppendsCommentAndRespectsTrust(t *testing.T) {
 	t.Cleanup(func() { prReviewReply = oldReply })
 
 	called := 0
-	prReviewReply = func(_ context.Context, _ *prreview.Review, id, body string) (prreview.Comment, error) {
+	prReviewReply = func(_ context.Context, _ *github.Review, id, body string) (github.Comment, error) {
 		called++
-		c := prreview.Comment{Body: body}
+		c := github.Comment{Body: body}
 		c.Author.Login = "me"
 		return c, nil
 	}
 
 	v := &pullRequestReview{
 		root: root,
-		review: &prreview.Review{
+		review: &github.Review{
 			Number: 7,
 			State:  "OPEN",
-			Threads: []prreview.Thread{
+			Threads: []github.Thread{
 				{ID: "t1", Path: "a.go", Line: 1, DiffSide: "RIGHT"},
 			},
 		},

@@ -141,6 +141,7 @@ type gitDiffTab struct {
 	commit               *commitView // a commit, which shows in place of a diff
 	log                  *gitLogView // the log, which shows in place of a diff
 	review               *pullRequestReview
+	prList               bool
 	branch               *branchDiffView
 	uncommitted          *uncommittedReviewView
 	selectionHistory     *selectionHistoryView
@@ -182,7 +183,7 @@ func (v *gitDiffTab) label() string {
 // page reports whether the tab shows a commit or the log, not a file's
 // diff.
 func (v *gitDiffTab) page() bool {
-	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.search != nil || v.review != nil
+	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.search != nil || v.review != nil || v.prList
 }
 
 func (v *gitDiffTab) bumpView() {
@@ -273,6 +274,11 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 				if files[i].diff != nil {
 					out = append(out, files[i].diff)
 				}
+			}
+		}
+		for i := range v.review.stack.overviewFiles {
+			if v.review.stack.overviewFiles[i].diff != nil {
+				out = append(out, v.review.stack.overviewFiles[i].diff)
 			}
 		}
 		return out
@@ -619,6 +625,9 @@ func (a *App) refreshSelectedGit() {
 			}
 			if err == nil {
 				a.git.web, a.git.remotes = s.Web, s.Remotes
+			}
+			if prProactiveFetch() && a.workspaceTrusted() && a.prNavEnabled() && s.Root != "" {
+				a.refreshPullRequestsIfStale(false)
 			}
 			a.git.decor = git.Decorations(s.Root, s.Changes)
 			a.filter.refreshView()

@@ -303,6 +303,11 @@ func (a *App) applyTrustGranted(runContinuation bool) {
 		a.startGitAutoFetch()
 		a.refreshGit()
 	}
+	if prProactiveFetch() && a.prNavEnabled() {
+		a.refreshPullRequestsIfStale(false)
+	} else {
+		a.bumpPRNav()
+	}
 	a.refreshOutline()
 	a.resetInspectorForTrustChange()
 	if a.rightSidebarOpen() {
@@ -368,6 +373,8 @@ func (a *App) enforceTrust() {
 	a.trustState.knownTrusted = false
 	a.cancelTrustWait()
 	a.stopGitAutoFetch()
+	a.clearGitHubClient()
+	a.cancelAllPRReviewTabs()
 	a.taskCoordinator.resetForBoundary(a.taskList)
 	a.stopLanguageServers()
 	a.initLanguageServers()

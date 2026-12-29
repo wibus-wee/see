@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"see/internal/config"
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/locales"
 
@@ -28,7 +28,7 @@ func TestReviewDoesNotStartGitHubBeforeTrust(t *testing.T) {
 func TestReviewRetainsOldHeadDraftInsteadOfSubmitting(t *testing.T) {
 	root := t.TempDir()
 	a := &App{root: root, cfg: &config.Config{Trusted: []string{root}}}
-	v := &pullRequestReview{event: "APPROVE", review: &prreview.Review{HeadSHA: "new"}, state: reviewstate.State{Drafts: []reviewstate.Draft{{HeadSHA: "old"}}}}
+	v := &pullRequestReview{event: "APPROVE", review: &github.Review{HeadSHA: "new"}, state: reviewstate.State{Drafts: []reviewstate.Draft{{HeadSHA: "old"}}}}
 	a.submitPullRequestReview(v)
 	if v.busy || v.msg == "" || len(v.state.Drafts) != 1 {
 		t.Fatal("stale draft lost or submitted")
@@ -64,7 +64,7 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v := &pullRequestReview{key: key, scope: 1, review: &prreview.Review{URL: "https://example.test/o/r/pull/1", Number: 1, HeadSHA: "head", PreviousSHA: "before", State: "OPEN"}, scopes: [2][]reviewFile{files, nil}}
+	v := &pullRequestReview{key: key, scope: 1, review: &github.Review{URL: "https://example.test/o/r/pull/1", Number: 1, HeadSHA: "head", PreviousSHA: "before", State: "OPEN"}, scopes: [2][]reviewFile{files, nil}}
 	g.diffs = map[string]*gitDiffTab{key: {name: "PR", review: v}}
 	g.addTab(key, len(g.order))
 	h.a.activateIn(g, key)
@@ -110,7 +110,7 @@ func TestReviewFileFilterRevealsFoldedPathWithoutLosingFold(t *testing.T) {
 	root := "internal/pipe"
 	name := root + "/worker.go"
 	files := []reviewFile{{path: name}, {path: root + "/worker_test.go"}}
-	v := &pullRequestReview{key: key, review: &prreview.Review{Number: 1, State: "OPEN"}, scopes: [2][]reviewFile{files, nil}}
+	v := &pullRequestReview{key: key, review: &github.Review{Number: 1, State: "OPEN"}, scopes: [2][]reviewFile{files, nil}}
 	g.diffs = map[string]*gitDiffTab{key: {name: "PR", review: v}}
 	g.addTab(key, len(g.order))
 	h.a.activateIn(g, key)
@@ -150,9 +150,9 @@ func isolatePRStateHome(t *testing.T) {
 
 func stubPRReview(
 	t *testing.T,
-	load func(context.Context, string, int) (*prreview.Review, error),
-	submit func(context.Context, *prreview.Review, string, string, []prreview.Draft) error,
-	setResolved func(context.Context, *prreview.Review, string, bool) error,
+	load func(context.Context, string, int) (*github.Review, error),
+	submit func(context.Context, *github.Review, string, string, []github.Draft) error,
+	setResolved func(context.Context, *github.Review, string, bool) error,
 ) {
 	t.Helper()
 	origLoad, origSubmit, origSetResolved := prReviewLoad, prReviewSubmit, prReviewSetResolved
@@ -181,9 +181,9 @@ func TestOpenPullRequestReviewCreatesAndReusesTab(t *testing.T) {
 	h.a.trust()
 
 	var loadCalls int
-	stubPRReview(t, func(_ context.Context, dir string, number int) (*prreview.Review, error) {
+	stubPRReview(t, func(_ context.Context, dir string, number int) (*github.Review, error) {
 		loadCalls++
-		return &prreview.Review{
+		return &github.Review{
 			Number:      7,
 			Title:       "Refactor parser",
 			URL:         "https://example.test/o/r/pull/7",
@@ -233,7 +233,7 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 
 	// Invalid PR numbers are rejected synchronously without invoking prReviewLoad.
 	var calls int
-	stubPRReview(t, func(context.Context, string, int) (*prreview.Review, error) {
+	stubPRReview(t, func(context.Context, string, int) (*github.Review, error) {
 		calls++
 		return nil, errors.New("should not run")
 	}, nil, nil)
@@ -248,9 +248,9 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 
 	// Interval scope selected when PreviousSHA is present and IntervalError is empty.
 	var gotNumber int
-	stubPRReview(t, func(_ context.Context, _ string, number int) (*prreview.Review, error) {
+	stubPRReview(t, func(_ context.Context, _ string, number int) (*github.Review, error) {
 		gotNumber = number
-		return &prreview.Review{
+		return &github.Review{
 			Number:       42,
 			URL:          "https://example.test/o/r/pull/42",
 			HeadSHA:      "head42",
@@ -268,8 +268,8 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 	}
 
 	// Interval error falls back to full scope and surfaces IntervalError in msg.
-	stubPRReview(t, func(context.Context, string, int) (*prreview.Review, error) {
-		return &prreview.Review{
+	stubPRReview(t, func(context.Context, string, int) (*github.Review, error) {
+		return &github.Review{
 			Number:        43,
 			URL:           "https://example.test/o/r/pull/43",
 			HeadSHA:       "head43",
@@ -287,7 +287,7 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 	}
 
 	// Async load error displays error message and clears busy.
-	stubPRReview(t, func(context.Context, string, int) (*prreview.Review, error) {
+	stubPRReview(t, func(context.Context, string, int) (*github.Review, error) {
 		return nil, errors.New("gh api failed")
 	}, nil, nil)
 	v.numberText = "44"
@@ -303,7 +303,7 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 	releaseFirst := make(chan struct{})
 	var mu sync.Mutex
 	loadCount := 0
-	stubPRReview(t, func(ctx context.Context, _ string, number int) (*prreview.Review, error) {
+	stubPRReview(t, func(ctx context.Context, _ string, number int) (*github.Review, error) {
 		mu.Lock()
 		loadCount++
 		n := loadCount
@@ -313,9 +313,9 @@ func TestLoadPullRequestReviewValidationScopeErrorAndCancel(t *testing.T) {
 			<-ctx.Done()
 			close(firstCancelled)
 			<-releaseFirst
-			return &prreview.Review{Number: 100, URL: "https://example.test/o/r/pull/100", HeadSHA: "stale"}, nil
+			return &github.Review{Number: 100, URL: "https://example.test/o/r/pull/100", HeadSHA: "stale"}, nil
 		}
-		return &prreview.Review{
+		return &github.Review{
 			Number:  200,
 			URL:     "https://example.test/o/r/pull/200",
 			HeadSHA: "fresh",
@@ -350,7 +350,7 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 	draft := reviewstate.Draft{ID: "d1", HeadSHA: "head1", Path: "x.go", Line: 1, Side: "RIGHT", Body: "fix typo"}
 	v := &pullRequestReview{
 		root: root,
-		review: &prreview.Review{
+		review: &github.Review{
 			Number:  9,
 			URL:     "https://example.test/o/r/pull/9",
 			HeadSHA: "head1",
@@ -360,7 +360,7 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 	}
 
 	var submitCalls int
-	stubPRReview(t, nil, func(context.Context, *prreview.Review, string, string, []prreview.Draft) error {
+	stubPRReview(t, nil, func(context.Context, *github.Review, string, string, []github.Draft) error {
 		submitCalls++
 		return nil
 	}, nil)
@@ -386,7 +386,7 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 	v.state.Drafts = []reviewstate.Draft{draft}
 	v.event = "COMMENT"
 	v.body = "summary text"
-	stubPRReview(t, nil, func(context.Context, *prreview.Review, string, string, []prreview.Draft) error {
+	stubPRReview(t, nil, func(context.Context, *github.Review, string, string, []github.Draft) error {
 		return errors.New("network down")
 	}, nil)
 	h.a.submitPullRequestReview(v)
@@ -400,8 +400,8 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 		t.Fatal(err)
 	}
 	var gotEvent, gotBody string
-	var gotDrafts []prreview.Draft
-	stubPRReview(t, nil, func(_ context.Context, _ *prreview.Review, event, body string, drafts []prreview.Draft) error {
+	var gotDrafts []github.Draft
+	stubPRReview(t, nil, func(_ context.Context, _ *github.Review, event, body string, drafts []github.Draft) error {
 		gotEvent, gotBody, gotDrafts = event, body, drafts
 		return nil
 	}, nil)
@@ -428,10 +428,10 @@ func TestSetPRResolvedTogglesAndHandlesErrors(t *testing.T) {
 
 	v := &pullRequestReview{
 		root: root,
-		review: &prreview.Review{
+		review: &github.Review{
 			Number: 11,
 			URL:    "https://example.test/o/r/pull/11",
-			Threads: []prreview.Thread{
+			Threads: []github.Thread{
 				{ID: "t1", Path: "x.go", Line: 1, DiffSide: "RIGHT", IsResolved: false},
 			},
 		},
@@ -441,7 +441,7 @@ func TestSetPRResolvedTogglesAndHandlesErrors(t *testing.T) {
 		id       string
 		resolved bool
 	}
-	stubPRReview(t, nil, nil, func(_ context.Context, _ *prreview.Review, id string, resolved bool) error {
+	stubPRReview(t, nil, nil, func(_ context.Context, _ *github.Review, id string, resolved bool) error {
 		calls = append(calls, struct {
 			id       string
 			resolved bool
@@ -467,7 +467,7 @@ func TestSetPRResolvedTogglesAndHandlesErrors(t *testing.T) {
 	}
 
 	// Error leaves state unchanged and sets v.msg.
-	stubPRReview(t, nil, nil, func(context.Context, *prreview.Review, string, bool) error {
+	stubPRReview(t, nil, nil, func(context.Context, *github.Review, string, bool) error {
 		return errors.New("forbidden")
 	})
 	h.a.setPRResolved(v, v.review.Threads[0])
@@ -496,18 +496,18 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 	var resolvedIDs []string
 	var submittedEvent, submittedBody string
 	stubPRReview(t, nil,
-		func(_ context.Context, _ *prreview.Review, event, body string, _ []prreview.Draft) error {
+		func(_ context.Context, _ *github.Review, event, body string, _ []github.Draft) error {
 			submittedEvent, submittedBody = event, body
 			return nil
 		},
-		func(_ context.Context, _ *prreview.Review, id string, resolved bool) error {
+		func(_ context.Context, _ *github.Review, id string, resolved bool) error {
 			resolvedIDs = append(resolvedIDs, fmt.Sprintf("%s=%v", id, resolved))
 			return nil
 		},
 	)
 
 	longBody := strings.Repeat("word ", 15)
-	review := &prreview.Review{
+	review := &github.Review{
 		Number:      15,
 		Title:       "UI review flow",
 		URL:         "https://example.test/o/r/pull/15",
@@ -517,13 +517,13 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 		Author:      "bob",
 		BaseRefName: "main",
 		HeadRefName: "feat/ui",
-		Threads: []prreview.Thread{
+		Threads: []github.Thread{
 			{
 				ID:       "t-inline",
 				Path:     "x.go",
 				Line:     1,
 				DiffSide: "RIGHT",
-				Comments: []prreview.Comment{
+				Comments: []github.Comment{
 					{Author: struct{ Login string }{Login: "carol"}, Body: longBody},
 					{Author: struct{ Login string }{Login: "dave"}, Body: "second reply"},
 				},
@@ -534,7 +534,7 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 				OriginalLine: 5,
 				DiffSide:     "RIGHT",
 				IsOutdated:   true,
-				Comments: []prreview.Comment{
+				Comments: []github.Comment{
 					{Author: struct{ Login string }{Login: "eve"}, Body: "old note", OriginalDiffHunk: "@@ -4,2 +4,2 @@\n-old\n+new"},
 				},
 			},
@@ -544,7 +544,7 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 				Line:       2,
 				DiffSide:   "RIGHT",
 				IsResolved: true,
-				Comments: []prreview.Comment{
+				Comments: []github.Comment{
 					{Author: struct{ Login string }{Login: "frank"}, Body: "already done"},
 				},
 			},
@@ -567,9 +567,9 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 	}
 
 	// Verify inFullPatch directly.
-	if !v.inFullPatch(prreview.Draft{Path: "x.go", Line: 1}) ||
-		v.inFullPatch(prreview.Draft{Path: "x.go", Line: 10}) ||
-		v.inFullPatch(prreview.Draft{Path: "other.go", Line: 1}) {
+	if !v.inFullPatch(github.Draft{Path: "x.go", Line: 1}) ||
+		v.inFullPatch(github.Draft{Path: "x.go", Line: 10}) ||
+		v.inFullPatch(github.Draft{Path: "other.go", Line: 1}) {
 		t.Fatal("inFullPatch returned unexpected result")
 	}
 
@@ -666,13 +666,13 @@ func TestPRReviewUIThreadsPickerDraftListAndSubmitPanel(t *testing.T) {
 	v.mutate(func() {
 		v.draftsOpen = false
 		v.scope = 1
-		v.anchor = prreview.Draft{Path: "x.go", Line: 10, Side: "RIGHT"}
+		v.anchor = github.Draft{Path: "x.go", Line: 10, Side: "RIGHT"}
 	})
 	h.tt.Frame()
 	if _, ok := h.tt.Find(prText("prNoAnchor")); !ok {
 		t.Fatal("interval anchor outside full patch did not show prNoAnchor")
 	}
-	v.mutate(func() { v.scope = 0; v.anchor = prreview.Draft{} })
+	v.mutate(func() { v.scope = 0; v.anchor = github.Draft{} })
 	h.tt.Frame()
 
 	// 5. prSubmitPanel: open, cancel, reopen, pick Approve, type summary, publish.
@@ -727,12 +727,12 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	v := &pullRequestReview{
 		root: root,
 		key:  key,
-		review: &prreview.Review{
+		review: &github.Review{
 			Number:  20,
 			URL:     "https://example.test/o/r/pull/20",
 			HeadSHA: "head20",
 			State:   "OPEN",
-			Threads: []prreview.Thread{{ID: "t1", Path: "x.go", Line: 1, DiffSide: "RIGHT", IsResolved: false}},
+			Threads: []github.Thread{{ID: "t1", Path: "x.go", Line: 1, DiffSide: "RIGHT", IsResolved: false}},
 		},
 		scopes: [2][]reviewFile{files, nil},
 		state:  reviewstate.State{Drafts: []reviewstate.Draft{draft}},
@@ -747,7 +747,7 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	prReviewMutationTimeout = 25 * time.Millisecond
 	t.Cleanup(func() { prReviewMutationTimeout = origTimeout })
 
-	stubPRReview(t, nil, func(ctx context.Context, _ *prreview.Review, _, _ string, _ []prreview.Draft) error {
+	stubPRReview(t, nil, func(ctx context.Context, _ *github.Review, _, _ string, _ []github.Draft) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}, nil)
@@ -772,7 +772,7 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
 	release := make(chan struct{})
-	stubPRReview(t, nil, func(ctx context.Context, _ *prreview.Review, _, _ string, _ []prreview.Draft) error {
+	stubPRReview(t, nil, func(ctx context.Context, _ *github.Review, _, _ string, _ []github.Draft) error {
 		close(started)
 		<-ctx.Done()
 		close(cancelled)
@@ -805,7 +805,7 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 
 	// 3. Resolve timeout and cancel.
 	prReviewMutationTimeout = 25 * time.Millisecond
-	stubPRReview(t, nil, nil, func(ctx context.Context, _ *prreview.Review, _ string, _ bool) error {
+	stubPRReview(t, nil, nil, func(ctx context.Context, _ *github.Review, _ string, _ bool) error {
 		<-ctx.Done()
 		return ctx.Err()
 	})
@@ -819,7 +819,7 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	prReviewMutationTimeout = 5 * time.Second
 	genStarted := make(chan struct{})
 	genRelease := make(chan struct{})
-	stubPRReview(t, nil, nil, func(_ context.Context, _ *prreview.Review, _ string, _ bool) error {
+	stubPRReview(t, nil, nil, func(_ context.Context, _ *github.Review, _ string, _ bool) error {
 		close(genStarted)
 		<-genRelease
 		return nil
@@ -838,7 +838,7 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	// 5. Tab removal during in-flight mutation ignores late callback.
 	tabStarted := make(chan struct{})
 	tabRelease := make(chan struct{})
-	stubPRReview(t, nil, nil, func(_ context.Context, _ *prreview.Review, _ string, _ bool) error {
+	stubPRReview(t, nil, nil, func(_ context.Context, _ *github.Review, _ string, _ bool) error {
 		close(tabStarted)
 		<-tabRelease
 		return nil
@@ -870,19 +870,19 @@ func TestPRReviewNativeDiffViewLayoutWhitespaceAndThreadJump(t *testing.T) {
 	v := &pullRequestReview{
 		key:   key,
 		scope: 0,
-		review: &prreview.Review{
+		review: &github.Review{
 			Number:  99,
 			Title:   "Native diff view PR",
 			URL:     "https://example.test/o/r/pull/99",
 			HeadSHA: "head99",
 			State:   "OPEN",
-			Threads: []prreview.Thread{
+			Threads: []github.Thread{
 				{
 					ID:       "t-deep",
 					Path:     "file_11.go",
 					Line:     101,
 					DiffSide: "RIGHT",
-					Comments: []prreview.Comment{{Author: struct{ Login string }{Login: "alice"}, Body: "deep thread comment"}},
+					Comments: []github.Comment{{Author: struct{ Login string }{Login: "alice"}, Body: "deep thread comment"}},
 				},
 			},
 		},
@@ -944,11 +944,11 @@ func TestPRCommitByCommitViewKeyAndThreadIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := &pullRequestReview{
-		review: &prreview.Review{
+		review: &github.Review{
 			Number:  9,
 			HeadSHA: "head9",
-			Commits: []prreview.PRCommit{{SHA: "sha1", Subject: "first"}},
-			Threads: []prreview.Thread{{ID: "t1", Path: "a.go", Line: 1, DiffSide: "RIGHT"}},
+			Commits: []github.PRCommit{{SHA: "sha1", Subject: "first"}},
+			Threads: []github.Thread{{ID: "t1", Path: "a.go", Line: 1, DiffSide: "RIGHT"}},
 		},
 		commitIndex: 1,
 		commitFiles: map[string][]reviewFile{"sha1": cFiles},
@@ -963,5 +963,61 @@ func TestPRCommitByCommitViewKeyAndThreadIsolation(t *testing.T) {
 	tab := &gitDiffTab{review: v}
 	if states := tab.diffStates(); len(states) != 1 || states[0] != d {
 		t.Fatalf("gitDiffTab.diffStates() missing PR commitFiles diff: %+v", states)
+	}
+}
+
+func TestOpenPullRequestByURLMultiTabAndExternalRepoSourceGuard(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	origByRepo := prReviewLoadByRepo
+	t.Cleanup(func() { prReviewLoadByRepo = origByRepo })
+	var loaded []string
+	prReviewLoadByRepo = func(_ context.Context, _ *github.Client, repo github.RepoRef, number int) (*github.Review, error) {
+		loaded = append(loaded, fmt.Sprintf("%s#%d", repo.FullName(), number))
+		return &github.Review{
+			Repo:        repo,
+			Number:      number,
+			Title:       fmt.Sprintf("PR %d", number),
+			URL:         fmt.Sprintf("https://%s/%s/pull/%d", repo.Host, repo.FullName(), number),
+			HeadSHA:     fmt.Sprintf("head-%d", number),
+			State:       "OPEN",
+			Author:      "alice",
+			BaseRefName: "main",
+			HeadRefName: "feat/x",
+			Diff:        samplePRPatch,
+		}, nil
+	}
+
+	if err := h.a.openPullRequestByURL("https://github.com/other/repo/pull/12/files"); err != nil {
+		t.Fatalf("openPullRequestByURL(12) failed: %v", err)
+	}
+	if err := h.a.openPullRequestByURL("https://github.com/other/repo/pull/13"); err != nil {
+		t.Fatalf("openPullRequestByURL(13) failed: %v", err)
+	}
+	key12 := prTabKeyForRef(github.RepoRef{Host: "github.com", Owner: "other", Name: "repo"}, 12)
+	key13 := prTabKeyForRef(github.RepoRef{Host: "github.com", Owner: "other", Name: "repo"}, 13)
+	v12 := h.a.focus.diffs[key12].review
+	v13 := h.a.focus.diffs[key13].review
+	h.settle(func() bool { return !v12.busy && !v13.busy })
+
+	if len(loaded) != 2 || !v12.externalRepo || !v13.externalRepo {
+		t.Fatalf("expected 2 independent external PR tabs, loaded=%v ext=(%v,%v)", loaded, v12.externalRepo, v13.externalRepo)
+	}
+
+	// Re-opening PR #12 must reuse its tab without reloading.
+	if err := h.a.openPullRequestByURL("https://github.com/other/repo/pull/12"); err != nil {
+		t.Fatal(err)
+	}
+	if h.a.focus.active != key12 || len(loaded) != 2 {
+		t.Fatalf("expected tab reuse for PR #12: active=%q loaded=%v", h.a.focus.active, loaded)
+	}
+
+	// External PR must refuse local source inspection cleanly while keeping GitHub review submission allowed.
+	h.a.inspectPRCallers(h.a.focus, v12, "x.go", 1)
+	if v12.msg != reviewSourceMessage(reviewSourceUnavailable) {
+		t.Fatalf("external PR inspectPRCallers msg = %q, want unavailable", v12.msg)
 	}
 }

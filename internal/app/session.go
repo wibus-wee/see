@@ -515,7 +515,7 @@ func (a *App) restoreSession() {
 		return
 	}
 	a.restoreRegexToolWindow(s)
-	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navBookmarks {
+	if s.RightNavigator != nil && *s.RightNavigator >= navFiles && *s.RightNavigator <= navPullRequests {
 		a.setRightNavigator(*s.RightNavigator)
 	}
 	if s.RightSidebar != nil {
@@ -531,7 +531,7 @@ func (a *App) restoreSession() {
 	a.restoringSession = true
 	defer func() { a.restoringSession = false }()
 	a.sidebarOff.Set(s.SidebarHidden)
-	if s.Navigator >= navFiles && s.Navigator <= navBookmarks {
+	if s.Navigator >= navFiles && s.Navigator <= navPullRequests {
 		a.navigator.Set(s.Navigator)
 	}
 	a.git.changesClosed, a.git.stashesClosed, a.git.historyClosed, a.git.split, a.git.logSplit = s.ChangesClosed, s.StashesClosed, s.HistoryClosed, s.GitSplit, s.GitLogSplit
@@ -679,7 +679,7 @@ func (a *App) restoreSession() {
 // cannot read again.
 func diffTabSpec(v *gitDiffTab) *config.DiffTab {
 	switch {
-	case v == nil || v.review != nil || v.localHistory != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.revision != nil || v.conflict != nil || v.search != nil || v.cli:
+	case v == nil || v.review != nil || v.prList || v.localHistory != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.revision != nil || v.conflict != nil || v.search != nil || v.cli:
 		return nil
 	case v.commit != nil || v.rev != "":
 		if v.hash == "" {

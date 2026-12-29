@@ -201,3 +201,113 @@ func RemoteWebURL(ctx context.Context, root, name string) string {
 	}
 	return WebURL(string(out))
 }
+
+// RemoteTarget describes a configured git remote with its resolved web URL and
+// gh CLI resolution metadata.
+type RemoteTarget struct {
+	Name       string
+	FetchURL   string
+	WebURL     string
+	GHResolved string // value of remote.<name>.gh-resolved (e.g. "base" or "owner/repo")
+	IsTracking bool
+}
+
+// RemoteTargets returns the repository's remotes ordered by GitHub target priority:
+// gh-resolved ("base" first, then other non-empty values) -> "upstream" ->
+// tracking remote -> "origin" -> remaining remotes.
+func RemoteTargets(ctx context.Context, root, upstream string) []RemoteTarget {
+	out, err := readRemotesVerbose(ctx, root)
+	if err != nil {
+		return nil
+	}
+	ghResolved := readGHResolvedConfig(ctx, root)
+	return parseRemoteTargets(out, ghResolved, upstream)
+}
+
+func readGHResolvedConfig(ctx context.Context, root string) map[string]string {
+	out, err := Command(ctx, root, "config", "--get-regexp", `^remote\..*\.gh-resolved$`)
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	res := make(map[string]string)
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimPrefix(key, "remote.")
+		name := strings.TrimSuffix(trimmed, ".gh-resolved")
+		if name != "" && name != trimmed {
+			res[name] = strings.TrimSpace(val)
+		}
+	}
+	return res
+}
+
+func parseRemoteTargets(remoteOut []byte, ghResolved map[string]string, upstream string) []RemoteTarget {
+	urls := map[string]string{}
+	var order []string
+	for _, line := range strings.Split(string(remoteOut), "\n") {
+		name, rest, ok := strings.Cut(line, "\t")
+		rawURL, fetch := strings.CutSuffix(rest, " (fetch)")
+		if !ok || !fetch {
+			continue
+		}
+		if _, exists := urls[name]; !exists {
+			order = append(order, name)
+			urls[name] = strings.TrimSpace(rawURL)
+		}
+	}
+	trackingRemote := ""
+	if up, _, ok := strings.Cut(upstream, "/"); ok && up != "" {
+		trackingRemote = up
+	}
+
+	targets := make([]RemoteTarget, 0, len(order))
+	for _, name := range order {
+		rawURL := urls[name]
+		targets = append(targets, RemoteTarget{
+			Name:       name,
+			FetchURL:   rawURL,
+			WebURL:     WebURL(rawURL),
+			GHResolved: ghResolved[name],
+			IsTracking: trackingRemote != "" && name == trackingRemote,
+		})
+	}
+
+	priority := func(t RemoteTarget) int {
+		if t.GHResolved != "" {
+			if strings.EqualFold(t.GHResolved, "base") {
+				return 0
+			}
+			return 1
+		}
+		if t.Name == "upstream" {
+			return 2
+		}
+		if t.IsTracking {
+			return 3
+		}
+		if t.Name == "origin" {
+			return 4
+		}
+		return 5
+	}
+
+	// Stable insertion sort preserves git remote order within ties.
+	for i := 1; i < len(targets); i++ {
+		cur := targets[i]
+		cp := priority(cur)
+		j := i - 1
+		for j >= 0 && priority(targets[j]) > cp {
+			targets[j+1] = targets[j]
+			j--
+		}
+		targets[j+1] = cur
+	}
+	return targets
+}

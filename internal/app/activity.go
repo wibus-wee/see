@@ -59,12 +59,6 @@ func (a *App) reviewActivityPath(v *pullRequestReview, rel string) string {
 	return p
 }
 
-// diffActivity counts the input and the scrolls of a diff view as review
-// activity on path.
-func (a *App) diffActivity(view ui.Element, path string) {
-	a.activityRegion(view, path, true)
-}
-
 // Snapshot before editor dispatch and inspect after it. Rebuilds, background
 // reloads and idle pointer motion alone never arm a measurement.
 type editorActivity struct {

@@ -184,6 +184,14 @@ func symbolNameForTheme(icon *ui.SVG, native bool) string {
 		return "arrow.up.right.square"
 	case icons.Check, icons.GitCurrent:
 		return "checkmark"
+	case icons.CheckCircle:
+		return "checkmark.circle.fill"
+	case icons.XCircle:
+		return "xmark.circle.fill"
+	case icons.PendingCircle:
+		return "clock"
+	case icons.DraftCircle:
+		return "circle.dashed"
 	case icons.Copy:
 		return "doc.on.doc"
 	case icons.DiffSplit:

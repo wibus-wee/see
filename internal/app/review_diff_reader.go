@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/locales"
 )
@@ -87,7 +87,7 @@ func prStringFromDiffSide(side editor.DiffSide) string {
 	return "RIGHT"
 }
 
-func prThreadAnnotationHeight(v *pullRequestReview, t prreview.Thread) float32 {
+func prThreadAnnotationHeight(v *pullRequestReview, t github.Thread) float32 {
 	if !v.expanded[t.ID] {
 		return 46
 	}
@@ -139,7 +139,7 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 				startLine = sl
 			}
 		}
-		anchor := prreview.Draft{Path: filePath, Side: prStringFromDiffSide(r.Side), StartLine: startLine, Line: endLine}
+		anchor := github.Draft{Path: filePath, Side: prStringFromDiffSide(r.Side), StartLine: startLine, Line: endLine}
 		if v.anchor != anchor && v.note != "" {
 			v.msg = prText("prDiffFinishDraft")
 			v.refreshView()
@@ -151,14 +151,18 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 		v.setNote("")
 		v.refreshView()
 	}
-	d.OnGutterButton = selectAnchor
+	if v.stack.overviewMode {
+		d.OnGutterButton = nil
+	} else {
+		d.OnGutterButton = selectAnchor
+	}
 	d.OnLineSelection = nil
 
 	var anns []editor.DiffAnnotation
-	threadByKey := map[string]prreview.Thread{}
+	threadByKey := map[string]github.Thread{}
 	draftByKey := map[string]reviewstate.Draft{}
 
-	if v.commitIndex == 0 {
+	if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 		for _, t := range v.review.Threads {
 			if t.Path != f.path || t.IsOutdated || (v.scope != 0 && t.DiffSide != "RIGHT") {
 				continue
@@ -242,7 +246,7 @@ func (a *App) prInlineDraftCard(v *pullRequestReview, dr reviewstate.Draft) {
 		ui.Button(locales.MsgEdit()).Style(style.FontSize(11), style.Height(20), style.Padding(0, 6)).OnClick(func() {
 			v.mutate(func() {
 				v.editingDraftID = dr.ID
-				v.anchor = prreview.Draft{Path: dr.Path, StartLine: dr.StartLine, Line: dr.Line, Side: dr.Side}
+				v.anchor = github.Draft{Path: dr.Path, StartLine: dr.StartLine, Line: dr.Line, Side: dr.Side}
 				v.setNote(dr.Body)
 			})
 		})
@@ -250,7 +254,7 @@ func (a *App) prInlineDraftCard(v *pullRequestReview, dr reviewstate.Draft) {
 }
 
 func (a *App) prFiles(g *group, v *pullRequestReview) {
-	if v.review == nil {
+	if v.review == nil && !v.stack.overviewMode {
 		return
 	}
 	files := v.activeFiles()
@@ -293,7 +297,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 			matched[id] = true
 		}
 	}
-	if v.commitIndex == 0 {
+	if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 		for _, t := range v.review.Threads {
 			if !matched[t.ID] && !inScopePaths[t.Path] {
 				ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
@@ -335,8 +339,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			ui.Text(f.path).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 			ui.Box().Style(style.Grow(1))
 			ui.Textf("+%d  −%d", f.adds, f.dels).Style(style.Font("monospace"), style.FontSize(11))
-			key := v.viewKey(f.path)
-			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+			viewed := ui.NewSignal(v.isFileViewed(*f))
 			ui.Checkbox(viewed, prText("prDiffViewed")).Key("pr-single-viewed:" + f.path).OnChange(func() {
 				a.setPRFileViewed(v, *f, viewed.Get(), true)
 			})
@@ -356,7 +359,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			}
 			ui.Text(prText(key)).Style(style.Padding(12))
 		}
-		if v.commitIndex == 0 {
+		if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 			for _, t := range v.review.Threads {
 				if t.Path == f.path && !matched[t.ID] {
 					ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
@@ -400,8 +403,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 				title.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				v.jump = ""
 			}
-			key := v.viewKey(f.path)
-			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+			viewed := ui.NewSignal(v.isFileViewed(*f))
 			ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
 				a.setPRFileViewed(v, *f, viewed.Get(), false)
 			})
@@ -429,7 +431,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 				}
 			}
 		}
-		if v.commitIndex == 0 {
+		if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 			for _, t := range v.review.Threads {
 				if t.Path == f.path && !matched[t.ID] {
 					matched[t.ID] = true
@@ -442,7 +444,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 	return matched
 }
 
-func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
+func (a *App) prDiffThread(v *pullRequestReview, t github.Thread) {
 	p := colors()
 	open := v.expanded[t.ID]
 	label := prText("prDiffThread")
@@ -532,7 +534,7 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 	})
 }
 
-func (a *App) prThreadAction(v *pullRequestReview, t prreview.Thread) {
+func (a *App) prThreadAction(v *pullRequestReview, t github.Thread) {
 	act := prText("prDiffResolve")
 	if t.IsResolved {
 		act = prText("prDiffReopen")
