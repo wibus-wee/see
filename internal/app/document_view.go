@@ -274,6 +274,9 @@ func (a *App) documentInputHandler(c *ui.Context, g *group, d *doc, st *editor.S
 		activity = &editorActivity{}
 	}
 	return func(ev editor.InputEvent) bool {
+		if ev.Kind != editor.InputScroll {
+			a.scheduleEditorStatus(c)
+		}
 		if ev.Kind == editor.InputScroll {
 			if activity != nil && ev.DX != 0 {
 				a.recordWakaTime(d.path, false, false)

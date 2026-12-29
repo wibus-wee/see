@@ -484,6 +484,9 @@ func (a *App) activateIn(g *group, path string) {
 	if a.focus != nil && a.focus != g {
 		a.focus.dismissColorPreview()
 	}
+	if old := g.active; old != "" && old != path {
+		a.leaveEditorTab(g, old)
+	}
 	if g.active != path {
 		g.dismissColorPreview()
 	}
@@ -797,6 +800,9 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 	if !g.closing {
 		a.recordClosedTab(g, path)
 	}
+	if g.active == path {
+		a.leaveEditorTab(g, path)
+	}
 	a.detachTab(g, path)
 	delete(g.hexPreview, path)
 	if !g.hasDocument(docPath) {
@@ -809,6 +815,7 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 		}
 		g.closeVideo(docPath)
 		if st := g.eds[docPath]; st != nil {
+			a.clearScopeEditState(st)
 			if d := a.docs[docPath]; d != nil {
 				a.clearPaneInlayHints(d, st)
 			}

@@ -447,6 +447,7 @@ func (a *App) shortcuts() {
 			case inTerm && shellKey:
 			default:
 				cmd.run(a)
+				a.bumpEditorStatus()
 			}
 		})
 	}
@@ -508,8 +509,9 @@ func (a *App) escape() {
 		a.setGitPeek(nil)
 	}
 	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
-		if st := a.activeEditor(); st != nil && st == a.scopeEdit.modeState {
+		if st := a.activeEditor(); st != nil && (st == a.scopeEdit.modeState || len(st.Selections()) > 1) {
 			st.Run(editor.Cancel)
+			a.bumpEditorStatus()
 		}
 	}
 }

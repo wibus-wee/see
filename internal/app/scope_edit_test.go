@@ -668,6 +668,53 @@ func TestEditAllInScopeWithoutLanguageServerDoesNotMutate(t *testing.T) {
 	if len(h.feedback) == 0 || !slices.Equal(st.Selections(), before) {
 		t.Fatalf("missing-server request changed selections or gave no feedback: feedback=%v selections=%+v", h.feedbackTexts(), st.Selections())
 	}
+	want := scopeEditText("scopeEditNoLanguageServer", nil)
+	if !h.hasFeedback(want) || !strings.Contains(want, commandLabel("selection.allOccurrences")) {
+		t.Fatalf("missing-server feedback = %v, want %q naming %q", h.feedbackTexts(), want, commandLabel("selection.allOccurrences"))
+	}
+}
+
+func TestEditAllInScopeClearsOnTabSwitchAndClose(t *testing.T) {
+	offsets := scopeOffsets(scopeEditFixture, "名字")
+	outer := []int{offsets[0], offsets[1], offsets[4]}
+	h, d, _ := newScopeHarness(t, func(context.Context, string, lsp.Position) ([]lsp.DocumentHighlight, error) {
+		return scopeHighlights(scopeEditFixture, outer, "名字", lsp.UTF16), nil
+	})
+	st := h.a.activeEditor()
+	st.GoTo(d.buf.Pos(offsets[1]))
+	h.tt.Frame()
+	h.a.editAllInScope()
+	h.settle(func() bool { return len(st.Selections()) == 3 })
+	if h.a.scopeEdit.modeState != st {
+		t.Fatal("Edit All in Scope did not enter scope mode")
+	}
+
+	h.open("other.go")
+	h.tt.Frame()
+	if h.a.scopeEdit.modeState != nil || h.a.scopeEdit.modeGroup != nil || h.a.scopeEdit.modePath != "" {
+		t.Fatalf("leaving the tab kept scope mode: %+v", h.a.scopeEdit)
+	}
+	if got := len(st.Selections()); got != 1 {
+		t.Fatalf("leaving the tab kept %d selections: %+v", got, st.Selections())
+	}
+	if status := h.a.scopeEditStatus(st); status != "" {
+		t.Fatalf("inactive scope mode still reported %q", status)
+	}
+
+	h.a.activate(d.path)
+	h.tt.Frame()
+	st.GoTo(d.buf.Pos(offsets[1]))
+	h.tt.Frame()
+	h.a.editAllInScope()
+	h.settle(func() bool { return len(st.Selections()) == 3 })
+	if h.a.scopeEdit.modeState != st {
+		t.Fatal("Edit All in Scope did not re-enter scope mode")
+	}
+	h.a.closeDoc(d.path)
+	h.tt.Frame()
+	if h.a.scopeEdit.modeState != nil || h.a.scopeEdit.pendingState != nil {
+		t.Fatalf("closing the document kept scope state: %+v", h.a.scopeEdit)
+	}
 }
 
 func TestEditAllInScopeScreenshots(t *testing.T) {

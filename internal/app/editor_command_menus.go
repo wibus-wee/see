@@ -4,10 +4,12 @@ import "github.com/egoist/mygo"
 
 func (a *App) selectionMenu(update func(func())) []*mygo.MenuItem {
 	return a.commandMenuGroups(update,
-		[]string{"selection.all"},
-		[]string{"selection.nextOccurrence", "selection.allOccurrences"},
+		[]string{"selection.all", "selection.collapse"},
+		[]string{"selection.nextOccurrence", "selection.previousOccurrence", "selection.allOccurrences"},
+		[]string{"selection.addCursorAbove", "selection.addCursorBelow"},
 		[]string{"selection.expand", "selection.shrink"},
 		[]string{"selection.splitLines"},
+		[]string{"selection.undoChange", "selection.redoChange"},
 	)
 }
 
@@ -35,9 +37,13 @@ func (a *App) commandMenuGroups(update func(func()), groups ...[]string) []*mygo
 			selected := cmd
 			groupItems = append(groupItems, &mygo.MenuItem{
 				Label:    commandLabel(selected.id),
+				Subtitle: commandDescription(selected.id),
 				Disabled: !a.commandEnabled(selected.id),
 				Click: func(*mygo.MenuItem, *mygo.Window) {
-					update(func() { selected.run(a) })
+					update(func() {
+						selected.run(a)
+						a.bumpEditorStatus()
+					})
 				},
 			})
 		}

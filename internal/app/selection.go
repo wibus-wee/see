@@ -97,6 +97,7 @@ func (a *App) expandSelection() {
 			}
 			a.selStack = append(a.selStack, sels...)
 			st.SetSelections(expanded...)
+			a.bumpEditorStatus()
 		})
 	})
 }
@@ -120,6 +121,7 @@ func (a *App) shrinkSelection() {
 	a.selStack = a.selStack[:base]
 	if !slices.Equal(sels, st.Selections()) {
 		st.SetSelections(sels...)
+		a.bumpEditorStatus()
 		return
 	}
 	st.Run(editor.SelectSmaller)
