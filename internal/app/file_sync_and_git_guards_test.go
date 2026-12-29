@@ -281,10 +281,10 @@ func TestLocalHistoryRestoreUnmountedTriggersRecoveryLSPAndPinsPreview(t *testin
 		t.Fatalf("preview tab was not pinned on unmounted restore: preview = %q", h.a.focus.preview)
 	}
 	// Crash recovery must be written before switching back to the editor tab.
-	h.settle(func() bool {
-		r := readRecovery(h.a.root, d.path)
-		return r != nil && r.Text == "line1\nold line\nline3\n"
-	})
+	h.settleRecovery(func() bool { return !d.loading })
+	if r := readRecovery(h.a.root, d.path); r == nil || r.Text != "line1\nold line\nline3\n" {
+		t.Fatalf("recovery record = %+v, want the restored text", r)
+	}
 }
 
 func TestRunGitWorkingCopyActionsClearsBusyAcrossSymlinkedPaths(t *testing.T) {
