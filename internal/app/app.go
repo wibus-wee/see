@@ -196,9 +196,8 @@ type App struct {
 	quick         quickOpen
 	jumpDate      jumpToDate
 	confirm       *ui.Signal[*confirmation]
-	deleteConfirm   *ui.Signal[*confirmation]
-	reviewHelpOpen  *ui.Signal[bool]
-	onOpenLocalNote func(*gitDiffTab) bool
+	deleteConfirm  *ui.Signal[*confirmation]
+	reviewHelpOpen *ui.Signal[bool]
 	createEntry   *entryPrompt
 	renameEntry   *renamePrompt
 	allowDirty    bool

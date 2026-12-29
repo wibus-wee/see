@@ -160,14 +160,6 @@ func (a *App) reviewAddCommentAtActive() bool {
 	}
 }
 
-// openLocalNoteForActiveDiff is wired to the local review notes composer.
-func (a *App) openLocalNoteForActiveDiff(v *gitDiffTab) bool {
-	if a.onOpenLocalNote != nil {
-		return a.onOpenLocalNote(v)
-	}
-	return false
-}
-
 func (a *App) reviewIsReadOnlyTab(v *gitDiffTab) bool {
 	if v == nil {
 		return false

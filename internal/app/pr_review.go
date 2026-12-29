@@ -28,6 +28,9 @@ var (
 	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
 		return r.SetResolved(ctx, id, resolved)
 	}
+	prReviewReply = func(ctx context.Context, r *prreview.Review, id, body string) (prreview.Comment, error) {
+		return r.ReplyThread(ctx, id, body)
+	}
 )
 
 type reviewFile struct {
@@ -302,7 +305,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.msg = locales.PrStaleDraft()
 			return
 		}
-		drafts = append(drafts, prreview.Draft{Path: d.Path, Line: d.Line, Side: d.Side, Body: d.Body})
+		drafts = append(drafts, prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: d.Body})
 	}
 	if v.cancel != nil {
 		v.cancel()
@@ -401,6 +404,61 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 					r.Threads[i].IsResolved = !t.IsResolved
 					break
 				}
+			}
+		})
+	})
+}
+
+func (a *App) replyPRThread(v *pullRequestReview, t prreview.Thread, body string) {
+	if !a.workspaceTrusted() || v == nil || v.busy || v.review == nil || strings.TrimSpace(body) == "" {
+		return
+	}
+	if v.cancel != nil {
+		v.cancel()
+	}
+	v.mutationSeq++
+	seq, gen := v.mutationSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
+	r := v.review
+	v.busy, v.mutating = true, true
+	v.refreshView()
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
+	v.cancel = cancel
+	reply := prReviewReply
+	a.safeGo("app/pr_review/replyPRThread", func() {
+		defer cancel()
+		comment, e := reply(ctx, r, t.ID, body)
+		ctxErr := ctx.Err()
+		a.post.Post(func() {
+			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
+				return
+			}
+			v.cancel = nil
+			defer v.refreshView()
+			v.busy, v.mutating = false, false
+			if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(e, context.DeadlineExceeded) {
+				v.msg = "Timed out replying to discussion. Refresh to verify."
+				return
+			}
+			if ctxErr != nil {
+				return
+			}
+			if e != nil {
+				v.msg = e.Error()
+				return
+			}
+			for i := range r.Threads {
+				if r.Threads[i].ID == t.ID {
+					r.Threads[i].Comments = append(r.Threads[i].Comments, comment)
+					break
+				}
+			}
+			if v.replyDrafts != nil {
+				delete(v.replyDrafts, t.ID)
 			}
 		})
 	})

@@ -99,7 +99,8 @@ func prThreadAnnotationHeight(v *pullRequestReview, t prreview.Thread) float32 {
 		lines := max(1, strings.Count(m.Body, "\n")+1+len(m.Body)/72)
 		h += float32(28 + lines*18)
 	}
-	return min(h, 420)
+	h += 42 // inline reply row
+	return min(h, 460)
 }
 
 func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.DiffState, map[string]bool) {
@@ -129,7 +130,13 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 		if !ok {
 			return
 		}
-		anchor := prreview.Draft{Path: filePath, Side: prStringFromDiffSide(r.Side), Line: endLine}
+		startLine := 0
+		if r.Start < r.End {
+			if sl, ok2 := patchBufLineToFileLine(filePatch, r.Side, r.Start); ok2 && sl < endLine {
+				startLine = sl
+			}
+		}
+		anchor := prreview.Draft{Path: filePath, Side: prStringFromDiffSide(r.Side), StartLine: startLine, Line: endLine}
 		if v.anchor != anchor && v.note != "" {
 			v.msg = prText("prDiffFinishDraft")
 			v.refreshView()
@@ -137,6 +144,7 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 		}
 		v.selected = filePath
 		v.anchor = anchor
+		v.editingDraftID = ""
 		v.refreshView()
 	}
 	d.OnGutterButton = selectAnchor
@@ -228,6 +236,13 @@ func (a *App) prInlineDraftCard(v *pullRequestReview, dr reviewstate.Draft) {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 12), style.Gap(8), style.Align(style.Center), style.Background(p.InfoBg), style.Radius(6)).Children(func() {
 		ui.Text(prText("prDiffDraft")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.SingleLine(true))
 		ui.Text(dr.Body).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0))
+		ui.Button(locales.MsgEdit()).Style(style.FontSize(11), style.Height(20), style.Padding(0, 6)).OnClick(func() {
+			v.mutate(func() {
+				v.editingDraftID = dr.ID
+				v.anchor = prreview.Draft{Path: dr.Path, StartLine: dr.StartLine, Line: dr.Line, Side: dr.Side}
+				v.note = dr.Body
+			})
+		})
 	})
 }
 
@@ -474,6 +489,18 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 					})
 				}
 				ui.Text(m.Body).Style(style.Width(style.Fill), style.FontSize(13), style.Padding(0, 14, 9, 51))
+			}
+			if v.review != nil && v.review.State == "OPEN" {
+				if v.replyDrafts == nil {
+					v.replyDrafts = map[string]string{}
+				}
+				replySig := ui.NewSignal(v.replyDrafts[t.ID])
+				ui.Row().Style(style.Width(style.Fill), style.Padding(4, 14, 8, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.TextInput(replySig).OnChange(func() { v.replyDrafts[t.ID] = replySig.Get() }).Placeholder(locales.MsgReplyHint()).Label(locales.MsgReplyHint()).Style(style.Grow(1), style.Height(26))
+					ui.Button(locales.MsgReply()).Style(style.FontSize(11), style.Height(26), style.Padding(0, 10)).Disabled(func() bool { return strings.TrimSpace(replySig.Get()) == "" || v.busy }).OnClick(func() {
+						a.replyPRThread(v, t, v.replyDrafts[t.ID])
+					})
+				})
 			}
 		})
 	})

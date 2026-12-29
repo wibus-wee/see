@@ -29,6 +29,8 @@ type prReviewPresentation struct {
 	navRevision                                      *ui.Signal[uint64]
 	folderClosed                                     map[string]bool
 	selected, confirmThread, jumpThread              string
+	editingDraftID                                   string
+	replyDrafts                                      map[string]string
 	expanded                                         map[string]bool
 	shown                                            int
 	singleFile                                       bool
@@ -468,13 +470,17 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 	allowed := v.scope == 0 || d.Side == "RIGHT" && v.inFullPatch(d)
 	ui.Column().Style(s.Gap(5), s.Width(s.Fill), s.Padding(8, 12), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
 		ui.Row().Style(s.Gap(7), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			prCaption(fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Side))
+			loc := fmt.Sprintf("%s:%d", d.Path, d.Line)
+			if d.StartLine > 0 && d.StartLine < d.Line {
+				loc = fmt.Sprintf("%s:%d–%d", d.Path, d.StartLine, d.Line)
+			}
+			prCaption(fmt.Sprintf("%s · %s", loc, d.Side))
 			ui.Box().Style(s.Grow(1))
 			if d.Side == "RIGHT" {
 				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
 			ui.Button(locales.Cancel()).OnClick(func() {
-				v.mutate(func() { v.anchor = prreview.Draft{}; v.note = "" })
+				v.mutate(func() { v.anchor = prreview.Draft{}; v.note = ""; v.editingDraftID = "" })
 			})
 		})
 		if !allowed {
@@ -485,10 +491,20 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			note := ui.NewSignal(v.note)
 			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Label(prText("prDraftHint")).Style(s.Grow(1))
 			ui.Button(prText("prSaveDraft")).Disabled(func() bool { return strings.TrimSpace(note.Get()) == "" }).OnClick(func() {
-				v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, Line: d.Line, Side: d.Side, Body: v.note})
+				if v.editingDraftID != "" {
+					for i := range v.state.Drafts {
+						if v.state.Drafts[i].ID == v.editingDraftID {
+							v.state.Drafts[i].Body = v.note
+							break
+						}
+					}
+				} else {
+					v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: v.note})
+				}
 				v.save()
 				v.anchor = prreview.Draft{}
 				v.note = ""
+				v.editingDraftID = ""
 				v.refreshView()
 			})
 		})
@@ -520,6 +536,14 @@ func (a *App) prDraftList(v *pullRequestReview) {
 						label = prText("prStale") + " · " + label
 					}
 					ui.Text(label).Style(s.Grow(1), s.FontSize(12))
+					ui.Button(locales.MsgEdit()).OnClick(func() {
+						v.mutate(func() {
+							v.editingDraftID = d.ID
+							v.anchor = prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
+							v.note = d.Body
+							v.draftsOpen = false
+						})
+					})
 					ui.Button(prText("prRemove")).OnClick(func() {
 						v.mutate(func() {
 							v.state.Drafts = append(v.state.Drafts[:i], v.state.Drafts[i+1:]...)

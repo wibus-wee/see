@@ -1508,5 +1508,15 @@
   "commandReviewAddComment": "添加审查评论",
   "msgReviewShortcutsTitle": "审查快捷键",
   "msgDiscardHunk": "丢弃更改块",
-  "msgDiscardSelectedLines": "丢弃选中行"
+  "msgDiscardSelectedLines": "丢弃选中行",
+  "msgEdit": "编辑",
+  "msgReply": "回复",
+  "msgReplyHint": "输入回复内容…",
+  "msgReviewNotes": "评审笔记",
+  "msgLocalNoteHint": "添加本地评审笔记…",
+  "msgSaveNote": "保存笔记",
+  "msgCopyMarkdown": "复制 Markdown",
+  "msgCopyJSON": "复制 JSON",
+  "msgSendToTerminal": "发送到终端",
+  "msgNoActiveTerminal": "请先打开内置终端再发送评审笔记"
 }

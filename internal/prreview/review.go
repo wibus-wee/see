@@ -37,7 +37,7 @@ type Comment struct {
 }
 type Draft struct {
 	Path, Side, Body string
-	Line             int
+	StartLine, Line  int
 }
 
 func resolveGH(dir string) (string, error) {
@@ -327,10 +327,15 @@ func (r *Review) Submit(ctx context.Context, event, body string, comments []Draf
 	}
 	var lines []map[string]any
 	for _, c := range comments {
-		if c.Path == "" || c.Line < 1 || (c.Side != "LEFT" && c.Side != "RIGHT") || strings.TrimSpace(c.Body) == "" {
+		if c.Path == "" || c.Line < 1 || (c.StartLine != 0 && (c.StartLine < 1 || c.StartLine > c.Line)) || (c.Side != "LEFT" && c.Side != "RIGHT") || strings.TrimSpace(c.Body) == "" {
 			return fmt.Errorf("inline comment needs a path, positive line, LEFT or RIGHT side, and text")
 		}
-		lines = append(lines, map[string]any{"path": c.Path, "side": c.Side, "line": c.Line, "body": c.Body})
+		entry := map[string]any{"path": c.Path, "side": c.Side, "line": c.Line, "body": c.Body}
+		if c.StartLine > 0 && c.StartLine < c.Line {
+			entry["start_line"] = c.StartLine
+			entry["start_side"] = c.Side
+		}
+		lines = append(lines, entry)
 	}
 	p := map[string]any{"commit_id": r.HeadSHA, "event": event, "body": body}
 	if len(lines) > 0 {
@@ -358,4 +363,39 @@ func (r *Review) SetResolved(ctx context.Context, id string, resolved bool) erro
 		}
 	}
 	return fmt.Errorf("thread not found in this pull request")
+}
+
+func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, error) {
+	if strings.TrimSpace(body) == "" {
+		return Comment{}, fmt.Errorf("reply body cannot be empty")
+	}
+	found := false
+	for _, t := range r.Threads {
+		if t.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return Comment{}, fmt.Errorf("thread not found in this pull request")
+	}
+	raw, e := r.api(ctx, nil, "graphql",
+		"-f", "query=mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{body author{login}}}}",
+		"-f", "id="+id,
+		"-f", "body="+body,
+	)
+	if e != nil {
+		return Comment{}, e
+	}
+	var resp struct {
+		Data struct {
+			AddPullRequestReviewThreadReply struct {
+				Comment Comment `json:"comment"`
+			} `json:"addPullRequestReviewThreadReply"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &resp); err == nil && resp.Data.AddPullRequestReviewThreadReply.Comment.Body != "" {
+		return resp.Data.AddPullRequestReviewThreadReply.Comment, nil
+	}
+	return Comment{Body: body}, nil
 }

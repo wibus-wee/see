@@ -38,7 +38,7 @@ esac
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	r := Review{dir: dir, repo: "owner/repo", host: "github.com", HeadSHA: "abc", Number: 1}
-	drafts := []Draft{{"file", "LEFT", "deleted", 3}, {"file", "RIGHT", "added", 4}}
+	drafts := []Draft{{Path: "file", Side: "LEFT", Body: "deleted", Line: 3}, {Path: "file", Side: "RIGHT", Body: "added", Line: 4}}
 	submit := func() error { return r.Submit(context.Background(), "COMMENT", "summary", drafts) }
 	t.Setenv("HEAD_FIXTURE", "def")
 	if err := submit(); err == nil {
@@ -349,5 +349,25 @@ echo '{"data":{}}'
 	r.dir = bin
 	if err := r.SetResolved(context.Background(), "PRRT_1", true); !errors.Is(err, proc.ErrUntrustedExecutable) {
 		t.Fatalf("SetResolved(untrusted) = %v, want ErrUntrustedExecutable", err)
+	}
+}
+
+func TestReplyThreadValidationAndMultilineDraft(t *testing.T) {
+	r := &Review{
+		dir:     t.TempDir(),
+		repo:    "o/r",
+		host:    "github.com",
+		Number:  3,
+		HeadSHA: "abc",
+		Threads: []Thread{{ID: "PRRT_1"}},
+	}
+	if _, err := r.ReplyThread(context.Background(), "PRRT_1", "   "); err == nil {
+		t.Fatal("expected empty reply body error")
+	}
+	if _, err := r.ReplyThread(context.Background(), "PRRT_UNKNOWN", "hello"); err == nil {
+		t.Fatal("expected unknown thread error")
+	}
+	if err := r.Submit(context.Background(), "COMMENT", "", []Draft{{Path: "a.go", Side: "RIGHT", StartLine: 10, Line: 5, Body: "bad range"}}); err == nil {
+		t.Fatal("expected invalid StartLine > Line error")
 	}
 }

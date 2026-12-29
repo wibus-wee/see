@@ -1508,5 +1508,15 @@
   "commandReviewAddComment": "Add Review Comment",
   "msgReviewShortcutsTitle": "Review Shortcuts",
   "msgDiscardHunk": "Discard Hunk",
-  "msgDiscardSelectedLines": "Discard Selected Lines"
+  "msgDiscardSelectedLines": "Discard Selected Lines",
+  "msgEdit": "Edit",
+  "msgReply": "Reply",
+  "msgReplyHint": "Write a reply…",
+  "msgReviewNotes": "Notes",
+  "msgLocalNoteHint": "Add a local review note…",
+  "msgSaveNote": "Save Note",
+  "msgCopyMarkdown": "Copy Markdown",
+  "msgCopyJSON": "Copy JSON",
+  "msgSendToTerminal": "Send to Terminal",
+  "msgNoActiveTerminal": "Open a terminal pane first to paste review notes"
 }

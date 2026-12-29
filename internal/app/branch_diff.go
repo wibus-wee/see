@@ -49,6 +49,7 @@ type branchDiffView struct {
 	collapsed         map[string]bool
 	viewed            map[string]bool
 	state             reviewstate.State
+	notesUI           localNotesUI
 	unviewedOnly      bool
 	singleFile        bool
 	selectedPath      string
@@ -538,7 +539,22 @@ func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, 
 }
 
 func (a *App) branchDiffContent(g *group, v *branchDiffView) {
-	ui.DynamicOn(v.revisionSignal().Get, func(uint64) { a.branchDiffDocument(g, v) })
+	ui.DynamicOn(v.revisionSignal().Get, func(uint64) {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			scope := "branch:" + v.baseRef
+			for i := range v.files {
+				if v.files[i].diff != nil {
+					a.attachLocalNotesToDiff(v.root, scope, &v.state, &v.notesUI, v.files[i].Path, v.files[i].diff, func() {
+						bumpGitView(v.revisionSignal())
+					})
+				}
+			}
+			a.branchDiffDocument(g, v)
+			a.localNotesComposerAndDrawer(v.root, scope, branchDiffText("gitSince")+" "+v.baseName, &v.state, &v.notesUI, func() {
+				bumpGitView(v.revisionSignal())
+			})
+		})
+	})
 }
 
 func (a *App) branchDiffDocument(g *group, v *branchDiffView) {

@@ -45,6 +45,7 @@ type uncommittedReviewView struct {
 	collapsed    map[string]bool
 	viewed       map[string]bool
 	state        reviewstate.State
+	notesUI      localNotesUI
 	unviewedOnly bool
 	singleFile   bool
 	selectedKey  string
@@ -251,6 +252,22 @@ func (a *App) diffViewedControls(v *gitDiffTab) {
 	}
 	ui.Textf("%s %d / %d", branchDiffText("gitViewed"), viewed, total).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 	glyphToggle(icons.Check, locales.MsgUnviewedOnly(), locales.MsgUnviewedOnly(), unviewedOnly, false).OnClick(toggle)
+	switch {
+	case v.uncommitted != nil:
+		u := v.uncommitted
+		ui.Button(fmt.Sprintf("%s · %d", locales.MsgReviewNotes(), len(u.state.Notes))).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+			u.notesUI.drawerOpen = !u.notesUI.drawerOpen
+			u.notesUI.anchor = localNoteAnchor{}
+			bumpGitView(u.revisionSignal())
+		})
+	case v.branch != nil:
+		b := v.branch
+		ui.Button(fmt.Sprintf("%s · %d", locales.MsgReviewNotes(), len(b.state.Notes))).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+			b.notesUI.drawerOpen = !b.notesUI.drawerOpen
+			b.notesUI.anchor = localNoteAnchor{}
+			bumpGitView(b.revisionSignal())
+		})
+	}
 }
 
 func (a *App) openUncommittedReview(g *group, focusPath string) {
@@ -432,6 +449,9 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 						a.bindEditableWorkingDiff(e.state, root, e.change.Path, e.binary)
 						a.attachWorkingDiffHunkActions(nil, e.state, false)
 					}
+					a.attachLocalNotesToDiff(root, "uncommitted", &v.state, &v.notesUI, e.change.Path, e.state, func() {
+						bumpGitView(v.revisionSignal())
+					})
 					e.state.FitContent = !v.singleFile && !patchHunkLarge(e.view.file)
 					f.diff = e.state
 					f.added, f.deleted = e.state.Stats()
@@ -553,7 +573,21 @@ func (a *App) saveEditableDiffTab(v *gitDiffTab) bool {
 }
 
 func (a *App) uncommittedReviewContent(g *group, v *uncommittedReviewView) {
-	ui.DynamicOn(v.revisionSignal().Get, func(uint64) { a.uncommittedReviewDocument(g, v) })
+	ui.DynamicOn(v.revisionSignal().Get, func(uint64) {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			for i := range v.files {
+				if v.files[i].diff != nil {
+					a.attachLocalNotesToDiff(v.root, "uncommitted", &v.state, &v.notesUI, v.files[i].change.Path, v.files[i].diff, func() {
+						bumpGitView(v.revisionSignal())
+					})
+				}
+			}
+			a.uncommittedReviewDocument(g, v)
+			a.localNotesComposerAndDrawer(v.root, "uncommitted", locales.CommandReviewUncommittedChanges(), &v.state, &v.notesUI, func() {
+				bumpGitView(v.revisionSignal())
+			})
+		})
+	})
 }
 
 func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {

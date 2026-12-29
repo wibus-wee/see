@@ -18069,3 +18069,123 @@ func MsgDiscardSelectedLines() string {
 func (msgs Messages) MsgDiscardSelectedLines() string {
 	return Catalog.Format(msgs.locale, "msgDiscardSelectedLines", nil)
 }
+
+// MsgEdit says "Edit"
+// in the language the app shows.
+func MsgEdit() string {
+	return Catalog.Say("msgEdit", nil)
+}
+
+// MsgEdit says "Edit"
+// in the language of msgs.
+func (msgs Messages) MsgEdit() string {
+	return Catalog.Format(msgs.locale, "msgEdit", nil)
+}
+
+// MsgReply says "Reply"
+// in the language the app shows.
+func MsgReply() string {
+	return Catalog.Say("msgReply", nil)
+}
+
+// MsgReply says "Reply"
+// in the language of msgs.
+func (msgs Messages) MsgReply() string {
+	return Catalog.Format(msgs.locale, "msgReply", nil)
+}
+
+// MsgReplyHint says "Write a reply…"
+// in the language the app shows.
+func MsgReplyHint() string {
+	return Catalog.Say("msgReplyHint", nil)
+}
+
+// MsgReplyHint says "Write a reply…"
+// in the language of msgs.
+func (msgs Messages) MsgReplyHint() string {
+	return Catalog.Format(msgs.locale, "msgReplyHint", nil)
+}
+
+// MsgReviewNotes says "Notes"
+// in the language the app shows.
+func MsgReviewNotes() string {
+	return Catalog.Say("msgReviewNotes", nil)
+}
+
+// MsgReviewNotes says "Notes"
+// in the language of msgs.
+func (msgs Messages) MsgReviewNotes() string {
+	return Catalog.Format(msgs.locale, "msgReviewNotes", nil)
+}
+
+// MsgLocalNoteHint says "Add a local review note…"
+// in the language the app shows.
+func MsgLocalNoteHint() string {
+	return Catalog.Say("msgLocalNoteHint", nil)
+}
+
+// MsgLocalNoteHint says "Add a local review note…"
+// in the language of msgs.
+func (msgs Messages) MsgLocalNoteHint() string {
+	return Catalog.Format(msgs.locale, "msgLocalNoteHint", nil)
+}
+
+// MsgSaveNote says "Save Note"
+// in the language the app shows.
+func MsgSaveNote() string {
+	return Catalog.Say("msgSaveNote", nil)
+}
+
+// MsgSaveNote says "Save Note"
+// in the language of msgs.
+func (msgs Messages) MsgSaveNote() string {
+	return Catalog.Format(msgs.locale, "msgSaveNote", nil)
+}
+
+// MsgCopyMarkdown says "Copy Markdown"
+// in the language the app shows.
+func MsgCopyMarkdown() string {
+	return Catalog.Say("msgCopyMarkdown", nil)
+}
+
+// MsgCopyMarkdown says "Copy Markdown"
+// in the language of msgs.
+func (msgs Messages) MsgCopyMarkdown() string {
+	return Catalog.Format(msgs.locale, "msgCopyMarkdown", nil)
+}
+
+// MsgCopyJSON says "Copy JSON"
+// in the language the app shows.
+func MsgCopyJSON() string {
+	return Catalog.Say("msgCopyJSON", nil)
+}
+
+// MsgCopyJSON says "Copy JSON"
+// in the language of msgs.
+func (msgs Messages) MsgCopyJSON() string {
+	return Catalog.Format(msgs.locale, "msgCopyJSON", nil)
+}
+
+// MsgSendToTerminal says "Send to Terminal"
+// in the language the app shows.
+func MsgSendToTerminal() string {
+	return Catalog.Say("msgSendToTerminal", nil)
+}
+
+// MsgSendToTerminal says "Send to Terminal"
+// in the language of msgs.
+func (msgs Messages) MsgSendToTerminal() string {
+	return Catalog.Format(msgs.locale, "msgSendToTerminal", nil)
+}
+
+// MsgNoActiveTerminal says "Open a terminal pane first to paste review notes"
+// in the language the app shows.
+func MsgNoActiveTerminal() string {
+	return Catalog.Say("msgNoActiveTerminal", nil)
+}
+
+// MsgNoActiveTerminal says "Open a terminal pane first to paste review notes"
+// in the language of msgs.
+func (msgs Messages) MsgNoActiveTerminal() string {
+	return Catalog.Format(msgs.locale, "msgNoActiveTerminal", nil)
+}
