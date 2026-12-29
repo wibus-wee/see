@@ -333,6 +333,7 @@ func (a *App) applyEditorPrefsAll() {
 	for _, g := range a.groups() {
 		for path, st := range g.eds {
 			a.applyEditorPrefs(st)
+			a.applyEditorIndent(a.docs[path], st)
 			a.attachModalToEditor(g, a.docs[path], st)
 		}
 		for _, v := range g.diffs {
@@ -1175,6 +1176,7 @@ func (a *App) editorPane() {
 				a.settingsChanged()
 			})
 		},
+		a.editorIndentSettingsRow,
 		func() {
 			labeled(locales.PageGuide(), locales.PageGuideDescription())
 			draft := ui.NewSignal(strconv.Itoa(a.cfg.PageGuideColumn()))

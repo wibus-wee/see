@@ -379,6 +379,7 @@ type doc struct {
 	detectedName     string
 	languageChecked  bool
 	docLocalHistoryState
+	docIndentState
 }
 
 type docPreviewState struct {
@@ -2176,6 +2177,7 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 		ChangeColumn: true,
 	}
 	a.applyEditorPrefs(st)
+	a.applyEditorIndent(d, st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
 	}

@@ -1533,5 +1533,22 @@
   "whatsNewNotice": "已更新至 v{version}（原 v{previous}）",
   "whatsNewOpen": "查看更新说明",
   "whatsNewUnavailable": "此版本没有可显示的更新说明。",
-  "whatsNewOpenReleases": "打开发布页面"
+  "whatsNewOpenReleases": "打开发布页面",
+  "msgIndentSpaces": "空格: %d",
+  "msgIndentTabs": "制表符: %d",
+  "msgIndentUsingSpaces": "使用空格缩进",
+  "msgIndentUsingTabs": "使用制表符缩进",
+  "commandIndentSize2": "缩进宽度: 2",
+  "commandIndentSize4": "缩进宽度: 4",
+  "commandIndentSize8": "缩进宽度: 8",
+  "msgIndentSourceOverride": "手动选择",
+  "msgIndentSourceEditorConfig": ".editorconfig",
+  "msgIndentSourceDetected": "从文件探测",
+  "msgIndentSourceLanguage": "语言默认",
+  "msgIndentSourceSettings": "设置默认",
+  "msgDefaultIndentation": "默认缩进",
+  "msgDefaultIndentationDescription": "在没有 .editorconfig、文件缩进或语言默认时使用。",
+  "msgIndentSpacesOption": "空格",
+  "msgIndentTabsOption": "制表符",
+  "msgTabSize": "制表符宽度"
 }

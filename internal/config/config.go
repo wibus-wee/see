@@ -83,6 +83,8 @@ type Config struct {
 	SoftWrapByLanguage   map[string]bool `json:"editorSoftWrapByLanguage,omitempty"`
 	EditorShowPageGuide  bool            `json:"editorShowPageGuide,omitempty"`
 	EditorPageGuide      int             `json:"editorPageGuideColumn,omitempty"`
+	EditorIndentStyle    string          `json:"editorIndentStyle,omitempty"` // "spaces" or "tabs"; empty means spaces
+	EditorTabSize        int             `json:"editorTabSize,omitempty"`     // 0 means 4
 	HideDocComments      bool            `json:"hideDocComments,omitempty"`
 	ShowInvisibles       bool            `json:"editorShowInvisibles,omitempty"`
 	EditorFoldImports    bool            `json:"editorFoldImports,omitempty"`
