@@ -194,3 +194,45 @@ func TestStartCrashReportsRedactedStderr(t *testing.T) {
 		t.Fatal("server exit not reported")
 	}
 }
+
+func TestStartInitializeCrashReportsRedactedStderrWithoutOnExit(t *testing.T) {
+	t.Setenv("SEE_TEST_SECRET", "initsecretvalue987")
+	script := `echo "fatal: token initsecretvalue987 rejected" >&2; echo "missing active toolchain" >&2; exit 1`
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	onExitCalled := make(chan error, 1)
+	_, err := Start(ctx, "/bin/sh", []string{"-c", script}, Options{
+		OnExit: func(exitErr error) {
+			select {
+			case onExitCalled <- exitErr:
+			default:
+			}
+		},
+	})
+	if err == nil {
+		t.Fatal("expected Start to fail when server exits before initialize")
+	}
+	var oe *operr.Error
+	if !errors.As(err, &oe) {
+		t.Fatalf("expected *operr.Error in chain, got %T (%v)", err, err)
+	}
+	text := err.Error()
+	if strings.Contains(text, "initsecretvalue987") {
+		t.Fatalf("secret leaked into startup error: %q", text)
+	}
+	if !strings.Contains(text, "missing active toolchain") {
+		t.Fatalf("redacted stderr missing from startup error: %q", text)
+	}
+	digest := ServerStderr(err)
+	if !strings.Contains(digest, "missing active toolchain") {
+		t.Fatalf("ServerStderr(err) = %q, want %q", digest, "missing active toolchain")
+	}
+	if strings.Contains(digest, "initsecretvalue987") {
+		t.Fatalf("ServerStderr(err) leaked secret: %q", digest)
+	}
+	select {
+	case exitErr := <-onExitCalled:
+		t.Fatalf("OnExit must not fire when Start fails, got: %v", exitErr)
+	default:
+	}
+}

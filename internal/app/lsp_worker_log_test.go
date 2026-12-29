@@ -16,6 +16,7 @@ import (
 
 	"see/internal/langserver"
 	"see/internal/logs"
+	"see/internal/lsp"
 	"see/internal/operr"
 )
 
@@ -210,5 +211,50 @@ func TestLSPWorkerPathsLogToAppStore(t *testing.T) {
 	}
 	if entries[1].Level != slog.LevelWarn || !strings.Contains(entries[1].Message, "document-links/follow:") {
 		t.Errorf("followDocLink entry = %+v, want WARN with document-links/follow:", entries[1])
+	}
+}
+
+func TestServerStateLogAndShortErrPreserveStartupStderr(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("look up go binary: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	_, startErr := lsp.Start(ctx, goBin, []string{"not-a-real-subcommand"}, lsp.Options{
+		RootPath: t.TempDir(),
+	})
+	if startErr == nil {
+		t.Fatal("expected lsp.Start to fail for invalid go subcommand")
+	}
+
+	var a App
+	a.serverStateLog("gopls", langserver.Failed, startErr)
+	entries := a.logs.Snapshot()
+	if len(entries) != 1 {
+		t.Fatalf("got %d log entries, want 1: %+v", len(entries), entries)
+	}
+	msg := entries[0].Message
+	if !strings.Contains(msg, "unexpected (temporary)") {
+		t.Errorf("log entry lost structured operr diagnostic: %q", msg)
+	}
+	if !strings.Contains(msg, "server stderr:") || !strings.Contains(msg, "unknown command") {
+		t.Errorf("log entry dropped redacted server stderr: %q", msg)
+	}
+
+	gotShort := shortErr(startErr)
+	if !strings.Contains(gotShort, "unknown command") {
+		t.Errorf("shortErr = %q, want redacted stderr excerpt containing %q", gotShort, "unknown command")
+	}
+	if strings.Contains(gotShort, "unexpected (temporary)") {
+		t.Errorf("shortErr = %q, should not show raw operr enum when stderr is available", gotShort)
+	}
+
+	// Non-Unexpected structured failures (e.g. protocol/config rejections)
+	// should not be masked by an incidental startup stderr banner.
+	invalidInput := operr.New(operr.InvalidInput, operr.Permanent, startErr)
+	if got := shortErr(invalidInput); strings.Contains(got, "unknown command") {
+		t.Errorf("shortErr(InvalidInput) = %q, should not overwrite structured protocol error with stderr", got)
 	}
 }
