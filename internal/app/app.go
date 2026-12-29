@@ -53,27 +53,27 @@ import (
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
-	wakaTime            *wakaTimeIntegration
-	mobile              mobileState
-	post                *poster // runs fn on the UI thread, then redraws
-	trustHub            *trustHub
-	trustChanged        func()
-	editorPrefsChanged  func()
-	gitDiscoveryChanged func()
-	vibrancyChanged     func()
-	configReloaded      func(configReloadDiff)
-	host                platform.Desktop // the window and the desktop around it
-	windowWidth         int
-	windowHeight        int
-	startLSP            func(logf func(string, ...any)) langserver.Starter
-	loadingAfterFunc    func(time.Duration, func()) stoppableTimer
-	cfg                 *config.Config
-	removeRecentHook    func()
-	ipcServer           *ipc.Server
-	ipcEndpoint         string
-	waitCoord           *WaitCoordinator
-	modal               modalState
-
+	wakaTime             *wakaTimeIntegration
+	mobile               mobileState
+	post                 *poster // runs fn on the UI thread, then redraws
+	trustHub             *trustHub
+	trustChanged         func()
+	keymapRev            *ui.Signal[int]
+	editorPrefsChanged   func()
+	gitDiscoveryChanged  func()
+	vibrancyChanged      func()
+	configReloaded       func(configReloadDiff)
+	host                 platform.Desktop // the window and the desktop around it
+	windowWidth          int
+	windowHeight         int
+	startLSP             func(logf func(string, ...any)) langserver.Starter
+	loadingAfterFunc     func(time.Duration, func()) stoppableTimer
+	cfg                  *config.Config
+	removeRecentHook     func()
+	ipcServer            *ipc.Server
+	ipcEndpoint          string
+	waitCoord            *WaitCoordinator
+	modal                modalState
 	diffWhitespaceHidden bool
 
 	logf func(string, ...any)
@@ -137,6 +137,10 @@ type App struct {
 	rightNavRev              *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
+	// editorStatusRev follows multi-cursor chrome that MyGo's change
+	// hash can miss, as a caret at offset 0 leaving the hash unchanged.
+	editorStatusRev       *ui.Signal[uint64]
+	editorStatusScheduled bool
 
 	// Navigation.
 	hist              nav.History
@@ -379,6 +383,7 @@ type doc struct {
 	detectedName     string
 	languageChecked  bool
 	docLocalHistoryState
+	docIndentState
 }
 
 type docPreviewState struct {
@@ -393,62 +398,6 @@ type docPreviewState struct {
 	markdownCached   bool
 	hex              *hexState
 	largeDoc         *largedoc.Document
-}
-
-type docBlameState struct {
-	blame            []git.BlameLine
-	blameKey         string
-	blameVersion     uint64
-	blameLineCount   int
-	blameReady       bool
-	blameProvisional bool
-	blameRevision    *ui.Signal[uint64]
-	blameSeq         uint64
-	blameTimer       *time.Timer
-	blameCancel      context.CancelFunc
-}
-
-type docInlayState struct {
-	inlayPanes        map[*editor.State]*paneInlayState
-	readerCache       *readerCache
-	readerRevision    *ui.Signal[uint64]
-	readerSeq         uint64
-	readerTimer       *time.Timer
-	readerCancel      context.CancelFunc
-	readerPendingVer  uint64
-	readerPendingLang string
-}
-
-type docLinksState struct {
-	docLinks     []docLink
-	linkBufVer   uint64 // the buffer's version docLinks were built of
-	linkLocal    bool   // docLinks came of the Markdown parser, not a server
-	linkRevision *ui.Signal[uint64]
-	linkVersion  uint64 // the buffer's version links were last asked for
-	linkEpoch    uint64 // server epoch links were last asked for
-	linkSeq      int
-	linkTimer    *time.Timer
-	linkCancel   context.CancelFunc
-	linkRetry    lspRetryState
-}
-
-type docFoldState struct {
-	foldRanges  map[int]int // line its range starts on -> last it hides
-	foldBufVer  uint64      // the buffer's version foldRanges came of
-	foldVersion uint64      // the buffer's version ranges were last asked for
-	foldEpoch   uint64      // server epoch ranges were last asked for
-	foldSeq     int
-	foldTimer   *time.Timer
-	foldCancel  context.CancelFunc
-	foldRetry   lspRetryState
-	foldFolder  *foldFolder          // the language's Folder, once wrapped
-	semantic    *semanticHighlighter // stable semantic highlighter reused across re-wraps
-}
-
-type docLocalHistoryState struct {
-	localHistoryTimer *time.Timer
-	localHistoryVer   uint64
-	localHistorySaved time.Time
 }
 
 type draftCache struct {
@@ -2176,6 +2125,7 @@ func (a *App) newEditor(g *group, d *doc) *editor.State {
 		ChangeColumn: true,
 	}
 	a.applyEditorPrefs(st)
+	a.applyEditorIndent(d, st)
 	if d.buf.Version() == d.diagnosticVersion {
 		st.SetDiagnostics(d.diagnosticVersion, d.diagnostics)
 	}

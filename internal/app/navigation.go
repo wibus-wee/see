@@ -118,8 +118,13 @@ func (a *App) commandEnabled(id string) bool {
 		_, rng := a.formatEnabled(a.activePath())
 		st := a.activeEditor()
 		return st != nil && rng && hasSelection(st)
-	case "selection.all", "selection.nextOccurrence", "selection.allOccurrences", "selection.expand", "selection.shrink":
+	case "selection.all", "selection.nextOccurrence", "selection.previousOccurrence", "selection.allOccurrences",
+		"selection.addCursorAbove", "selection.addCursorBelow", "selection.expand", "selection.shrink",
+		"selection.undoChange", "selection.redoChange":
 		return a.activeEditor() != nil
+	case "selection.collapse":
+		st := a.activeEditor()
+		return st != nil && len(st.Selections()) > 1
 	case "selection.splitLines":
 		st := a.activeEditor()
 		return st != nil && hasSelection(st)
@@ -222,6 +227,16 @@ func (a *App) commandEnabled(id string) bool {
 	}
 	if strings.HasPrefix(id, "tab.select") {
 		return g != nil && len(g.order) > 0
+	}
+	if def, ok := editorActionDefByID(id); ok {
+		st := a.activeEditor()
+		if st == nil {
+			return false
+		}
+		if def.writable && st.ReadOnly {
+			return false
+		}
+		return true
 	}
 	return true
 }

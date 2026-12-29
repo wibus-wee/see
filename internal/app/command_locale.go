@@ -43,6 +43,11 @@ var commandMessages = map[string]string{
 	"diff.toggleWhitespace":            "commandToggleWhitespaceChanges",
 	"editor.toggleReaderMode":          "commandToggleReaderMode",
 	"editor.showInvisibles":            "commandShowInvisibles",
+	"editor.indentSpaces":              "msgIndentUsingSpaces",
+	"editor.indentTabs":                "msgIndentUsingTabs",
+	"editor.indentSize2":               "commandIndentSize2",
+	"editor.indentSize4":               "commandIndentSize4",
+	"editor.indentSize8":               "commandIndentSize8",
 	"problems.show":                    "commandShowProblems",
 	"help.quick":                       "commandShowQuickHelp",
 	"regex.playground":                 "commandTestRegex",
@@ -169,8 +174,32 @@ var commandMessages = map[string]string{
 	"transform.menu":                   "commandTransformMenu",
 	"selection.all":                    "commandSelectAll",
 	"selection.nextOccurrence":         "commandSelectNextOccurrence",
+	"selection.previousOccurrence":     "commandSelectPreviousOccurrence",
 	"selection.allOccurrences":         "commandSelectAllOccurrences",
+	"selection.addCursorAbove":         "commandAddCursorAbove",
+	"selection.addCursorBelow":         "commandAddCursorBelow",
+	"selection.collapse":               "commandCollapseCursor",
+	"selection.selectLine":             "commandSelectLine",
 	"selection.splitLines":             "commandSplitIntoLines",
+	"selection.undoChange":             "commandUndoSelectionChange",
+	"selection.redoChange":             "commandRedoSelectionChange",
+	"edit.deleteLine":                  "commandDeleteLine",
+	"edit.moveLinesUp":                 "commandMoveLinesUp",
+	"edit.moveLinesDown":               "commandMoveLinesDown",
+	"edit.duplicateLinesUp":            "commandDuplicateLinesUp",
+	"edit.duplicateLinesDown":          "commandDuplicateLinesDown",
+	"edit.joinLines":                   "commandJoinLines",
+	"edit.newlineAbove":                "commandInsertLineAbove",
+	"edit.newlineBelow":                "commandInsertLineBelow",
+	"edit.deleteToLineStart":           "commandDeleteToLineStart",
+	"edit.deleteToLineEnd":             "commandDeleteToLineEnd",
+	"edit.indent":                      "commandIndent",
+	"edit.outdent":                     "commandOutdent",
+	"edit.toggleComment":               "commandToggleComment",
+	"find.next":                        "commandFindNext",
+	"find.previous":                    "commandFindPrevious",
+	"find.useSelection":                "commandUseSelectionForFind",
+	"find.inSelection":                 "commandFindInSelection",
 	"transform.upperCase":              "commandUpperCase",
 	"transform.lowerCase":              "commandLowerCase",
 	"transform.titleCase":              "commandTitleCase",
@@ -184,6 +213,29 @@ var commandMessages = map[string]string{
 	"transform.joinLines":              "commandJoinLines",
 	"transform.trimTrailingWhitespace": "commandTrimTrailingWhitespace",
 	"tab.selectLast":                   "commandSelectLastTab",
+}
+
+// commandDescriptions maps a command id to its one-line explanation,
+// shown under the label in the palette and as a menu subtitle.
+var commandDescriptions = map[string]string{
+	"selection.nextOccurrence":     "commandDescSelectNextOccurrence",
+	"selection.previousOccurrence": "commandDescSelectPreviousOccurrence",
+	"selection.allOccurrences":     "commandDescSelectAllOccurrences",
+	"selection.addCursorAbove":     "commandDescAddCursorAbove",
+	"selection.addCursorBelow":     "commandDescAddCursorBelow",
+	"selection.collapse":           "commandDescCollapseCursor",
+	"selection.splitLines":         "commandDescSplitIntoLines",
+	"selection.undoChange":         "commandDescUndoSelectionChange",
+	"selection.redoChange":         "commandDescRedoSelectionChange",
+	"edit.allInScope":              "commandDescEditAllInScope",
+}
+
+func commandDescription(id string) string {
+	key := commandDescriptions[id]
+	if key == "" {
+		return ""
+	}
+	return locales.Catalog.Format(i18n.Locale(), key, nil)
 }
 
 func commandLabel(id string) string {

@@ -14,79 +14,6 @@ import (
 	"see/locales"
 )
 
-// editorBindings take from the editor the keys that are the app's.
-func editorBindings() []editor.Binding {
-	none := func(m ui.Modifiers, k ui.Key) editor.Binding {
-		return editor.Binding{Mods: m, Key: k, Command: editor.NoCommand}
-	}
-	bs := []editor.Binding{
-		none(ui.Cmd, ui.KeyEqual),
-		none(ui.Cmd|ui.Shift, ui.KeyEqual),
-		none(ui.Cmd, ui.KeyMinus),
-		none(ui.Ctrl|ui.Alt, ui.KeyMinus),
-		none(ui.Ctrl|ui.Alt|ui.Shift, ui.KeyMinus),
-		none(ui.Cmd|ui.Shift, ui.KeyM),
-		none(ui.Alt|ui.Cmd, ui.KeyO),
-		none(ui.Cmd|ui.Shift, ui.KeyB),
-		none(0, ui.KeyF6),
-		none(ui.Shift, ui.KeyF6),
-		none(0, ui.KeyF8),
-		none(ui.Shift, ui.KeyF8),
-		none(ui.Ctrl, ui.KeyG),
-		none(ui.Cmd, ui.KeyW),
-		none(ui.Cmd|ui.Shift, ui.KeyW),
-		none(ui.Cmd, ui.KeyS),
-		none(ui.Cmd|ui.Shift, ui.KeyS),
-		none(ui.Cmd, ui.KeyO),
-		none(ui.Cmd, ui.KeyN),
-		none(ui.Cmd|ui.Shift, ui.KeyN),
-		none(ui.Cmd, ui.KeyP),
-		none(ui.Alt|ui.Cmd, ui.KeyK),
-		none(ui.Cmd, ui.KeyB),
-		none(ui.Cmd|ui.Shift, ui.KeyP),
-		none(ui.Cmd|ui.Shift, ui.KeyO),
-		none(ui.Cmd|ui.Shift, ui.KeyF),
-		none(ui.Cmd|ui.Shift, ui.KeyH),
-		none(ui.Shift|ui.Alt, ui.KeyH),
-		none(ui.Cmd|ui.Shift, ui.KeyV),
-		none(ui.Cmd|ui.Shift, ui.KeyC),
-		none(ui.Cmd|ui.Shift, ui.KeyT),
-		none(ui.Cmd, ui.KeyBackslash),
-		none(ui.Cmd, ui.KeyD), // split, as iTerm; the reader selects no next occurrence to edit
-		none(ui.Cmd|ui.Shift, ui.KeyD),
-		none(ui.Ctrl, ui.KeyTab),
-		none(ui.Ctrl|ui.Shift, ui.KeyTab),
-		none(ui.Ctrl, ui.KeyMinus),
-		none(ui.Cmd, ui.KeyF12),
-		none(ui.Alt, ui.KeyF12),
-		none(ui.Shift|ui.Alt, ui.KeyF), // format document; the editor would force-indent
-		none(ui.Ctrl|ui.Shift, ui.KeyMinus),
-		// Expand and shrink selection take Shift+Alt+↑/↓ from the editor's
-		// line duplication, which Ctrl+Shift+←/→ keeps as Select Larger
-		// and Smaller.
-		none(ui.Alt|ui.Shift, ui.KeyUp),
-		none(ui.Alt|ui.Shift, ui.KeyDown),
-	}
-	for k := ui.Key1; k <= ui.Key9; k++ {
-		bs = append(bs, none(ui.Cmd, k))
-	}
-	_, _, mods, key := fileReplaceShortcut()
-	bs = append(bs, none(mods, key))
-	_, _, scopeMods, scopeKey := editAllScopeShortcut(runtime.GOOS)
-	bs = append(bs, none(scopeMods, scopeKey))
-	// Next and Previous Method take Alt+↑/↓ from the editor's line moving
-	// off macOS, as JetBrains does.
-	_, methodMods := methodShortcut(runtime.GOOS)
-	bs = append(bs, none(methodMods, ui.KeyUp), none(methodMods, ui.KeyDown))
-	if runtime.GOOS != "darwin" {
-		// Back and forward, as VS Code on Windows; the editor would move
-		// by subwords.
-		bs = append(bs, none(ui.Alt, ui.KeyLeft), none(ui.Alt, ui.KeyRight),
-			none(ui.Ctrl, ui.KeyPageUp), none(ui.Ctrl, ui.KeyPageDown))
-	}
-	return bs
-}
-
 // startTime is when the process started, for the startup trace.
 var startTime = time.Now()
 
@@ -119,6 +46,7 @@ func (a *App) view() {
 	// The primary main window hides without a folder; its welcome window
 	// and folderless project windows show these actions.
 	ui.Show(func() bool {
+		a.keymapRevisionSignal().Get()
 		if a.workspace.Get() != "" || !a.hasWelcome {
 			return false
 		}
@@ -150,7 +78,10 @@ func (a *App) observeWorkspaceInput(ev ui.InputEvent) {
 // of the line after the sidebar sets its width, which the configuration keeps.
 func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	c := ui.Current()
-	a.shortcuts()
+	ui.Dynamic(func() {
+		a.keymapRevisionSignal().Get()
+		a.shortcuts()
+	})
 	ui.Watch(c.Modifiers, func(mods, _ ui.Modifiers) {
 		a.hover.cmd = mods&ui.Cmd != 0
 		a.settleTabCycles()
@@ -300,14 +231,19 @@ func (a *App) hasDocuments() bool { return len(a.docs) > 0 || a.hasTabs() }
 // window without a folder, Cmd-W closes it; the welcome window has its own
 // and opens the settings, and Escape goes back to the folder open behind it.
 func (a *App) welcomeShortcuts(projectWindow bool) {
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, func() { a.host.OpenProjectWindow("") })
-	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.newFile() })
-	ui.Shortcut(ui.Cmd, ui.KeyO, func() { a.openFolderDialog() })
+	bind := func(id string, fn func()) {
+		if mods, key, ok := a.commandShortcutBinding(id); ok {
+			ui.Shortcut(mods, key, fn)
+		}
+	}
+	bind("window.new", func() { a.host.OpenProjectWindow("") })
+	bind("file.new", func() { a.newFile() })
+	bind("folder.open", func() { a.openFolderDialog() })
 	if projectWindow {
-		ui.Shortcut(ui.Cmd, ui.KeyW, func() { a.host.CloseWindow() })
+		bind("tab.close", func() { a.host.CloseWindow() })
 		return
 	}
-	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.host.OpenSettings() })
+	bind("app.settings", func() { a.host.OpenSettings() })
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.root != "" {
 			a.showWelcome.Set(false)
@@ -416,22 +352,20 @@ func (a *App) shortcuts() {
 		on(ui.Ctrl, ui.KeyPageDown, notInTerminal(func() { a.cycleTab(-1) }))
 		on(ui.Ctrl, ui.KeyPageUp, notInTerminal(func() { a.cycleTab(1) }))
 	}
-	on(ui.Cmd, ui.KeyF, notInTerminal(func() {
-		if g := a.focus; g != nil {
-			if d := a.docs[tabPath(g.active)]; d != nil && (d.largeDoc != nil || (d.buf != nil && d.plain)) {
-				a.openInFileFind(g, d)
-				return
-			}
-		}
-		if st := a.activeEditor(); st != nil {
-			st.Run(editor.Find)
-		}
-	}))
 	on(0, ui.KeyEscape, a.escape)
 	for _, cmd := range commands() {
-		_, _, sMods, sKey := a.commandShortcut(cmd)
+		if isEditorActionCommand(cmd.id) {
+			// Editor actions live in the editor's own bindings, scoped
+			// to the focused editor.
+			continue
+		}
+		b := a.resolvedShortcut(cmd)
+		if !b.bound || b.key == 0 {
+			continue
+		}
+		sMods, sKey := b.mods, b.key
 		key := [2]int{int(sMods), int(sKey)}
-		if sKey == 0 || taken[key] {
+		if taken[key] {
 			continue
 		}
 		taken[key] = true
@@ -444,9 +378,10 @@ func (a *App) shortcuts() {
 			switch inTerm := a.terminalFocused(); {
 			case inTerm && sKey == ui.KeyD && sMods == ui.Cmd:
 				a.splitTerminal(false)
-			case inTerm && shellKey:
+			case inTerm && (shellKey || cmd.id == "find.file"):
 			default:
 				cmd.run(a)
+				a.bumpEditorStatus()
 			}
 		})
 	}
@@ -508,8 +443,9 @@ func (a *App) escape() {
 		a.setGitPeek(nil)
 	}
 	if !pendingScopeRequest && !a.quick.open.Peek() && !hasChoices && !hasPeek {
-		if st := a.activeEditor(); st != nil && st == a.scopeEdit.modeState {
+		if st := a.activeEditor(); st != nil && (st == a.scopeEdit.modeState || len(st.Selections()) > 1) {
 			st.Run(editor.Cancel)
+			a.bumpEditorStatus()
 		}
 	}
 }

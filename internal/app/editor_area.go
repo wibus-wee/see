@@ -242,8 +242,19 @@ func (a *App) groupView(g *group) {
 							ui.Text(loading).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.Shrink(1), style.MinWidth(0)).Tooltip(loading)
 						})
 					}
+					ui.Dynamic(func() {
+						a.editorStatusRevision().Get()
+						a.scopeEdit.revision.Get()
+						st.Version()
+						status := multiCursorStatus(st)
+						if status == "" || a.scopeEditStatus(st) != "" {
+							return
+						}
+						ui.Text(status).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+					})
 					if d != nil && d.buf != nil {
 						a.documentLanguageMenu(d)
+						a.documentIndentMenu(d)
 					}
 					ui.Text(func() string {
 						pos := st.CursorPos()
@@ -508,7 +519,7 @@ func (a *App) groupContent(g *group) {
 	case tabModeEmpty:
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(locales.MsgNoEditor()).Style(style.FontSize(20), style.TextColor(colors().Dim))
-			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+keyLabel("Cmd+Shift+", "O")+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
+			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+a.commandKeyLabel("file.openQuickly", keyLabel("Cmd+Shift+", "O"))+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
 		})
 	}
 }

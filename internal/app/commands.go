@@ -119,6 +119,11 @@ func commandsFor(goos string) []command {
 		{"editor.toggleReaderMode", "Toggle Reader Mode", "", "", 0, 0, func(a *App) { a.cfg.HideDocComments = !a.cfg.HideDocComments; a.settingsChanged() }},
 		{"git.toggleBlame", "Toggle Inline Git Blame", "", "", 0, 0, func(a *App) { a.cfg.HideInlineBlame = !a.cfg.HideInlineBlame; a.settingsChanged() }},
 		{"editor.showInvisibles", "Show Invisibles", "", "", 0, 0, func(a *App) { a.toggleInvisibles() }},
+		{"editor.indentSpaces", "Indent Using Spaces", "", "", 0, 0, func(a *App) { a.setActiveIndent(editor.IndentSpaces, 0) }},
+		{"editor.indentTabs", "Indent Using Tabs", "", "", 0, 0, func(a *App) { a.setActiveIndent(editor.IndentTabs, 0) }},
+		{"editor.indentSize2", "Indent Size: 2", "", "", 0, 0, func(a *App) { a.setActiveIndent(editor.IndentAuto, 2) }},
+		{"editor.indentSize4", "Indent Size: 4", "", "", 0, 0, func(a *App) { a.setActiveIndent(editor.IndentAuto, 4) }},
+		{"editor.indentSize8", "Indent Size: 8", "", "", 0, 0, func(a *App) { a.setActiveIndent(editor.IndentAuto, 8) }},
 		{"editor.toggleTypeHints", "Toggle Type Hints", "", "", 0, 0, func(a *App) { a.toggleTypeHints() }},
 		{"diff.toggleInline", "Toggle Inline Diff", "Alt+Cmd+", "D", ui.Alt | ui.Cmd, ui.KeyD, func(a *App) { a.toggleDiffLayout() }},
 		{"diff.toggleConnectors", "Toggle Diff Connectors", "", "", 0, 0, func(a *App) { a.toggleDiffConnectors() }},
@@ -225,16 +230,15 @@ func commandsFor(goos string) []command {
 		{"shell.installSee", "Shell Command: Install 'see' Command in PATH", "", "", 0, 0, func(a *App) { a.installSee() }},
 		{"shell.uninstallSee", "Shell Command: Uninstall 'see' Command from PATH", "", "", 0, 0, func(a *App) { a.uninstallSee() }},
 	}
-	addEditorCommand := func(id, name string, editorCmd editor.Command) command {
-		return command{id: id, name: name, run: func(a *App) {
-			if st := a.activeEditor(); st != nil {
-				st.Run(editorCmd)
-			}
-		}}
-	}
 	cmds = append(cmds,
 		command{"editor.signatureHelp", "Show Signature Help", "Ctrl+Shift+", "Space", ui.Ctrl | ui.Shift, ui.KeySpace, func(a *App) { a.showSignatureAtCaret() }},
-		command{"find.file", "Find in File", "Cmd+", "F", 0, 0, func(a *App) {
+		command{"find.file", "Find in File", "Cmd+", "F", ui.Cmd, ui.KeyF, func(a *App) {
+			if g := a.focus; g != nil {
+				if d := a.docs[tabPath(g.active)]; d != nil && (d.largeDoc != nil || (d.buf != nil && d.plain)) {
+					a.openInFileFind(g, d)
+					return
+				}
+			}
 			if st := a.activeEditor(); st != nil {
 				st.Run(editor.Find)
 			}
@@ -266,24 +270,8 @@ func commandsFor(goos string) []command {
 		command{"format.document", "Format Document", "Shift+Alt+", "F", ui.Shift | ui.Alt, ui.KeyF, func(a *App) { a.formatDocument() }},
 		command{"format.selection", "Format Selection", "", "", 0, 0, func(a *App) { a.formatSelection() }},
 		command{"edit.allInScope", "Edit All in Scope", scopeLabel, scopeKeyName, scopeMods, scopeKey, func(a *App) { a.editAllInScope() }},
-		addEditorCommand("selection.all", "Select All", editor.SelectAll),
-		addEditorCommand("selection.nextOccurrence", "Select Next Occurrence", editor.SelectNext),
-		addEditorCommand("selection.allOccurrences", "Select All Occurrences", editor.SelectAllMatches),
 		command{"selection.expand", "Expand Selection", "Shift+Alt+", "↑", ui.Shift | ui.Alt, ui.KeyUp, func(a *App) { a.expandSelection() }},
 		command{"selection.shrink", "Shrink Selection", "Shift+Alt+", "↓", ui.Shift | ui.Alt, ui.KeyDown, func(a *App) { a.shrinkSelection() }},
-		addEditorCommand("selection.splitLines", "Split into Lines", editor.SplitSelectionIntoLines),
-		addEditorCommand("transform.upperCase", "Upper Case", editor.Uppercase),
-		addEditorCommand("transform.lowerCase", "Lower Case", editor.Lowercase),
-		addEditorCommand("transform.titleCase", "Title Case", editor.TitleCase),
-		addEditorCommand("transform.snakeCase", "Snake Case", editor.SnakeCase),
-		addEditorCommand("transform.kebabCase", "Kebab Case", editor.KebabCase),
-		addEditorCommand("transform.camelCase", "Camel Case", editor.CamelCase),
-		addEditorCommand("transform.pascalCase", "Pascal Case", editor.PascalCase),
-		addEditorCommand("transform.sortLines", "Sort Lines", editor.SortLines),
-		addEditorCommand("transform.reverseLines", "Reverse Lines", editor.ReverseLines),
-		addEditorCommand("transform.uniqueLines", "Unique Lines", editor.UniqueLines),
-		addEditorCommand("transform.joinLines", "Join Lines", editor.JoinLines),
-		addEditorCommand("transform.trimTrailingWhitespace", "Trim Trailing Whitespace", editor.TrimTrailingWhitespace),
 	)
 	for n := 1; n <= 9; n++ {
 		label := locales.CommandSelectTab(n)
@@ -298,7 +286,7 @@ func commandsFor(goos string) []command {
 		}
 		cmds = append(cmds, command{id, label, tabMods, fmt.Sprint(n), ui.Cmd, ui.Key1 + ui.Key(n-1), func(a *App) { a.activateTabNumber(n) }})
 	}
-	cmds = append(cmds, foldingCommands()...)
+	cmds = append(cmds, editorActionCommandsFor(goos)...)
 	for i := range cmds {
 		cmds[i].shortcutMods = effectiveShortcutModifiers(goos, cmds[i].mods)
 	}

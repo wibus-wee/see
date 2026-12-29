@@ -1,8 +1,6 @@
 package app
 
 import (
-	"runtime"
-
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -14,14 +12,14 @@ func editorContextMenuText(key string, args map[string]any) string {
 }
 
 func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.State) {
-	menu.Item(commandLabel("references.find")).Shortcut(ui.Shift, ui.KeyF12).OnClick(func() {
+	a.applyCommandShortcut(menu.Item(commandLabel("references.find")), "references.find").OnClick(func() {
 		a.observeFocusedGroup(g)
 		a.findUsagesAt(false, g.pointerAnchor, g.pointerInEditor)
 	})
 	for _, kind := range []string{"implementation", "typeDefinition"} {
 		item := menu.Item(commandLabel(navigationCommand(kind))).Disabled(!a.navigationEnabled(d.path, kind))
 		if kind == "implementation" {
-			item.Shortcut(ui.Cmd, ui.KeyF12)
+			a.applyCommandShortcut(item, "implementation.goto")
 		}
 		item.OnClick(func() {
 			a.goToLocation(g, d, st.Buffer.Offset(st.CursorPos()), kind)
@@ -31,7 +29,7 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 		a.observeFocusedGroup(g)
 		a.showCallHierarchyAt(g)
 	})
-	menu.Item(commandLabel("definition.peek")).Shortcut(ui.Alt, ui.KeyF12).Disabled(!a.navigationEnabled(d.path, "peek")).OnClick(func() {
+	a.applyCommandShortcut(menu.Item(commandLabel("definition.peek")), "definition.peek").Disabled(!a.navigationEnabled(d.path, "peek")).OnClick(func() {
 		a.peekDefinition(g, d, st.Buffer.Offset(st.CursorPos()))
 	})
 	if _, ok := g.regexAtCaret(d, st); ok {
@@ -41,18 +39,21 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 	}
 
 	menu.Separator()
-	menu.Item(commandLabel("symbol.rename")).Disabled(st.ReadOnly || !a.renameEnabled(d.path)).Shortcut(0, ui.KeyF2).OnClick(func() {
+	a.applyCommandShortcut(menu.Item(commandLabel("symbol.rename")), "symbol.rename").Disabled(st.ReadOnly || !a.renameEnabled(d.path)).OnClick(func() {
 		a.renameSymbolAt(g, d, st)
 	})
 	menu.Item(commandLabel("codeAction.show")).Disabled(st.ReadOnly || !a.codeActionsEnabled(d.path)).OnClick(func() {
 		a.codeActionAtPoint(g, d, st, false)
 	})
-	_, _, mods, key := editAllScopeShortcut(runtime.GOOS)
-	menu.Item(commandLabel("edit.allInScope")).Disabled(!a.scopeEditCommandEnabled(g, d, st)).Shortcut(mods, key).OnClick(func() {
+	scopeItem := a.applyCommandShortcut(menu.Item(commandLabel("edit.allInScope")), "edit.allInScope").Disabled(!a.scopeEditCommandEnabled(g, d, st))
+	if !a.scopeEditCommandEnabled(g, d, st) && a.serverFor(d.path) == nil {
+		scopeItem.Tooltip(scopeEditText("scopeEditNoLanguageServer", nil))
+	}
+	scopeItem.OnClick(func() {
 		a.editAllInScopeFor(g, d, st)
 	})
 	formatDoc, formatRange := a.formatEnabled(d.path)
-	menu.Item(commandLabel("format.document")).Disabled(st.ReadOnly || !formatDoc).Shortcut(ui.Shift|ui.Alt, ui.KeyF).OnClick(func() {
+	a.applyCommandShortcut(menu.Item(commandLabel("format.document")), "format.document").Disabled(st.ReadOnly || !formatDoc).OnClick(func() {
 		a.formatAt(g, d, st, false)
 	})
 	if !st.ReadOnly && formatRange && hasSelection(st) {

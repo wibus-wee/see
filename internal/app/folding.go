@@ -1,41 +1,25 @@
 package app
 
 import (
-	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui/editor"
 )
 
+// foldingCommands returns the fold.* commands of the running platform,
+// the subset of the editor action table the Folding menu and its tests
+// use.
 func foldingCommands() []command {
-	mod, foldMods := "Ctrl+", "Ctrl+Shift+"
-	if runtime.GOOS == "darwin" {
-		mod, foldMods = "Cmd+", "Cmd+Alt+"
-	}
+	return foldingCommandsFor(runtime.GOOS)
+}
+
+func foldingCommandsFor(goos string) []command {
 	var cmds []command
-	add := func(id, name, shortcut string, cmd editor.Command) {
-		cmds = append(cmds, command{id: id, name: name, key: shortcut, run: func(a *App) {
-			if st := a.activeEditor(); st != nil {
-				st.Run(cmd)
-			}
-		}})
-	}
-	add("fold.fold", "Fold", keyLabel(foldMods, "["), editor.Fold)
-	add("fold.unfold", "Unfold", keyLabel(foldMods, "]"), editor.Unfold)
-	chord := func(key string) string { return keyLabel(mod, "K") + " " + keyLabel(mod, key) }
-	add("fold.toggle", "Toggle Fold", chord("L"), editor.ToggleFold)
-	add("fold.recursive", "Fold Recursively", chord("["), editor.FoldRecursive)
-	add("fold.unfoldRecursive", "Unfold Recursively", chord("]"), editor.UnfoldRecursive)
-	add("fold.all", "Fold All", chord("0"), editor.FoldAll)
-	add("fold.unfoldAll", "Unfold All", chord("J"), editor.UnfoldAll)
-	cmds = append(cmds, command{id: "fold.imports", name: "Fold Imports", run: func(a *App) {
-		if st := a.activeEditor(); st != nil {
-			st.FoldImports()
+	for _, cmd := range editorActionCommandsFor(goos) {
+		if strings.HasPrefix(cmd.id, "fold.") {
+			cmds = append(cmds, cmd)
 		}
-	}})
-	for n := 1; n <= 5; n++ {
-		add(fmt.Sprintf("fold.level%d", n), fmt.Sprintf("Fold Level %d", n), chord(fmt.Sprint(n)), editor.FoldLevel1+editor.Command(n-1))
 	}
 	return cmds
 }

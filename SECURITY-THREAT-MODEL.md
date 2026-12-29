@@ -44,6 +44,7 @@ workspace path; `internal/config/config.go`). The division of labor:
 content the user asked to read:
 
 - reading and displaying files, syntax highlighting, search over content;
+- reading `.editorconfig` files inside the workspace root to choose indentation, bounded in bytes and time and stopping at the workspace root (a folderless window reads only the file's own directory) (`internal/app/editorconfig.go`);
 - file watching, directory scanning, passive git status/diff/history display (with repository-controlled executable git config — `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `core.askPass`, `credential.helper`, `protocol.ext.allow`, `diff.external`, `filter.*`, `diff.*.textconv`/`command`, `gpg.*` — disabled/isolated when untrusted; repositories relying on `.gitattributes` clean filters may report stat-dirty files differently until trusted);
 - local history capture.
 
@@ -248,6 +249,7 @@ escape the text they point into. Enforcement is layered:
 
 | Claim | Evidence |
 | --- | --- |
+| Workspace `.editorconfig` reads stay inside the workspace root and bounded in size/time | `TestEditorConfigBoundaryAndUntrustedWorkspace`, `TestEditorConfigLimitsSkipLargeFilesAndTimeOut` |
 | Untrusted workspace executes nothing | trust gates in `internal/app/tasks.go`, `internal/app/app.go`, `internal/app/remote.go`, `internal/app/git.go`, `internal/app/markdown.go`, `internal/app/markdown_images.go`; language servers, git auto-fetch/network, and remote Markdown images never run untrusted; untrusted git reads isolate executable `.git/config` (`TestUntrustedWorkspaceNeverExecutesGitConfigOrAutoFetch`, `TestMultiRootUntrustedWorkspaceGatesGitAutoFetch`, `TestUntrustedGitDisablesExecutableConfig`, `TestMarkdownPreviewUntrustedZeroNetwork`) |
 | Workspace binaries never execute, in any spelling the file system equates — containment is decided in the disk's own spelling across every executable resolver | `TestConfiguredServerInsideWorkspaceNeverStarts`; `TestValidateExecutableDeniesCaseVariant`; `TestFindRipgrepDeniesWorkspaceVariants`; resolver rejection in `internal/languages/` |
 | Secrets out of See's own logging | `TestConfiguredServerSecretsStayOutOfTheLog` |

@@ -176,7 +176,7 @@ func appMenu(a *App) *mygo.MenuItem {
 		whatsNewMenuItem(a),
 		{Label: "Copy Diagnostic Info", Click: func(*mygo.MenuItem, *mygo.Window) { a.copyDiagnosticSummary() }},
 		mygo.Separator(),
-		{Label: locales.MsgSettings(), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.host.OpenSettings() }},
+		{Label: locales.MsgSettings(), Accelerator: a.menuAccelerator("app.settings"), Click: func(*mygo.MenuItem, *mygo.Window) { a.host.OpenSettings() }},
 		mygo.Separator(),
 		{Role: mygo.RoleServices},
 		mygo.Separator(),
