@@ -1528,5 +1528,10 @@
   "commandCompareWithPreviousVersion": "Compare with Previous Version",
   "commandShowSelectionHistory": "Show Selection History",
   "msgNoPreviousVersion": "No previous commit exists for this file",
-  "msgCompareWithWorkingTree": "Compare with Working Tree"
+  "msgCompareWithWorkingTree": "Compare with Working Tree",
+  "whatsNewTitle": "What's New",
+  "whatsNewNotice": "Updated to v{version} from v{previous}",
+  "whatsNewOpen": "View What's New",
+  "whatsNewUnavailable": "No release notes are available for this build.",
+  "whatsNewOpenReleases": "Open Releases Page"
 }

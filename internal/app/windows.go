@@ -99,4 +99,5 @@ func (a *App) welcomeView() {
 	a.feedbackView()
 	a.welcomeShortcuts(false)
 	a.welcomeWindow()
+	a.whatsNewPanel()
 }

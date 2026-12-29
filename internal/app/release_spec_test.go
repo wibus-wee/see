@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/config"
 	"see/internal/datadir"
 	"see/internal/logs"
@@ -178,5 +180,126 @@ func TestReleaseLifecycleLogsStateSaveFailure(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected log entry containing %q, got %+v", "saving state version:", entries)
+	}
+}
+
+func TestWhatsNewMenuShowsSanitizedReleaseNotes(t *testing.T) {
+	prev := bundledChangelog
+	t.Cleanup(func() { bundledChangelog = prev })
+	SetBundledChangelog("# Changelog\n\n## 0.4.6\n\n### Added\n\n- Render HTML previews in Markdown\n- Strip <script>alert(1)</script> and <img src=\"https://evil.example/pixel.png\">\n\n## 0.4.5\n\n- Older release notes\n")
+
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	h.a.version = "0.4.6-canary.151"
+
+	item := whatsNewMenuItem(h.a)
+	if item == nil || item.Click == nil {
+		t.Fatal("app menu has no What's New… item")
+	}
+	item.Click(nil, nil)
+	h.tt.Frame()
+
+	if !h.tt.HasText(locales.WhatsNewTitle()) {
+		t.Fatalf("What's New overlay did not show its title: %q", h.tt.Texts())
+	}
+	for _, want := range []string{"0.4.6-canary.151", "Render HTML previews in Markdown", "0.4.6"} {
+		if !h.tt.HasText(want) {
+			t.Fatalf("What's New overlay missing %q: %q", want, h.tt.Texts())
+		}
+	}
+	for _, bad := range []string{"alert(1)", "evil.example", "Older release notes"} {
+		if h.tt.HasText(bad) {
+			t.Fatalf("What's New overlay showed %q: %q", bad, h.tt.Texts())
+		}
+	}
+	if got := h.a.release.whatsNewNotes; strings.Contains(got, "<script") || strings.Contains(got, "evil.example") {
+		t.Fatalf("notes were not sanitized: %q", got)
+	}
+	for _, msg := range h.feedbackTexts() {
+		if strings.Contains(msg, "chars") || strings.Contains(msg, "release notes ready") {
+			t.Fatalf("What's New reported a debug toast: %q", msg)
+		}
+	}
+}
+
+func TestWhatsNewMenuWithoutNotesShowsReleasesLink(t *testing.T) {
+	prev := bundledChangelog
+	t.Cleanup(func() { bundledChangelog = prev })
+	SetBundledChangelog("# Changelog\n\n## Unreleased\n")
+
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	h.a.version = "0.4.6-canary.151"
+
+	h.a.openWhatsNewFromMenu()
+	h.tt.Frame()
+
+	if !h.tt.HasText(locales.WhatsNewUnavailable()) {
+		t.Fatalf("empty What's New overlay missing guidance: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find(locales.WhatsNewOpenReleases()); !ok {
+		t.Fatalf("empty What's New overlay missing releases action: %q", h.tt.Texts())
+	}
+}
+
+func TestWhatsNewOverlayCloses(t *testing.T) {
+	prev := bundledChangelog
+	t.Cleanup(func() { bundledChangelog = prev })
+	SetBundledChangelog("# Changelog\n\n## 0.4.6\n\n- Render HTML previews in Markdown\n")
+
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	h.a.version = "0.4.6-canary.151"
+
+	h.a.openWhatsNewFromMenu()
+	h.tt.Frame()
+	if !h.tt.HasText(locales.WhatsNewTitle()) {
+		t.Fatalf("What's New overlay did not open: %q", h.tt.Texts())
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.tt.HasText(locales.WhatsNewTitle()) {
+		t.Fatalf("Escape did not close What's New: %q", h.tt.Texts())
+	}
+
+	h.a.openWhatsNewFromMenu()
+	h.tt.Frame()
+	if err := h.tt.Click(locales.Close()); err != nil {
+		t.Fatalf("close button missing: %v", err)
+	}
+	h.tt.Frame()
+	if h.tt.HasText(locales.WhatsNewTitle()) {
+		t.Fatalf("close button did not close What's New: %q", h.tt.Texts())
+	}
+
+	h.a.openWhatsNewFromMenu()
+	h.tt.Frame()
+	clickAtWith(h.tt, 0, ui.Point{X: 4, Y: 4})
+	h.tt.Frame()
+	if h.tt.HasText(locales.WhatsNewTitle()) {
+		t.Fatalf("backdrop click did not close What's New: %q", h.tt.Texts())
+	}
+}
+
+func TestPostUpdateNoticeOpensWhatsNew(t *testing.T) {
+	prev := bundledChangelog
+	t.Cleanup(func() { bundledChangelog = prev })
+	SetBundledChangelog("# Changelog\n\n## 0.4.6\n\n- Render HTML previews in Markdown\n\n## 0.4.5\n\n- Older release notes\n")
+
+	h := newHarness(t, writeTree(t, map[string]string{"a.txt": "a\n"}))
+	h.a.version = "0.4.6"
+	h.a.cfg.State().LastVersion = "0.4.5"
+	if !h.a.checkPostUpdateLifecycle(bundledChangelog) {
+		t.Fatal("expected upgrade notice")
+	}
+	h.tt.Frame()
+
+	notice := locales.WhatsNewNotice("0.4.6", "0.4.5")
+	if !h.tt.HasText(notice) {
+		t.Fatalf("upgrade notice toast did not show: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.WhatsNewOpen()); err != nil {
+		t.Fatalf("upgrade notice has no view action: %v", err)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText(locales.WhatsNewTitle()) || !h.tt.HasText("Render HTML previews in Markdown") {
+		t.Fatalf("upgrade notice action did not open What's New: %q", h.tt.Texts())
 	}
 }
