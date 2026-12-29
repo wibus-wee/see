@@ -567,7 +567,6 @@ func popoverProseOptions(onLink func(string)) *markdown.Options {
 			Rule:             colors().Hairline,
 		},
 		CodeBlock: func(b *markdown.CodeBlockView) {
-			// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(style.Fill), style.Background(colors().Card), style.Radius(6), style.Overflow(style.Clip)).Children(func() {
 				b.Body()
 			})
@@ -603,7 +602,6 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if prose != "" {
 				if sections.declaration != "" {
-					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
 				markdown.View(prose, popoverProseOptions(onLink))
@@ -611,7 +609,6 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if declared != nil {
 				if sections.declaration != "" || prose != "" {
-					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
 				line := declaredLocationLabel(root, *declared)
@@ -628,7 +625,6 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 				row.Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 						fileIcon(filepath.Base(declared.path), 13)
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(line).Style(style.FontSize(11.5), style.TextColor(colors().Muted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 						ui.Box().Style(style.Grow(1))
 						symbolIcon(icons.Chevron, 8, colors().Dim)

@@ -84,7 +84,6 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 			ui.Text(locales.RegexDiagramTitle()).Style(s.FontSize(11), s.FontWeight(600))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.diagramValid && p.diagram.Abbreviated {
-				// TODO(mygo 1.0): .TextColor(mutedColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.RegexDiagramAbbreviated()).Style(s.FontSize(9), s.TextColor(mutedColor), s.SingleLine(true))
 			}
 			ui.Box().Style(s.Grow(1))
@@ -96,7 +95,6 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 				message = locales.RegexEnterPattern()
 			}
 			ui.Box().Style(s.Width(s.Fill), s.Height(viewportHeight), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(mutedColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(message).Style(s.FontSize(11), s.TextColor(mutedColor))
 			})
 		} else {
@@ -108,7 +106,6 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 				})
 			})
 		}
-		// TODO(mygo 1.0): .TextColor(mutedColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.RegexDiagramNote()).Style(s.FontSize(9), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }

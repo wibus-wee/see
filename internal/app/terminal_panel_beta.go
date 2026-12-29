@@ -35,7 +35,6 @@ func (a *App) terminalPanelBeta() {
 			case tp.loading:
 				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 					ui.Spinner()
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(locales.MsgLoadingTheTerminal()).Style(s.TextColor(colors().Muted))
 				})
 			default:

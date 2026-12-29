@@ -26,7 +26,6 @@ import (
 // documentation stays on screen while the code it explains is read, and
 // pins so that one symbol's notes survive a move elsewhere.
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // rightSidebarState is the sidebar's state, for the window rather than a
 // group: its layout, its views, and Quick Help's following of the focused
 // group's caret.
@@ -427,7 +426,6 @@ func (a *App) rightSidebarView() {
 // refresh of its following.
 func (a *App) inspectorHeader() {
 	in := &a.rightSidebar
-	// TODO(mygo 1.0): .BorderColor(colors().Separator) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 6, 0, 12), style.Gap(8), style.Align(style.Center), style.BorderColor(colors().Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		name := in.subject.name
 		has := in.hasSubject && name != ""
@@ -440,9 +438,7 @@ func (a *App) inspectorHeader() {
 		if has {
 			kind := inspectorSymbolKind(a)
 			letter, color := symbolKind(kind)
-			// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(20), style.Height(20), style.Radius(5), style.NoShrink(true), style.Background(color.Alpha(0.16)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(letter).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(color), style.SingleLine(true))
 			})
 		}
@@ -450,13 +446,11 @@ func (a *App) inspectorHeader() {
 			ui.Text(name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if has {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(outlineKindName(inspectorSymbolKind(a))).Style(style.FontSize(10), style.TextColor(colors().Muted), style.SingleLine(true))
 			}
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.hasResult && in.subject.doc != nil && in.subject.doc.buf != nil && in.subject.doc.buf.Version() != in.subject.version {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(rightSidebarText("inspectorStale")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 		}
 		ui.Box().Style(style.Grow(1))
@@ -526,7 +520,6 @@ func (a *App) inspectorBody() {
 func (a *App) inspectorEmpty(text string) {
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 20), style.Gap(8)).Children(func() {
 		symbolIcon(icons.DocQuestion, 32, colors().Dim)
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.FontSize(12), style.TextColor(colors().Muted), style.TextAlign(style.Center), style.Width(style.Fill))
 	})
 }
@@ -554,12 +547,10 @@ func (a *App) inspectorContent() {
 			if in.err != nil {
 				msg = in.err.Error()
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(msg).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.err != nil && strings.TrimSpace(in.markdown) != "" {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(in.err.Error()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
 		render("quickHelpSummary", sections.summary)
@@ -567,7 +558,6 @@ func (a *App) inspectorContent() {
 		if sections.declaration != "" {
 			inspectorSection(quickHelpText("quickHelpDeclaration"), func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(2, 10)).Children(func() {
-					// TODO(mygo 1.0): .Background(colors().Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Width(style.Fill), style.Background(colors().Card), style.Radius(6), style.Padding(4, 8), style.Overflow(style.Clip)).Children(func() {
 						markdown.View(sections.declaration, popoverDeclarationOptions())
 					})
@@ -674,7 +664,6 @@ func (a *App) inspectorActions() {
 			act := act
 			if i > 0 {
 				ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 32)).Children(func() {
-					// TODO(mygo 1.0): .Background(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				})
 			}

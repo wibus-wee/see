@@ -12,7 +12,6 @@ import (
 // terminal, as Rex lists them, and the split and new-terminal actions.
 func (a *App) termTabsBar() {
 	tp := &a.term
-	// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	bar := ui.Row().Style(style.Width(style.Fill), style.Height(termBarH), style.NoShrink(true), style.Padding(0, 6), style.Gap(2), style.Align(style.Center), style.Background(colors().TabBar))
 	bar.Children(func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Key("terminal-tabs").Scrollbars(false).Children(func() {

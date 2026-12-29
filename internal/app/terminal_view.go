@@ -78,7 +78,6 @@ func (a *App) termViewTab(view panelView, key, label string, icon *ui.SVG) {
 		if icon != nil {
 			symbolIcon(icon, 14, color)
 		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(color))
 	})
 }
@@ -101,7 +100,6 @@ func (a *App) termPanes() {
 		a.termSinglePane(tab, tab.root.pane)
 		return
 	}
-	// TODO(mygo 1.0): .Background(colors().Editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(termGap), s.Background(colors().Editor)).Children(func() {
 		if tab.zoom != nil {
 			a.termPaneCard(tab, tab.zoom)
