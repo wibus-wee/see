@@ -14254,28 +14254,244 @@ func (msgs Messages) CommandSelectNextOccurrence() string {
 	return Catalog.Format(msgs.locale, "commandSelectNextOccurrence", nil)
 }
 
-// CommandSelectAllOccurrences says "Select All Occurrences"
+// CommandSelectPreviousOccurrence says "Select Previous Occurrence"
+// in the language the app shows.
+func CommandSelectPreviousOccurrence() string {
+	return Catalog.Say("commandSelectPreviousOccurrence", nil)
+}
+
+// CommandSelectPreviousOccurrence says "Select Previous Occurrence"
+// in the language of msgs.
+func (msgs Messages) CommandSelectPreviousOccurrence() string {
+	return Catalog.Format(msgs.locale, "commandSelectPreviousOccurrence", nil)
+}
+
+// CommandSelectAllOccurrences says "Select All Occurrences in File"
 // in the language the app shows.
 func CommandSelectAllOccurrences() string {
 	return Catalog.Say("commandSelectAllOccurrences", nil)
 }
 
-// CommandSelectAllOccurrences says "Select All Occurrences"
+// CommandSelectAllOccurrences says "Select All Occurrences in File"
 // in the language of msgs.
 func (msgs Messages) CommandSelectAllOccurrences() string {
 	return Catalog.Format(msgs.locale, "commandSelectAllOccurrences", nil)
 }
 
-// CommandSplitIntoLines says "Split into Lines"
+// CommandAddCursorAbove says "Add Cursor Above"
+// in the language the app shows.
+func CommandAddCursorAbove() string {
+	return Catalog.Say("commandAddCursorAbove", nil)
+}
+
+// CommandAddCursorAbove says "Add Cursor Above"
+// in the language of msgs.
+func (msgs Messages) CommandAddCursorAbove() string {
+	return Catalog.Format(msgs.locale, "commandAddCursorAbove", nil)
+}
+
+// CommandAddCursorBelow says "Add Cursor Below"
+// in the language the app shows.
+func CommandAddCursorBelow() string {
+	return Catalog.Say("commandAddCursorBelow", nil)
+}
+
+// CommandAddCursorBelow says "Add Cursor Below"
+// in the language of msgs.
+func (msgs Messages) CommandAddCursorBelow() string {
+	return Catalog.Format(msgs.locale, "commandAddCursorBelow", nil)
+}
+
+// CommandCollapseCursor says "Collapse to Single Cursor"
+// in the language the app shows.
+func CommandCollapseCursor() string {
+	return Catalog.Say("commandCollapseCursor", nil)
+}
+
+// CommandCollapseCursor says "Collapse to Single Cursor"
+// in the language of msgs.
+func (msgs Messages) CommandCollapseCursor() string {
+	return Catalog.Format(msgs.locale, "commandCollapseCursor", nil)
+}
+
+// CommandSplitIntoLines says "Split Selection into Lines"
 // in the language the app shows.
 func CommandSplitIntoLines() string {
 	return Catalog.Say("commandSplitIntoLines", nil)
 }
 
-// CommandSplitIntoLines says "Split into Lines"
+// CommandSplitIntoLines says "Split Selection into Lines"
 // in the language of msgs.
 func (msgs Messages) CommandSplitIntoLines() string {
 	return Catalog.Format(msgs.locale, "commandSplitIntoLines", nil)
+}
+
+// CommandUndoSelectionChange says "Undo Selection Change"
+// in the language the app shows.
+func CommandUndoSelectionChange() string {
+	return Catalog.Say("commandUndoSelectionChange", nil)
+}
+
+// CommandUndoSelectionChange says "Undo Selection Change"
+// in the language of msgs.
+func (msgs Messages) CommandUndoSelectionChange() string {
+	return Catalog.Format(msgs.locale, "commandUndoSelectionChange", nil)
+}
+
+// CommandRedoSelectionChange says "Redo Selection Change"
+// in the language the app shows.
+func CommandRedoSelectionChange() string {
+	return Catalog.Say("commandRedoSelectionChange", nil)
+}
+
+// CommandRedoSelectionChange says "Redo Selection Change"
+// in the language of msgs.
+func (msgs Messages) CommandRedoSelectionChange() string {
+	return Catalog.Format(msgs.locale, "commandRedoSelectionChange", nil)
+}
+
+// CommandDescSelectNextOccurrence says "Add the next match of the selection or word as another cursor."
+// in the language the app shows.
+func CommandDescSelectNextOccurrence() string {
+	return Catalog.Say("commandDescSelectNextOccurrence", nil)
+}
+
+// CommandDescSelectNextOccurrence says "Add the next match of the selection or word as another cursor."
+// in the language of msgs.
+func (msgs Messages) CommandDescSelectNextOccurrence() string {
+	return Catalog.Format(msgs.locale, "commandDescSelectNextOccurrence", nil)
+}
+
+// CommandDescSelectPreviousOccurrence says "Add the previous match of the selection or word as another cursor."
+// in the language the app shows.
+func CommandDescSelectPreviousOccurrence() string {
+	return Catalog.Say("commandDescSelectPreviousOccurrence", nil)
+}
+
+// CommandDescSelectPreviousOccurrence says "Add the previous match of the selection or word as another cursor."
+// in the language of msgs.
+func (msgs Messages) CommandDescSelectPreviousOccurrence() string {
+	return Catalog.Format(msgs.locale, "commandDescSelectPreviousOccurrence", nil)
+}
+
+// CommandDescSelectAllOccurrences says "Select every match of the selection or word in this file, without needing a language server."
+// in the language the app shows.
+func CommandDescSelectAllOccurrences() string {
+	return Catalog.Say("commandDescSelectAllOccurrences", nil)
+}
+
+// CommandDescSelectAllOccurrences says "Select every match of the selection or word in this file, without needing a language server."
+// in the language of msgs.
+func (msgs Messages) CommandDescSelectAllOccurrences() string {
+	return Catalog.Format(msgs.locale, "commandDescSelectAllOccurrences", nil)
+}
+
+// CommandDescAddCursorAbove says "Add a cursor on the line above at the same column."
+// in the language the app shows.
+func CommandDescAddCursorAbove() string {
+	return Catalog.Say("commandDescAddCursorAbove", nil)
+}
+
+// CommandDescAddCursorAbove says "Add a cursor on the line above at the same column."
+// in the language of msgs.
+func (msgs Messages) CommandDescAddCursorAbove() string {
+	return Catalog.Format(msgs.locale, "commandDescAddCursorAbove", nil)
+}
+
+// CommandDescAddCursorBelow says "Add a cursor on the line below at the same column."
+// in the language the app shows.
+func CommandDescAddCursorBelow() string {
+	return Catalog.Say("commandDescAddCursorBelow", nil)
+}
+
+// CommandDescAddCursorBelow says "Add a cursor on the line below at the same column."
+// in the language of msgs.
+func (msgs Messages) CommandDescAddCursorBelow() string {
+	return Catalog.Format(msgs.locale, "commandDescAddCursorBelow", nil)
+}
+
+// CommandDescCollapseCursor says "Return to the primary cursor with its selection. Escape does the same."
+// in the language the app shows.
+func CommandDescCollapseCursor() string {
+	return Catalog.Say("commandDescCollapseCursor", nil)
+}
+
+// CommandDescCollapseCursor says "Return to the primary cursor with its selection. Escape does the same."
+// in the language of msgs.
+func (msgs Messages) CommandDescCollapseCursor() string {
+	return Catalog.Format(msgs.locale, "commandDescCollapseCursor", nil)
+}
+
+// CommandDescSplitIntoLines says "Turn each line of the selection into its own cursor."
+// in the language the app shows.
+func CommandDescSplitIntoLines() string {
+	return Catalog.Say("commandDescSplitIntoLines", nil)
+}
+
+// CommandDescSplitIntoLines says "Turn each line of the selection into its own cursor."
+// in the language of msgs.
+func (msgs Messages) CommandDescSplitIntoLines() string {
+	return Catalog.Format(msgs.locale, "commandDescSplitIntoLines", nil)
+}
+
+// CommandDescUndoSelectionChange says "Go back to the previous cursor or selection layout."
+// in the language the app shows.
+func CommandDescUndoSelectionChange() string {
+	return Catalog.Say("commandDescUndoSelectionChange", nil)
+}
+
+// CommandDescUndoSelectionChange says "Go back to the previous cursor or selection layout."
+// in the language of msgs.
+func (msgs Messages) CommandDescUndoSelectionChange() string {
+	return Catalog.Format(msgs.locale, "commandDescUndoSelectionChange", nil)
+}
+
+// CommandDescRedoSelectionChange says "Restore the next cursor or selection layout."
+// in the language the app shows.
+func CommandDescRedoSelectionChange() string {
+	return Catalog.Say("commandDescRedoSelectionChange", nil)
+}
+
+// CommandDescRedoSelectionChange says "Restore the next cursor or selection layout."
+// in the language of msgs.
+func (msgs Messages) CommandDescRedoSelectionChange() string {
+	return Catalog.Format(msgs.locale, "commandDescRedoSelectionChange", nil)
+}
+
+// CommandDescEditAllInScope says "Edit every semantic occurrence of the identifier with the language server; use Select All Occurrences in File without…"
+// in the language the app shows.
+func CommandDescEditAllInScope() string {
+	return Catalog.Say("commandDescEditAllInScope", nil)
+}
+
+// CommandDescEditAllInScope says "Edit every semantic occurrence of the identifier with the language server; use Select All Occurrences in File without…"
+// in the language of msgs.
+func (msgs Messages) CommandDescEditAllInScope() string {
+	return Catalog.Format(msgs.locale, "commandDescEditAllInScope", nil)
+}
+
+// MsgMultiCursorCursors says "{count, plural, one {# cursor} other {# cursors}} · Esc to exit multi-cursor"
+// in the language the app shows.
+func MsgMultiCursorCursors(count int) string {
+	return Catalog.Say("msgMultiCursorCursors", map[string]any{"count": count})
+}
+
+// MsgMultiCursorCursors says "{count, plural, one {# cursor} other {# cursors}} · Esc to exit multi-cursor"
+// in the language of msgs.
+func (msgs Messages) MsgMultiCursorCursors(count int) string {
+	return Catalog.Format(msgs.locale, "msgMultiCursorCursors", map[string]any{"count": count})
+}
+
+// MsgMultiCursorSelections says "{count, plural, one {# selection} other {# selections}} · Esc to exit multi-cursor"
+// in the language the app shows.
+func MsgMultiCursorSelections(count int) string {
+	return Catalog.Say("msgMultiCursorSelections", map[string]any{"count": count})
+}
+
+// MsgMultiCursorSelections says "{count, plural, one {# selection} other {# selections}} · Esc to exit multi-cursor"
+// in the language of msgs.
+func (msgs Messages) MsgMultiCursorSelections(count int) string {
+	return Catalog.Format(msgs.locale, "msgMultiCursorSelections", map[string]any{"count": count})
 }
 
 // CommandUpperCase says "Upper Case"
@@ -14518,16 +14734,28 @@ func (msgs Messages) ScopeEditIdentifier() string {
 	return Catalog.Format(msgs.locale, "scopeEditIdentifier", nil)
 }
 
-// ScopeEditUnsupported says "The language server does not support semantic highlights."
+// ScopeEditUnsupported says "The language server does not support semantic highlights. Use Select All Occurrences in File to match the word as tex…"
 // in the language the app shows.
 func ScopeEditUnsupported() string {
 	return Catalog.Say("scopeEditUnsupported", nil)
 }
 
-// ScopeEditUnsupported says "The language server does not support semantic highlights."
+// ScopeEditUnsupported says "The language server does not support semantic highlights. Use Select All Occurrences in File to match the word as tex…"
 // in the language of msgs.
 func (msgs Messages) ScopeEditUnsupported() string {
 	return Catalog.Format(msgs.locale, "scopeEditUnsupported", nil)
+}
+
+// ScopeEditNoLanguageServer says "Edit All in Scope needs a language server for semantic highlights. Use Select All Occurrences in File to match the wo…"
+// in the language the app shows.
+func ScopeEditNoLanguageServer() string {
+	return Catalog.Say("scopeEditNoLanguageServer", nil)
+}
+
+// ScopeEditNoLanguageServer says "Edit All in Scope needs a language server for semantic highlights. Use Select All Occurrences in File to match the wo…"
+// in the language of msgs.
+func (msgs Messages) ScopeEditNoLanguageServer() string {
+	return Catalog.Format(msgs.locale, "scopeEditNoLanguageServer", nil)
 }
 
 // ScopeEditEmpty says "No semantic occurrences were found for this identifier."

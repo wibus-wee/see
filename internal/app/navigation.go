@@ -118,8 +118,13 @@ func (a *App) commandEnabled(id string) bool {
 		_, rng := a.formatEnabled(a.activePath())
 		st := a.activeEditor()
 		return st != nil && rng && hasSelection(st)
-	case "selection.all", "selection.nextOccurrence", "selection.allOccurrences", "selection.expand", "selection.shrink":
+	case "selection.all", "selection.nextOccurrence", "selection.previousOccurrence", "selection.allOccurrences",
+		"selection.addCursorAbove", "selection.addCursorBelow", "selection.expand", "selection.shrink",
+		"selection.undoChange", "selection.redoChange":
 		return a.activeEditor() != nil
+	case "selection.collapse":
+		st := a.activeEditor()
+		return st != nil && len(st.Selections()) > 1
 	case "selection.splitLines":
 		st := a.activeEditor()
 		return st != nil && hasSelection(st)

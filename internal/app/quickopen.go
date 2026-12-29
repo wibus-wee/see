@@ -279,13 +279,14 @@ func (a *App) quickRow(q *quickOpen, i int, selected bool, choose func(int)) {
 	}
 	if strings.HasPrefix(q.query, ">") || strings.HasPrefix(q.query, ":") {
 		enabled := true
-		shortcut := ""
+		shortcut, desc := "", ""
 		if i < len(q.commands) {
 			cmd := q.commands[i]
 			enabled = a.commandEnabled(cmd.id)
 			if cmd.key != "" {
 				shortcut = keyLabel(cmd.mods, cmd.key)
 			}
+			desc = commandDescription(cmd.id)
 		}
 		row := ui.Row().Key(r.Path).Style(style.Width(style.Fill), style.Padding(6, 8), style.Gap(8), style.Radius(7), style.Align(style.Center)).Disabled(!enabled)
 		text, sub := colors().Text, colors().Muted
@@ -295,7 +296,12 @@ func (a *App) quickRow(q *quickOpen, i int, selected bool, choose func(int)) {
 		}
 		row.OnClick(func() { choose(i) })
 		row.Children(func() {
-			ui.Text(r.Path).Style(style.TextColor(text), style.Grow(1), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).TruncateMiddle()
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Text(r.Path).Style(style.TextColor(text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).TruncateMiddle()
+				if desc != "" {
+					ui.Text(desc).Style(style.FontSize(11), style.TextColor(sub), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+				}
+			})
 			if shortcut != "" {
 				ui.Text(shortcut).Style(style.FontSize(11.5), style.TextColor(sub), style.NoShrink(true))
 			}
@@ -1032,6 +1038,7 @@ func (a *App) chooseQuick(i int) {
 			cmd := q.commands[i]
 			if a.commandEnabled(cmd.id) {
 				cmd.run(a)
+				a.bumpEditorStatus()
 			}
 		}
 		return
