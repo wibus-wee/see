@@ -73,7 +73,7 @@ func (a *App) stashRows(level int) {
 	if len(a.git.stashes) == 0 {
 		return
 	}
-	a.gitCompactSectionHeader(locales.MsgStashedChanges(), len(a.git.stashes), &a.git.stashesClosed, level, func() {})
+	a.gitCompactSectionHeader("git-section:stashes", locales.MsgStashedChanges(), len(a.git.stashes), &a.git.stashesClosed, level, func() {})
 	if a.git.stashesClosed {
 		return
 	}

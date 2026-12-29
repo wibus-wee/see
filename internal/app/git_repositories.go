@@ -33,8 +33,8 @@ type gitTagDialog struct {
 // History fold theirs.
 func (a *App) gitRepositoriesHeader() {
 	v := &a.git.repositoryView
-	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
 	a.gitFoldRow(gitFoldRowOptions{
+		key:   "git-section:repositories",
 		level: 0, title: locales.GitRepositories(), count: -1, closed: !v.open, main: true,
 		toggle: func() {
 			v.open = !v.open
@@ -90,14 +90,12 @@ func (a *App) gitRepositories() {
 				ui.Text(locales.GitNoRepositoryFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				return
 			}
-			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-			a.repoDisclosure(0, a.gitRepositoryLabel(a.git.root), icons.Git, v.rootClosed,
+			a.repoDisclosure("root", 0, a.gitRepositoryLabel(a.git.root), icons.Git, v.rootClosed,
 				func() { v.rootClosed = !v.rootClosed }, nil)
 			if v.rootClosed {
 				return
 			}
-			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-			a.repoDisclosure(1, locales.GitRepositoryBranches(), icons.Branches, v.branchesClosed,
+			a.repoDisclosure("branches", 1, locales.GitRepositoryBranches(), icons.Branches, v.branchesClosed,
 				func() { v.branchesClosed = !v.branchesClosed }, nil)
 			if !v.branchesClosed {
 				for _, ref := range repo.Branches {
@@ -117,12 +115,10 @@ func (a *App) gitRepositories() {
 					})
 				}
 				if len(repo.Branches) == 0 {
-					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					a.repoEmpty(1, locales.GitNoBranches())
+					a.repoEmpty("no-branches", 1, locales.GitNoBranches())
 				}
 			}
-			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-			a.repoDisclosure(1, locales.GitRepositoryTags(), icons.GitTag, v.tagsClosed,
+			a.repoDisclosure("tags", 1, locales.GitRepositoryTags(), icons.GitTag, v.tagsClosed,
 				func() { v.tagsClosed = !v.tagsClosed }, func() {
 					label := locales.GitCreateTagAction()
 					glyphButton(icons.Add, label, label, false, a.git.busy || a.git.head == "").OnClick(func() {
@@ -139,19 +135,16 @@ func (a *App) gitRepositories() {
 					})
 				}
 				if len(repo.Tags) == 0 {
-					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					a.repoEmpty(1, locales.GitNoTags())
+					a.repoEmpty("no-tags", 1, locales.GitNoTags())
 				}
 			}
 			a.gitWorktreesNavigator()
-			// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-			a.repoDisclosure(1, locales.GitRepositoryRemotes(), icons.GitRemote, v.remotesClosed,
+			a.repoDisclosure("remotes", 1, locales.GitRepositoryRemotes(), icons.GitRemote, v.remotesClosed,
 				func() { v.remotesClosed = !v.remotesClosed }, nil)
 			if !v.remotesClosed {
 				for _, remote := range repo.Remotes {
 					closed := v.closedRemotes[remote.Name]
-					// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-					a.repoDisclosure(2, remote.Name, icons.GitRemote, closed, func() {
+					a.repoDisclosure("remote:"+remote.Name, 2, remote.Name, icons.GitRemote, closed, func() {
 						if v.closedRemotes == nil {
 							v.closedRemotes = make(map[string]bool)
 						}
@@ -170,14 +163,12 @@ func (a *App) gitRepositories() {
 							})
 						}
 						if len(remote.Branches) == 0 {
-							// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-							a.repoEmpty(2, locales.GitNoRemoteBranches())
+							a.repoEmpty("empty:"+remote.Name, 2, locales.GitNoRemoteBranches())
 						}
 					}
 				}
 				if len(repo.Remotes) == 0 {
-					// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-					a.repoEmpty(1, locales.GitNoRemotes())
+					a.repoEmpty("no-remotes", 1, locales.GitNoRemotes())
 				}
 			}
 		})
@@ -323,14 +314,14 @@ func (a *App) closeGitRepositoryTabs() {
 // repoDisclosure is a repository, or a group of its refs, as a head of
 // the Repositories section: one level deeper than its container, so it
 // folds inside it.
-func (a *App) repoDisclosure(level int, title string, icon *ui.SVG, closed bool, toggle func(), actions func()) {
+func (a *App) repoDisclosure(key string, level int, title string, icon *ui.SVG, closed bool, toggle func(), actions func()) {
 	a.gitFoldRow(gitFoldRowOptions{
-		level: level, title: title, count: -1, icon: icon, closed: closed, actions: actions, toggle: toggle,
+		key: key, level: level, title: title, count: -1, icon: icon, closed: closed, actions: actions, toggle: toggle,
 	})
 }
 
-func (a *App) repoEmpty(level int, label string) {
-	ui.Text(label).Style(s.Height(a.sidebarRowHeight), s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
+func (a *App) repoEmpty(key string, level int, label string) {
+	ui.Text(label).Key(key).Style(s.Height(a.sidebarRowHeight), s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(2, sidebarInset+8, 0, gitLeafInset(level)), s.SingleLine(true))
 }
 
 func (a *App) repositoryRef(level int, ref git.Ref, icon *ui.SVG, current bool, menu func(*ui.Menu)) {

@@ -160,7 +160,7 @@ func (a *App) gitChangesHeader() {
 			count = len(a.git.branchPanel.files)
 		}
 	}
-	a.gitSectionHeader(locales.MsgChanges(), count, &a.git.changesClosed, func() {
+	a.gitSectionHeader("git-section:changes", locales.MsgChanges(), count, &a.git.changesClosed, func() {
 		glyphButton(icons.ReviewPR, commandLabel("git.reviewPullRequest"), commandLabel("git.reviewPullRequest"), false, a.git.root == "").OnClick(func() {
 			a.openPullRequestReview()
 		})
@@ -202,8 +202,8 @@ func (a *App) gitChangesHeader() {
 // the choice of every branch or HEAD's at its end.
 func (a *App) gitHistoryHeader() {
 	h := &a.git.history
-	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
 	a.gitFoldRow(gitFoldRowOptions{
+		key:   "git-section:history",
 		level: 0, title: locales.MsgHistory(), count: -1, closed: a.git.historyClosed, main: true,
 		toggle: func() {
 			a.git.historyClosed = !a.git.historyClosed
@@ -233,9 +233,9 @@ func (a *App) gitHistoryHeader() {
 // gitSectionHeader is the head of a section of the Git navigator, as
 // VS Code's views': an arrow and its title, which a click folds and
 // unfolds, a count when not negative, and actions at its end.
-func (a *App) gitSectionHeader(title string, count int, closed *bool, actions func()) {
-	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
+func (a *App) gitSectionHeader(key, title string, count int, closed *bool, actions func()) {
 	a.gitFoldRow(gitFoldRowOptions{
+		key:   key,
 		level: 0, title: title, count: count, closed: *closed, main: true, actions: actions,
 		toggle: func() {
 			*closed = !*closed
@@ -248,9 +248,9 @@ func (a *App) gitSectionHeader(title string, count int, closed *bool, actions fu
 
 // gitCompactSectionHeader is a section head inside a view's own header:
 // one level in, and softer than the view's title.
-func (a *App) gitCompactSectionHeader(title string, count int, closed *bool, level int, actions func()) {
-	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
+func (a *App) gitCompactSectionHeader(key, title string, count int, closed *bool, level int, actions func()) {
 	a.gitFoldRow(gitFoldRowOptions{
+		key:   key,
 		level: level, title: title, count: count, closed: *closed, actions: actions,
 		toggle: func() { *closed = !*closed },
 	})
@@ -258,7 +258,8 @@ func (a *App) gitCompactSectionHeader(title string, count int, closed *bool, lev
 
 // gitFoldRowOptions is one foldable head of the Git navigator.
 type gitFoldRowOptions struct {
-	level   int // nesting depth; each level folds inside the last
+	key     string // the row's name, as plugins/automation and duplicate checks read it
+	level   int    // nesting depth; each level folds inside the last
 	title   string
 	count   int // negative hides the count
 	closed  bool
@@ -279,7 +280,7 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 		height = gitSidebarMainHeaderHeight
 	}
 	inset := gitFoldInset(o.level)
-	ui.Row().Style(style.NoShrink(true), style.Width(style.Fill), style.Height(height), style.PaddingStart(inset), style.PaddingEnd(sidebarInset)).Children(func() {
+	ui.Row().Key(o.key).Style(style.NoShrink(true), style.Width(style.Fill), style.Height(height), style.PaddingStart(inset), style.PaddingEnd(sidebarInset)).Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Height(height), style.Gap(2), style.Align(style.Center), style.Radius(5))
 		row.Style(hoverBackground(pillColor))
 		row.Children(func() {

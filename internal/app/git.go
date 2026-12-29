@@ -1782,8 +1782,7 @@ func gitFileNameAndPath(path, oldPath string, fontSize func() float32) {
 }
 
 func (a *App) gitSection(key, name string, count int, closed *bool, level int, actions func()) {
-	// TODO(mygo 1.0): gitFoldRow no longer takes a context: give the key to the element it makes with .Key
-	a.gitFoldRow(gitFoldRowOptions{level: level, title: name, count: count, closed: *closed, actions: actions, toggle: func() { *closed = !*closed }})
+	a.gitFoldRow(gitFoldRowOptions{key: key, level: level, title: name, count: count, closed: *closed, actions: actions, toggle: func() { *closed = !*closed }})
 }
 
 // gitChangesViewButton switches the changes between a tree of folders
