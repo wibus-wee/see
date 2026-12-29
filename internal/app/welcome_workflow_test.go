@@ -300,10 +300,10 @@ func TestStandaloneDirtySavedFileRestoresFromRecovery(t *testing.T) {
 	h.settle(func() bool { return !d.loading })
 	d.buf.Set("dirty recovery")
 	h.a.cacheRecovery(d)
-	h.settle(func() bool {
-		r := readRecovery("", path)
-		return r != nil && r.Text == "dirty recovery"
-	})
+	h.settleRecovery(func() bool { return !d.loading })
+	if r := readRecovery("", path); r == nil || r.Text != "dirty recovery" {
+		t.Fatalf("seeded recovery = %+v, want Text=%q", r, "dirty recovery")
+	}
 	h.a.saveConfig()
 	// The next app simulates a new process after a crash; process-local path
 	// ownership disappears even though the recovery files and config remain.
@@ -316,7 +316,7 @@ func TestStandaloneDirtySavedFileRestoresFromRecovery(t *testing.T) {
 	next := newHarness(t, "")
 	next.a.cfg = reloaded
 	next.a.restoreSession()
-	next.settle(func() bool { return next.a.docs[path] != nil && !next.a.docs[path].loading })
+	next.settleRecovery(func() bool { return next.a.docs[path] != nil && !next.a.docs[path].loading })
 	restored := next.a.docs[path]
 	if restored.buf.String() != "dirty recovery" || !restored.buf.Modified() {
 		t.Fatalf("restored saved file = %q dirty=%v", restored.buf.String(), restored.buf.Modified())

@@ -111,10 +111,22 @@ func (a *App) cacheRecoveryReplacing(d *doc, oldPath string) {
 	snap := d.buf.Snapshot()
 	root, path, base, bom := a.root, d.path, d.diskText, d.bom
 	post := a.post.Post
+	a.recoveryWrites++
+	// Every exit reports through one post, so recoveryWrites reaches zero on
+	// the UI thread only after the record is published or the write gave up.
+	done := func(err error) {
+		post(func() {
+			a.recoveryWrites--
+			if err != nil {
+				a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error())
+			}
+		})
+	}
 	a.safeGo("app/recovery/cacheRecovery", func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		if cache.removed || snap.Version() < cache.version {
+			done(nil)
 			return
 		}
 		record := recoveryRecord{Root: root, Path: path, Base: base, Text: snap.String(), BOM: bom}
@@ -136,15 +148,15 @@ func (a *App) cacheRecoveryReplacing(d *doc, oldPath string) {
 				err = os.Rename(tmp.Name(), name)
 			}
 		}
-		if err == nil {
-			if oldName != "" {
-				_ = os.Remove(oldName)
-			}
-			cache.version = snap.Version()
-			post(func() {})
-		} else {
-			post(func() { a.fail(locales.MsgCouldNotCacheUnsavedFile() + err.Error()) })
+		if err != nil {
+			done(err)
+			return
 		}
+		if oldName != "" {
+			_ = os.Remove(oldName)
+		}
+		cache.version = snap.Version()
+		done(nil)
 	})
 }
 

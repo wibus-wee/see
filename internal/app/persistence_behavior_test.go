@@ -24,7 +24,10 @@ func TestRecoveredEditsRefuseToOverwriteExternalChanges(t *testing.T) {
 	d := h.open("a.txt")
 	d.buf.Set(recovered)
 	h.a.cacheRecovery(d)
-	h.settle(func() bool { r := readRecovery(h.a.root, d.path); return r != nil && r.Text == recovered })
+	h.settleRecovery(func() bool { return !d.loading })
+	if r := readRecovery(h.a.root, d.path); r == nil || r.Text != recovered {
+		t.Fatalf("recovery record = %+v, want Text=%q", r, recovered)
+	}
 	if err := os.WriteFile(d.path, []byte(external), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +85,10 @@ func TestUntitledSaveKeepsEditsMadeBeforeCompletion(t *testing.T) {
 		}
 	}
 	h.tt.Frame()
-	h.settle(func() bool {
-		r := readRecovery(h.a.root, destination)
-		return r != nil && r.Base == "first snapshot" && r.Text == "later unsaved edit"
-	})
+	h.settleRecovery(func() bool { return !draft.saving && draft.path == destination })
+	if r := readRecovery(h.a.root, destination); r == nil || r.Base != "first snapshot" || r.Text != "later unsaved edit" {
+		t.Fatalf("recovery record = %+v, want Base=%q Text=%q", r, "first snapshot", "later unsaved edit")
+	}
 
 	disk, err := os.ReadFile(destination)
 	if !edited || err != nil || string(disk) != "first snapshot" || draft.buf.String() != "later unsaved edit" || !draft.buf.Modified() {
@@ -664,10 +667,10 @@ func TestLargeUTF8ConcurrentEditDuringAsyncSavePreservesRecovery(t *testing.T) {
 	if !edited || !d.buf.Modified() || d.buf.String() != laterEdit {
 		t.Fatalf("concurrent edit lost: edited=%v modified=%v", edited, d.buf.Modified())
 	}
-	h.settle(func() bool {
-		r := readRecovery(h.a.root, d.path)
-		return r != nil && r.Text == laterEdit
-	})
+	h.settleRecovery(func() bool { return !d.saving })
+	if r := readRecovery(h.a.root, d.path); r == nil || r.Text != laterEdit {
+		t.Fatalf("recovery record lost the concurrent edit (present=%v)", r != nil)
+	}
 
 	disk, err := os.ReadFile(d.path)
 	if err != nil || string(disk) != firstSave {
