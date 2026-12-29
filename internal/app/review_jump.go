@@ -246,6 +246,8 @@ func (a *App) stepMultiFileChange(v *gitDiffTab, dir int) bool {
 		return a.stepBranchDiffChange(v.branch, dir)
 	case v.uncommitted != nil:
 		return a.stepUncommittedReviewChange(v.uncommitted, dir)
+	case v.review != nil:
+		return a.stepPRReviewChange(v.review, dir)
 	case v.commit != nil:
 		return a.stepCommitDiffChange(v.commit, dir)
 	case v.log != nil && v.log.detail != nil:
@@ -333,6 +335,37 @@ func (a *App) stepUncommittedReviewChange(u *uncommittedReviewView, dir int) boo
 		}
 	}
 	bumpGitView(u.viewRevision)
+	return true
+}
+
+func (a *App) stepPRReviewChange(v *pullRequestReview, dir int) bool {
+	if v == nil {
+		return false
+	}
+	files := v.scopes[v.scope]
+	if len(files) == 0 {
+		return false
+	}
+	entries := make([]multiFileDiffEntry, 0, len(files))
+	for i := range files {
+		d, _ := a.ensurePRFileDiff(v, &files[i])
+		if d != nil && len(d.Hunks()) > 0 {
+			entries = append(entries, multiFileDiffEntry{path: files[i].path, diff: d})
+		}
+	}
+	path, hunk, ok := nextMultiFileHunk(entries, v.selected, dir)
+	if !ok {
+		return false
+	}
+	v.revealPath(path)
+	for _, e := range entries {
+		if e.path == path {
+			e.diff.GoToHunk(hunk)
+			break
+		}
+	}
+	v.refreshView()
+	v.refreshNav()
 	return true
 }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"see/locales"
@@ -256,7 +257,7 @@ func (a *App) tabStrip(g *group) {
 
 func (a *App) diffJumpBar(g *group) {
 	v := g.diffs[g.active]
-	if v == nil || v.review != nil {
+	if v == nil {
 		return
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
@@ -281,6 +282,14 @@ func (a *App) diffJumpBar(g *group) {
 		} else if v.uncommitted != nil {
 			symbolIcon(icons.Git, 12, colors().Muted)
 			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			label = ""
+		} else if v.review != nil {
+			symbolIcon(icons.ReviewPR, 12, colors().Muted)
+			title := v.name
+			if v.review.review != nil {
+				title = fmt.Sprintf("#%d %s", v.review.review.Number, v.review.review.Title)
+			}
+			ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			label = ""
 		} else if v.log != nil {
 			symbolIcon(icons.Git, 12, colors().Muted)
@@ -308,7 +317,7 @@ func (a *App) diffJumpBar(g *group) {
 				a.toggleDiffWhitespace()
 			})
 		}
-		hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+		hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.review != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
 		if v.uncommitted != nil {
 			single := v.uncommitted.singleFile
 			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
@@ -326,6 +335,15 @@ func (a *App) diffJumpBar(g *group) {
 			}
 			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
 				v.branch.setSingleFile(!single)
+			})
+		} else if v.review != nil {
+			single := v.review.singleFile
+			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+			if single {
+				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+			}
+			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+				v.review.setSingleFile(!single)
 			})
 		}
 		if hasDiff {

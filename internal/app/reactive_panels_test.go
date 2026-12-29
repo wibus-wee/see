@@ -286,23 +286,23 @@ func TestReactivePRReviewControls(t *testing.T) {
 		t.Fatalf("expected Drafts list to close on second click")
 	}
 
-	// 3. File pagination switches page immediately.
-	if !h.tt.HasText("1–8 / 10") {
-		t.Fatalf("expected initial file page 1–8 / 10")
+	// 3. All-in-One / Single File mode toggle switches view immediately.
+	if v.singleFile {
+		t.Fatalf("expected PR review to default to All-in-One mode")
 	}
-	if err := h.tt.Click(prText("prDiffNext")); err != nil {
-		t.Fatalf("clicking Next page: %v", err)
-	}
-	h.tt.Frame()
-	if !h.tt.HasText("9–10 / 10") {
-		t.Fatalf("expected second file page 9–10 / 10 immediately")
-	}
-	if err := h.tt.Click(prText("prDiffPrevious")); err != nil {
-		t.Fatalf("clicking Previous page: %v", err)
+	if err := h.tt.Click(locales.MsgSingleFileMode()); err != nil {
+		t.Fatalf("clicking Single File toggle: %v", err)
 	}
 	h.tt.Frame()
-	if !h.tt.HasText("1–8 / 10") {
-		t.Fatalf("expected first file page 1–8 / 10 after Previous")
+	if !v.singleFile {
+		t.Fatalf("expected PR review to switch to Single File mode immediately")
+	}
+	if err := h.tt.Click(locales.MsgAllFilesMode()); err != nil {
+		t.Fatalf("clicking All Changes toggle: %v", err)
+	}
+	h.tt.Frame()
+	if v.singleFile {
+		t.Fatalf("expected PR review to switch back to All-in-One mode")
 	}
 
 	// 4. File fold toggle collapses file diff immediately.

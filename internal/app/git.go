@@ -253,6 +253,16 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 			}
 		}
 		return out
+	case v.review != nil:
+		var out []*editor.DiffState
+		for si := range v.review.scopes {
+			for i := range v.review.scopes[si] {
+				if v.review.scopes[si][i].diff != nil {
+					out = append(out, v.review.scopes[si][i].diff)
+				}
+			}
+		}
+		return out
 	}
 	return nil
 }

@@ -278,6 +278,17 @@ func (a *App) updateDiffWhitespace() {
 				}
 				bumpGitView(v.uncommitted.viewRevision)
 				touched = true
+			case v.review != nil:
+				for si := range v.review.scopes {
+					for i := range v.review.scopes[si] {
+						f := &v.review.scopes[si][i]
+						if f.diff != nil {
+							a.setDiffPatch(f.diff, f.FilePatch, false)
+						}
+					}
+				}
+				v.review.refreshView()
+				touched = true
 			}
 		}
 		if touched {

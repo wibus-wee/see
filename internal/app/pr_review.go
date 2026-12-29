@@ -34,6 +34,7 @@ type reviewFile struct {
 	editor.FilePatch
 	path, fingerprint string
 	adds, dels        int
+	diff              *editor.DiffState
 }
 type pullRequestReview struct {
 	prReviewPresentation

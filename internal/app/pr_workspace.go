@@ -18,6 +18,8 @@ import (
 
 const prReadingWidth = 1000
 
+const prDiffFilesAtOnce = 20
+
 type prReviewPresentation struct {
 	readerScroll                                     *ui.ScrollState
 	fileFilter                                       string
@@ -28,9 +30,53 @@ type prReviewPresentation struct {
 	folderClosed                                     map[string]bool
 	selected, confirmThread, jumpThread              string
 	expanded                                         map[string]bool
-	limits                                           map[string]int
+	shown                                            int
+	singleFile                                       bool
 	scopeOpen                                        *ui.Signal[bool]
 	choosing, submitting, draftsOpen, showNavigation bool
+}
+
+func (v *pullRequestReview) setSingleFile(on bool) {
+	v.singleFile = on
+	files := v.scopes[v.scope]
+	if on && v.selected == "" && len(files) > 0 {
+		v.selected = files[0].path
+	}
+	v.refreshView()
+}
+
+func (v *pullRequestReview) revealPath(path string) {
+	if path == "" {
+		return
+	}
+	v.selected = path
+	v.jump = path
+	if v.expanded == nil {
+		v.expanded = map[string]bool{}
+	}
+	v.expanded["\x00fold:"+path] = false
+	for i, f := range v.scopes[v.scope] {
+		if f.path == path {
+			if v.shown == 0 {
+				v.shown = prDiffFilesAtOnce
+			}
+			v.shown = max(v.shown, i+1)
+			break
+		}
+	}
+}
+
+func (v *pullRequestReview) activeFileIndex() int {
+	files := v.scopes[v.scope]
+	if len(files) == 0 {
+		return -1
+	}
+	for i, f := range files {
+		if f.path == v.selected {
+			return i
+		}
+	}
+	return 0
 }
 
 func prText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -86,8 +132,8 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 		if v.expanded == nil {
 			v.expanded = map[string]bool{}
 		}
-		if v.limits == nil {
-			v.limits = map[string]int{}
+		if v.shown == 0 {
+			v.shown = prDiffFilesAtOnce
 		}
 		width := g.focusHandle.Bounds().W
 		compact := width > 0 && width < 680
@@ -104,11 +150,17 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
 				})
-				ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+				if v.singleFile {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						a.prFiles(g, v)
 					})
-				})
+				} else {
+					ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+						})
+					})
+				}
 				if v.submitting {
 					a.prSubmitPanel(v)
 				} else if v.anchor.Line > 0 {
@@ -267,8 +319,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 					return
 				}
 				v.mutate(func() {
-					v.selected = item.path
-					v.jump = item.path
+					v.revealPath(item.path)
 					if compact {
 						v.showNavigation = false
 					}
@@ -339,9 +390,7 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 			}
 			m.Item(label).OnClick(func() {
 				v.mutate(func() {
-					if v.expanded == nil {
-						v.expanded = map[string]bool{}
-					}
+					v.revealPath(t.Path)
 					v.jumpThread = t.ID
 					v.expanded[t.ID] = true
 				})
