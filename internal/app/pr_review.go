@@ -34,26 +34,27 @@ var (
 )
 
 func (a *App) githubClient() *github.Client {
-	if a.gh == nil {
+	if a.github.client == nil {
 		root := a.git.root
 		if root == "" {
 			root = a.root
 		}
-		a.gh = github.NewClient(root)
+		a.github.client = github.NewClient(root)
 	}
-	return a.gh
+	return a.github.client
 }
 
 func (a *App) clearGitHubClient() {
-	if a.gh != nil {
-		a.gh.ClearAll()
-		a.gh = nil
+	if a.github.client != nil {
+		a.github.client.ClearAll()
+		a.github.client = nil
 	}
+	a.resetPRNavigator()
 }
 
 func (a *App) reclaimGitHubCaches() {
-	if a.gh != nil {
-		a.gh.ClearCaches()
+	if a.github.client != nil {
+		a.github.client.ClearCaches()
 	}
 }
 
@@ -537,6 +538,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.submitting = false
 			v.msg = locales.PrSubmitted()
 			a.savePRReviewState(v)
+			a.invalidatePRNavAfterMutation(r.Repo)
 		})
 	})
 }

@@ -30,7 +30,6 @@ import (
 	"see/internal/fileobs"
 	"see/internal/formatter"
 	"see/internal/git"
-	"see/internal/github"
 	"see/internal/grammar"
 	"see/internal/ipc"
 	"see/internal/largedoc"
@@ -108,7 +107,7 @@ type App struct {
 	workspaceFileStamp  fileStamp
 	ignored             map[string]*git.Ignored // what Git ignores under each folder root
 	git                 gitState
-	gh                  *github.Client
+	github              githubAppState
 
 	// Documents, by path, and the editor groups showing them.
 	docs              map[string]*doc
@@ -300,6 +299,7 @@ const (
 	navProblems
 	navOutline
 	navBookmarks
+	navPullRequests
 )
 
 // dirState is a directory of the tree: unread until opened.

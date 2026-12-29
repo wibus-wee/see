@@ -103,6 +103,18 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 	}
 
 	// Remote / PR Review module: close active remote review tabs if disabled.
+	if !mods.RemoteEnabled() || !mods.GitEnabled() {
+		if a.navigator != nil && a.navigator.Peek() == navPullRequests {
+			a.navigator.Set(navFiles)
+		}
+		if a.rightNavigator == navPullRequests {
+			a.setRightNavigator(navNone)
+		}
+		a.clearGitHubClient()
+		bumpGitView(a.rightNavigatorRevision())
+	} else if (!prev.RemoteEnabled() || !prev.GitEnabled()) && a.root != "" && a.wsCtx != nil && a.workspaceTrusted() {
+		a.refreshPullRequestsIfStale(false)
+	}
 	if !mods.RemoteEnabled() {
 		for _, g := range a.groups() {
 			for p, d := range g.diffs {

@@ -85,6 +85,9 @@ func commandsFor(goos string) []command {
 		}},
 		{"outline.show", "Show Outline", "Alt+Cmd+", "3", ui.Cmd | ui.Alt, ui.Key3, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navOutline) }},
 		{"bookmarks.show", "Show Bookmarks", "Alt+Cmd+", "4", ui.Cmd | ui.Alt, ui.Key4, func(a *App) { a.sidebarOff.Set(false); a.navigator.Set(navBookmarks) }},
+		{"github.showPullRequests", "GitHub: Show Pull Requests", "Alt+Cmd+", "5", ui.Cmd | ui.Alt, ui.Key5, (*App).showPullRequestsNavigator},
+		{"github.openPRFromURL", "GitHub: Open Pull Request from URL…", "", "", 0, 0, (*App).openPullRequestURLPrompt},
+		{"github.refreshPullRequests", "GitHub: Refresh Pull Requests", "", "", 0, 0, func(a *App) { a.refreshPullRequestsIfStale(true) }},
 		{"bookmark.toggle", "Toggle Bookmark", "Shift+Alt+Cmd+", "B", ui.Shift | ui.Alt | ui.Cmd, ui.KeyB, func(a *App) { a.toggleBookmark() }},
 		{"jumpbar.documentItems", "Show Document Items", docItemsLabel, docItemsKeyName, docItemsMods, docItemsKey, func(a *App) { a.openJumpSymbolPicker(a.focus) }},
 		{"jumpbar.groupFiles", "Show Group Files", groupFilesLabel, groupFilesKeyName, groupFilesMods, groupFilesKey, func(a *App) {

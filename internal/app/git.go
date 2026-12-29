@@ -481,6 +481,9 @@ func (a *App) startGit() {
 		a.refreshGit()
 	}
 	a.startGitAutoFetch()
+	if a.workspaceTrusted() && a.prNavEnabled() {
+		a.refreshPullRequestsIfStale(false)
+	}
 }
 
 // gitCtx returns a context for git commands, marked untrusted whenever the

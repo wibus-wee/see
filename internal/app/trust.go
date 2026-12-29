@@ -303,6 +303,11 @@ func (a *App) applyTrustGranted(runContinuation bool) {
 		a.startGitAutoFetch()
 		a.refreshGit()
 	}
+	if prProactiveFetch() && a.prNavEnabled() {
+		a.refreshPullRequestsIfStale(false)
+	} else {
+		a.bumpPRNav()
+	}
 	a.refreshOutline()
 	a.resetInspectorForTrustChange()
 	if a.rightSidebarOpen() {

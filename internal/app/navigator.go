@@ -50,6 +50,8 @@ func navigatorViewSpec(navigator int) (*ui.SVG, string) {
 		return icons.NavOutline, outlineText("outlineTitle")
 	case navBookmarks:
 		return icons.NavBookmark, bookmarkText("bookmarksTitle")
+	case navPullRequests:
+		return icons.ReviewPR, prText("prNavTitle")
 	default:
 		return icons.Folder, locales.MsgProjectNavigator()
 	}
@@ -75,6 +77,8 @@ func (a *App) navigatorContent(navigator int) {
 		a.outlineNavigator()
 	case navBookmarks:
 		ui.DynamicOn(a.workspace.Get, func(string) { a.bookmarksNavigator() })
+	case navPullRequests:
+		a.pullRequestsNavigator()
 	case navFind:
 		a.findNavigator()
 	default:
@@ -144,7 +148,7 @@ func (a *App) queueNavigatorLeftDrop(drag *navigatorDrag) {
 }
 
 func (a *App) moveNavigatorRight(navigator int) {
-	if navigator < navFiles || navigator > navBookmarks || navigator == a.rightNavigator {
+	if navigator < navFiles || navigator > navPullRequests || navigator == a.rightNavigator {
 		return
 	}
 	a.setRightNavigator(navigator)
@@ -152,7 +156,7 @@ func (a *App) moveNavigatorRight(navigator int) {
 	a.setRightSidebarOpen(true)
 	a.setRightSidebarTab(rightSidebarNavigatorTab)
 	if a.navigator.Get() == navigator {
-		for next := navFiles; next <= navBookmarks; next++ {
+		for next := navFiles; next <= navPullRequests; next++ {
 			if next != a.rightNavigator {
 				a.navigator.Set(next)
 				break
@@ -164,7 +168,7 @@ func (a *App) moveNavigatorRight(navigator int) {
 // moveNavigatorLeft returns the view moved into the right sidebar to the
 // primary sidebar and shows it there.
 func (a *App) moveNavigatorLeft(navigator int) {
-	if navigator != a.rightNavigator || navigator < navFiles || navigator > navBookmarks {
+	if navigator != a.rightNavigator || navigator < navFiles || navigator > navPullRequests {
 		return
 	}
 	a.setRightNavigator(navNone)
@@ -181,15 +185,20 @@ func (a *App) moveNavigatorLeft(navigator int) {
 		a.refreshGitForUser()
 	case navProblems:
 		a.startProjectDiagnostics()
+	case navPullRequests:
+		a.refreshPullRequestsIfStale(false)
 	}
 }
 
 // navigatorBarIDs are the views the primary selector shows: every
 // navigator but the one moved to the right sidebar.
 func (a *App) navigatorBarIDs() []int {
-	ids := make([]int, 0, navBookmarks+1)
-	for navigator := navFiles; navigator <= navBookmarks; navigator++ {
+	ids := make([]int, 0, navPullRequests+1)
+	for navigator := navFiles; navigator <= navPullRequests; navigator++ {
 		if navigator == navGit && a.cfg != nil && !a.cfg.Modules.GitEnabled() {
+			continue
+		}
+		if navigator == navPullRequests && !a.prNavEnabled() {
 			continue
 		}
 		if navigator != a.rightNavigator {
@@ -291,6 +300,11 @@ func (a *App) navigatorBar() {
 								symbolIcon(s.icon, 14, color)
 								if navigator == navGit && counts[i] > 0 {
 									navigatorCountBadge(counts[i])
+								} else if navigator == navPullRequests {
+									a.prNavRevision().Get()
+									if n := a.prReviewRequestedCount(); n > 0 {
+										navigatorCountBadge(n)
+									}
 								}
 							})
 						})
@@ -309,6 +323,8 @@ func (a *App) navigatorBar() {
 						a.refreshGitForUser()
 					case navProblems:
 						a.startProjectDiagnostics()
+					case navPullRequests:
+						a.refreshPullRequestsIfStale(false)
 					}
 				})
 			})
