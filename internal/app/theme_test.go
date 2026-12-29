@@ -70,8 +70,11 @@ func TestMountedWorkspaceFollowsAppearance(t *testing.T) {
 		h.tt.Frame()
 		img := h.tt.Image()
 		for name, pt := range map[string]ui.Point{
-			"minimap":              {X: minimap.X + minimap.W/2, Y: minimap.Y + minimap.H/2},
-			"status bar":           {X: minimap.X - 85, Y: minimap.Y + minimap.H + 12},
+			"minimap": {X: minimap.X + minimap.W/2, Y: minimap.Y + minimap.H/2},
+			// Sample the status bar's left margin: its right side holds
+			// the language, indentation and caret items, whose widths
+			// vary with the platform's fonts.
+			"status bar":           {X: trust.X - 32, Y: minimap.Y + minimap.H + 12},
 			"toolbar":              {X: minimap.X - 85, Y: 5},
 			"Git background":       {X: git.X - 8, Y: git.Y + git.H/2},
 			"Inspector background": {X: inspector.X - 5, Y: inspector.Y + inspector.H/2},
