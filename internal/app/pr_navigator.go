@@ -809,14 +809,77 @@ func (a *App) prNavigatorListBody(list *github.PullRequestList) {
 	if list == nil {
 		return
 	}
-	items := filteredPRListItems(list, nav.preset, nav.filterText)
-	if len(items) == 0 {
+	if nav.preset == prPresetClosed {
+		items := filteredPRListItems(list, nav.preset, nav.filterText)
+		if len(items) == 0 {
+			ui.Text(prText("prNavEmpty")).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(12))
+			return
+		}
+		for _, pr := range items {
+			a.prNavigatorRow(list.Repo, pr, "", 0, nil)
+		}
+		return
+	}
+
+	matching := make(map[int]bool, len(list.Open))
+	for _, pr := range filteredPRListItems(list, nav.preset, nav.filterText) {
+		matching[pr.Number] = true
+	}
+	if len(matching) == 0 {
 		ui.Text(prText("prNavEmpty")).Style(s.FontSize(12), s.TextColor(p.Muted), s.Padding(12))
 		return
 	}
-	for _, pr := range items {
-		a.prNavigatorRow(list.Repo, pr, "", 0, list.Forest.PreferredPathForPR(pr.Number))
+
+	for _, group := range list.Forest.Stacks {
+		group := group
+		hasMatch := false
+		for _, node := range group.Nodes {
+			if matching[node.PR.Number] {
+				hasMatch = true
+				break
+			}
+		}
+		if !hasMatch {
+			continue
+		}
+		a.prNavigatorStackGroup(list, group, matching)
 	}
+
+	for _, pr := range list.Forest.Standalone {
+		if !matching[pr.Number] {
+			continue
+		}
+		a.prNavigatorRow(list.Repo, pr, "", 0, nil)
+	}
+}
+
+func (a *App) prNavigatorStackGroup(list *github.PullRequestList, group github.StackGroup, matching map[int]bool) {
+	p := colors()
+	primaryPath := group.Paths[0]
+	ui.Column().Key(fmt.Sprintf("pr-stack-group-%d", group.RootNumber)).Style(
+		s.Width(s.Fill), s.Padding(4, 4, 4, 6), s.Radius(6),
+		s.BorderWidth(1), s.BorderColor(p.Hairline), s.Gap(2),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(2, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Textf("%s · %d PRs", prText("prStackBadge"), len(group.Nodes)).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
+			ui.Box().Style(s.Grow(1))
+			ui.Button(prText("prStackPreview")).Key(fmt.Sprintf("preview-stack-%d", group.RootNumber)).Style(s.Height(20), s.FontSize(10), s.Padding(0, 6)).OnClick(func() {
+				a.openStackPreview(list.Repo, primaryPath)
+			})
+		})
+		for _, node := range group.Nodes {
+			if !matching[node.PR.Number] {
+				continue
+			}
+			node := node
+			nodePath := list.Forest.PreferredPathForPR(node.PR.Number)
+			if group.IsBranching && node.IsLeaf {
+				nodePath = list.Forest.PathToPR(node.PR.Number)
+			}
+			pos := fmt.Sprintf("%d/%d", node.Position, node.Total)
+			a.prNavigatorRow(list.Repo, node.PR, pos, node.Depth, nodePath)
+		}
+	})
 }
 
 func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, stackPos string, indent int, stackPath []github.PullRequestSummary) {
@@ -901,16 +964,4 @@ func prCheckStateBadge(st github.CheckRollupState, a *App) (string, s.Color) {
 	default:
 		return "", colors().Muted
 	}
-}
-
-// Placeholder hooks implemented in full in Task 5 (pr_stack_preview.go).
-func (a *App) openStackPreview(repo github.RepoRef, path []github.PullRequestSummary) {
-	if len(path) == 0 {
-		return
-	}
-	a.openPullRequestByRef(repo, path[len(path)-1].Number)
-}
-
-func (a *App) openPullRequestInStack(repo github.RepoRef, number int, _ []github.PullRequestSummary) {
-	a.openPullRequestByRef(repo, number)
 }

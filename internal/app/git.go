@@ -275,6 +275,11 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 				}
 			}
 		}
+		for i := range v.review.stack.overviewFiles {
+			if v.review.stack.overviewFiles[i].diff != nil {
+				out = append(out, v.review.stack.overviewFiles[i].diff)
+			}
+		}
 		return out
 	}
 	return nil

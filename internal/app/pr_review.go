@@ -122,6 +122,7 @@ type pullRequestReview struct {
 	root, key                    string
 	repo                         github.RepoRef
 	externalRepo                 bool
+	stack                        prStackState
 	review                       *github.Review
 	state                        reviewstate.State
 	stateCorrupt                 bool
@@ -410,6 +411,17 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 				msg = stateErr.Error()
 			}
 			v.review, v.state, v.scopes, v.msg = r, s, scopes, msg
+			if v.stack.hasStack() {
+				if v.stack.layerReviews == nil {
+					v.stack.layerReviews = map[int]*github.Review{}
+				}
+				if v.stack.layerScopes == nil {
+					v.stack.layerScopes = map[int][2][]reviewFile{}
+				}
+				v.stack.layerReviews[r.Number] = r
+				v.stack.layerScopes[r.Number] = scopes
+				v.applyPendingStackThreadJump()
+			}
 		})
 	})
 }
@@ -710,6 +722,9 @@ func (v *pullRequestReview) activeFiles() []reviewFile {
 	if v == nil {
 		return nil
 	}
+	if v.stack.overviewMode {
+		return v.stackFilteredOverviewFiles()
+	}
 	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
 		sha := v.review.Commits[v.commitIndex-1].SHA
 		if v.commitFiles != nil {
@@ -791,6 +806,9 @@ func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
 }
 
 func (v *pullRequestReview) viewKey(path string) string {
+	if v.stack.overviewMode {
+		return "stack\x00" + path
+	}
 	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
 		return "commit:" + v.review.Commits[v.commitIndex-1].SHA + "\x00" + path
 	}

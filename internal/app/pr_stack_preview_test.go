@@ -1,0 +1,229 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"see/internal/github"
+)
+
+func stubStackPreview(
+	t *testing.T,
+	overview func(context.Context, *github.Client, github.RepoRef, []github.PullRequestSummary) (*github.StackOverview, error),
+	approve func(context.Context, *github.Client, github.RepoRef, []github.StackApproveTarget) []github.StackApproveResult,
+) {
+	t.Helper()
+	origOverview, origApprove := prStackOverviewLoad, prStackApprove
+	if overview != nil {
+		prStackOverviewLoad = overview
+	}
+	if approve != nil {
+		prStackApprove = approve
+	}
+	t.Cleanup(func() {
+		prStackOverviewLoad = origOverview
+		prStackApprove = origApprove
+	})
+}
+
+const sampleStackDiff = "diff --git a/shared.go b/shared.go\n--- a/shared.go\n+++ b/shared.go\n@@ -1 +1 @@\n-old\n+new\n" +
+	"diff --git a/ui.go b/ui.go\n--- a/ui.go\n+++ b/ui.go\n@@ -1 +1 @@\n-a\n+b\n"
+
+func TestPRNavigatorRendersStackGroupsAndOpensStackPreview(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.git.root = root
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "wibus-wee", Name: "see"}
+	t0 := time.Now()
+	prs := []github.PullRequestSummary{
+		{Number: 101, Title: "Auth types", State: "OPEN", Author: "wibus", BaseRefName: "main", HeadRefName: "feat/types", BaseSHA: "b0", HeadSHA: "s101", HeadRepoFullName: repo.FullName(), UpdatedAt: t0},
+		{Number: 102, Title: "Auth client", State: "OPEN", Author: "wibus", BaseRefName: "feat/types", HeadRefName: "feat/client", BaseSHA: "s101", HeadSHA: "s102", HeadRepoFullName: repo.FullName(), UpdatedAt: t0.Add(time.Minute)},
+	}
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{{Name: "origin", Repo: repo}}
+		},
+		func(context.Context, *github.Client, github.RepoRef, github.ListOptions) (*github.PullRequestList, error) {
+			return &github.PullRequestList{
+				Repo:          repo,
+				DefaultBranch: "main",
+				Open:          prs,
+				Forest:        github.BuildStacks(repo.FullName(), "main", prs),
+			}, nil
+		},
+	)
+	stubStackPreview(t,
+		func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, path []github.PullRequestSummary) (*github.StackOverview, error) {
+			return &github.StackOverview{
+				Repo: gotRepo,
+				Path: path,
+				Diff: sampleStackDiff,
+				FilePRs: map[string][]int{
+					"shared.go": {101, 102},
+					"ui.go":     {102},
+				},
+			}, nil
+		},
+		nil,
+	)
+
+	h.a.showPullRequestsNavigator()
+	h.settle(func() bool { return !h.a.github.nav.loading && h.a.currentPRList() != nil })
+	h.tt.Frame()
+
+	if err := h.tt.Click(prText("prStackPreview")); err != nil {
+		t.Fatalf("failed to click Preview Stack in navigator: %v", err)
+	}
+	key := prStackTabKey(repo, 101)
+	tab := h.a.focus.diffs[key]
+	if tab == nil || tab.review == nil {
+		t.Fatal("stack preview tab was not opened")
+	}
+	v := tab.review
+	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
+	h.tt.Frame()
+
+	if !v.stack.overviewMode || len(v.activeFiles()) != 2 {
+		t.Fatalf("expected 2 net combined files in overview mode, got mode=%v files=%d", v.stack.overviewMode, len(v.activeFiles()))
+	}
+	if got := v.fileStackPRs("shared.go"); len(got) != 2 || got[0] != 101 || got[1] != 102 {
+		t.Fatalf("shared.go attribution = %v, want [101 102]", got)
+	}
+
+	// Filtering by layer #101 narrows the combined file tree to only files touched by #101.
+	v.mutateNav(func() {
+		v.stack.layerFilter = 101
+		v.navTree = nil
+	})
+	if files := v.activeFiles(); len(files) != 1 || files[0].path != "shared.go" {
+		t.Fatalf("layer filter #101 files = %+v, want [shared.go]", files)
+	}
+}
+
+func TestStackPreviewStaleBannerLayerSwitchAndCaching(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "o", Name: "r"}
+	path := []github.PullRequestSummary{
+		{Number: 10, Title: "Root", State: "OPEN", BaseSHA: "b0", HeadSHA: "s10"},
+		{Number: 11, Title: "Child", State: "OPEN", BaseSHA: "s10-old", HeadSHA: "s11"},
+	}
+
+	var prLoads atomic.Int32
+	origByRepo := prReviewLoadByRepo
+	t.Cleanup(func() { prReviewLoadByRepo = origByRepo })
+	prReviewLoadByRepo = func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, number int) (*github.Review, error) {
+		prLoads.Add(1)
+		return &github.Review{
+			Repo:        gotRepo,
+			Number:      number,
+			Title:       "Layer PR",
+			URL:         "https://github.com/o/r/pull/10",
+			State:       "OPEN",
+			HeadSHA:     "s10",
+			BaseRefName: "main",
+			HeadRefName: "s1",
+			Diff:        samplePRPatch,
+			Threads:     []github.Thread{{ID: "t10", Path: "x.go", Line: 1, DiffSide: "RIGHT"}},
+		}, nil
+	}
+	stubStackPreview(t,
+		func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, p []github.PullRequestSummary) (*github.StackOverview, error) {
+			return &github.StackOverview{
+				Repo:       gotRepo,
+				Path:       p,
+				Diff:       sampleStackDiff,
+				FilePRs:    map[string][]int{"shared.go": {10, 11}},
+				StaleLinks: []github.StaleLink{{ParentNumber: 10, ChildNumber: 11, Reason: "#11 is diverged relative to #10 (needs rebase)"}},
+				Threads:    []github.StackThread{{PRNumber: 10, Thread: github.Thread{ID: "t10", Path: "x.go", Line: 1, DiffSide: "RIGHT"}}},
+			}, nil
+		},
+		nil,
+	)
+
+	h.a.openStackPreview(repo, path)
+	key := prStackTabKey(repo, 10)
+	v := h.a.focus.diffs[key].review
+	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
+	h.tt.Frame()
+
+	// Stale banner exposes "Inspect layer by layer", which switches directly into SinglePR mode at #10.
+	if err := h.tt.Click(prText("prStackStaleAction")); err != nil {
+		t.Fatalf("stale banner action missing: %v", err)
+	}
+	h.settle(func() bool { return !v.busy && v.review != nil })
+	if v.stack.overviewMode || v.review.Number != 10 || prLoads.Load() != 1 {
+		t.Fatalf("expected SinglePR #10 loaded once: overview=%v review=%+v loads=%d", v.stack.overviewMode, v.review, prLoads.Load())
+	}
+
+	// Switching back to Overview and returning to #10 uses the cached layer with zero extra network calls.
+	h.a.switchStackToOverview(v)
+	if !v.stack.overviewMode {
+		t.Fatal("expected overview mode")
+	}
+	h.a.switchStackToPR(v, 10)
+	if v.stack.overviewMode || v.review.Number != 10 || prLoads.Load() != 1 {
+		t.Fatalf("expected cached layer #10 without reload: loads=%d", prLoads.Load())
+	}
+}
+
+func TestApproveStackConfirmationAndPartialFailure(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "o", Name: "r"}
+	path := []github.PullRequestSummary{
+		{Number: 1, Title: "Layer 1", State: "OPEN", HeadSHA: "sha1"},
+		{Number: 2, Title: "Layer 2", State: "OPEN", HeadSHA: "sha2"},
+		{Number: 3, Title: "Draft layer", State: "OPEN", IsDraft: true, HeadSHA: "sha3"},
+	}
+
+	var approvedTargets []github.StackApproveTarget
+	stubStackPreview(t,
+		func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, p []github.PullRequestSummary) (*github.StackOverview, error) {
+			return &github.StackOverview{Repo: gotRepo, Path: p, Diff: sampleStackDiff}, nil
+		},
+		func(_ context.Context, _ *github.Client, _ github.RepoRef, targets []github.StackApproveTarget) []github.StackApproveResult {
+			approvedTargets = targets
+			return []github.StackApproveResult{
+				{Number: 1, Approved: true},
+				{Number: 2, Err: errors.New("pull request head changed; reload before submitting")},
+			}
+		},
+	)
+
+	h.a.openStackPreview(repo, path)
+	key := prStackTabKey(repo, 1)
+	v := h.a.focus.diffs[key].review
+	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
+
+	h.a.openApproveStackModal(v)
+	if !v.stack.approving || !v.stack.approveSelected[1] || !v.stack.approveSelected[2] || v.stack.approveSelected[3] {
+		t.Fatalf("unexpected default approval selection (draft #3 must be unchecked): %+v", v.stack.approveSelected)
+	}
+
+	h.a.executeApproveStack(v)
+	h.settle(func() bool { return !v.busy })
+
+	if len(approvedTargets) != 2 {
+		t.Fatalf("expected 2 non-draft targets submitted, got %+v", approvedTargets)
+	}
+	if !v.stack.approving || len(v.stack.approveResults) != 2 || !strings.Contains(v.msg, "1 failed") {
+		t.Fatalf("partial failure must stay visible and report failure honestly: approving=%v msg=%q results=%+v", v.stack.approving, v.msg, v.stack.approveResults)
+	}
+	if v.stack.path[0].ReviewDecision != github.ReviewDecisionApproved {
+		t.Fatalf("PR #1 should reflect APPROVED locally after success")
+	}
+}

@@ -151,14 +151,18 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 		v.setNote("")
 		v.refreshView()
 	}
-	d.OnGutterButton = selectAnchor
+	if v.stack.overviewMode {
+		d.OnGutterButton = nil
+	} else {
+		d.OnGutterButton = selectAnchor
+	}
 	d.OnLineSelection = nil
 
 	var anns []editor.DiffAnnotation
 	threadByKey := map[string]github.Thread{}
 	draftByKey := map[string]reviewstate.Draft{}
 
-	if v.commitIndex == 0 {
+	if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 		for _, t := range v.review.Threads {
 			if t.Path != f.path || t.IsOutdated || (v.scope != 0 && t.DiffSide != "RIGHT") {
 				continue
@@ -293,7 +297,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 			matched[id] = true
 		}
 	}
-	if v.commitIndex == 0 {
+	if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 		for _, t := range v.review.Threads {
 			if !matched[t.ID] && !inScopePaths[t.Path] {
 				ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
@@ -356,7 +360,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			}
 			ui.Text(prText(key)).Style(style.Padding(12))
 		}
-		if v.commitIndex == 0 {
+		if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 			for _, t := range v.review.Threads {
 				if t.Path == f.path && !matched[t.ID] {
 					ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
@@ -429,7 +433,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 				}
 			}
 		}
-		if v.commitIndex == 0 {
+		if !v.stack.overviewMode && v.review != nil && v.commitIndex == 0 {
 			for _, t := range v.review.Threads {
 				if t.Path == f.path && !matched[t.ID] {
 					matched[t.ID] = true

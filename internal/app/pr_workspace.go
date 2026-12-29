@@ -227,7 +227,7 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			})
 			return
 		}
-		if r == nil || v.choosing {
+		if !v.stack.overviewMode && (r == nil || v.choosing) {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Align(s.Center)).Children(func() {
 				number := ui.NewSignal(v.numberText)
 				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
@@ -244,6 +244,9 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			if r == nil {
 				return
 			}
+		}
+		if v.stack.overviewMode && v.stack.overview == nil {
+			return
 		}
 		if v.expanded == nil {
 			v.expanded = map[string]bool{}
@@ -264,7 +267,13 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() {
+						if v.stack.overviewMode {
+							a.prStackOverviewHeading(v, compact)
+						} else {
+							a.prHeading(v, compact)
+						}
+					})
 				})
 				if v.singleFile {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -277,7 +286,9 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 						})
 					})
 				}
-				if v.submitting {
+				if v.stack.approving {
+					a.prApproveStackPanel(v)
+				} else if v.submitting {
 					a.prSubmitPanel(v)
 				} else if v.anchor.Line > 0 {
 					a.prDraftPanel(g, v)
@@ -292,6 +303,7 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 	r := v.review
 	p := colors()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+		a.prStackBar(v)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
 			if compact {
 				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
@@ -353,6 +365,7 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 			ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
 			ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
 		})
+		a.prStackLayerFilterChips(v)
 		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.DynamicOn(v.navRevisionSignal().Get, func(uint64) { a.prNavigationRows(v, compact, files) })
@@ -415,6 +428,13 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 				if !isDir {
 					ui.Box().Style(s.Grow(1))
 					f := item.item
+					if prs := v.fileStackPRs(f.path); len(prs) > 0 {
+						tags := make([]string, len(prs))
+						for i, num := range prs {
+							tags[i] = "#" + strconv.Itoa(num)
+						}
+						ui.Text(strings.Join(tags, " ")).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+					}
 					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
 						symbolIcon(icons.Check, 11, p.Muted)
 					}
