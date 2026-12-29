@@ -68,6 +68,7 @@ func (a *App) reclaimIdleMemory(force bool) (evictedPages, releasedBitmaps int) 
 			releasedBitmaps++
 		}
 	}
+	a.reclaimGitHubCaches()
 	if evictedPages > 0 || releasedBitmaps > 0 || force {
 		debug.FreeOSMemory()
 	}

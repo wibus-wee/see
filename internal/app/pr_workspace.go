@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/locales"
 )
@@ -309,7 +309,7 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 					v.mutate(func() {
 						v.draftsOpen = !v.draftsOpen
 						v.submitting = false
-						v.anchor = prreview.Draft{}
+						v.anchor = github.Draft{}
 					})
 				})
 			}
@@ -485,7 +485,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 				v.scope = i
 				v.commitIndex = 0
 				v.readerScroll.ScrollTo(0, 0)
-				v.anchor = prreview.Draft{}
+				v.anchor = github.Draft{}
 				v.note = ""
 				v.selected = ""
 				v.navTree = nil
@@ -518,7 +518,7 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	}
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
-	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
+	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t github.Thread) bool { return t.IsResolved })
 	if len(unresolved) == 0 {
 		return
 	}
@@ -560,11 +560,11 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			}
 			prCaption(fmt.Sprintf("%s · %s", loc, d.Side))
 			ui.Box().Style(s.Grow(1))
-			if d.Side == "RIGHT" {
+			if d.Side == "RIGHT" && !v.externalRepo {
 				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
 			ui.Button(locales.Cancel()).OnClick(func() {
-				v.mutate(func() { v.anchor = prreview.Draft{}; v.setNote(""); v.editingDraftID = "" })
+				v.mutate(func() { v.anchor = github.Draft{}; v.setNote(""); v.editingDraftID = "" })
 			})
 		})
 		if !allowed {
@@ -586,7 +586,7 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 					v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: v.note})
 				}
 				a.savePRReviewState(v)
-				v.anchor = prreview.Draft{}
+				v.anchor = github.Draft{}
 				v.setNote("")
 				v.editingDraftID = ""
 				v.refreshView()
@@ -594,7 +594,7 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 		})
 	})
 }
-func (v *pullRequestReview) inFullPatch(d prreview.Draft) bool {
+func (v *pullRequestReview) inFullPatch(d github.Draft) bool {
 	for _, f := range v.scopes[0] {
 		if f.path == d.Path {
 			for _, h := range f.Hunks {
@@ -623,7 +623,7 @@ func (a *App) prDraftList(v *pullRequestReview) {
 					ui.Button(locales.MsgEdit()).OnClick(func() {
 						v.mutate(func() {
 							v.editingDraftID = d.ID
-							v.anchor = prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
+							v.anchor = github.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
 							v.setNote(d.Body)
 							v.draftsOpen = false
 						})

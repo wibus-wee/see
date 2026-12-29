@@ -26,7 +26,7 @@ type Comment struct {
 	OriginalDiffHunk string `json:"diffHunk"`
 	Body             string `json:"body"`
 	Author           struct {
-		Login string `json:"login"`
+		Login string
 	} `json:"author"`
 }
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"see/internal/git"
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -83,7 +83,7 @@ func TestInspectReviewSourceRetainsReviewAndProtectsDirtyBuffer(t *testing.T) {
 	h := newHarness(t, root)
 	g := h.a.focus
 	head := git.Head(t.Context(), root)
-	v := &pullRequestReview{root: root, key: diffTabPrefix + "pr-review:" + root, review: &prreview.Review{HeadSHA: head}}
+	v := &pullRequestReview{root: root, key: diffTabPrefix + "pr-review:" + root, review: &github.Review{HeadSHA: head}}
 	if g.diffs == nil {
 		g.diffs = map[string]*gitDiffTab{}
 	}
@@ -156,7 +156,7 @@ func TestInspectPRCallersIgnoresStaleConcurrentRequests(t *testing.T) {
 	v := &pullRequestReview{
 		root:   root,
 		key:    diffTabPrefix + "pr-review:" + root,
-		review: &prreview.Review{HeadSHA: "headsha"},
+		review: &github.Review{HeadSHA: "headsha"},
 	}
 	g.diffs = map[string]*gitDiffTab{v.key: {review: v}}
 	g.addTab(v.key, len(g.order))

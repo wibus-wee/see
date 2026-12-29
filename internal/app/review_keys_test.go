@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/prreview"
+	"see/internal/github"
 )
 
 func TestReviewStepFileAndMarkViewedNext(t *testing.T) {
@@ -57,7 +57,7 @@ func TestReadOnlyReviewSingleKeysGuardedAgainstEditing(t *testing.T) {
 	}
 	pr := &pullRequestReview{
 		key:    prKey,
-		review: &prreview.Review{Number: 1, State: "OPEN", HeadSHA: "h1"},
+		review: &github.Review{Number: 1, State: "OPEN", HeadSHA: "h1"},
 		scopes: [2][]reviewFile{files, nil},
 	}
 	prTab := &gitDiffTab{name: "PR #1", review: pr}
@@ -98,7 +98,7 @@ func TestReadOnlyReviewSingleKeysGuardedAgainstEditing(t *testing.T) {
 	}
 
 	// Modals & active reply drafts block single-key shortcuts.
-	pr.anchor = prreview.Draft{}
+	pr.anchor = github.Draft{}
 	pr.replyDrafts = map[string]string{"t1": "typing"}
 	if !h.a.reviewTextInputActive(prTab) {
 		t.Fatal("active reply draft must block single-key shortcuts")

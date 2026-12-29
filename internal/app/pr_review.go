@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -11,30 +12,98 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/prreview"
+	"see/internal/git"
+	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/locales"
 )
 
-// prReviewLoad, prReviewSubmit, and prReviewSetResolved call the real prreview
-// methods in production; tests swap them to avoid spawning gh.
+// prReviewLoad, prReviewSubmit, and prReviewSetResolved call the real GitHub
+// client in production; tests swap them to avoid network/gh calls.
 var (
 	prReviewLoadTimeout     = 30 * time.Second
 	prReviewMutationTimeout = 30 * time.Second
-	prReviewLoad            = prreview.Load
-	prReviewSubmit          = func(ctx context.Context, r *prreview.Review, event, body string, comments []prreview.Draft) error {
-		return r.Submit(ctx, event, body, comments)
+	prReviewLoad            func(context.Context, string, int) (*github.Review, error)
+	prReviewLoadByRepo      = func(ctx context.Context, client *github.Client, repo github.RepoRef, number int) (*github.Review, error) {
+		return client.LoadPullRequest(ctx, repo, number)
 	}
-	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
-		return r.SetResolved(ctx, id, resolved)
-	}
-	prReviewReply = func(ctx context.Context, r *prreview.Review, id, body string) (prreview.Comment, error) {
-		return r.ReplyThread(ctx, id, body)
-	}
-	prReviewCommitDiff = func(ctx context.Context, r *prreview.Review, sha string) (string, error) {
-		return r.CommitDiff(ctx, sha)
-	}
+	prReviewSubmit      func(context.Context, *github.Review, string, string, []github.Draft) error
+	prReviewSetResolved func(context.Context, *github.Review, string, bool) error
+	prReviewReply       func(context.Context, *github.Review, string, string) (github.Comment, error)
+	prReviewCommitDiff  func(context.Context, *github.Review, string) (string, error)
 )
+
+func (a *App) githubClient() *github.Client {
+	if a.gh == nil {
+		root := a.git.root
+		if root == "" {
+			root = a.root
+		}
+		a.gh = github.NewClient(root)
+	}
+	return a.gh
+}
+
+func (a *App) clearGitHubClient() {
+	if a.gh != nil {
+		a.gh.ClearAll()
+		a.gh = nil
+	}
+}
+
+func (a *App) reclaimGitHubCaches() {
+	if a.gh != nil {
+		a.gh.ClearCaches()
+	}
+}
+
+func loadWorkspacePullRequest(ctx context.Context, client *github.Client, dir string, number int) (*github.Review, error) {
+	if client == nil {
+		client = github.NewClient(dir)
+	}
+	repo, err := resolveGitHubRepoForDir(ctx, dir, "")
+	if err != nil {
+		return nil, err
+	}
+	if number == 0 {
+		branch := ""
+		if out, err := git.Command(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+			branch = strings.TrimSpace(string(out))
+		}
+		number, err = client.FindPRNumberForBranch(ctx, repo, branch)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return client.LoadPullRequest(ctx, repo, number)
+}
+
+func resolveGitHubRepoForDir(ctx context.Context, dir, upstream string) (github.RepoRef, error) {
+	targets := git.RemoteTargets(ctx, dir, upstream)
+	for _, t := range targets {
+		if ref, err := github.ParseRepoURL(t.FetchURL); err == nil && ref.Valid() {
+			return ref, nil
+		}
+		if ref, err := github.ParseRepoURL(t.WebURL); err == nil && ref.Valid() {
+			return ref, nil
+		}
+	}
+	return github.RepoRef{}, fmt.Errorf("no GitHub remote found in repository")
+}
+
+func isRepoLocalToDir(ctx context.Context, dir string, target github.RepoRef) bool {
+	if dir == "" || !target.Valid() {
+		return false
+	}
+	for _, t := range git.RemoteTargets(ctx, dir, "") {
+		if ref, err := github.ParseRepoURL(t.FetchURL); err == nil &&
+			strings.EqualFold(ref.Host, target.Host) &&
+			strings.EqualFold(ref.FullName(), target.FullName()) {
+			return true
+		}
+	}
+	return false
+}
 
 type reviewFile struct {
 	editor.FilePatch
@@ -50,7 +119,9 @@ type pullRequestReview struct {
 	mutationSeq                  uint64
 	inspectSeq                   uint64
 	root, key                    string
-	review                       *prreview.Review
+	repo                         github.RepoRef
+	externalRepo                 bool
+	review                       *github.Review
 	state                        reviewstate.State
 	stateCorrupt                 bool
 	scopes                       [2][]reviewFile
@@ -60,7 +131,7 @@ type pullRequestReview struct {
 	commitSeq                    uint64
 	scroll                       ui.ScrollState
 	jump, msg, event, body, note string
-	anchor                       prreview.Draft
+	anchor                       github.Draft
 	busy, mutating               bool
 	viewRevision                 *ui.Signal[uint64]
 }
@@ -160,6 +231,54 @@ func (a *App) openPullRequestReview() {
 	a.activateIn(g, key)
 	a.loadPullRequestReview(v)
 }
+func prTabKeyForRef(repo github.RepoRef, number int) string {
+	return diffTabPrefix + "pr-review:" + repo.Host + "/" + repo.FullName() + "/pr:" + strconv.Itoa(number)
+}
+
+func (a *App) openPullRequestByRef(repo github.RepoRef, number int) {
+	g := a.focus
+	if g == nil || a.wsCtx == nil || !repo.Valid() || number < 1 {
+		return
+	}
+	if !a.workspaceTrusted() {
+		a.requestTrust(func() { a.openPullRequestByRef(repo, number) })
+		return
+	}
+	root := a.git.root
+	if root == "" {
+		root = a.root
+	}
+	key := prTabKeyForRef(repo, number)
+	for _, owner := range a.groups() {
+		if owner.diffs[key] != nil {
+			a.activateIn(owner, key)
+			return
+		}
+	}
+	v := &pullRequestReview{
+		root:       root,
+		key:        key,
+		repo:       repo,
+		numberText: strconv.Itoa(number),
+	}
+	if g.diffs == nil {
+		g.diffs = map[string]*gitDiffTab{}
+	}
+	g.diffs[key] = &gitDiffTab{name: fmt.Sprintf("PR #%d", number), review: v}
+	g.addTab(key, len(g.order))
+	a.activateIn(g, key)
+	a.loadPullRequestReview(v)
+}
+
+func (a *App) openPullRequestByURL(raw string) error {
+	repo, number, err := github.ParsePRURL(raw)
+	if err != nil {
+		return err
+	}
+	a.openPullRequestByRef(repo, number)
+	return nil
+}
+
 func (a *App) loadPullRequestReview(v *pullRequestReview) {
 	defer v.refreshView()
 	if v.mutating {
@@ -170,13 +289,24 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		return
 	}
 	number := 0
+	targetRepo := v.repo
 	if raw := strings.TrimSpace(v.numberText); raw != "" {
-		n, e := strconv.Atoi(strings.TrimPrefix(raw, "#"))
-		if e != nil || n < 1 {
-			v.msg = locales.PrPositiveNumber()
-			return
+		if strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://") {
+			parsedRepo, parsedNum, err := github.ParsePRURL(raw)
+			if err != nil {
+				v.msg = err.Error()
+				return
+			}
+			targetRepo = parsedRepo
+			number = parsedNum
+		} else {
+			n, e := strconv.Atoi(strings.TrimPrefix(raw, "#"))
+			if e != nil || n < 1 {
+				v.msg = locales.PrPositiveNumber()
+				return
+			}
+			number = n
 		}
-		number = n
 	}
 	if v.cancel != nil {
 		v.cancel()
@@ -191,10 +321,35 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 	v.cancel = cancel
 	v.busy = true
 	v.msg = locales.PrLoading()
-	load := prReviewLoad
+	loadHook := prReviewLoad
+	loadByRepo := prReviewLoadByRepo
+	client := a.githubClient()
 	a.safeGo("app/pr_review/loadPullRequestReview", func() {
 		defer cancel()
-		r, e := load(ctx, v.root, number)
+		var r *github.Review
+		var e error
+		switch {
+		case targetRepo.Valid() && number > 0 && loadHook == nil:
+			r, e = loadByRepo(ctx, client, targetRepo, number)
+		case loadHook != nil:
+			r, e = loadHook(ctx, v.root, number)
+		default:
+			r, e = loadWorkspacePullRequest(ctx, client, v.root, number)
+		}
+		external := false
+		if e == nil && r != nil {
+			if !r.Repo.Valid() && r.URL != "" {
+				if parsed, _, perr := github.ParsePRURL(r.URL); perr == nil {
+					r.Repo = parsed
+				}
+			}
+			if targetRepo.Valid() && !r.Repo.Valid() {
+				r.Repo = targetRepo
+			}
+			if r.Repo.Valid() && v.root != "" {
+				external = !isRepoLocalToDir(ctx, v.root, r.Repo)
+			}
+		}
 		var s reviewstate.State
 		var stateErr error
 		var scopes [2][]reviewFile
@@ -241,9 +396,13 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 				v.scope = 1
 			}
 			v.scroll = ui.ScrollState{}
-			v.anchor = prreview.Draft{}
+			v.anchor = github.Draft{}
 			v.note, v.body, v.event = "", "", ""
 			v.numberText = strconv.Itoa(r.Number)
+			if r.Repo.Valid() {
+				v.repo = r.Repo
+			}
+			v.externalRepo = external
 			v.stateCorrupt = stateErr != nil
 			msg := r.IntervalError
 			if stateErr != nil {
@@ -321,13 +480,13 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 		v.msg = locales.PrMissingComment()
 		return
 	}
-	var drafts []prreview.Draft
+	var drafts []github.Draft
 	for _, d := range v.state.Drafts {
 		if d.HeadSHA != v.review.HeadSHA || !reviewAnchorExists(v.scopes[0], d) {
 			v.msg = locales.PrStaleDraft()
 			return
 		}
-		drafts = append(drafts, prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: d.Body})
+		drafts = append(drafts, github.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: d.Body})
 	}
 	if v.cancel != nil {
 		v.cancel()
@@ -344,9 +503,15 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
 	v.cancel = cancel
 	submit := prReviewSubmit
+	client := a.githubClient()
 	a.safeGo("app/pr_review/submitPullRequestReview", func() {
 		defer cancel()
-		e := submit(ctx, r, event, body, drafts)
+		var e error
+		if submit != nil {
+			e = submit(ctx, r, event, body, drafts)
+		} else {
+			e = client.SubmitReview(ctx, r, event, body, drafts)
+		}
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
 			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
@@ -376,7 +541,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 	})
 }
 
-func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
+func (a *App) setPRResolved(v *pullRequestReview, t github.Thread) {
 	if !a.workspaceTrusted() || v.busy || v.review == nil {
 		return
 	}
@@ -396,9 +561,15 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
 	v.cancel = cancel
 	setResolved := prReviewSetResolved
+	client := a.githubClient()
 	a.safeGo("app/pr_review/setPRResolved", func() {
 		defer cancel()
-		e := setResolved(ctx, r, t.ID, !t.IsResolved)
+		var e error
+		if setResolved != nil {
+			e = setResolved(ctx, r, t.ID, !t.IsResolved)
+		} else {
+			e = client.SetThreadResolved(ctx, r, t.ID, !t.IsResolved)
+		}
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
 			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
@@ -431,7 +602,7 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	})
 }
 
-func (a *App) replyPRThread(v *pullRequestReview, t prreview.Thread, body string) {
+func (a *App) replyPRThread(v *pullRequestReview, t github.Thread, body string) {
 	if !a.workspaceTrusted() || v == nil || v.busy || v.review == nil || strings.TrimSpace(body) == "" {
 		return
 	}
@@ -451,9 +622,16 @@ func (a *App) replyPRThread(v *pullRequestReview, t prreview.Thread, body string
 	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
 	v.cancel = cancel
 	reply := prReviewReply
+	client := a.githubClient()
 	a.safeGo("app/pr_review/replyPRThread", func() {
 		defer cancel()
-		comment, e := reply(ctx, r, t.ID, body)
+		var comment github.Comment
+		var e error
+		if reply != nil {
+			comment, e = reply(ctx, r, t.ID, body)
+		} else {
+			comment, e = client.ReplyThread(ctx, r, t.ID, body)
+		}
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
 			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
@@ -570,6 +748,7 @@ func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
 	seq, gen := v.commitSeq, a.gen
 	r := v.review
 	fetch := prReviewCommitDiff
+	client := a.githubClient()
 	parent := a.wsCtx
 	if parent == nil {
 		parent = context.Background()
@@ -578,7 +757,13 @@ func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
 	v.refreshView()
 	a.safeGo("app/pr_review/selectPRCommit", func() {
 		defer cancel()
-		raw, err := fetch(ctx, r, sha)
+		var raw string
+		var err error
+		if fetch != nil {
+			raw, err = fetch(ctx, r, sha)
+		} else {
+			raw, err = client.LoadCommitDiff(ctx, r.Repo, sha)
+		}
 		var parsed []reviewFile
 		if err == nil {
 			parsed, err = reviewFiles("commit:"+sha, raw)

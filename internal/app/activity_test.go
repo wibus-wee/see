@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
-	"see/internal/prreview"
+	"see/internal/github"
 )
 
 func TestActivityRecordsOnlyDisplayedSourceAndSuccessfulWrites(t *testing.T) {
@@ -67,7 +67,7 @@ func TestReviewActivityRequiresMatchingCheckout(t *testing.T) {
 	a := &App{wakaTime: &wakaTimeIntegration{tracker: new(wakaTimeSpy)}}
 	a.git.root = root
 	a.git.head = "other"
-	v := &pullRequestReview{root: root, review: &prreview.Review{HeadSHA: "head"}}
+	v := &pullRequestReview{root: root, review: &github.Review{HeadSHA: "head"}}
 	if p := a.reviewActivityPath(v, "file.go"); p != "" {
 		t.Fatal(p)
 	}

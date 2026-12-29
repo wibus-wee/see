@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/prreview"
+	"see/internal/github"
 	"see/locales"
 )
 
@@ -465,12 +465,12 @@ func TestPullRequestReviewLoadCancelButtonAndTimeout(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
 	release := make(chan struct{})
-	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*prreview.Review, error) {
+	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*github.Review, error) {
 		close(started)
 		<-ctx.Done()
 		close(cancelled)
 		<-release
-		return &prreview.Review{Number: 99, URL: "https://example.test/o/r/pull/99", HeadSHA: "late"}, nil
+		return &github.Review{Number: 99, URL: "https://example.test/o/r/pull/99", HeadSHA: "late"}, nil
 	}, nil, nil)
 
 	h.a.openPullRequestReview()
@@ -501,7 +501,7 @@ func TestPullRequestReviewLoadCancelButtonAndTimeout(t *testing.T) {
 	prReviewLoadTimeout = 25 * time.Millisecond
 	t.Cleanup(func() { prReviewLoadTimeout = origTimeout })
 
-	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*prreview.Review, error) {
+	stubPRReview(t, func(ctx context.Context, _ string, _ int) (*github.Review, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}, nil, nil)

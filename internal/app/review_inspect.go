@@ -85,6 +85,10 @@ func (a *App) inspectPRCallers(g *group, v *pullRequestReview, path string, line
 		}
 		return
 	}
+	if v.externalRepo {
+		v.setMessage(reviewSourceMessage(reviewSourceUnavailable))
+		return
+	}
 	if !a.workspaceTrusted() {
 		v.setMessage(reviewSourceMessage(reviewSourceUntrusted))
 		return
