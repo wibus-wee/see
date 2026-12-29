@@ -19365,3 +19365,15 @@ func MsgTabSize() string {
 func (msgs Messages) MsgTabSize() string {
 	return Catalog.Format(msgs.locale, "msgTabSize", nil)
 }
+
+// AboutAttribution says "© 2026 wibus-wee · MIT License · Built with MyGo"
+// in the language the app shows.
+func AboutAttribution() string {
+	return Catalog.Say("aboutAttribution", nil)
+}
+
+// AboutAttribution says "© 2026 wibus-wee · MIT License · Built with MyGo"
+// in the language of msgs.
+func (msgs Messages) AboutAttribution() string {
+	return Catalog.Format(msgs.locale, "aboutAttribution", nil)
+}

@@ -1616,5 +1616,6 @@
   "msgDefaultIndentationDescription": "Used when no .editorconfig, file indentation, or language default applies.",
   "msgIndentSpacesOption": "Spaces",
   "msgIndentTabsOption": "Tabs",
-  "msgTabSize": "Tab Size"
+  "msgTabSize": "Tab Size",
+  "aboutAttribution": "© 2026 wibus-wee · MIT License · Built with MyGo"
 }

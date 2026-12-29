@@ -212,3 +212,20 @@ func TestVibrancySettingChangedAppliesAndPersists(t *testing.T) {
 		t.Fatal("sidebar vibrancy beta state was not persisted")
 	}
 }
+
+func TestAboutPaneShowsSignatureAndAttribution(t *testing.T) {
+	root := t.TempDir()
+	h := newHarness(t, root)
+
+	tt := ui.NewTester(h.a.aboutPane, 560, 720)
+	if _, ok := tt.Find(locales.AboutAttribution()); !ok {
+		t.Fatalf("about pane missing attribution %q", locales.AboutAttribution())
+	}
+	sig, ok := tt.AccessByRole(ui.RoleImage, "wibus")
+	if !ok || sig.Bounds.W <= 0 || sig.Bounds.H <= 0 {
+		t.Fatalf("about pane wibus signature missing or zero-sized: found=%v bounds=%+v", ok, sig.Bounds)
+	}
+	if bottom := sig.Bounds.Y + sig.Bounds.H; bottom < 640 || bottom > 720 {
+		t.Fatalf("about pane wibus signature bottom = %.1f, want pinned near 720px viewport bottom", bottom)
+	}
+}

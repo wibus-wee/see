@@ -1616,5 +1616,6 @@
   "msgDefaultIndentationDescription": "在没有 .editorconfig、文件缩进或语言默认时使用。",
   "msgIndentSpacesOption": "空格",
   "msgIndentTabsOption": "制表符",
-  "msgTabSize": "制表符宽度"
+  "msgTabSize": "制表符宽度",
+  "aboutAttribution": "© 2026 wibus-wee · MIT 许可 · 基于 MyGo 构建"
 }
