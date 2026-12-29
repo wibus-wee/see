@@ -18,10 +18,10 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
+	"see/internal/github"
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/preview"
-	"see/internal/github"
 	"see/internal/reviewstate"
 	"see/internal/tasks"
 	"see/locales"

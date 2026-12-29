@@ -1378,6 +1378,42 @@ func (msgs Messages) CommandGitReviewPullRequest() string {
 	return Catalog.Format(msgs.locale, "commandGitReviewPullRequest", nil)
 }
 
+// CommandGitHubShowPullRequests says "GitHub: Show Pull Requests"
+// in the language the app shows.
+func CommandGitHubShowPullRequests() string {
+	return Catalog.Say("commandGitHubShowPullRequests", nil)
+}
+
+// CommandGitHubShowPullRequests says "GitHub: Show Pull Requests"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubShowPullRequests() string {
+	return Catalog.Format(msgs.locale, "commandGitHubShowPullRequests", nil)
+}
+
+// CommandGitHubOpenPRFromURL says "GitHub: Open Pull Request from URL…"
+// in the language the app shows.
+func CommandGitHubOpenPRFromURL() string {
+	return Catalog.Say("commandGitHubOpenPRFromURL", nil)
+}
+
+// CommandGitHubOpenPRFromURL says "GitHub: Open Pull Request from URL…"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubOpenPRFromURL() string {
+	return Catalog.Format(msgs.locale, "commandGitHubOpenPRFromURL", nil)
+}
+
+// CommandGitHubRefreshPullRequests says "GitHub: Refresh Pull Requests"
+// in the language the app shows.
+func CommandGitHubRefreshPullRequests() string {
+	return Catalog.Say("commandGitHubRefreshPullRequests", nil)
+}
+
+// CommandGitHubRefreshPullRequests says "GitHub: Refresh Pull Requests"
+// in the language of msgs.
+func (msgs Messages) CommandGitHubRefreshPullRequests() string {
+	return Catalog.Format(msgs.locale, "commandGitHubRefreshPullRequests", nil)
+}
+
 // RevisionTitle says "Code Review"
 // in the language the app shows.
 func RevisionTitle() string {
