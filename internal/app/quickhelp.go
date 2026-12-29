@@ -346,9 +346,7 @@ func (a *App) rightSidebarView() {
 		a.trustSignal().Get()
 		a.trustGenSignal().Get()
 		a.focusSignal().Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		if a.focus != nil {
 			a.focus.revisionSignal().Get()
 		}
@@ -364,9 +362,7 @@ func (a *App) rightSidebarView() {
 		}
 		a.workspace.Get()
 		a.focusSignal().Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		if a.focus != nil {
 			a.focus.revisionSignal().Get()
 		}

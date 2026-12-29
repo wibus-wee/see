@@ -477,9 +477,7 @@ func (a *App) problemsNavigator() {
 		a.trustSignal().Get()
 		a.workspace.Get()
 		a.filter.revision.Get()
-		if a.layout != nil {
-			a.layout.revisionSignal().Get()
-		}
+		a.layoutRevisionSignal().Get()
 		for _, g := range a.groups() {
 			g.revisionSignal().Get()
 		}

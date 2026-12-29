@@ -292,21 +292,28 @@ type layout struct {
 	vertical bool
 	pct      float32
 	percent  *ui.Signal[float32]
-	revision *ui.Signal[uint64]
 	a, b     *layout
 	parent   *layout
 }
 
-func (n *layout) revisionSignal() *ui.Signal[uint64] {
-	if n.revision == nil {
-		n.revision = ui.NewSignal(uint64(0))
+func (a *App) layoutRevisionSignal() *ui.Signal[uint64] {
+	if a.layoutRev == nil {
+		a.layoutRev = ui.NewSignal(uint64(0))
 	}
-	return n.revision
+	return a.layoutRev
 }
 
-func (n *layout) touch() {
-	rev := n.revisionSignal()
+func (a *App) touchLayout() {
+	rev := a.layoutRevisionSignal()
 	rev.Set(rev.Peek() + 1)
+}
+
+func (a *App) setLayout(next *layout, focused *group) {
+	a.layout = next
+	if focused != nil {
+		a.observeFocusedGroup(focused)
+	}
+	a.touchLayout()
 }
 
 func (g *group) revisionSignal() *ui.Signal[uint64] {
@@ -374,13 +381,7 @@ func (a *App) resetLayout() {
 		a.releaseCompletionGroup(g)
 	}
 	g := a.newGroup()
-	prev := a.layout
-	a.layout = &layout{g: g}
-	a.observeFocusedGroup(g)
-	if prev != nil {
-		a.layout.revision = prev.revision
-		a.layout.touch()
-	}
+	a.setLayout(&layout{g: g}, g)
 }
 
 // splitBeside puts a new, empty group at s of g.
@@ -401,7 +402,7 @@ func (a *App) splitBeside(g *group, s side) *group {
 	} else {
 		leaf.a, leaf.b = old, nw
 	}
-	a.layout.touch()
+	a.touchLayout()
 	return ng
 }
 
@@ -441,7 +442,7 @@ func (a *App) removeGroup(g *group) {
 		}
 	}
 	a.closeRegexPlaygroundForSource(g, "")
-	a.layout.touch()
+	a.touchLayout()
 }
 
 // addTab puts path in g at index at (its end when out of range), or
@@ -473,7 +474,7 @@ func (a *App) activateIn(g *group, path string) {
 	}
 	if a.maximized != nil && a.maximized != g {
 		a.maximized = nil
-		a.layout.touch()
+		a.touchLayout()
 	}
 	if a.focus != nil && a.focus != g {
 		a.focus.dismissColorPreview()

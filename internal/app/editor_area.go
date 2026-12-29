@@ -51,9 +51,7 @@ func (a *App) editorArea() {
 				ui.Column().Key("regex-tool-editor-workspace").Style(style.Width(style.Fill), style.Height(style.Fill)).Ref(&workspace).Children(func() {
 					ui.Dynamic(func() {
 						a.workspace.Get()
-						if a.layout != nil {
-							a.layout.revisionSignal().Get()
-						}
+						a.layoutRevisionSignal().Get()
 						if g := a.maximized; g != nil && a.layout.find(g) != nil && len(a.groups()) > 1 {
 							a.groupView(g)
 						} else {
@@ -67,7 +65,7 @@ func (a *App) editorArea() {
 						a.regexToolRevision.Get()
 						p := a.regexPlayground
 						if p != nil {
-							a.layout.revisionSignal().Get()
+							a.layoutRevisionSignal().Get()
 							p.group.revisionSignal().Get()
 						}
 						if a.regexToolSourceVisible(p) {

@@ -119,7 +119,7 @@ func (a *App) toolbar(sidebarWidth func() float32, vibrant ui.Reader[bool]) {
 
 // toolbarDocument is the document a folderless window's toolbar names.
 func (a *App) toolbarDocument() *doc {
-	a.layout.revisionSignal().Get()
+	a.layoutRevisionSignal().Get()
 	if a.workspace.Get() != "" || a.focus == nil {
 		return nil
 	}
@@ -186,7 +186,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 		})
 		if l.folder && (a.cfg == nil || a.cfg.Modules.GitEnabled()) {
 			logOn := func() bool {
-				a.layout.revisionSignal().Get()
+				a.layoutRevisionSignal().Get()
 				if a.focus == nil {
 					return false
 				}
@@ -495,9 +495,7 @@ func (a *App) setFinding(active bool, label string) {
 func (a *App) toolbarActivityState() toolbarActivityState {
 	a.workspace.Get()
 	a.focusSignal().Get()
-	if a.layout != nil {
-		a.layout.revisionSignal().Get()
-	}
+	a.layoutRevisionSignal().Get()
 	if a.focus != nil {
 		a.focus.revisionSignal().Get()
 	}

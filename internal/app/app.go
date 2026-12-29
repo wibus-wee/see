@@ -119,6 +119,7 @@ type App struct {
 	localHistoryWrites       sync.WaitGroup
 	testBeforeWorkspaceWrite func(path string)
 	layout                   *layout
+	layoutRev                *ui.Signal[uint64]
 	maximized                *group
 	dropActions              []func()
 	recents                  []string // the files activated lately, across groups, most recent last

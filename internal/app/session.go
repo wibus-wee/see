@@ -658,17 +658,17 @@ func (a *App) restoreSession() {
 			g.mru = slices.DeleteFunc(g.mru, func(p string) bool { return p == g.active })
 			g.mru = append(g.mru, g.active)
 		}
+		g.touch()
 		if saved.Focused {
 			focused = g
 		}
 		return n
 	}
 	if restored := restore(s.Layout, nil, 0); restored != nil {
-		a.layout = restored
 		if focused == nil {
-			focused = a.groups()[0]
+			focused = restored.leaves(nil)[0]
 		}
-		a.observeFocusedGroup(focused)
+		a.setLayout(restored, focused)
 		if p := a.tabFile(focused, focused.active); p != "" {
 			a.revealInTree(p)
 		}
