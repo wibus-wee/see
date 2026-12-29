@@ -691,8 +691,8 @@ func (a *App) prStackThreadPicker(v *pullRequestReview) {
 	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
 
-// prStackLayerFilterMenu renders a compact macOS Pop-Up button in the file rail
-// to scope combined stack files by layer without cramping filenames.
+// prStackLayerFilterMenu renders a compact macOS capsule Pop-Up button inside
+// the file rail's bottom filter bar to scope combined stack files by layer.
 func (a *App) prStackLayerFilterMenu(v *pullRequestReview) {
 	if !v.stack.overviewMode || !v.stack.hasStack() {
 		return
@@ -701,54 +701,54 @@ func (a *App) prStackLayerFilterMenu(v *pullRequestReview) {
 	if v.stack.layerFilterOpen == nil {
 		v.stack.layerFilterOpen = ui.NewSignal(false)
 	}
-	activeLabel := prText("prStackLayerFilterAll")
+	fullLabel := prText("prStackLayerFilterAll")
+	shortLabel := "All"
 	if v.stack.layerFilter > 0 {
-		activeLabel = fmt.Sprintf("#%d", v.stack.layerFilter)
+		fullLabel = fmt.Sprintf("#%d", v.stack.layerFilter)
+		shortLabel = fullLabel
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 8, 6, 8), s.Align(s.Center)).Children(func() {
-		btn := ui.ButtonBase().Key("stack-layer-filter-menu").Style(
-			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
-			s.Height(22), s.Padding(0, 8), s.Radius(6),
-			s.Background(p.Pill), s.Hover(s.Background(p.SelectedRow)),
-		).Label(activeLabel)
-		btn.Children(func() {
-			symbolIcon(icons.Layers, 11, p.Muted)
-			ui.Text(activeLabel).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
-			symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
+	btn := ui.ButtonBase().Key("stack-layer-filter-menu").Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
+		s.Height(28), s.Padding(0, 10), s.Radius(14),
+		s.Background(pillColor), s.Hover(s.Background(p.SelectedRow)),
+	).Label(fullLabel).Tooltip(fullLabel)
+	btn.Children(func() {
+		symbolIcon(icons.Layers, 11, p.Muted)
+		ui.Text(shortLabel).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
+		symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
+	})
+	btn.PopoverMenuButton(func(m *ui.Menu) {
+		m.Item(prText("prStackLayerFilterAll")).Trailing(strconv.Itoa(len(v.stack.overviewFiles))).Checked(v.stack.layerFilter == 0).OnClick(func() {
+			v.mutateNav(func() {
+				v.stack.layerFilter = 0
+				v.navTree = nil
+			})
+			v.refreshView()
 		})
-		btn.PopoverMenuButton(func(m *ui.Menu) {
-			m.Item(prText("prStackLayerFilterAll")).Trailing(strconv.Itoa(len(v.stack.overviewFiles))).Checked(v.stack.layerFilter == 0).OnClick(func() {
+		m.Separator()
+		for _, pr := range v.stack.path {
+			pr := pr
+			cnt := 0
+			if v.stack.overview != nil {
+				for _, f := range v.stack.overviewFiles {
+					if slices.Contains(v.stack.overview.FilePRs[f.path], pr.Number) {
+						cnt++
+					}
+				}
+			}
+			label := fmt.Sprintf("#%d  %s", pr.Number, pr.Title)
+			if runes := []rune(label); len(runes) > 36 {
+				label = string(runes[:36]) + "…"
+			}
+			m.Item(label).Trailing(strconv.Itoa(cnt)).Checked(v.stack.layerFilter == pr.Number).OnClick(func() {
 				v.mutateNav(func() {
-					v.stack.layerFilter = 0
+					v.stack.layerFilter = pr.Number
 					v.navTree = nil
 				})
 				v.refreshView()
 			})
-			m.Separator()
-			for _, pr := range v.stack.path {
-				pr := pr
-				cnt := 0
-				if v.stack.overview != nil {
-					for _, f := range v.stack.overviewFiles {
-						if slices.Contains(v.stack.overview.FilePRs[f.path], pr.Number) {
-							cnt++
-						}
-					}
-				}
-				label := fmt.Sprintf("#%d  %s", pr.Number, pr.Title)
-				if runes := []rune(label); len(runes) > 36 {
-					label = string(runes[:36]) + "…"
-				}
-				m.Item(label).Trailing(strconv.Itoa(cnt)).Checked(v.stack.layerFilter == pr.Number).OnClick(func() {
-					v.mutateNav(func() {
-						v.stack.layerFilter = pr.Number
-						v.navTree = nil
-					})
-					v.refreshView()
-				})
-			}
-		}, ui.PopoverMenuButtonOptions{Open: v.stack.layerFilterOpen, Panel: popoverMenuPanel()})
-	})
+		}
+	}, ui.PopoverMenuButtonOptions{Open: v.stack.layerFilterOpen, Panel: popoverMenuPanel()})
 }
 
 // prApproveStackSheet renders the batch approval confirmation as a centered

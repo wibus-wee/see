@@ -79,7 +79,6 @@ func (a *App) renderPullRequestsNavigator() {
 		}
 
 		list := a.currentPRList()
-		a.prNavigatorFilterControls(list)
 
 		if nav.err != nil {
 			a.prNavigatorInlineNotice(icons.Warning, prWarningColor(), p.WarnBg, nav.err.Error())
@@ -93,7 +92,7 @@ func (a *App) renderPullRequestsNavigator() {
 		}
 
 		ui.ScrollView().Key("pr-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).TrackScroll(nav.scroll).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(2, sidebarInset-2, 16, sidebarInset-2), s.Gap(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(2, sidebarInset-2, 12, sidebarInset-2), s.Gap(0)).Children(func() {
 				ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
 					curList := a.currentPRList()
 					a.prNavigatorListBody(curList)
@@ -107,6 +106,8 @@ func (a *App) renderPullRequestsNavigator() {
 				})
 			})
 		})
+
+		a.prNavigatorFilterControls(list)
 	})
 }
 
@@ -306,82 +307,72 @@ func prPresetCount(list *github.PullRequestList, preset prNavPreset) int {
 	return n
 }
 
-// prNavigatorFilterControls replaces clipped horizontal filter pills with a
-// native macOS capsule search field and a Pop-Up filter menu with checkmarks.
+func prPresetShortTitle(preset prNavPreset) string {
+	if preset == prPresetReviewRequested {
+		return "Review"
+	}
+	return prPresetTitle(preset)
+}
+
+// prNavigatorFilterControls sits at the bottom of the sidebar — matching
+// Xcode's and See's Project Navigator filter bar — combining the capsule search
+// field and the preset Pop-Up button on one compact row with zero orphan rows.
 func (a *App) prNavigatorFilterControls(list *github.PullRequestList) {
 	p := colors()
 	nav := &a.github.nav
 
-	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 10, 6, 10), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
-			sig := a.prNavFilterSignal()
-			ui.SearchField(sig).Key("pr-nav-filter").OnChange(func() {
-				nav.filterText = sig.Peek()
-				a.bumpPRNavList()
-			}).Placeholder(prText("prNavFilterPlaceholder")).Label(prText("prNavFilterPlaceholder")).Style(
-				s.Grow(1), s.Height(26), s.Radius(13), s.FontSize(12),
-				s.Background(pillColor), s.BorderWidth(0),
-			)
-			ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
-				raw := strings.TrimSpace(nav.filterText)
-				if strings.HasPrefix(raw, "https://") || (strings.HasPrefix(raw, "#") && len(raw) > 1) {
-					ui.Button(prText("prNavOpenURLAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8), s.Radius(6)).OnClick(func() {
-						a.submitPRURLOrNumber(raw)
-					})
-				}
-			})
+	ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, sidebarInset, 10, sidebarInset), s.Gap(6), s.Align(s.Center)).Children(func() {
+		sig := a.prNavFilterSignal()
+		ui.SearchField(sig).Key("pr-nav-filter").OnChange(func() {
+			nav.filterText = sig.Peek()
+			a.bumpPRNavList()
+		}).Placeholder(prText("prNavFilterPlaceholder")).Label(prText("prNavFilterPlaceholder")).Style(
+			s.Grow(1), s.MinWidth(0), s.Height(28), s.Radius(14), s.FontSize(12),
+			s.Background(pillColor), s.BorderWidth(0),
+		)
+
+		ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
+			raw := strings.TrimSpace(nav.filterText)
+			if strings.HasPrefix(raw, "https://") || (strings.HasPrefix(raw, "#") && len(raw) > 1) {
+				ui.Button(prText("prNavOpenURLAction")).Style(s.Height(26), s.FontSize(11), s.Padding(0, 8), s.Radius(13), s.NoShrink(true)).OnClick(func() {
+					a.submitPRURLOrNumber(raw)
+				})
+			}
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-			if nav.openPresetMenu == nil {
-				nav.openPresetMenu = ui.NewSignal(false)
-			}
-			activeTitle := prPresetTitle(nav.preset)
-			picker := ui.ButtonBase().Key("pr-preset-picker").Style(
-				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
-				s.Height(22), s.Padding(0, 8), s.Radius(6),
-				s.Background(p.Pill), s.Hover(s.Background(p.SelectedRow)),
-			).Label(activeTitle)
-			picker.Children(func() {
-				ui.Text(activeTitle).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
-				symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
-			})
-			presets := []prNavPreset{
-				prPresetOpen,
-				prPresetReviewRequested,
-				prPresetMine,
-				prPresetDraft,
-				prPresetClosed,
-			}
-			picker.PopoverMenuButton(func(m *ui.Menu) {
-				for _, preset := range presets {
-					preset := preset
-					item := m.Item(prPresetTitle(preset)).Checked(nav.preset == preset)
-					if list != nil && (preset != prPresetClosed || len(list.Closed) > 0) {
-						if cnt := prPresetCount(list, preset); cnt > 0 {
-							item.Trailing(strconv.Itoa(cnt))
-						}
+		if nav.openPresetMenu == nil {
+			nav.openPresetMenu = ui.NewSignal(false)
+		}
+		fullTitle := prPresetTitle(nav.preset)
+		shortTitle := prPresetShortTitle(nav.preset)
+		picker := ui.ButtonBase().Key("pr-preset-picker").Style(
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
+			s.Height(28), s.Padding(0, 10), s.Radius(14),
+			s.Background(pillColor), s.Hover(s.Background(p.SelectedRow)),
+		).Label(fullTitle).Tooltip(fullTitle)
+		picker.Children(func() {
+			ui.Text(shortTitle).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
+			symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
+		})
+		presets := []prNavPreset{
+			prPresetOpen,
+			prPresetReviewRequested,
+			prPresetMine,
+			prPresetDraft,
+			prPresetClosed,
+		}
+		picker.PopoverMenuButton(func(m *ui.Menu) {
+			for _, preset := range presets {
+				preset := preset
+				item := m.Item(prPresetTitle(preset)).Checked(nav.preset == preset)
+				if list != nil && (preset != prPresetClosed || len(list.Closed) > 0) {
+					if cnt := prPresetCount(list, preset); cnt > 0 {
+						item.Trailing(strconv.Itoa(cnt))
 					}
-					item.OnClick(func() { a.setPRNavPreset(preset) })
 				}
-			}, ui.PopoverMenuButtonOptions{Open: nav.openPresetMenu, Panel: popoverMenuPanel()})
-
-			ui.Box().Style(s.Grow(1))
-
-			ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
-				cur := a.currentPRList()
-				if cur == nil {
-					return
-				}
-				total := prPresetCount(cur, nav.preset)
-				shown := len(filteredPRListItems(cur, nav.preset, nav.filterText))
-				countText := strconv.Itoa(shown)
-				if strings.TrimSpace(nav.filterText) != "" && shown != total {
-					countText = fmt.Sprintf("%d / %d", shown, total)
-				}
-				ui.Text(countText).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Dim), s.SingleLine(true), s.Padding(0, 2))
-			})
-		})
+				item.OnClick(func() { a.setPRNavPreset(preset) })
+			}
+		}, ui.PopoverMenuButtonOptions{Open: nav.openPresetMenu, Panel: popoverMenuPanel()})
 	})
 }
 
@@ -506,7 +497,7 @@ func (a *App) prNavigatorListBody(list *github.PullRequestList) {
 		standalone = append(standalone, pr)
 	}
 	if len(standalone) > 0 {
-		a.prSidebarSectionHeader(nil, prText("prNavTitle"), firstSection, nil)
+		a.prSidebarSectionHeader(nil, fmt.Sprintf("%s · %d", prText("prNavTitle"), len(standalone)), firstSection, nil)
 		for _, pr := range standalone {
 			a.prNavigatorRow(list.Repo, pr, prRowOpts{})
 		}

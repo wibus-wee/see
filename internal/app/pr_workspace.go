@@ -401,19 +401,19 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 			ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
 			ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
 		})
-		a.prStackLayerFilterMenu(v)
 		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.DynamicOn(v.navRevisionSignal().Get, func(uint64) { a.prNavigationRows(v, compact, files) })
 			})
 		})
 		filter := ui.NewSignal(v.fileFilter)
-		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 4, 2, 4)).Children(func() {
+		ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 4, 2, 4), s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.SearchField(filter).OnChange(func() {
 				v.mutateNav(func() { v.fileFilter = filter.Peek() })
 			}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(
-				s.Width(s.Fill), s.Height(26), s.FontSize(12), s.Radius(13), s.Background(pillColor), s.BorderWidth(0),
+				s.Grow(1), s.MinWidth(0), s.Height(28), s.FontSize(12), s.Radius(14), s.Background(pillColor), s.BorderWidth(0),
 			)
+			a.prStackLayerFilterMenu(v)
 		})
 	})
 }
