@@ -1,6 +1,8 @@
 package app
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -12,22 +14,24 @@ import (
 
 	"see/internal/atomicfile"
 	"see/internal/git"
+	"see/internal/reviewstate"
 	"see/locales"
 )
 
 const uncommittedFilesAtOnce = 20
 
 type uncommittedReviewFile struct {
-	key       string
-	change    git.Change
-	staged    bool
-	untracked bool
-	binary    bool
-	diff      *editor.DiffState
-	patch     editor.FilePatch
-	partial   *gitPartialPatch
-	added     int
-	deleted   int
+	key         string
+	change      git.Change
+	staged      bool
+	untracked   bool
+	binary      bool
+	fingerprint string
+	diff        *editor.DiffState
+	patch       editor.FilePatch
+	partial     *gitPartialPatch
+	added       int
+	deleted     int
 }
 
 type uncommittedReviewView struct {
@@ -40,11 +44,82 @@ type uncommittedReviewView struct {
 	shown        int
 	collapsed    map[string]bool
 	viewed       map[string]bool
+	state        reviewstate.State
+	unviewedOnly bool
 	singleFile   bool
 	selectedKey  string
 	selectedPath string
 	jumpKey      string
 	scroll       ui.ScrollState
+}
+
+func (v *uncommittedReviewView) viewedCount() (int, int) {
+	viewed := 0
+	for _, f := range v.files {
+		if v.viewed[f.key] {
+			viewed++
+		}
+	}
+	return viewed, len(v.files)
+}
+
+func (v *uncommittedReviewView) nextUnviewedKey(after string) string {
+	if len(v.files) == 0 {
+		return ""
+	}
+	start := -1
+	for i, f := range v.files {
+		if f.key == after {
+			start = i
+			break
+		}
+	}
+	for off := 1; off <= len(v.files); off++ {
+		f := v.files[(start+off)%len(v.files)]
+		if !v.viewed[f.key] {
+			return f.key
+		}
+	}
+	return ""
+}
+
+func (a *App) setUncommittedFileViewed(v *uncommittedReviewView, key string, on, advance bool) {
+	if v == nil || key == "" {
+		return
+	}
+	var fp string
+	for _, f := range v.files {
+		if f.key == key {
+			fp = f.fingerprint
+			break
+		}
+	}
+	if v.viewed == nil {
+		v.viewed = map[string]bool{}
+	}
+	if v.collapsed == nil {
+		v.collapsed = map[string]bool{}
+	}
+	if v.state.Viewed == nil {
+		v.state.Viewed = map[string]string{}
+	}
+	v.viewed[key] = on
+	v.collapsed[key] = on
+	if on && fp != "" {
+		v.state.Viewed[key] = fp
+	} else {
+		delete(v.state.Viewed, key)
+	}
+	if v.root != "" {
+		_ = reviewstate.Save(v.root, "uncommitted", v.state)
+	}
+	if on && advance {
+		if next := v.nextUnviewedKey(key); next != "" {
+			v.selectFile(next, "")
+			return
+		}
+	}
+	bumpGitView(v.revisionSignal())
 }
 
 func (v *uncommittedReviewView) revisionSignal() *ui.Signal[uint64] {
@@ -132,6 +207,50 @@ func uncommittedFileKey(staged bool, path string) string {
 
 func reviewUIText(key string) string {
 	return locales.Catalog.Format(i18n.Locale(), key, nil)
+}
+
+func (a *App) diffViewedControls(v *gitDiffTab) {
+	if v == nil {
+		return
+	}
+	var viewed, total int
+	var unviewedOnly bool
+	var toggle func()
+	switch {
+	case v.uncommitted != nil:
+		u := v.uncommitted
+		viewed, total = u.viewedCount()
+		unviewedOnly = u.unviewedOnly
+		toggle = func() {
+			u.unviewedOnly = !u.unviewedOnly
+			bumpGitView(u.revisionSignal())
+		}
+	case v.branch != nil:
+		b := v.branch
+		viewed, total = b.viewedCount()
+		unviewedOnly = b.unviewedOnly
+		toggle = func() {
+			b.unviewedOnly = !b.unviewedOnly
+			bumpGitView(b.revisionSignal())
+		}
+	case v.review != nil && v.review.review != nil:
+		r := v.review
+		viewed, total = r.viewedCount()
+		unviewedOnly = r.unviewedOnly
+		toggle = func() {
+			r.unviewedOnly = !r.unviewedOnly
+			r.navTree = nil
+			r.refreshNav()
+			r.refreshView()
+		}
+	default:
+		return
+	}
+	if total == 0 {
+		return
+	}
+	ui.Textf("%s %d / %d", branchDiffText("gitViewed"), viewed, total).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+	glyphToggle(icons.Check, locales.MsgUnviewedOnly(), locales.MsgUnviewedOnly(), unviewedOnly, false).OnClick(toggle)
 }
 
 func (a *App) openUncommittedReview(g *group, focusPath string) {
@@ -240,6 +359,7 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 	}
 
 	a.safeGo("app/review_uncommitted/load", func() {
+		saved, _ := reviewstate.Load(root, "uncommitted")
 		var entries []rawEntry
 		for _, staged := range []bool{true, false} {
 			for _, ch := range changes {
@@ -272,16 +392,35 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 				return
 			}
 			v.loading = false
+			if saved.Viewed == nil {
+				saved.Viewed = map[string]string{}
+			}
+			v.state = saved
+			v.viewed = map[string]bool{}
 			files := make([]uncommittedReviewFile, 0, len(entries))
 			for _, e := range entries {
+				fk := uncommittedFileKey(e.staged, e.change.Path)
+				rawPatch, _ := json.Marshal(e.view.file)
+				fp := reviewstate.Fingerprint(fk, string(rawPatch))
+				if len(rawPatch) == 0 || string(rawPatch) == "null" {
+					fp = reviewstate.Fingerprint(fk, fmt.Sprintf("%s:%c%c", e.change.Path, e.change.Index, e.change.Work))
+				}
 				f := uncommittedReviewFile{
-					key:       uncommittedFileKey(e.staged, e.change.Path),
-					change:    e.change,
-					staged:    e.staged,
-					untracked: e.change.Index == '?',
-					binary:    e.binary,
-					patch:     e.view.file,
-					partial:   e.view.partial,
+					key:         fk,
+					change:      e.change,
+					staged:      e.staged,
+					untracked:   e.change.Index == '?',
+					binary:      e.binary,
+					fingerprint: fp,
+					patch:       e.view.file,
+					partial:     e.view.partial,
+				}
+				if saved.Viewed[fk] == fp {
+					v.viewed[fk] = true
+					if v.collapsed == nil {
+						v.collapsed = map[string]bool{}
+					}
+					v.collapsed[fk] = true
 				}
 				if e.state != nil {
 					e.state.Theme = a.edTheme
@@ -453,7 +592,11 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 	default:
 		ui.ScrollView().Key("uncommitted:" + v.root).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(locales.CommandReviewUncommittedChanges()).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16)).Children(func() {
+				rendered := 0
 				for i, f := range v.files {
+					if v.unviewedOnly && v.viewed[f.key] {
+						continue
+					}
 					if i >= v.shown {
 						rest := len(v.files) - v.shown
 						ui.Button(branchDiffMoreFiles(rest)).Style(s.FontSize(12)).OnClick(func() {
@@ -462,9 +605,10 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 						})
 						return
 					}
-					if i > 0 {
+					if rendered > 0 {
 						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(separatorColor))
 					}
+					rendered++
 					a.uncommittedFileSection(g, v, f)
 				}
 			})
@@ -500,8 +644,7 @@ func (a *App) uncommittedSingleFileBar(g *group, v *uncommittedReviewView, idx i
 		})
 		viewed := ui.NewSignal(v.viewed[f.key])
 		ui.Checkbox(viewed, branchDiffText("gitViewed")).Key("u-single-viewed:"+f.key).Style(s.FontSize(11), s.NoShrink(true)).OnChange(func() {
-			v.viewed[f.key] = viewed.Get()
-			bumpGitView(v.revisionSignal())
+			a.setUncommittedFileViewed(v, f.key, viewed.Get(), true)
 		})
 	})
 }
@@ -554,9 +697,7 @@ func (a *App) uncommittedFileSection(g *group, v *uncommittedReviewView, f uncom
 			})
 			viewed := ui.NewSignal(v.viewed[f.key])
 			ui.Checkbox(viewed, branchDiffText("gitViewed")).Key("u-viewed:"+f.key).Style(s.FontSize(11), s.NoShrink(true)).OnChange(func() {
-				v.viewed[f.key] = viewed.Get()
-				v.collapsed[f.key] = viewed.Get()
-				bumpGitView(v.revisionSignal())
+				a.setUncommittedFileViewed(v, f.key, viewed.Get(), false)
 			})
 		})
 		if v.collapsed[f.key] {

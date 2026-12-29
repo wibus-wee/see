@@ -318,6 +318,7 @@ func (a *App) diffJumpBar(g *group) {
 			})
 		}
 		hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.review != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+		a.diffViewedControls(v)
 		if v.uncommitted != nil {
 			single := v.uncommitted.singleFile
 			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()

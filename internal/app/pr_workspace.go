@@ -32,6 +32,7 @@ type prReviewPresentation struct {
 	expanded                                         map[string]bool
 	shown                                            int
 	singleFile                                       bool
+	unviewedOnly                                     bool
 	scopeOpen                                        *ui.Signal[bool]
 	choosing, submitting, draftsOpen, showNavigation bool
 }
@@ -77,6 +78,63 @@ func (v *pullRequestReview) activeFileIndex() int {
 		}
 	}
 	return 0
+}
+
+func (v *pullRequestReview) viewedCount() (int, int) {
+	files := v.scopes[v.scope]
+	viewed := 0
+	for _, f := range files {
+		if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+			viewed++
+		}
+	}
+	return viewed, len(files)
+}
+
+func (v *pullRequestReview) nextUnviewedPath(after string) string {
+	files := v.scopes[v.scope]
+	if len(files) == 0 {
+		return ""
+	}
+	start := -1
+	for i, f := range files {
+		if f.path == after {
+			start = i
+			break
+		}
+	}
+	for off := 1; off <= len(files); off++ {
+		f := files[(start+off)%len(files)]
+		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+			return f.path
+		}
+	}
+	return ""
+}
+
+func (v *pullRequestReview) setFileViewed(f reviewFile, on, advance bool) {
+	key := v.viewKey(f.path)
+	if v.expanded == nil {
+		v.expanded = map[string]bool{}
+	}
+	if on {
+		if v.state.Viewed == nil {
+			v.state.Viewed = map[string]string{}
+		}
+		v.state.Viewed[key] = f.fingerprint
+		v.expanded["\x00fold:"+f.path] = true
+	} else {
+		delete(v.state.Viewed, key)
+		v.expanded["\x00fold:"+f.path] = false
+	}
+	v.save()
+	if on && advance {
+		if next := v.nextUnviewedPath(f.path); next != "" {
+			v.revealPath(next)
+		}
+	}
+	v.refreshNav()
+	v.refreshView()
 }
 
 func prText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -252,9 +310,12 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []reviewFile) {
 	p := colors()
 	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
-	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
+	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope || v.unviewedOnly {
 		filtered := make([]reviewFile, 0, len(files))
 		for _, f := range files {
+			if v.unviewedOnly && v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+				continue
+			}
 			if strings.Contains(strings.ToLower(f.path), query) {
 				filtered = append(filtered, f)
 			}

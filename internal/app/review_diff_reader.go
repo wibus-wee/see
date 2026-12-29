@@ -257,6 +257,9 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	matched := map[string]bool{}
 	shown := min(v.shown, len(files))
 	for i := 0; i < shown; i++ {
+		if v.unviewedOnly && v.state.Viewed[v.viewKey(files[i].path)] == files[i].fingerprint {
+			continue
+		}
 		fileMatched := a.prFileCard(g, v, &files[i], false)
 		for id := range fileMatched {
 			matched[id] = true
@@ -298,18 +301,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			key := v.viewKey(f.path)
 			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
 			ui.Checkbox(viewed, prText("prDiffViewed")).Key("pr-single-viewed:" + f.path).OnChange(func() {
-				v.mutate(func() {
-					if viewed.Get() {
-						if v.state.Viewed == nil {
-							v.state.Viewed = map[string]string{}
-						}
-						v.state.Viewed[key] = f.fingerprint
-					} else {
-						delete(v.state.Viewed, key)
-					}
-					v.save()
-				})
-				v.refreshNav()
+				v.setFileViewed(*f, viewed.Get(), true)
 			})
 		})
 		d, matched := a.ensurePRFileDiff(v, f)
@@ -372,18 +364,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 			key := v.viewKey(f.path)
 			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
 			ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
-				v.mutate(func() {
-					if viewed.Get() {
-						if v.state.Viewed == nil {
-							v.state.Viewed = map[string]string{}
-						}
-						v.state.Viewed[key] = f.fingerprint
-					} else {
-						delete(v.state.Viewed, key)
-					}
-					v.save()
-				})
-				v.refreshNav()
+				v.setFileViewed(*f, viewed.Get(), false)
 			})
 		})
 		if v.expanded[folded] {

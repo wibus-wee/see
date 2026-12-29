@@ -1499,5 +1499,6 @@
   "msgSingleFileMode": "Switch to Single File View",
   "msgAllFilesMode": "Switch to All Changes View",
   "msgPreviousFile": "Previous File",
-  "msgNextFile": "Next File"
+  "msgNextFile": "Next File",
+  "msgUnviewedOnly": "Unviewed Files Only"
 }

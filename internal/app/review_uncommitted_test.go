@@ -163,3 +163,54 @@ func TestEditableWorkingTreeDiffSharesLiveBufferAndSaves(t *testing.T) {
 		t.Fatal("staged diff must remain read-only")
 	}
 }
+
+func TestBranchDiffViewedPersistsSyncsSidebarAndInvalidatesOnChange(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(k, home)
+	}
+	root := gitRepo(t, map[string]string{
+		"a.txt": "a1\n",
+		"b.txt": "b1\n",
+	})
+	gitRun(t, root, "checkout", "-b", "feature")
+	writeFile(t, root, "a.txt", "a2\n")
+	writeFile(t, root, "b.txt", "b2\n")
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.openBranchDiff(h.a.focus, "main", "main", "")
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.files) == 2
+	})
+	v := h.a.focus.diffs[h.a.focus.active].branch
+
+	h.a.setBranchFileViewed(v, "a.txt", true, true)
+	viewed, total := v.viewedCount()
+	if viewed != 1 || total != 2 {
+		t.Fatalf("viewedCount = %d/%d, want 1/2", viewed, total)
+	}
+	if v.selectedPath != "b.txt" {
+		t.Fatalf("advance after viewed selectedPath = %q, want b.txt", v.selectedPath)
+	}
+	if h.a.git.branchPanel == nil || !h.a.git.branchPanel.viewed["a.txt"] {
+		t.Fatal("branchPanel sidebar did not sync viewed state for a.txt")
+	}
+
+	// Reload in a fresh branchDiffView: a.txt should remain viewed via persisted fingerprint.
+	v2 := &branchDiffView{baseRef: "main", baseName: "main", shown: branchDiffFilesAtOnce, collapsed: map[string]bool{}, viewed: map[string]bool{}}
+	h.a.loadBranchDiff(v2, true)
+	h.settle(func() bool { return !v2.loading && v2.result != nil })
+	if !v2.viewed["a.txt"] {
+		t.Fatal("persisted viewed state for a.txt was not restored")
+	}
+
+	// Modify a.txt again: fingerprint changes so viewed state must invalidate.
+	writeFile(t, root, "a.txt", "a3-modified\n")
+	h.a.loadBranchDiff(v2, true)
+	h.settle(func() bool { return !v2.loading && len(v2.files) == 2 })
+	if v2.viewed["a.txt"] {
+		t.Fatal("viewed state for a.txt should invalidate after patch changed")
+	}
+}

@@ -1499,5 +1499,6 @@
   "msgSingleFileMode": "切换为单文件视图",
   "msgAllFilesMode": "切换为全部改动视图",
   "msgPreviousFile": "上一个文件",
-  "msgNextFile": "下一个文件"
+  "msgNextFile": "下一个文件",
+  "msgUnviewedOnly": "仅看未读文件"
 }

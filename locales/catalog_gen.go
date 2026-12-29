@@ -17961,3 +17961,15 @@ func MsgNextFile() string {
 func (msgs Messages) MsgNextFile() string {
 	return Catalog.Format(msgs.locale, "msgNextFile", nil)
 }
+
+// MsgUnviewedOnly says "Unviewed Files Only"
+// in the language the app shows.
+func MsgUnviewedOnly() string {
+	return Catalog.Say("msgUnviewedOnly", nil)
+}
+
+// MsgUnviewedOnly says "Unviewed Files Only"
+// in the language of msgs.
+func (msgs Messages) MsgUnviewedOnly() string {
+	return Catalog.Format(msgs.locale, "msgUnviewedOnly", nil)
+}
