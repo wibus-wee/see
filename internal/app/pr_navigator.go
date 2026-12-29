@@ -71,6 +71,7 @@ type prNavigatorState struct {
 	rateLimitedMsg string
 	openRemoteMenu *ui.Signal[bool]
 	openPresetMenu *ui.Signal[bool]
+	closedStacks   map[int]bool
 	cancel         context.CancelFunc
 }
 

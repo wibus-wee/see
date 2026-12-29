@@ -154,6 +154,7 @@ func (a *App) openStackTab(repo github.RepoRef, path []github.PullRequestSummary
 	g.diffs[key] = &gitDiffTab{name: title, review: v}
 	g.addTab(key, len(g.order))
 	a.activateIn(g, key)
+	a.bumpPRNavList()
 	if startOverview {
 		a.loadStackOverview(v)
 	} else {
@@ -274,6 +275,7 @@ func (a *App) switchStackToOverview(v *pullRequestReview) {
 	}
 	v.refreshNav()
 	v.refreshView()
+	a.bumpPRNavList()
 }
 
 func (a *App) switchStackToPR(v *pullRequestReview, number int) {
@@ -309,6 +311,7 @@ func (a *App) switchStackToPR(v *pullRequestReview, number int) {
 		v.applyPendingStackThreadJump()
 		v.refreshNav()
 		v.refreshView()
+		a.bumpPRNavList()
 		return
 	}
 	// Clear prior layer's state before loading a fresh PR layer so nothing leaks if load fails.

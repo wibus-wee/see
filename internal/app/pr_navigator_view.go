@@ -394,7 +394,7 @@ func (a *App) prSidebarSectionHeader(icon *ui.SVG, title string, first bool, tra
 	})
 }
 
-func (a *App) isPRRowSelected(repo github.RepoRef, number int, stackRoot int) bool {
+func (a *App) isPRRowSelected(repo github.RepoRef, number int) bool {
 	if a.focus == nil || a.focus.active == "" {
 		return false
 	}
@@ -406,13 +406,22 @@ func (a *App) isPRRowSelected(repo github.RepoRef, number int, stackRoot int) bo
 	if !strings.EqualFold(v.repo.Host, repo.Host) || !strings.EqualFold(v.repo.FullName(), repo.FullName()) {
 		return false
 	}
-	if !v.stack.overviewMode && v.review != nil && v.review.Number == number {
-		return true
-	}
-	if v.stack.overviewMode && stackRoot > 0 && len(v.stack.path) > 0 && v.stack.path[0].Number == stackRoot {
+	return !v.stack.overviewMode && v.review != nil && v.review.Number == number
+}
+
+func (a *App) isStackPreviewSelected(repo github.RepoRef, stackRoot int) bool {
+	if a.focus == nil || a.focus.active == "" || stackRoot <= 0 {
 		return false
 	}
-	return false
+	tab := a.focus.diffs[a.focus.active]
+	if tab == nil || tab.review == nil {
+		return false
+	}
+	v := tab.review
+	if !strings.EqualFold(v.repo.Host, repo.Host) || !strings.EqualFold(v.repo.FullName(), repo.FullName()) {
+		return false
+	}
+	return v.stack.overviewMode && len(v.stack.path) > 0 && v.stack.path[0].Number == stackRoot
 }
 
 func (a *App) prNavigatorListBody(list *github.PullRequestList) {
@@ -497,15 +506,20 @@ func (a *App) prNavigatorListBody(list *github.PullRequestList) {
 		standalone = append(standalone, pr)
 	}
 	if len(standalone) > 0 {
-		a.prSidebarSectionHeader(nil, fmt.Sprintf("%s · %d", prText("prNavTitle"), len(standalone)), firstSection, nil)
-		for _, pr := range standalone {
-			a.prNavigatorRow(list.Repo, pr, prRowOpts{})
-		}
+		a.prSidebarSectionHeader(nil, prText("prNavTitle"), firstSection, func() {
+			gitSidebarCount(len(standalone))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			for _, pr := range standalone {
+				a.prNavigatorRow(list.Repo, pr, prRowOpts{})
+			}
+		})
 	}
 }
 
 func (a *App) prNavigatorStackSection(list *github.PullRequestList, group github.StackGroup, matching map[int]bool, branchNum int, first bool) {
 	p := colors()
+	nav := &a.github.nav
 	primaryPath := group.Paths[0]
 	var visible []github.StackNode
 	for _, node := range group.Nodes {
@@ -517,35 +531,88 @@ func (a *App) prNavigatorStackSection(list *github.PullRequestList, group github
 		return
 	}
 
-	ui.Column().Key(fmt.Sprintf("pr-stack-group-%d", group.RootNumber)).Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
-		a.prSidebarSectionHeader(
-			icons.Worktree,
-			fmt.Sprintf("%s · %d PRs", prText("prStackBadge"), len(group.Nodes)),
-			first,
-			func() {
-				btn := ui.ButtonBase().Key(fmt.Sprintf("preview-stack-%d", group.RootNumber)).Style(
-					s.Height(20), s.Padding(0, 6), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
-					s.Hover(s.Background(p.Pill)),
-				).Label(prText("prStackPreview"))
-				btn.Children(func() {
-					ui.Text(prText("prStackPreview")).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Accent), s.SingleLine(true))
-				})
-				btn.OnClick(func() { a.openStackPreview(list.Repo, primaryPath) })
-			},
+	closed := nav.closedStacks[group.RootNumber]
+	open := !closed
+	stackSelected := a.isStackPreviewSelected(list.Repo, group.RootNumber)
+	tipPR := primaryPath[len(primaryPath)-1]
+	stackTitle := fmt.Sprintf("#%d–#%d", primaryPath[0].Number, tipPR.Number)
+	if tipPR.HeadRefName != "" {
+		stackTitle = tipPR.HeadRefName
+	}
+
+	topPad := float32(8)
+	if first {
+		topPad = 2
+	}
+
+	ui.Column().Key(fmt.Sprintf("pr-stack-group-%d", group.RootNumber)).Style(s.Width(s.Fill), s.Padding(topPad, 0, 2, 0), s.Gap(2)).Children(func() {
+		// Native macOS DisclosureGroup parent row: clicking the chevron toggles
+		// collapse; clicking the row itself opens Combined Stack Preview.
+		headStyle := s.Of(
+			s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(28),
+			s.Padding(0, 8, 0, 4), s.Gap(5), s.Radius(6), s.Align(s.Center),
 		)
-		for idx, node := range visible {
-			node := node
-			nodePath := list.Forest.PreferredPathForPR(node.PR.Number)
-			if group.IsBranching && node.IsLeaf {
-				nodePath = list.Forest.PathToPR(node.PR.Number)
-			}
-			a.prNavigatorRow(list.Repo, node.PR, prRowOpts{
-				inStack:         true,
-				stackRoot:       group.RootNumber,
-				stackFirst:      idx == 0,
-				stackLast:       idx == len(visible)-1,
-				stackPath:       nodePath,
-				isCurrentBranch: branchNum > 0 && node.PR.Number == branchNum,
+		if stackSelected {
+			headStyle = s.Of(headStyle, s.Background(p.SelectedRow))
+		} else {
+			headStyle = s.Of(headStyle, s.Hover(s.Background(p.Pill)))
+		}
+		ui.Row().Style(headStyle).Children(func() {
+			chev := ui.ButtonBase().Key(fmt.Sprintf("toggle-stack-%d", group.RootNumber)).Style(
+				s.Width(18), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.NoShrink(true),
+				s.Hover(s.Background(p.Pill)),
+			).Label(prText("prStackBadge")).OnClick(func() {
+				if nav.closedStacks == nil {
+					nav.closedStacks = map[int]bool{}
+				}
+				nav.closedStacks[group.RootNumber] = !closed
+				a.bumpPRNavList()
+			})
+			chev.Children(func() { treeChevron(open) })
+
+			trigger := ui.ButtonBase().Key(fmt.Sprintf("preview-stack-%d", group.RootNumber)).Style(
+				s.Direction(s.Horizontal), s.Grow(1), s.MinWidth(0), s.Height(28),
+				s.Gap(6), s.Align(s.Center),
+			).Label(prText("prStackPreview")).Tooltip(fmt.Sprintf("%s (%d PRs)", prText("prStackPreview"), len(group.Nodes)))
+			trigger.Children(func() {
+				iconCol := p.Muted
+				if stackSelected {
+					iconCol = s.Palette.Accent
+				}
+				symbolIcon(icons.Worktree, 13, iconCol)
+				ui.Text(stackTitle).Style(
+					s.FontSize(12), s.FontWeight(500), s.TextColor(p.Text),
+					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				)
+				gitSidebarCount(len(group.Nodes))
+				symbolIcon(icons.Forward, 9, p.Dim)
+			})
+			trigger.OnClick(func() { a.openStackPreview(list.Repo, primaryPath) })
+		})
+
+		if open {
+			// Indented child PR rows with a whisper-quiet macOS 1px vertical
+			// tree guide aligned under the disclosure chevron.
+			guideColor := p.Hairline
+			ui.Row().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
+				ui.Box().Style(s.Width(16), s.NoShrink(true)).Draw(func(pt *ui.Painter, r ui.Rect) {
+					x := r.X + 12.5
+					pt.Line(x, r.Y+2, x, r.Y+r.H-4, 1, guideColor)
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					for _, node := range visible {
+						node := node
+						nodePath := list.Forest.PreferredPathForPR(node.PR.Number)
+						if group.IsBranching && node.IsLeaf {
+							nodePath = list.Forest.PathToPR(node.PR.Number)
+						}
+						a.prNavigatorRow(list.Repo, node.PR, prRowOpts{
+							inStack:         true,
+							stackPath:       nodePath,
+							isCurrentBranch: branchNum > 0 && node.PR.Number == branchNum,
+						})
+					}
+				})
 			})
 		}
 	})
@@ -553,21 +620,43 @@ func (a *App) prNavigatorStackSection(list *github.PullRequestList, group github
 
 type prRowOpts struct {
 	inStack         bool
-	stackRoot       int
-	stackFirst      bool
-	stackLast       bool
 	stackPath       []github.PullRequestSummary
 	isCurrentBranch bool
 }
 
+func prCompactTime(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	case d < 14*24*time.Hour:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	default:
+		return fmt.Sprintf("%dw", int(d.Hours()/(24*7)))
+	}
+}
+
 func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, opts prRowOpts) {
 	p := colors()
-	selected := a.isPRRowSelected(repo, pr.Number, opts.stackRoot)
+	selected := a.isPRRowSelected(repo, pr.Number)
 
-	rowHeight := float32(44)
+	leftPad := float32(8)
+	if opts.inStack {
+		leftPad = 6
+	}
 	row := ui.ButtonBase().Key(fmt.Sprintf("pr-row-%d", pr.Number)).Style(
-		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(rowHeight),
-		s.Padding(0, 8, 0, 8), s.Gap(7), s.Radius(6), s.Align(s.Center),
+		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(40),
+		s.Padding(0, 8, 0, leftPad), s.Gap(7), s.Radius(6), s.Align(s.Center),
 	).Label(fmt.Sprintf("#%d %s", pr.Number, pr.Title)).Tooltip(fmt.Sprintf("#%d · %s → %s", pr.Number, pr.HeadRefName, pr.BaseRefName))
 
 	if selected {
@@ -580,7 +669,7 @@ func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, 
 	stateIcon := icons.ReviewPR
 	switch {
 	case pr.IsDraft:
-		stateColor = p.Muted
+		stateColor = p.Dim
 		stateIcon = icons.DraftCircle
 	case strings.EqualFold(pr.State, "MERGED"):
 		stateColor = s.Palette.Accent
@@ -589,40 +678,35 @@ func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, 
 	}
 
 	row.Children(func() {
-		if opts.inStack {
-			dotColor := stateColor
-			if opts.isCurrentBranch {
-				dotColor = s.Palette.Accent
-			}
-			a.prStackSpine(rowHeight, opts.stackFirst, opts.stackLast, dotColor, opts.isCurrentBranch)
-		} else {
-			ui.Column().Style(s.Width(14), s.Height(rowHeight), s.Padding(8, 0, 0, 0), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				symbolIcon(stateIcon, 13, stateColor)
-			})
-		}
+		ui.Column().Style(s.Width(14), s.Height(40), s.Padding(7, 0, 0, 0), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			symbolIcon(stateIcon, 13, stateColor)
+		})
 
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Justify(s.Center)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
+				titleWeight := 400
+				if opts.isCurrentBranch || selected {
+					titleWeight = 500
+				}
 				ui.Text(pr.Title).Style(
-					s.FontSize(12.5), s.FontWeight(500), s.TextColor(p.Text),
+					s.FontSize(12), s.FontWeight(titleWeight), s.TextColor(p.Text),
 					s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 				)
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+				if opts.isCurrentBranch {
+					symbolIcon(icons.Git, 10, s.Palette.Accent)
+				}
 				metaParts := make([]string, 0, 3)
 				metaParts = append(metaParts, fmt.Sprintf("#%d", pr.Number))
 				if pr.Author != "" {
 					metaParts = append(metaParts, pr.Author)
 				}
-				if !pr.UpdatedAt.IsZero() {
-					metaParts = append(metaParts, relativeTime(pr.UpdatedAt, time.Now()))
-				}
-				metaColor := p.Muted
-				if opts.isCurrentBranch {
-					metaColor = s.Palette.Accent
+				if rel := prCompactTime(pr.UpdatedAt, time.Now()); rel != "" {
+					metaParts = append(metaParts, rel)
 				}
 				ui.Text(strings.Join(metaParts, " · ")).Style(
-					s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(metaColor),
+					s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Muted),
 					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
 				)
 				ui.Box().Style(s.Grow(1))
@@ -637,30 +721,6 @@ func (a *App) prNavigatorRow(repo github.RepoRef, pr github.PullRequestSummary, 
 			return
 		}
 		a.openPullRequestByRef(repo, pr.Number)
-	})
-}
-
-// prStackSpine draws a continuous vertical stack rail and node dot aligned
-// optically with the first line of a 44pt sidebar row.
-func (a *App) prStackSpine(rowHeight float32, first, last bool, dotColor s.Color, current bool) {
-	railColor := colors().Separator
-	ui.Box().Style(s.Width(14), s.Height(rowHeight), s.NoShrink(true)).Draw(func(pt *ui.Painter, r ui.Rect) {
-		cx := r.X + r.W/2
-		cy := r.Y + 14.5
-		dotR := float32(3.0)
-		if current {
-			dotR = 3.5
-		}
-		if !first {
-			pt.Line(cx, r.Y, cx, cy-dotR-2.5, 1.5, railColor)
-		}
-		if !last {
-			pt.Line(cx, cy+dotR+2.5, cx, r.Y+r.H, 1.5, railColor)
-		}
-		if current {
-			pt.Fill(ui.Rect{X: cx - dotR - 2, Y: cy - dotR - 2, W: (dotR + 2) * 2, H: (dotR + 2) * 2}, dotColor.Alpha(0.22), dotR+2)
-		}
-		pt.Fill(ui.Rect{X: cx - dotR, Y: cy - dotR, W: dotR * 2, H: dotR * 2}, dotColor, dotR)
 	})
 }
 
