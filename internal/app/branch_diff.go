@@ -50,6 +50,9 @@ type branchDiffView struct {
 	viewed            map[string]bool
 	state             reviewstate.State
 	notesUI           localNotesUI
+	commits           []git.Commit
+	commitIndex       int // 0 = all changes since merge-base, 1..N = specific commit (index-1)
+	swapped           bool
 	unviewedOnly      bool
 	singleFile        bool
 	selectedPath      string
@@ -442,13 +445,40 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 	seq, gen, baseRef, root, ctx := v.seq, a.gen, v.baseRef, a.git.root, a.gitCtx()
 	hadResult := v.result != nil
 	previousPatch := v.patch
+	swapped := v.swapped
+	commitIdx := v.commitIndex
+	commitsSnapshot := append([]git.Commit(nil), v.commits...)
 	a.safeGo("app/branch_diff/loadBranchDiff", func() {
-		result, err := git.CompareBranch(ctx, root, baseRef)
+		commits, _ := git.BranchCommits(ctx, root, baseRef, 200)
+		if len(commits) == 0 && len(commitsSnapshot) > 0 {
+			commits = commitsSnapshot
+		}
+		var result git.BranchDiffResult
+		var err error
+		if commitIdx > 0 && commitIdx <= len(commits) {
+			cm := commits[commitIdx-1]
+			details, derr := git.Show(ctx, root, cm.Hash)
+			err = derr
+			if err == nil {
+				patch, perr := git.CommitPatch(ctx, root, cm.Hash)
+				err = perr
+				if err == nil {
+					for _, f := range details.Files {
+						result.Files = append(result.Files, git.BranchDiffFile{FileStat: f})
+					}
+					result.Patch = patch
+				}
+			}
+		} else if swapped {
+			result, err = git.CompareBranchReversed(ctx, root, baseRef)
+		} else {
+			result, err = git.CompareBranch(ctx, root, baseRef)
+		}
 		var files []branchDiffFile
 		var saved reviewstate.State
 		if err == nil {
 			saved, _ = reviewstate.Load(root, "branch:"+baseRef)
-			if !(hadResult && bytes.Equal(previousPatch, result.Patch)) {
+			if !(hadResult && !swapped && commitIdx == 0 && bytes.Equal(previousPatch, result.Patch)) {
 				var patches []editor.FilePatch
 				patches, err = editor.ParsePatch(string(result.Patch))
 				if err == nil {
@@ -457,6 +487,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 			}
 		}
 		a.post.Post(func() {
+			v.commits = commits
 			a.acceptBranchDiffWithState(v, seq, gen, baseRef, root, fingerprint, result, files, saved, err)
 		})
 	})
@@ -527,9 +558,11 @@ func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, 
 		}
 	}
 	v.result, v.files, v.patch, v.fingerprint = &result, files, bytes.Clone(result.Patch), fingerprint
-	for i := range v.files {
-		if v.files[i].diff != nil && !v.files[i].binary {
-			a.bindEditableWorkingDiff(v.files[i].diff, v.root, v.files[i].Path, v.files[i].binary)
+	if !v.swapped && v.commitIndex == 0 {
+		for i := range v.files {
+			if v.files[i].diff != nil && !v.files[i].binary {
+				a.bindEditableWorkingDiff(v.files[i].diff, v.root, v.files[i].Path, v.files[i].binary)
+			}
 		}
 	}
 	if v.shown == 0 {
@@ -716,9 +749,19 @@ func (a *App) branchDiffStatusBar(g *group, v *branchDiffView) {
 				a.openBaseBranchPicker(base.Bounds(), g)
 			})
 			ui.Text("→").Style(s.FontSize(11), s.TextColor(palette.Dim), s.SingleLine(true))
+			targetLabel := branchDiffText("gitWorkingTree")
+			if v.swapped {
+				targetLabel = branchDiffText("gitBase") + " " + v.baseName
+			}
 			ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(10), s.Align(s.Center), s.Background(treeBackground)).Children(func() {
-				ui.Text(branchDiffText("gitWorkingTree")).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(treeTint, 0.22)), s.SingleLine(true))
+				ui.Text(targetLabel).Style(s.FontSize(11), s.TextColor(palette.Text.Mix(treeTint, 0.22)), s.SingleLine(true))
 			})
+			ui.Button(locales.MsgSwapSides()).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+				a.toggleBranchDiffSwap(v)
+			})
+			if len(v.commits) > 0 {
+				a.branchCommitStepper(v)
+			}
 			ui.Box().Style(s.Grow(1))
 			if v.result != nil {
 				added, deleted := a.branchDiffTotals(v.files)
@@ -730,6 +773,54 @@ func (a *App) branchDiffStatusBar(g *group, v *branchDiffView) {
 			refresh.OnClick(func() {
 				a.loadBranchDiff(v, true)
 			})
+		})
+	})
+}
+
+func (a *App) toggleBranchDiffSwap(v *branchDiffView) {
+	if v == nil {
+		return
+	}
+	v.swapped = !v.swapped
+	v.commitIndex = 0
+	v.result = nil
+	v.patch = nil
+	a.loadBranchDiff(v, true)
+}
+
+func (a *App) selectBranchCommit(v *branchDiffView, idx int) {
+	if v == nil {
+		return
+	}
+	if idx < 0 || idx > len(v.commits) {
+		return
+	}
+	v.commitIndex = idx
+	v.swapped = false
+	v.result = nil
+	v.patch = nil
+	a.loadBranchDiff(v, true)
+}
+
+func (a *App) branchCommitStepper(v *branchDiffView) {
+	label := locales.MsgAllCommits()
+	if v.commitIndex > 0 && v.commitIndex <= len(v.commits) {
+		cm := v.commits[v.commitIndex-1]
+		label = fmt.Sprintf("%d/%d %s", v.commitIndex, len(v.commits), cm.Short)
+	}
+	ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.commitIndex <= 0).OnClick(func() {
+			a.selectBranchCommit(v, v.commitIndex-1)
+		})
+		ui.Button(label).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+			if v.commitIndex > 0 {
+				a.selectBranchCommit(v, 0)
+			} else if len(v.commits) > 0 {
+				a.selectBranchCommit(v, 1)
+			}
+		})
+		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.commitIndex >= len(v.commits)).OnClick(func() {
+			a.selectBranchCommit(v, v.commitIndex+1)
 		})
 	})
 }

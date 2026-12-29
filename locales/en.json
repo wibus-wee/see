@@ -1518,5 +1518,11 @@
   "msgCopyMarkdown": "Copy Markdown",
   "msgCopyJSON": "Copy JSON",
   "msgSendToTerminal": "Send to Terminal",
-  "msgNoActiveTerminal": "Open a terminal pane first to paste review notes"
+  "msgNoActiveTerminal": "Open a terminal pane first to paste review notes",
+  "msgSwapSides": "Swap Sides",
+  "msgCombinedChanges": "Combined Changes",
+  "msgComparingCommits": "Comparing {count} commits",
+  "msgAllCommits": "All Commits",
+  "msgPreviousCommit": "Previous Commit",
+  "msgNextCommit": "Next Commit"
 }

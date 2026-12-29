@@ -180,3 +180,58 @@ func TestCompareBranchDoesNotAlterWorktreeOrIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBranchCommitsReversedAndMultiCommitDiff(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "shared.txt", "base\n")
+	run("add", "shared.txt")
+	run("commit", "-qm", "base")
+
+	run("switch", "-qc", "feature")
+	write(t, root, "feat1.txt", "first feature\n")
+	run("add", "feat1.txt")
+	run("commit", "-qm", "feat commit 1")
+	c1 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "feat2.txt", "second feature\n")
+	run("add", "feat2.txt")
+	run("commit", "-qm", "feat commit 2")
+	c2 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	run("switch", "-q", "main")
+	write(t, root, "main_only.txt", "base branch advance\n")
+	run("add", "main_only.txt")
+	run("commit", "-qm", "main advance")
+	run("switch", "-q", "feature")
+
+	commits, err := BranchCommits(context.Background(), root, "refs/heads/main", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 2 || commits[0].Hash != c2 || commits[1].Hash != c1 {
+		t.Fatalf("BranchCommits = %+v, want [%s, %s]", commits, c2, c1)
+	}
+
+	rev, err := CompareBranchReversed(context.Background(), root, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rev.Files) != 1 || rev.Files[0].Path != "main_only.txt" {
+		t.Fatalf("CompareBranchReversed files = %+v, want main_only.txt", rev.Files)
+	}
+
+	stats, patch, err := MultiCommitPatch(context.Background(), root, []string{c2, c1}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].Path != "feat2.txt" || !strings.Contains(string(patch), "+second feature") {
+		t.Fatalf("MultiCommitPatch(c2,c1) = %+v %q", stats, patch)
+	}
+	revStats, revPatch, err := MultiCommitPatch(context.Background(), root, []string{c2, c1}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revStats) != 1 || !strings.Contains(string(revPatch), "-second feature") {
+		t.Fatalf("MultiCommitPatch reversed = %+v %q", revStats, revPatch)
+	}
+}

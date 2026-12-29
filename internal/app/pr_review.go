@@ -31,6 +31,9 @@ var (
 	prReviewReply = func(ctx context.Context, r *prreview.Review, id, body string) (prreview.Comment, error) {
 		return r.ReplyThread(ctx, id, body)
 	}
+	prReviewCommitDiff = func(ctx context.Context, r *prreview.Review, sha string) (string, error) {
+		return r.CommitDiff(ctx, sha)
+	}
 )
 
 type reviewFile struct {
@@ -51,6 +54,9 @@ type pullRequestReview struct {
 	state                        reviewstate.State
 	scopes                       [2][]reviewFile
 	scope                        int
+	commitIndex                  int // 0 = scope 0/1, 1..N = PR commit index-1
+	commitFiles                  map[string][]reviewFile
+	commitSeq                    uint64
 	scroll                       ui.ScrollState
 	jump, msg, event, body, note string
 	anchor                       prreview.Draft
@@ -224,6 +230,8 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.prReviewPresentation = prReviewPresentation{}
 			v.jump = ""
 			v.scope = 0
+			v.commitIndex = 0
+			v.commitFiles = nil
 			if r.PreviousSHA != "" && r.IntervalError == "" {
 				v.scope = 1
 			}
@@ -497,6 +505,83 @@ func reviewAnchorExists(files []reviewFile, d reviewstate.Draft) bool {
 		}
 	}
 	return false
+}
+
+func (v *pullRequestReview) activeFiles() []reviewFile {
+	if v == nil {
+		return nil
+	}
+	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
+		sha := v.review.Commits[v.commitIndex-1].SHA
+		if v.commitFiles != nil {
+			return v.commitFiles[sha]
+		}
+		return nil
+	}
+	return v.scopes[v.scope]
+}
+
+func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
+	if v == nil || v.review == nil {
+		return
+	}
+	if idx <= 0 {
+		v.commitIndex = 0
+		v.selected = ""
+		v.navTree = nil
+		v.refreshNav()
+		v.refreshView()
+		return
+	}
+	if idx > len(v.review.Commits) {
+		return
+	}
+	v.commitIndex = idx
+	v.selected = ""
+	v.navTree = nil
+	sha := v.review.Commits[idx-1].SHA
+	if v.commitFiles != nil {
+		if _, ok := v.commitFiles[sha]; ok {
+			v.refreshNav()
+			v.refreshView()
+			return
+		}
+	}
+	v.commitSeq++
+	seq, gen := v.commitSeq, a.gen
+	r := v.review
+	fetch := prReviewCommitDiff
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewLoadTimeout)
+	v.refreshView()
+	a.safeGo("app/pr_review/selectPRCommit", func() {
+		defer cancel()
+		raw, err := fetch(ctx, r, sha)
+		var parsed []reviewFile
+		if err == nil {
+			parsed, err = reviewFiles("commit:"+sha, raw)
+		}
+		a.post.Post(func() {
+			if a.gen != gen || v.commitSeq != seq || v.review != r {
+				return
+			}
+			if err != nil {
+				v.msg = err.Error()
+				v.refreshView()
+				return
+			}
+			if v.commitFiles == nil {
+				v.commitFiles = map[string][]reviewFile{}
+			}
+			v.commitFiles[sha] = parsed
+			v.navTree = nil
+			v.refreshNav()
+			v.refreshView()
+		})
+	})
 }
 
 func (v *pullRequestReview) viewKey(path string) string {

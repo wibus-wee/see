@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
 )
@@ -23,16 +24,19 @@ import (
 const gitLogTab = diffTabPrefix + "log"
 
 type gitLogView struct {
-	viewRevision *ui.Signal[uint64]
-	pending      string
-	reading      bool
-	query        *ui.Signal[string]
-	path         string // the file its history is of, or "" for the repository's
-	selected     string // the commit chosen, by hash
-	list         *ui.ListElement[int, string]
-	scroll       *ui.ScrollState
-	horizontal   *ui.ScrollState
-	detail       *commitView
+	viewRevision   *ui.Signal[uint64]
+	pending        string
+	reading        bool
+	query          *ui.Signal[string]
+	path           string // the file its history is of, or "" for the repository's
+	selected       string // the commit chosen, by hash
+	selectedHashes []string
+	multiReversed  bool
+	multiSeq       uint64
+	list           *ui.ListElement[int, string]
+	scroll         *ui.ScrollState
+	horizontal     *ui.ScrollState
+	detail         *commitView
 }
 
 // openGitLog shows the log in the focused group, where it is already
@@ -406,7 +410,7 @@ func logTableHeader(columns logTableColumns) {
 
 func (a *App) logRow(v *gitLogView, cm git.Commit, columns logTableColumns, graphVisible bool) {
 	c := ui.Current()
-	chosen := v.selected == cm.Hash
+	chosen := v.selected == cm.Hash || v.isHashSelected(cm.Hash)
 	row := ui.Row().Key(cm.Hash).Style(s.Width(s.Fill), s.Height(logRowHeight), s.Padding(0, 12), s.Gap(12), s.Align(s.Center)).
 		Label(cm.Subject)
 	if chosen {
@@ -414,7 +418,7 @@ func (a *App) logRow(v *gitLogView, cm git.Commit, columns logTableColumns, grap
 	} else {
 		row.Style(hoverBackground(pillColor))
 	}
-	row.OnClick(func() { a.chooseLogCommit(v, cm) })
+	row.OnClick(func() { a.chooseLogCommitWithMods(v, cm, ui.Current().Modifiers()) })
 	row.ContextMenu(func(m *ui.Menu) {
 		m.Item(locales.MsgOpenInTab()).OnClick(func() {
 			a.openCommit(cm)
@@ -468,7 +472,154 @@ func (a *App) logCommitContent(g *group, lc *commitView) {
 	cm := lc.commit
 	ui.ScrollView().Key(cm.Hash).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&lc.scroll).Label(locales.MsgCommit()).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 20), s.Gap(12)).Children(func() {
+			if tab := g.diffs[g.active]; tab != nil && tab.log != nil && len(tab.log.selectedHashes) == 2 {
+				lv := tab.log
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(locales.MsgComparingCommits(fmt.Sprint(len(lv.selectedHashes)))).Style(s.FontSize(12), s.TextColor(mutedColor))
+					ui.Box().Style(s.Grow(1))
+					ui.Button(locales.MsgSwapSides()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).OnClick(func() {
+						lv.multiReversed = !lv.multiReversed
+						a.loadMultiCommitDetail(lv)
+					})
+				})
+			}
 			a.commitDetailContent(g, lc, true)
+		})
+	})
+}
+
+func (v *gitLogView) isHashSelected(hash string) bool {
+	for _, h := range v.selectedHashes {
+		if h == hash {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) chooseLogCommitWithMods(v *gitLogView, cm git.Commit, mods ui.Modifiers) {
+	if mods&(ui.Cmd|ui.Ctrl|ui.Shift) == 0 {
+		v.selectedHashes = nil
+		v.multiReversed = false
+		a.chooseLogCommit(v, cm)
+		return
+	}
+	commits := a.git.history.commits
+	if mods&ui.Shift != 0 && v.selected != "" {
+		aIdx, bIdx := -1, -1
+		for i, c := range commits {
+			if c.Hash == v.selected {
+				aIdx = i
+			}
+			if c.Hash == cm.Hash {
+				bIdx = i
+			}
+		}
+		if aIdx >= 0 && bIdx >= 0 {
+			lo, hi := min(aIdx, bIdx), max(aIdx, bIdx)
+			hashes := make([]string, 0, hi-lo+1)
+			for i := lo; i <= hi; i++ {
+				hashes = append(hashes, commits[i].Hash)
+			}
+			v.selectedHashes = hashes
+			v.multiReversed = false
+			if len(hashes) >= 2 {
+				a.loadMultiCommitDetail(v)
+				return
+			}
+		}
+	}
+	// Cmd/Ctrl toggle selection.
+	if len(v.selectedHashes) == 0 && v.selected != "" && v.selected != cm.Hash {
+		v.selectedHashes = []string{v.selected}
+	}
+	found := false
+	for i, h := range v.selectedHashes {
+		if h == cm.Hash {
+			v.selectedHashes = append(v.selectedHashes[:i], v.selectedHashes[i+1:]...)
+			found = true
+			break
+		}
+	}
+	if !found {
+		v.selectedHashes = append(v.selectedHashes, cm.Hash)
+	}
+	v.multiReversed = false
+	if len(v.selectedHashes) >= 2 {
+		// Order selectedHashes to match commit log order (newest first).
+		selectedSet := map[string]bool{}
+		for _, h := range v.selectedHashes {
+			selectedSet[h] = true
+		}
+		ordered := make([]string, 0, len(v.selectedHashes))
+		for _, c := range commits {
+			if selectedSet[c.Hash] {
+				ordered = append(ordered, c.Hash)
+			}
+		}
+		if len(ordered) >= 2 {
+			v.selectedHashes = ordered
+		}
+		a.loadMultiCommitDetail(v)
+		return
+	}
+	if len(v.selectedHashes) == 1 {
+		v.selectedHashes = nil
+	}
+	a.chooseLogCommit(v, cm)
+}
+
+func (a *App) loadMultiCommitDetail(v *gitLogView) {
+	if v == nil || len(v.selectedHashes) < 2 || a.git.root == "" || a.wsCtx == nil {
+		return
+	}
+	v.multiSeq++
+	seq, gen, root, ctx := v.multiSeq, a.gen, a.git.root, a.gitCtx()
+	hashes := append([]string(nil), v.selectedHashes...)
+	reversed := v.multiReversed
+	label := fmt.Sprintf("%s (%d)", locales.MsgCombinedChanges(), len(hashes))
+	if len(hashes) == 2 {
+		from, to := hashes[1], hashes[0]
+		if reversed {
+			from, to = to, from
+		}
+		if len(from) > 7 {
+			from = from[:7]
+		}
+		if len(to) > 7 {
+			to = to[:7]
+		}
+		label = fmt.Sprintf("%s → %s", from, to)
+	}
+	cv := &commitView{
+		viewRevision: ui.NewSignal(uint64(0)),
+		root:         root,
+		commit:       git.Commit{Hash: "multi:" + strings.Join(hashes, ","), Short: fmt.Sprintf("%d", len(hashes)), Subject: label},
+		loading:      true,
+		shown:        commitFilesAtOnce,
+		collapsed:    map[string]bool{},
+		scroll:       *ui.NewScrollState(),
+	}
+	v.detail = cv
+	bumpGitView(v.viewRevision)
+	a.safeGo("app/gitlog/loadMultiCommitDetail", func() {
+		stats, patch, err := git.MultiCommitPatch(ctx, root, hashes, reversed)
+		a.post.Post(func() {
+			if a.gen != gen || a.git.root != root || v.multiSeq != seq || v.detail != cv {
+				return
+			}
+			cv.loading = false
+			if err != nil {
+				cv.err = gitErrLine(err)
+				bumpGitView(cv.viewRevision)
+				return
+			}
+			cv.details = git.CommitDetails{Files: stats}
+			cv.filesLoaded = true
+			patches, _ := editor.ParsePatch(string(patch))
+			cv.files = a.commitFilesFromPatches(stats, patches)
+			bumpGitView(cv.viewRevision)
+			bumpGitView(v.viewRevision)
 		})
 	})
 }

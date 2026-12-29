@@ -1518,5 +1518,11 @@
   "msgCopyMarkdown": "复制 Markdown",
   "msgCopyJSON": "复制 JSON",
   "msgSendToTerminal": "发送到终端",
-  "msgNoActiveTerminal": "请先打开内置终端再发送评审笔记"
+  "msgNoActiveTerminal": "请先打开内置终端再发送评审笔记",
+  "msgSwapSides": "互换对比方向",
+  "msgCombinedChanges": "合并改动",
+  "msgComparingCommits": "对比 {count} 个提交",
+  "msgAllCommits": "全部提交",
+  "msgPreviousCommit": "上一个提交",
+  "msgNextCommit": "下一个提交"
 }

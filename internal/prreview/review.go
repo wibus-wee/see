@@ -16,11 +16,19 @@ import (
 	"sync"
 )
 
+type PRCommit struct {
+	SHA     string
+	Subject string
+	Author  string
+	Date    string
+}
+
 type Review struct {
 	Author, BaseRefName, HeadRefName, State, IntervalError        string
 	Number                                                        int
 	Title, URL, BaseSHA, HeadSHA, PreviousSHA, Diff, IntervalDiff string
 	Threads                                                       []Thread
+	Commits                                                       []PRCommit
 	dir, repo, host                                               string
 }
 type Thread struct {
@@ -159,6 +167,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 		wg            sync.WaitGroup
 		fullDiff      string
 		threads       []Thread
+		commits       []PRCommit
 		previousSHA   string
 		intervalDiff  string
 		intervalError string
@@ -301,6 +310,50 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 		}
 	})
 
+	// Branch D: fetch PR commits metadata (best-effort so older mocks keep working).
+	wg.Add(1)
+	safego.Go("prreview/commits", func() {
+		defer wg.Done()
+		raw, err := r.apiPath(branchCtx, ghPath, nil, r.endpoint()+"/commits?per_page=100")
+		if err != nil || strings.TrimSpace(raw) == "" {
+			return
+		}
+		var items []struct {
+			SHA    string `json:"sha"`
+			Commit struct {
+				Message string `json:"message"`
+				Author  struct {
+					Name string `json:"name"`
+					Date string `json:"date"`
+				} `json:"author"`
+			} `json:"commit"`
+			Author struct {
+				Login string `json:"login"`
+			} `json:"author"`
+		}
+		if err := json.Unmarshal([]byte(raw), &items); err != nil {
+			return
+		}
+		loaded := make([]PRCommit, 0, len(items))
+		for _, it := range items {
+			if it.SHA == "" {
+				continue
+			}
+			subj, _, _ := strings.Cut(it.Commit.Message, "\n")
+			author := it.Author.Login
+			if author == "" {
+				author = it.Commit.Author.Name
+			}
+			loaded = append(loaded, PRCommit{
+				SHA:     it.SHA,
+				Subject: strings.TrimSpace(subj),
+				Author:  author,
+				Date:    it.Commit.Author.Date,
+			})
+		}
+		commits = loaded
+	})
+
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
@@ -310,6 +363,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 	}
 	r.Diff = fullDiff
 	r.Threads = threads
+	r.Commits = commits
 	r.PreviousSHA = previousSHA
 	r.IntervalDiff = intervalDiff
 	r.IntervalError = intervalError
@@ -398,4 +452,22 @@ func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, err
 		return resp.Data.AddPullRequestReviewThreadReply.Comment, nil
 	}
 	return Comment{Body: body}, nil
+}
+
+// CommitDiff fetches the unified diff for a single commit in this pull request.
+func (r *Review) CommitDiff(ctx context.Context, sha string) (string, error) {
+	if strings.TrimSpace(sha) == "" {
+		return "", fmt.Errorf("missing commit sha")
+	}
+	found := false
+	for _, c := range r.Commits {
+		if c.SHA == sha {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("commit %q not found in pull request", sha)
+	}
+	return r.api(ctx, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/commits/"+sha)
 }

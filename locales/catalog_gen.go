@@ -18189,3 +18189,75 @@ func MsgNoActiveTerminal() string {
 func (msgs Messages) MsgNoActiveTerminal() string {
 	return Catalog.Format(msgs.locale, "msgNoActiveTerminal", nil)
 }
+
+// MsgSwapSides says "Swap Sides"
+// in the language the app shows.
+func MsgSwapSides() string {
+	return Catalog.Say("msgSwapSides", nil)
+}
+
+// MsgSwapSides says "Swap Sides"
+// in the language of msgs.
+func (msgs Messages) MsgSwapSides() string {
+	return Catalog.Format(msgs.locale, "msgSwapSides", nil)
+}
+
+// MsgCombinedChanges says "Combined Changes"
+// in the language the app shows.
+func MsgCombinedChanges() string {
+	return Catalog.Say("msgCombinedChanges", nil)
+}
+
+// MsgCombinedChanges says "Combined Changes"
+// in the language of msgs.
+func (msgs Messages) MsgCombinedChanges() string {
+	return Catalog.Format(msgs.locale, "msgCombinedChanges", nil)
+}
+
+// MsgComparingCommits says "Comparing {count} commits"
+// in the language the app shows.
+func MsgComparingCommits(count string) string {
+	return Catalog.Say("msgComparingCommits", map[string]any{"count": count})
+}
+
+// MsgComparingCommits says "Comparing {count} commits"
+// in the language of msgs.
+func (msgs Messages) MsgComparingCommits(count string) string {
+	return Catalog.Format(msgs.locale, "msgComparingCommits", map[string]any{"count": count})
+}
+
+// MsgAllCommits says "All Commits"
+// in the language the app shows.
+func MsgAllCommits() string {
+	return Catalog.Say("msgAllCommits", nil)
+}
+
+// MsgAllCommits says "All Commits"
+// in the language of msgs.
+func (msgs Messages) MsgAllCommits() string {
+	return Catalog.Format(msgs.locale, "msgAllCommits", nil)
+}
+
+// MsgPreviousCommit says "Previous Commit"
+// in the language the app shows.
+func MsgPreviousCommit() string {
+	return Catalog.Say("msgPreviousCommit", nil)
+}
+
+// MsgPreviousCommit says "Previous Commit"
+// in the language of msgs.
+func (msgs Messages) MsgPreviousCommit() string {
+	return Catalog.Format(msgs.locale, "msgPreviousCommit", nil)
+}
+
+// MsgNextCommit says "Next Commit"
+// in the language the app shows.
+func MsgNextCommit() string {
+	return Catalog.Say("msgNextCommit", nil)
+}
+
+// MsgNextCommit says "Next Commit"
+// in the language of msgs.
+func (msgs Messages) MsgNextCommit() string {
+	return Catalog.Format(msgs.locale, "msgNextCommit", nil)
+}

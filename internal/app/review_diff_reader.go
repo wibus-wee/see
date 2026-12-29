@@ -250,7 +250,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 	if v.review == nil {
 		return
 	}
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if len(files) == 0 {
 		ui.Text(prText("prDiffEmpty"))
 		return
@@ -295,7 +295,7 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 }
 
 func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	f := &files[idx]
 	p := colors()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {

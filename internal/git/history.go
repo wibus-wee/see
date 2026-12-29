@@ -537,6 +537,84 @@ func CommitPatch(ctx context.Context, root, hash string) ([]byte, error) {
 	return Command(ctx, root, append(args, Parent(ctx, root, hash), hash)...)
 }
 
+// CompareCommits returns the file stats and unified patch from fromRef to toRef.
+func CompareCommits(ctx context.Context, root, fromRef, toRef string) ([]FileStat, []byte, error) {
+	fromOut, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", fromRef+"^{commit}")
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve commit %q: %w", fromRef, err)
+	}
+	toOut, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", toRef+"^{commit}")
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve commit %q: %w", toRef, err)
+	}
+	fromHash, toHash := strings.TrimSpace(string(fromOut)), strings.TrimSpace(string(toOut))
+	numArgs := noTextconvInUntrusted(ctx, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color")
+	numstat, err := Command(ctx, root, append(numArgs, fromHash, toHash, "--")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	patchArgs := noTextconvInUntrusted(ctx, "diff", "--no-ext-diff", "--no-color", "-M")
+	patch, err := Command(ctx, root, append(patchArgs, fromHash, toHash, "--")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseNumstat(numstat), patch, nil
+}
+
+// MultiCommitPatch builds a combined diff for two or more selected commits.
+// For two commits, it diffs from older to newer (or reversed when swapped).
+// For three or more commits, it aggregates their diffs in chronological order.
+func MultiCommitPatch(ctx context.Context, root string, hashes []string, reversed bool) ([]FileStat, []byte, error) {
+	if len(hashes) == 0 {
+		return nil, nil, nil
+	}
+	if len(hashes) == 1 {
+		details, err := Show(ctx, root, hashes[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		patch, err := CommitPatch(ctx, root, hashes[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		return details.Files, patch, nil
+	}
+	if len(hashes) == 2 {
+		from, to := hashes[1], hashes[0]
+		if reversed {
+			from, to = to, from
+		}
+		return CompareCommits(ctx, root, from, to)
+	}
+	var allFiles []FileStat
+	seen := map[string]int{}
+	var patchBuf []byte
+	for i := len(hashes) - 1; i >= 0; i-- {
+		h := hashes[i]
+		details, err := Show(ctx, root, h)
+		if err != nil {
+			return nil, nil, err
+		}
+		p, err := CommitPatch(ctx, root, h)
+		if err != nil {
+			return nil, nil, err
+		}
+		patchBuf = append(patchBuf, p...)
+		for _, f := range details.Files {
+			if idx, ok := seen[f.Path]; ok {
+				if allFiles[idx].Added >= 0 && f.Added >= 0 {
+					allFiles[idx].Added += f.Added
+					allFiles[idx].Deleted += f.Deleted
+				}
+			} else {
+				seen[f.Path] = len(allFiles)
+				allFiles = append(allFiles, f)
+			}
+		}
+	}
+	return allFiles, patchBuf, nil
+}
+
 // LineCounts are the lines added and deleted of each changed file, by
 // its path: those staged, and those of the working tree not staged.
 // Untracked files have none.

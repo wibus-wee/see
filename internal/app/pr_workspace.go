@@ -41,7 +41,7 @@ type prReviewPresentation struct {
 
 func (v *pullRequestReview) setSingleFile(on bool) {
 	v.singleFile = on
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if on && v.selected == "" && len(files) > 0 {
 		v.selected = files[0].path
 	}
@@ -58,7 +58,7 @@ func (v *pullRequestReview) revealPath(path string) {
 		v.expanded = map[string]bool{}
 	}
 	v.expanded["\x00fold:"+path] = false
-	for i, f := range v.scopes[v.scope] {
+	for i, f := range v.activeFiles() {
 		if f.path == path {
 			if v.shown == 0 {
 				v.shown = prDiffFilesAtOnce
@@ -70,7 +70,7 @@ func (v *pullRequestReview) revealPath(path string) {
 }
 
 func (v *pullRequestReview) activeFileIndex() int {
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if len(files) == 0 {
 		return -1
 	}
@@ -83,7 +83,7 @@ func (v *pullRequestReview) activeFileIndex() int {
 }
 
 func (v *pullRequestReview) viewedCount() (int, int) {
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	viewed := 0
 	for _, f := range files {
 		if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
@@ -94,7 +94,7 @@ func (v *pullRequestReview) viewedCount() (int, int) {
 }
 
 func (v *pullRequestReview) nextUnviewedPath(after string) string {
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if len(files) == 0 {
 		return ""
 	}
@@ -282,7 +282,7 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 }
 func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 	p := colors()
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if v.navRevision == nil {
 		v.navRevision = ui.NewSignal(uint64(0))
 	}
@@ -410,7 +410,15 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	picker := ui.ButtonBase().Key("scope-picker").Style(s.Direction(s.Horizontal), s.Justify(s.Start), s.Align(s.Center), s.Padding(0, 8), s.Gap(5), s.Height(24), s.Radius(4)).Label(prText("prScope")).Tooltip(prText("prScope"))
 	picker.Style(s.Hover(s.Background(p.Pill)))
 	picker.Children(func() {
-		ui.Text(prText(keys[v.scope])).Style(s.FontSize(12), s.TextColor(p.Muted))
+		label := prText(keys[v.scope])
+		if v.commitIndex > 0 && v.commitIndex <= len(r.Commits) {
+			short := r.Commits[v.commitIndex-1].SHA
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			label = fmt.Sprintf("%d/%d %s", v.commitIndex, len(r.Commits), short)
+		}
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(p.Muted))
 		symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
 	})
 	if v.scopeOpen == nil {
@@ -419,19 +427,43 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	picker.PopoverMenuButton(func(m *ui.Menu) {
 		for i, k := range keys {
 			m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).OnClick(func() {
-				if i == v.scope {
+				if i == v.scope && v.commitIndex == 0 {
 					return
 				}
 				v.scope = i
+				v.commitIndex = 0
 				v.readerScroll.ScrollTo(0, 0)
 				v.anchor = prreview.Draft{}
 				v.note = ""
 				v.selected = ""
+				v.navTree = nil
 				v.showNavigation = false
+				v.refreshNav()
 				v.refreshView()
 			})
 		}
+		if len(r.Commits) > 0 {
+			m.Separator()
+			for idx, cm := range r.Commits {
+				ci := idx + 1
+				short := cm.SHA
+				if len(short) > 7 {
+					short = short[:7]
+				}
+				m.Item(fmt.Sprintf("%s  %s", short, cm.Subject)).OnClick(func() {
+					a.selectPRCommit(v, ci)
+				})
+			}
+		}
 	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel()})
+	if len(r.Commits) > 0 {
+		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.commitIndex <= 0).OnClick(func() {
+			a.selectPRCommit(v, v.commitIndex-1)
+		})
+		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.commitIndex >= len(r.Commits)).OnClick(func() {
+			a.selectPRCommit(v, v.commitIndex+1)
+		})
+	}
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
 	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
