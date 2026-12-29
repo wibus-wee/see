@@ -298,7 +298,7 @@ func (a *App) documentLanguageButton(c *ui.Context, d *doc) {
 // dropArea takes tabs and files dropped onto an editor: on its edges they
 // open in a new editor there, in its middle in this one.
 func (a *App) dropArea(g *group, content func()) {
-	area := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
+	area := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 	zone := ui.NewSignal(sideNone)
 	dragging := ui.NewSignal(false)
 	atZone := func(at ui.Point) side {
@@ -474,26 +474,28 @@ func (a *App) groupContent(g *group) {
 				// A commit's file: the diff over a bar with its permalink,
 				// as the revision comparison's.
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-					view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
-					a.diffActivity(view, a.tabFile(g, g.active))
-					if a.focusGroupTarget == g {
-						view.Focus()
-					}
-					if a.focusGroupTarget == nil && view.FocusWithin() {
-						a.observeFocusedGroup(g)
-					}
+					a.activityRegion(ui.Column(), a.tabFile(g, g.active), true).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+						view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+						if a.focusGroupTarget == g {
+							view.Focus()
+						}
+						if a.focusGroupTarget == nil && view.FocusWithin() {
+							a.observeFocusedGroup(g)
+						}
+					})
 					a.commitFileBar(v)
 				})
 				return
 			}
-			view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
-			a.diffActivity(view, a.tabFile(g, g.active))
-			if a.focusGroupTarget == g {
-				view.Focus()
-			}
-			if a.focusGroupTarget == nil && view.FocusWithin() {
-				a.observeFocusedGroup(g)
-			}
+			a.activityRegion(ui.Column(), a.tabFile(g, g.active), true).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+				view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+				if a.focusGroupTarget == g {
+					view.Focus()
+				}
+				if a.focusGroupTarget == nil && view.FocusWithin() {
+					a.observeFocusedGroup(g)
+				}
+			})
 		})
 	case tabModeDocument:
 		if d.loading {
