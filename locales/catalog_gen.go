@@ -18597,3 +18597,207 @@ func WhatsNewOpenReleases() string {
 func (msgs Messages) WhatsNewOpenReleases() string {
 	return Catalog.Format(msgs.locale, "whatsNewOpenReleases", nil)
 }
+
+// MsgIndentSpaces says "Spaces: %d"
+// in the language the app shows.
+func MsgIndentSpaces() string {
+	return Catalog.Say("msgIndentSpaces", nil)
+}
+
+// MsgIndentSpaces says "Spaces: %d"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSpaces() string {
+	return Catalog.Format(msgs.locale, "msgIndentSpaces", nil)
+}
+
+// MsgIndentTabs says "Tabs: %d"
+// in the language the app shows.
+func MsgIndentTabs() string {
+	return Catalog.Say("msgIndentTabs", nil)
+}
+
+// MsgIndentTabs says "Tabs: %d"
+// in the language of msgs.
+func (msgs Messages) MsgIndentTabs() string {
+	return Catalog.Format(msgs.locale, "msgIndentTabs", nil)
+}
+
+// MsgIndentUsingSpaces says "Indent Using Spaces"
+// in the language the app shows.
+func MsgIndentUsingSpaces() string {
+	return Catalog.Say("msgIndentUsingSpaces", nil)
+}
+
+// MsgIndentUsingSpaces says "Indent Using Spaces"
+// in the language of msgs.
+func (msgs Messages) MsgIndentUsingSpaces() string {
+	return Catalog.Format(msgs.locale, "msgIndentUsingSpaces", nil)
+}
+
+// MsgIndentUsingTabs says "Indent Using Tabs"
+// in the language the app shows.
+func MsgIndentUsingTabs() string {
+	return Catalog.Say("msgIndentUsingTabs", nil)
+}
+
+// MsgIndentUsingTabs says "Indent Using Tabs"
+// in the language of msgs.
+func (msgs Messages) MsgIndentUsingTabs() string {
+	return Catalog.Format(msgs.locale, "msgIndentUsingTabs", nil)
+}
+
+// CommandIndentSize2 says "Indent Size: 2"
+// in the language the app shows.
+func CommandIndentSize2() string {
+	return Catalog.Say("commandIndentSize2", nil)
+}
+
+// CommandIndentSize2 says "Indent Size: 2"
+// in the language of msgs.
+func (msgs Messages) CommandIndentSize2() string {
+	return Catalog.Format(msgs.locale, "commandIndentSize2", nil)
+}
+
+// CommandIndentSize4 says "Indent Size: 4"
+// in the language the app shows.
+func CommandIndentSize4() string {
+	return Catalog.Say("commandIndentSize4", nil)
+}
+
+// CommandIndentSize4 says "Indent Size: 4"
+// in the language of msgs.
+func (msgs Messages) CommandIndentSize4() string {
+	return Catalog.Format(msgs.locale, "commandIndentSize4", nil)
+}
+
+// CommandIndentSize8 says "Indent Size: 8"
+// in the language the app shows.
+func CommandIndentSize8() string {
+	return Catalog.Say("commandIndentSize8", nil)
+}
+
+// CommandIndentSize8 says "Indent Size: 8"
+// in the language of msgs.
+func (msgs Messages) CommandIndentSize8() string {
+	return Catalog.Format(msgs.locale, "commandIndentSize8", nil)
+}
+
+// MsgIndentSourceOverride says "Manual override"
+// in the language the app shows.
+func MsgIndentSourceOverride() string {
+	return Catalog.Say("msgIndentSourceOverride", nil)
+}
+
+// MsgIndentSourceOverride says "Manual override"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSourceOverride() string {
+	return Catalog.Format(msgs.locale, "msgIndentSourceOverride", nil)
+}
+
+// MsgIndentSourceEditorConfig says ".editorconfig"
+// in the language the app shows.
+func MsgIndentSourceEditorConfig() string {
+	return Catalog.Say("msgIndentSourceEditorConfig", nil)
+}
+
+// MsgIndentSourceEditorConfig says ".editorconfig"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSourceEditorConfig() string {
+	return Catalog.Format(msgs.locale, "msgIndentSourceEditorConfig", nil)
+}
+
+// MsgIndentSourceDetected says "Detected from file"
+// in the language the app shows.
+func MsgIndentSourceDetected() string {
+	return Catalog.Say("msgIndentSourceDetected", nil)
+}
+
+// MsgIndentSourceDetected says "Detected from file"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSourceDetected() string {
+	return Catalog.Format(msgs.locale, "msgIndentSourceDetected", nil)
+}
+
+// MsgIndentSourceLanguage says "Language default"
+// in the language the app shows.
+func MsgIndentSourceLanguage() string {
+	return Catalog.Say("msgIndentSourceLanguage", nil)
+}
+
+// MsgIndentSourceLanguage says "Language default"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSourceLanguage() string {
+	return Catalog.Format(msgs.locale, "msgIndentSourceLanguage", nil)
+}
+
+// MsgIndentSourceSettings says "Settings default"
+// in the language the app shows.
+func MsgIndentSourceSettings() string {
+	return Catalog.Say("msgIndentSourceSettings", nil)
+}
+
+// MsgIndentSourceSettings says "Settings default"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSourceSettings() string {
+	return Catalog.Format(msgs.locale, "msgIndentSourceSettings", nil)
+}
+
+// MsgDefaultIndentation says "Default Indentation"
+// in the language the app shows.
+func MsgDefaultIndentation() string {
+	return Catalog.Say("msgDefaultIndentation", nil)
+}
+
+// MsgDefaultIndentation says "Default Indentation"
+// in the language of msgs.
+func (msgs Messages) MsgDefaultIndentation() string {
+	return Catalog.Format(msgs.locale, "msgDefaultIndentation", nil)
+}
+
+// MsgDefaultIndentationDescription says "Used when no .editorconfig, file indentation, or language default applies."
+// in the language the app shows.
+func MsgDefaultIndentationDescription() string {
+	return Catalog.Say("msgDefaultIndentationDescription", nil)
+}
+
+// MsgDefaultIndentationDescription says "Used when no .editorconfig, file indentation, or language default applies."
+// in the language of msgs.
+func (msgs Messages) MsgDefaultIndentationDescription() string {
+	return Catalog.Format(msgs.locale, "msgDefaultIndentationDescription", nil)
+}
+
+// MsgIndentSpacesOption says "Spaces"
+// in the language the app shows.
+func MsgIndentSpacesOption() string {
+	return Catalog.Say("msgIndentSpacesOption", nil)
+}
+
+// MsgIndentSpacesOption says "Spaces"
+// in the language of msgs.
+func (msgs Messages) MsgIndentSpacesOption() string {
+	return Catalog.Format(msgs.locale, "msgIndentSpacesOption", nil)
+}
+
+// MsgIndentTabsOption says "Tabs"
+// in the language the app shows.
+func MsgIndentTabsOption() string {
+	return Catalog.Say("msgIndentTabsOption", nil)
+}
+
+// MsgIndentTabsOption says "Tabs"
+// in the language of msgs.
+func (msgs Messages) MsgIndentTabsOption() string {
+	return Catalog.Format(msgs.locale, "msgIndentTabsOption", nil)
+}
+
+// MsgTabSize says "Tab Size"
+// in the language the app shows.
+func MsgTabSize() string {
+	return Catalog.Say("msgTabSize", nil)
+}
+
+// MsgTabSize says "Tab Size"
+// in the language of msgs.
+func (msgs Messages) MsgTabSize() string {
+	return Catalog.Format(msgs.locale, "msgTabSize", nil)
+}

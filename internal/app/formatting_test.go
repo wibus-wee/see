@@ -59,10 +59,11 @@ func TestFormatDocumentAppliesEdits(t *testing.T) {
 		snap := d.buf.Snapshot()
 		return requested && snap.Line(3) == "\tx := 1" && snap.Line(4) == "\t_ = x"
 	})
-	// The request carried the file's FormattingOptions: Go indents with
-	// tabs of 4.
+	// The request carried the file's FormattingOptions: the text is
+	// indented with 4 spaces, which is what the editor's indent chain
+	// detected for it.
 	fc := h.fc.format.document
-	if fc.opts.TabSize != 4 || fc.opts.InsertSpaces {
+	if fc.opts.TabSize != 4 || !fc.opts.InsertSpaces {
 		t.Fatalf("options: %+v", fc.opts)
 	}
 	// The edits landed in the buffer in one step and reached the server.
@@ -112,7 +113,7 @@ func TestFormatSelectionSendsRange(t *testing.T) {
 	if fc.r != want {
 		t.Fatalf("range: %+v, want %+v", fc.r, want)
 	}
-	if fc.opts.TabSize != 4 || fc.opts.InsertSpaces {
+	if fc.opts.TabSize != 4 || !fc.opts.InsertSpaces {
 		t.Fatalf("options: %+v", fc.opts)
 	}
 	if got := d.buf.Snapshot().Line(3); got != "\tx := 1" {

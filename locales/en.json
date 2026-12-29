@@ -1552,5 +1552,22 @@
   "whatsNewNotice": "Updated to v{version} from v{previous}",
   "whatsNewOpen": "View What's New",
   "whatsNewUnavailable": "No release notes are available for this build.",
-  "whatsNewOpenReleases": "Open Releases Page"
+  "whatsNewOpenReleases": "Open Releases Page",
+  "msgIndentSpaces": "Spaces: %d",
+  "msgIndentTabs": "Tabs: %d",
+  "msgIndentUsingSpaces": "Indent Using Spaces",
+  "msgIndentUsingTabs": "Indent Using Tabs",
+  "commandIndentSize2": "Indent Size: 2",
+  "commandIndentSize4": "Indent Size: 4",
+  "commandIndentSize8": "Indent Size: 8",
+  "msgIndentSourceOverride": "Manual override",
+  "msgIndentSourceEditorConfig": ".editorconfig",
+  "msgIndentSourceDetected": "Detected from file",
+  "msgIndentSourceLanguage": "Language default",
+  "msgIndentSourceSettings": "Settings default",
+  "msgDefaultIndentation": "Default Indentation",
+  "msgDefaultIndentationDescription": "Used when no .editorconfig, file indentation, or language default applies.",
+  "msgIndentSpacesOption": "Spaces",
+  "msgIndentTabsOption": "Tabs",
+  "msgTabSize": "Tab Size"
 }

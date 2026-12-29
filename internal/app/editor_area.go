@@ -254,6 +254,7 @@ func (a *App) groupView(g *group) {
 					})
 					if d != nil && d.buf != nil {
 						a.documentLanguageMenu(d)
+						a.documentIndentMenu(d)
 					}
 					ui.Text(func() string {
 						pos := st.CursorPos()

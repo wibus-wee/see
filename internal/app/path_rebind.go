@@ -187,6 +187,10 @@ func (a *App) rebindPath(oldPath, newPath string, exact, applyPrefs bool) {
 				if applyPrefs {
 					a.applyEditorPrefs(st)
 				}
+				if d := a.docs[next]; d != nil {
+					a.resetDocumentEditorConfig(d)
+					a.applyEditorIndent(d, st)
+				}
 			}
 		}) {
 			touched = true
