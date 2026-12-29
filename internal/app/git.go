@@ -143,6 +143,7 @@ type gitDiffTab struct {
 	review               *pullRequestReview
 	branch               *branchDiffView
 	uncommitted          *uncommittedReviewView
+	selectionHistory     *selectionHistoryView
 	localHistory         *localHistoryView
 	conflict             *gitConflictView
 	revision             *revisionView
@@ -181,7 +182,7 @@ func (v *gitDiffTab) label() string {
 // page reports whether the tab shows a commit or the log, not a file's
 // diff.
 func (v *gitDiffTab) page() bool {
-	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.search != nil || v.review != nil
+	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.search != nil || v.review != nil
 }
 
 func (v *gitDiffTab) bumpView() {
@@ -203,6 +204,9 @@ func (v *gitDiffTab) bumpView() {
 	}
 	if v.uncommitted != nil {
 		bumpGitView(v.uncommitted.viewRevision)
+	}
+	if v.selectionHistory != nil {
+		bumpGitView(v.selectionHistory.viewRevision)
 	}
 	if v.revision != nil {
 		bumpGitView(v.revision.viewRevision)
@@ -253,6 +257,8 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 			}
 		}
 		return out
+	case v.selectionHistory != nil && v.selectionHistory.diff != nil:
+		return []*editor.DiffState{v.selectionHistory.diff}
 	case v.review != nil:
 		var out []*editor.DiffState
 		for si := range v.review.scopes {

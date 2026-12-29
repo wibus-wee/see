@@ -14,6 +14,7 @@ const (
 	tabModePRReview
 	tabModeGitLog
 	tabModeRevision
+	tabModeSelectionHistory
 	tabModeLocalHistory
 	tabModeGitConflict
 	tabModeDiffLoading
@@ -42,6 +43,8 @@ func (a *App) resolveTabMode(g *group) (tabMode, *gitDiffTab, *doc) {
 			return tabModeGitLog, v, nil
 		case v.revision != nil:
 			return tabModeRevision, v, nil
+		case v.selectionHistory != nil:
+			return tabModeSelectionHistory, v, nil
 		case v.localHistory != nil:
 			return tabModeLocalHistory, v, nil
 		case v.conflict != nil:

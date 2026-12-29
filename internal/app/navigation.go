@@ -183,7 +183,7 @@ func (a *App) commandEnabled(id string) bool {
 		return a.canRevealLineCommit()
 	case "change.discard":
 		return a.canDiscardChange()
-	case "history.file":
+	case "history.file", "history.comparePrevious", "history.selection":
 		return a.canShowFileHistory()
 	case "git.revealHead", "git.jumpToDate":
 		return a.git.root != ""

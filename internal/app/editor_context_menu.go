@@ -71,12 +71,16 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 		}
 		if !d.untitled {
 			m.Item(commandLabel("history.file")).OnClick(func() { a.showFileHistory(d.path) })
+			m.Item(commandLabel("history.selection")).OnClick(func() { a.showSelectionHistory() })
 		}
 		localHistoryItem := m.Item(commandLabel("history.local")).Disabled(!a.localHistorySupported(d))
 		if !a.localHistorySupported(d) {
 			localHistoryItem.Tooltip(localHistoryText("localHistoryUnsupported"))
 		}
 		localHistoryItem.OnClick(func() { a.showLocalHistory(g, d) })
+		m.Item(commandLabel("history.comparePrevious")).OnClick(func() {
+			a.compareWithPreviousVersion()
+		})
 		m.Item(commandLabel("history.compare")).OnClick(func() {
 			a.showRevision(g, d, "")
 		})

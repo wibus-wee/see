@@ -18261,3 +18261,51 @@ func MsgNextCommit() string {
 func (msgs Messages) MsgNextCommit() string {
 	return Catalog.Format(msgs.locale, "msgNextCommit", nil)
 }
+
+// CommandCompareWithPreviousVersion says "Compare with Previous Version"
+// in the language the app shows.
+func CommandCompareWithPreviousVersion() string {
+	return Catalog.Say("commandCompareWithPreviousVersion", nil)
+}
+
+// CommandCompareWithPreviousVersion says "Compare with Previous Version"
+// in the language of msgs.
+func (msgs Messages) CommandCompareWithPreviousVersion() string {
+	return Catalog.Format(msgs.locale, "commandCompareWithPreviousVersion", nil)
+}
+
+// CommandShowSelectionHistory says "Show Selection History"
+// in the language the app shows.
+func CommandShowSelectionHistory() string {
+	return Catalog.Say("commandShowSelectionHistory", nil)
+}
+
+// CommandShowSelectionHistory says "Show Selection History"
+// in the language of msgs.
+func (msgs Messages) CommandShowSelectionHistory() string {
+	return Catalog.Format(msgs.locale, "commandShowSelectionHistory", nil)
+}
+
+// MsgNoPreviousVersion says "No previous commit exists for this file"
+// in the language the app shows.
+func MsgNoPreviousVersion() string {
+	return Catalog.Say("msgNoPreviousVersion", nil)
+}
+
+// MsgNoPreviousVersion says "No previous commit exists for this file"
+// in the language of msgs.
+func (msgs Messages) MsgNoPreviousVersion() string {
+	return Catalog.Format(msgs.locale, "msgNoPreviousVersion", nil)
+}
+
+// MsgCompareWithWorkingTree says "Compare with Working Tree"
+// in the language the app shows.
+func MsgCompareWithWorkingTree() string {
+	return Catalog.Say("msgCompareWithWorkingTree", nil)
+}
+
+// MsgCompareWithWorkingTree says "Compare with Working Tree"
+// in the language of msgs.
+func (msgs Messages) MsgCompareWithWorkingTree() string {
+	return Catalog.Format(msgs.locale, "msgCompareWithWorkingTree", nil)
+}

@@ -109,6 +109,8 @@ func commandsFor(goos string) []command {
 		{"git.stash", "Git: Stash Changes…", "", "", 0, 0, func(a *App) { a.beginStash() }},
 		{"history.file", "Show File History", "", "", 0, 0, func(a *App) { a.showActiveFileHistory() }},
 		{"history.compare", "Compare with Revision…", "", "", 0, 0, func(a *App) { a.showActiveRevision() }},
+		{"history.comparePrevious", "Compare with Previous Version", "", "", 0, 0, func(a *App) { a.compareWithPreviousVersion() }},
+		{"history.selection", "Show Selection History", "", "", 0, 0, func(a *App) { a.showSelectionHistory() }},
 		{"history.local", "Show Local History", "", "", 0, 0, func(a *App) { a.showActiveLocalHistory() }},
 		{"git.revealHead", "Git: Reveal HEAD in Log", "", "", 0, 0, func(a *App) { a.revealLogRef("HEAD") }},
 		{"git.jumpToDate", "Git: Jump to Date…", "", "", 0, 0, func(a *App) { a.openJumpToDate() }},

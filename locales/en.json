@@ -1524,5 +1524,9 @@
   "msgComparingCommits": "Comparing {count} commits",
   "msgAllCommits": "All Commits",
   "msgPreviousCommit": "Previous Commit",
-  "msgNextCommit": "Next Commit"
+  "msgNextCommit": "Next Commit",
+  "commandCompareWithPreviousVersion": "Compare with Previous Version",
+  "commandShowSelectionHistory": "Show Selection History",
+  "msgNoPreviousVersion": "No previous commit exists for this file",
+  "msgCompareWithWorkingTree": "Compare with Working Tree"
 }

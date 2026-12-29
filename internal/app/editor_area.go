@@ -431,6 +431,8 @@ func (a *App) groupContent(g *group) {
 		a.gitLogContent(g, v.log)
 	case tabModeRevision:
 		a.revisionContent(g, v)
+	case tabModeSelectionHistory:
+		a.selectionHistoryContent(g, v.selectionHistory)
 	case tabModeLocalHistory:
 		a.localHistoryContent(g, v)
 	case tabModeGitConflict:

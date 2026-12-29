@@ -235,3 +235,34 @@ func TestBranchCommitsReversedAndMultiCommitDiff(t *testing.T) {
 		t.Fatalf("MultiCommitPatch reversed = %+v %q", revStats, revPatch)
 	}
 }
+
+func TestLogSelectionTracksLineEvolution(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "code.go", "package p\n\nfunc calc() int {\n\treturn 1\n}\n")
+	run("add", "code.go")
+	run("commit", "-qm", "v1 calc")
+
+	write(t, root, "code.go", "package p\n\nfunc calc() int {\n\treturn 2\n}\n")
+	run("add", "code.go")
+	run("commit", "-qm", "v2 calc")
+
+	entries, err := LogSelection(context.Background(), root, "code.go", 3, 5, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("LogSelection returned %d entries, want 2", len(entries))
+	}
+	if entries[0].Commit.Subject != "v2 calc" || !strings.Contains(entries[0].Patch, "+	return 2") {
+		t.Fatalf("entry[0] = %+v", entries[0])
+	}
+	if entries[1].Commit.Subject != "v1 calc" {
+		t.Fatalf("entry[1] = %+v", entries[1])
+	}
+	if _, err := LogSelection(context.Background(), root, "-bad", 1, 2, 10); err == nil {
+		t.Fatal("accepted path starting with '-'")
+	}
+	if _, err := LogSelection(context.Background(), root, "../escape.go", 1, 2, 10); err == nil {
+		t.Fatal("accepted path traversal")
+	}
+}

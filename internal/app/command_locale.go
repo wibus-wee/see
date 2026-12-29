@@ -33,6 +33,8 @@ var commandMessages = map[string]string{
 	"history.file":                     "commandShowFileHistory",
 	"history.local":                    "commandShowLocalHistory",
 	"history.compare":                  "commandCompareRevision",
+	"history.comparePrevious":          "commandCompareWithPreviousVersion",
+	"history.selection":                "commandShowSelectionHistory",
 	"git.revealHead":                   "commandGitRevealHeadInLog",
 	"git.jumpToDate":                   "commandGitJumpToDate",
 	"git.toggleBlame":                  "commandToggleInlineBlame",

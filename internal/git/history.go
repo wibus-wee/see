@@ -615,6 +615,58 @@ func MultiCommitPatch(ctx context.Context, root string, hashes []string, reverse
 	return allFiles, patchBuf, nil
 }
 
+// SelectionHistoryEntry holds one commit and its line-range patch from git log -L.
+type SelectionHistoryEntry struct {
+	Commit Commit
+	Patch  string
+}
+
+const selectionLogFormat = "--format=%x1e%H%x00%h%x00%P%x00%an%x00%ae%x00%at%x00%D%x00%s%x00%(trailers:key=Co-authored-by,valueonly,separator=%x1f)%x1d"
+
+// LogSelection runs git log -L for 1-based inclusive line range [startLine, endLine]
+// of relPath, bounded by limit commits and per-entry patch byte cap.
+func LogSelection(ctx context.Context, root, relPath string, startLine, endLine, limit int) ([]SelectionHistoryEntry, error) {
+	rel := filepath.ToSlash(strings.TrimSpace(relPath))
+	if rel == "" || strings.HasPrefix(rel, "-") || strings.HasPrefix(rel, "/") || strings.Contains(rel, "..") {
+		return nil, fmt.Errorf("invalid path %q", relPath)
+	}
+	if startLine < 1 || endLine < startLine {
+		return nil, fmt.Errorf("invalid line range %d..%d", startLine, endLine)
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 30
+	}
+	args := []string{"log", fmt.Sprintf("-n%d", limit), "--no-ext-diff", "--no-color", selectionLogFormat}
+	args = noTextconvInUntrusted(ctx, args...)
+	args = append(args, fmt.Sprintf("-L%d,%d:%s", startLine, endLine, rel))
+	out, err := Command(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+	const maxPatchBytes = 256 << 10
+	records := strings.Split(string(out), "\x1e")
+	entries := make([]SelectionHistoryEntry, 0, len(records))
+	for _, rec := range records {
+		if strings.TrimSpace(rec) == "" {
+			continue
+		}
+		header, patch, ok := strings.Cut(rec, "\x1d")
+		if !ok {
+			continue
+		}
+		commits := ParseLog([]byte("\x1e" + header))
+		if len(commits) == 0 {
+			continue
+		}
+		patch = strings.TrimLeft(patch, "\r\n")
+		if len(patch) > maxPatchBytes {
+			patch = patch[:maxPatchBytes]
+		}
+		entries = append(entries, SelectionHistoryEntry{Commit: commits[0], Patch: patch})
+	}
+	return entries, nil
+}
+
 // LineCounts are the lines added and deleted of each changed file, by
 // its path: those staged, and those of the working tree not staged.
 // Untracked files have none.
