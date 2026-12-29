@@ -99,7 +99,7 @@
   "prNavPresetOpen": "全部 Open",
   "prNavPresetDraft": "草稿",
   "prNavPresetClosed": "已关闭",
-  "prNavFilterPlaceholder": "按标题、#号、作者、分支或标签过滤…",
+  "prNavFilterPlaceholder": "筛选拉取请求",
   "prNavLoadMore": "加载更多",
   "prNavEmpty": "没有匹配的拉取请求",
   "prNavRateLimited": "已触发 GitHub 接口限流，当前显示缓存数据。",

@@ -31,8 +31,8 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 	}
 	first := segment(locales.MsgProjectNavigator())
 	second := segment(locales.MsgFindNavigator())
-	last := segment(bookmarkText("bookmarksTitle"))
-	if first.Bounds.W != 38 || second.Bounds.X-first.Bounds.X != 40 {
+	last := segment(prText("prNavTitle"))
+	if first.Bounds.W != 31 || second.Bounds.X-first.Bounds.X != 33 {
 		t.Fatalf("navigator segments do not keep their fixed spacing: first %+v, second %+v", first.Bounds, second.Bounds)
 	}
 	if !last.Offscreen {
@@ -41,7 +41,7 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 
 	h.tt.Wheel(ui.Point{X: 100, Y: 60}, 120, 0, false, 0)
 	h.tt.Advance(150 * time.Millisecond)
-	last = segment(bookmarkText("bookmarksTitle"))
+	last = segment(prText("prNavTitle"))
 	if last.Offscreen || last.Bounds.X+last.Bounds.W > 200.5 {
 		t.Fatalf("horizontal scrolling did not reveal the last segment in the visible pill: %+v", last.Bounds)
 	}
@@ -53,11 +53,11 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 			t.Fatalf("navigator shows scroll chrome at x=%d", x)
 		}
 	}
-	if err := h.tt.Click(bookmarkText("bookmarksTitle")); err != nil {
+	if err := h.tt.Click(prText("prNavTitle")); err != nil {
 		t.Fatalf("clicking the revealed navigator segment: %v", err)
 	}
 	h.tt.Frame()
-	if h.a.navigator.Get() != navBookmarks {
+	if h.a.navigator.Get() != navPullRequests {
 		t.Fatalf("clicking the revealed navigator segment chose %d", h.a.navigator.Get())
 	}
 }
@@ -65,7 +65,7 @@ func TestNavigatorBarSegmentsScrollSideways(t *testing.T) {
 func TestSelectedFilesIconIsCentered(t *testing.T) {
 	h := newHarness(t, writeTree(t, map[string]string{"file.txt": "file\n"}))
 	segment, ok := h.tt.AccessByRole(ui.RoleRadio, locales.MsgProjectNavigator())
-	if !ok || !segment.Checked || segment.Bounds.W != 38 {
+	if !ok || !segment.Checked || segment.Bounds.W != 31 {
 		t.Fatalf("selected Files segment: %+v", segment)
 	}
 	img := h.tt.Image()

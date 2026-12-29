@@ -226,7 +226,7 @@ func (a *App) navigatorBar() {
 	c := ui.Current()
 	ids := a.navigatorBarIDs()
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 10, 10, 10)).Children(func() {
-		const segW, segGap = 38, 2
+		const segW, segGap float32 = 31, 2
 		segments := make([]navigatorSegment, len(ids))
 		for i, navigator := range ids {
 			icon, label := navigatorViewSpec(navigator)

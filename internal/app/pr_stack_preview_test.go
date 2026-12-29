@@ -309,6 +309,8 @@ func TestRenderGitHubIntegrationShots(t *testing.T) {
 	save := func(h *harness, name string) {
 		t.Helper()
 		h.tt.Frame()
+		h.tt.Advance(500 * time.Millisecond)
+		h.tt.Frame()
 		f, err := os.Create(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)

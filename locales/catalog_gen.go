@@ -1234,13 +1234,13 @@ func (msgs Messages) PrNavPresetClosed() string {
 	return Catalog.Format(msgs.locale, "prNavPresetClosed", nil)
 }
 
-// PrNavFilterPlaceholder says "Filter PRs by title, #number, author, branch, label…"
+// PrNavFilterPlaceholder says "Filter pull requests"
 // in the language the app shows.
 func PrNavFilterPlaceholder() string {
 	return Catalog.Say("prNavFilterPlaceholder", nil)
 }
 
-// PrNavFilterPlaceholder says "Filter PRs by title, #number, author, branch, label…"
+// PrNavFilterPlaceholder says "Filter pull requests"
 // in the language of msgs.
 func (msgs Messages) PrNavFilterPlaceholder() string {
 	return Catalog.Format(msgs.locale, "prNavFilterPlaceholder", nil)

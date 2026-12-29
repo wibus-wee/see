@@ -276,8 +276,8 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 		}
 		width := g.focusHandle.Bounds().W
 		compact := width > 0 && width < 680
-		rail := min(float32(228), max(float32(176), width*.19))
-		inset := float32(24)
+		rail := min(float32(276), max(float32(224), width*.24))
+		inset := float32(20)
 		if compact {
 			inset = 12
 		}
@@ -286,7 +286,11 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				a.prNavigation(v, rail, compact)
 			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
+					s.Padding(14, inset, 12, inset),
+					s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
+				).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() {
 						if v.stack.overviewMode {
 							a.prStackOverviewHeading(v, compact)
@@ -301,14 +305,12 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 					})
 				} else {
 					ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
-							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, inset, inset, inset)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(16)).Children(func() { a.prFiles(g, v) })
 						})
 					})
 				}
-				if v.stack.approving {
-					a.prApproveStackPanel(v)
-				} else if v.submitting {
+				if v.submitting {
 					a.prSubmitPanel(v)
 				} else if v.anchor.Line > 0 {
 					a.prDraftPanel(g, v)
@@ -317,54 +319,64 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				}
 			})
 		})
+		if v.stack.approving {
+			a.prApproveStackSheet(v)
+		}
 	})
 }
 func (a *App) prHeading(v *pullRequestReview, compact bool) {
 	r := v.review
 	p := colors()
-	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		a.prStackBar(v)
-		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			if compact {
 				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
 					v.mutate(func() { v.showNavigation = !v.showNavigation })
 				})
 			}
-			symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
-			repoLabel := filepath.Base(v.root)
-			if r.Repo.Valid() {
-				repoLabel = r.Repo.FullName()
-			}
-			ui.Button(fmt.Sprintf("%s / #%d ▾", repoLabel, r.Number)).Style(s.Height(25), s.FontSize(12)).Tooltip(prText("prChoose")).OnClick(func() {
-				v.mutate(func() { v.choosing = true; v.numberText = "" })
-			})
-			ui.Box().Style(s.Grow(1))
-			a.prThreadPicker(v)
-			if len(v.state.Drafts) > 0 {
-				ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(28), s.FontSize(12)).OnClick(func() {
-					v.mutate(func() {
-						v.draftsOpen = !v.draftsOpen
-						v.submitting = false
-						v.anchor = github.Draft{}
-					})
+			if v.stack.hasStack() {
+				a.prStackBar(v)
+			} else {
+				symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
+				repoLabel := filepath.Base(v.root)
+				if r.Repo.Valid() {
+					repoLabel = r.Repo.FullName()
+				}
+				ui.Button(fmt.Sprintf("%s / #%d ▾", repoLabel, r.Number)).Style(s.Height(25), s.FontSize(12), s.Radius(6)).Tooltip(prText("prChoose")).OnClick(func() {
+					v.mutate(func() { v.choosing = true; v.numberText = "" })
 				})
+				ui.Box().Style(s.Grow(1))
 			}
-			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
-				v.numberText = strconv.Itoa(r.Number)
-				a.loadPullRequestReview(v)
-			})
-			ui.PrimaryButton(prText("prFinish")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 12)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() {
-				v.mutate(func() { v.submitting = true; v.event = "COMMENT" })
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.prThreadPicker(v)
+				if len(v.state.Drafts) > 0 {
+					ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(26), s.FontSize(12), s.Radius(6)).OnClick(func() {
+						v.mutate(func() {
+							v.draftsOpen = !v.draftsOpen
+							v.submitting = false
+							v.anchor = github.Draft{}
+						})
+					})
+				}
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
+					v.numberText = strconv.Itoa(r.Number)
+					a.loadPullRequestReview(v)
+				})
+				ui.PrimaryButton(prText("prFinish")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() {
+					v.mutate(func() { v.submitting = true; v.event = "COMMENT" })
+				})
 			})
 		})
-		ui.Text(r.Title).Style(s.FontSize(22), s.FontWeight(600), s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
-			a.personAvatar(r.Author, "", 16)
-			ui.Text(r.Author).Style(s.FontSize(12))
-			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
-			a.prScopePicker(v)
-			ui.Box().Style(s.Width(1), s.Height(12), s.Background(p.Separator))
-			ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			ui.Text(r.Title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7)).Children(func() {
+				a.personAvatar(r.Author, "", 15)
+				ui.Text(r.Author).Style(s.FontSize(11.5), s.TextColor(p.Muted))
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator))
+				a.prScopePicker(v)
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator))
+				ui.Text(r.HeadRefName+" → "+r.BaseRefName).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			})
 		})
 	})
 }
@@ -389,16 +401,20 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 			ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
 			ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
 		})
-		a.prStackLayerFilterChips(v)
+		a.prStackLayerFilterMenu(v)
 		ui.ScrollView().Key("pr-files").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				ui.DynamicOn(v.navRevisionSignal().Get, func(uint64) { a.prNavigationRows(v, compact, files) })
 			})
 		})
 		filter := ui.NewSignal(v.fileFilter)
-		ui.SearchField(filter).OnChange(func() {
-			v.mutateNav(func() { v.fileFilter = filter.Peek() })
-		}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(s.Width(s.Fill), s.Height(25), s.FontSize(12), s.Radius(6))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 4, 2, 4)).Children(func() {
+			ui.SearchField(filter).OnChange(func() {
+				v.mutateNav(func() { v.fileFilter = filter.Peek() })
+			}).Placeholder(locales.CommandFilterFiles()).Key("filter-review-files").Label(locales.CommandFilterFiles()).Style(
+				s.Width(s.Fill), s.Height(26), s.FontSize(12), s.Radius(13), s.Background(pillColor), s.BorderWidth(0),
+			)
+		})
 	})
 }
 
@@ -457,7 +473,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 						if len(prs) > 1 {
 							label = fmt.Sprintf("#%d+%d", prs[0], len(prs)-1)
 						}
-						ui.Text(label).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.NoShrink(true))
+						ui.Text(label).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 					}
 					if v.isFileViewed(f) {
 						symbolIcon(icons.Check, 11, p.Muted)

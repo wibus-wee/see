@@ -99,7 +99,7 @@
   "prNavPresetOpen": "Open",
   "prNavPresetDraft": "Draft",
   "prNavPresetClosed": "Closed",
-  "prNavFilterPlaceholder": "Filter PRs by title, #number, author, branch, label…",
+  "prNavFilterPlaceholder": "Filter pull requests",
   "prNavLoadMore": "Load more",
   "prNavEmpty": "No matching pull requests",
   "prNavRateLimited": "GitHub rate limit reached; showing cached data.",

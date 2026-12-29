@@ -53,6 +53,7 @@ type prStackState struct {
 	overviewFiles   []reviewFile
 	overviewViewed  map[string]string // session-local viewed map for overview, isolated from per-PR reviewstate
 	layerFilter     int               // 0 = all layers, >0 = show only files touched by that PR number
+	layerFilterOpen *ui.Signal[bool]
 	layers          map[int]*prLayerSnapshot
 	approving       bool
 	approveSelected map[int]bool
@@ -504,62 +505,77 @@ func (a *App) prStackBar(v *pullRequestReview) {
 	}
 	p := colors()
 	idx := v.stack.activeLayerIndex(v)
-	ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center), s.Padding(4, 0, 2, 0)).Children(func() {
-		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(26)).Scrollbars(false).Children(func() {
-			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Shrink(1), s.MinWidth(0), s.Height(26)).Scrollbars(false).Children(func() {
+			ui.Row().Style(s.Padding(2), s.Gap(2), s.Radius(7), s.Background(p.Pill), s.Align(s.Center)).Children(func() {
 				allLabel := fmt.Sprintf("%s (%d)", prText("prStackAllTab"), len(v.stack.path))
-				allBtn := ui.ButtonBase().Key("stack-tab-all").Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center), s.NoShrink(true)).Label(allLabel)
+				allBtn := ui.ButtonBase().Key("stack-tab-all").Style(
+					s.Direction(s.Horizontal), s.Height(22), s.Padding(0, 9), s.Radius(5),
+					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				).Label(allLabel)
 				if v.stack.overviewMode {
-					allBtn.Style(s.Background(p.SelectedRow))
+					allBtn.Style(s.Background(p.TabActive), s.BorderWidth(1), s.BorderColor(p.Hairline))
 				} else {
-					allBtn.Style(s.Hover(s.Background(p.Pill)))
+					allBtn.Style(s.Hover(s.Background(p.TabHover)))
 				}
 				allBtn.Children(func() {
-					ui.Text(allLabel).Style(s.FontSize(11), s.FontWeight(600), s.SingleLine(true))
+					col, weight := p.Muted, 500
+					if v.stack.overviewMode {
+						col, weight = p.Text, 600
+					}
+					ui.Text(allLabel).Style(s.FontSize(11), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
 				})
 				allBtn.OnClick(func() { a.switchStackToOverview(v) })
 
 				for _, pr := range v.stack.path {
 					pr := pr
 					active := !v.stack.overviewMode && v.review != nil && v.review.Number == pr.Number
-					label := fmt.Sprintf("#%d", pr.Number)
-					if pr.IsDraft {
-						label += " Draft"
-					} else if badge, _ := prReviewDecisionBadge(pr.ReviewDecision, a); badge != "" {
-						label += " " + badge
-					}
-					btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(pr.Title)
+					numLabel := fmt.Sprintf("#%d", pr.Number)
+					btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(
+						s.Direction(s.Horizontal), s.Height(22), s.Padding(0, 8), s.Radius(5),
+						s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					).Label(numLabel).Tooltip(pr.Title)
 					if active {
-						btn.Style(s.Background(p.SelectedRow))
+						btn.Style(s.Background(p.TabActive), s.BorderWidth(1), s.BorderColor(p.Hairline))
 					} else {
-						btn.Style(s.Hover(s.Background(p.Pill)))
+						btn.Style(s.Hover(s.Background(p.TabHover)))
 					}
 					btn.Children(func() {
-						col := p.Muted
+						col, weight := p.Muted, 500
 						if active {
-							col = p.Text
+							col, weight = p.Text, 600
 						}
-						ui.Text(label).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
+						ui.Text(numLabel).Style(s.FontSize(11), s.FontWeight(weight), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
+						switch {
+						case pr.IsDraft:
+							symbolIcon(icons.DraftCircle, 10, p.Dim)
+						case pr.ReviewDecision == github.ReviewDecisionApproved:
+							symbolIcon(icons.CheckCircle, 10, a.gitStatusColor('A'))
+						case pr.ReviewDecision == github.ReviewDecisionChangesRequested:
+							symbolIcon(icons.XCircle, 10, p.Err)
+						}
 					})
 					btn.OnClick(func() { a.switchStackToPR(v, pr.Number) })
 				}
 			})
 		})
 
-		// Previous / Next layer stepping buttons stay pinned outside the scroll strip.
-		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.mutating || v.stack.overviewMode || idx <= 0).OnClick(func() {
-			if idx > 0 {
-				a.switchStackToPR(v, v.stack.path[idx-1].Number)
-			}
-		})
-		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.mutating || (!v.stack.overviewMode && idx >= len(v.stack.path)-1)).OnClick(func() {
-			if v.stack.overviewMode {
-				a.switchStackToPR(v, v.stack.path[0].Number)
-				return
-			}
-			if idx >= 0 && idx < len(v.stack.path)-1 {
-				a.switchStackToPR(v, v.stack.path[idx+1].Number)
-			}
+		// Compact layer steppers sit beside the segmented switcher.
+		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.mutating || v.stack.overviewMode || idx <= 0).OnClick(func() {
+				if idx > 0 {
+					a.switchStackToPR(v, v.stack.path[idx-1].Number)
+				}
+			})
+			glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.mutating || (!v.stack.overviewMode && idx >= len(v.stack.path)-1)).OnClick(func() {
+				if v.stack.overviewMode {
+					a.switchStackToPR(v, v.stack.path[0].Number)
+					return
+				}
+				if idx >= 0 && idx < len(v.stack.path)-1 {
+					a.switchStackToPR(v, v.stack.path[idx+1].Number)
+				}
+			})
 		})
 	})
 }
@@ -571,36 +587,71 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 	rootPR := path[0]
 	tipPR := path[len(path)-1]
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-		a.prStackBar(v)
-		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+	var adds, dels int
+	for _, f := range v.stack.overviewFiles {
+		adds += f.adds
+		dels += f.dels
+	}
+
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		// Row 1: macOS Segmented Stack Switcher + Primary Actions.
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			if compact {
 				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
 					v.mutate(func() { v.showNavigation = !v.showNavigation })
 				})
 			}
-			symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
-			ui.Textf("%s · %s (%d PRs)", v.repo.FullName(), prText("prStackBadge"), len(path)).Style(s.FontSize(12), s.FontWeight(600))
-			ui.Box().Style(s.Grow(1))
-			a.prStackThreadPicker(v)
-			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
-				a.loadStackOverview(v)
-			})
-			ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 12)).OnClick(func() {
-				a.openApproveStackModal(v)
+			a.prStackBar(v)
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				a.prStackThreadPicker(v)
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
+					a.loadStackOverview(v)
+				})
+				ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).OnClick(func() {
+					a.openApproveStackModal(v)
+				})
 			})
 		})
-		ui.Textf("%s → #%d %s", rootPR.Title, tipPR.Number, tipPR.Title).Style(s.FontSize(20), s.FontWeight(600), s.Width(s.Fill))
-		ui.Text(tipPR.HeadRefName+" → "+rootPR.BaseRefName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"))
 
+		// Row 2: Compact 15pt Xcode-style single-line title + quiet metadata bar.
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+			title := fmt.Sprintf("#%d–#%d · %s", rootPR.Number, tipPR.Number, tipPR.Title)
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					symbolIcon(icons.Worktree, 11, p.Muted)
+					ui.Text(v.repo.FullName()).Style(s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true))
+				})
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator), s.NoShrink(true))
+				ui.Text(tipPR.HeadRefName+" → "+rootPR.BaseRefName).Style(
+					s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted),
+					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+				)
+				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator), s.NoShrink(true))
+				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
+					ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
+				})
+			})
+		})
+
+		// Row 3: Subtle Apple HIG warning callout when stack links are stale.
 		if ov != nil && len(ov.StaleLinks) > 0 {
 			var reasons []string
 			for _, st := range ov.StaleLinks {
 				reasons = append(reasons, st.Reason)
 			}
-			ui.Row().Key("stack-stale-banner").Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(6), s.Background(p.InfoBg), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("⚠ Stale stack: "+strings.Join(reasons, "; ")).Style(s.FontSize(12), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
-				ui.Button(prText("prStackStaleAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8), s.NoShrink(true)).OnClick(func() {
+			ui.Row().Key("stack-stale-banner").Style(
+				s.Width(s.Fill), s.Padding(7, 10), s.Radius(7), s.Background(p.WarnBg),
+				s.BorderWidth(1), s.BorderColor(p.Hairline), s.Gap(8), s.Align(s.Center),
+			).Children(func() {
+				symbolIcon(icons.Warning, 13, prWarningColor())
+				ui.Text("Stale stack: "+strings.Join(reasons, "; ")).Style(
+					s.FontSize(12), s.TextColor(p.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+				)
+				ui.Button(prText("prStackStaleAction")).Style(
+					s.Height(22), s.FontSize(11), s.Padding(0, 8), s.Radius(5), s.NoShrink(true),
+				).OnClick(func() {
 					a.switchStackToPR(v, path[0].Number)
 				})
 			})
@@ -614,11 +665,11 @@ func (a *App) prStackThreadPicker(v *pullRequestReview) {
 	}
 	threads := v.stack.overview.Threads
 	title := prText("prUnresolved")
-	b := ui.ButtonBase().Key("pr-stack-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(4), s.Padding(0, 5)).Label(title).Tooltip(title)
+	b := ui.ButtonBase().Key("pr-stack-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(5), s.Padding(0, 6)).Label(title).Tooltip(title)
 	b.Style(hoverBackground(pillColor))
 	b.Children(func() {
-		symbolIcon(icons.ReviewDiscussion, 14, colors().Muted)
-		ui.Text(strconv.Itoa(len(threads))).Style(s.FontSize(12), s.TextColor(mutedColor))
+		symbolIcon(icons.ReviewDiscussion, 13, colors().Muted)
+		ui.Text(strconv.Itoa(len(threads))).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mutedColor))
 	})
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		for _, st := range threads {
@@ -640,45 +691,55 @@ func (a *App) prStackThreadPicker(v *pullRequestReview) {
 	}, ui.PopoverMenuButtonOptions{Panel: popoverMenuPanel()})
 }
 
-func (a *App) prStackLayerFilterChips(v *pullRequestReview) {
+// prStackLayerFilterMenu renders a compact macOS Pop-Up button in the file rail
+// to scope combined stack files by layer without cramping filenames.
+func (a *App) prStackLayerFilterMenu(v *pullRequestReview) {
 	if !v.stack.overviewMode || !v.stack.hasStack() {
 		return
 	}
 	p := colors()
-	ui.ScrollView().Key("stack-layer-filters").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(26)).Scrollbars(false).Children(func() {
-		ui.Row().Style(s.Padding(2, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
-			allActive := v.stack.layerFilter == 0
-			allBtn := ui.ButtonBase().Key("layer-filter-all").Style(s.Height(20), s.Padding(0, 6), s.Radius(10), s.Align(s.Center)).Label(prText("prStackLayerFilterAll"))
-			if allActive {
-				allBtn.Style(s.Background(p.SelectedRow))
-			} else {
-				allBtn.Style(s.Hover(s.Background(p.Pill)))
-			}
-			allBtn.Children(func() {
-				ui.Text(prText("prStackLayerFilterAll")).Style(s.FontSize(10), s.SingleLine(true))
-			})
-			allBtn.OnClick(func() {
+	if v.stack.layerFilterOpen == nil {
+		v.stack.layerFilterOpen = ui.NewSignal(false)
+	}
+	activeLabel := prText("prStackLayerFilterAll")
+	if v.stack.layerFilter > 0 {
+		activeLabel = fmt.Sprintf("#%d", v.stack.layerFilter)
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 8, 6, 8), s.Align(s.Center)).Children(func() {
+		btn := ui.ButtonBase().Key("stack-layer-filter-menu").Style(
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5),
+			s.Height(22), s.Padding(0, 8), s.Radius(6),
+			s.Background(p.Pill), s.Hover(s.Background(p.SelectedRow)),
+		).Label(activeLabel)
+		btn.Children(func() {
+			symbolIcon(icons.Layers, 11, p.Muted)
+			ui.Text(activeLabel).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
+			symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
+		})
+		btn.PopoverMenuButton(func(m *ui.Menu) {
+			m.Item(prText("prStackLayerFilterAll")).Trailing(strconv.Itoa(len(v.stack.overviewFiles))).Checked(v.stack.layerFilter == 0).OnClick(func() {
 				v.mutateNav(func() {
 					v.stack.layerFilter = 0
 					v.navTree = nil
 				})
 				v.refreshView()
 			})
-
+			m.Separator()
 			for _, pr := range v.stack.path {
 				pr := pr
-				active := v.stack.layerFilter == pr.Number
-				lbl := fmt.Sprintf("#%d", pr.Number)
-				btn := ui.ButtonBase().Key(fmt.Sprintf("layer-filter-%d", pr.Number)).Style(s.Height(20), s.Padding(0, 6), s.Radius(10), s.Align(s.Center)).Label(lbl)
-				if active {
-					btn.Style(s.Background(p.SelectedRow))
-				} else {
-					btn.Style(s.Hover(s.Background(p.Pill)))
+				cnt := 0
+				if v.stack.overview != nil {
+					for _, f := range v.stack.overviewFiles {
+						if slices.Contains(v.stack.overview.FilePRs[f.path], pr.Number) {
+							cnt++
+						}
+					}
 				}
-				btn.Children(func() {
-					ui.Text(lbl).Style(s.FontSize(10), s.FontFeatures("tnum"), s.SingleLine(true))
-				})
-				btn.OnClick(func() {
+				label := fmt.Sprintf("#%d  %s", pr.Number, pr.Title)
+				if runes := []rune(label); len(runes) > 36 {
+					label = string(runes[:36]) + "…"
+				}
+				m.Item(label).Trailing(strconv.Itoa(cnt)).Checked(v.stack.layerFilter == pr.Number).OnClick(func() {
 					v.mutateNav(func() {
 						v.stack.layerFilter = pr.Number
 						v.navTree = nil
@@ -686,69 +747,144 @@ func (a *App) prStackLayerFilterChips(v *pullRequestReview) {
 					v.refreshView()
 				})
 			}
-		})
+		}, ui.PopoverMenuButtonOptions{Open: v.stack.layerFilterOpen, Panel: popoverMenuPanel()})
 	})
 }
 
-func (a *App) prApproveStackPanel(v *pullRequestReview) {
+// prApproveStackSheet renders the batch approval confirmation as a centered
+// macOS modal Sheet with a SwiftUI .formStyle(.grouped) inset card.
+func (a *App) prApproveStackSheet(v *pullRequestReview) {
+	c := ui.Current()
 	p := colors()
-	ui.Column().Key("approve-stack-panel").Style(s.Width(s.Fill), s.Background(p.Sidebar), s.Padding(10, 14), s.Gap(7), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
-		prCaption(prText("prStackApproveConfirm"))
-		for _, pr := range v.stack.path {
-			pr := pr
-			alreadyApproved := v.isPRAlreadyApprovedInBatch(pr.Number)
-			eligible := strings.EqualFold(pr.State, "OPEN") && !pr.IsDraft && pr.HeadSHA != "" && !alreadyApproved
-			stale := v.isPRStaleInStack(pr.Number)
-			short := pr.HeadSHA
-			if len(short) > 7 {
-				short = short[:7]
-			}
-			checked := ui.NewSignal(v.stack.approveSelected[pr.Number] && !alreadyApproved)
-			ui.Row().Key(fmt.Sprintf("approve-pr-%d", pr.Number)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Checkbox(checked, fmt.Sprintf("#%d", pr.Number)).Disabled(!eligible).OnChange(func() {
-					v.stack.approveSelected[pr.Number] = checked.Peek()
-				})
-				ui.Text(pr.Title).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-				if short != "" {
-					ui.Text(short).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted))
-				}
-				if stale {
-					ui.Text("Stale").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(a.gitStatusColor('M')))
-				}
-				if pr.IsDraft {
-					ui.Text("Draft").Style(s.FontSize(10), s.TextColor(p.Muted))
-				}
-				if alreadyApproved {
-					ui.Text("Approved").Style(s.FontSize(10), s.TextColor(a.gitStatusColor('A')))
-				}
-			})
+	closeSheet := func() {
+		if !v.busy {
+			v.mutate(func() { v.stack.approving = false })
 		}
-		if len(v.stack.approveResults) > 0 {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(3), s.Padding(4, 0)).Children(func() {
-				for _, res := range v.stack.approveResults {
-					res := res
-					switch {
-					case res.Approved:
-						ui.Textf("#%d · Approved", res.Number).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')))
-					case res.Err != nil:
-						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							ui.Textf("#%d · Failed: %s", res.Number, res.Err.Error()).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('D')), s.Grow(1), s.MinWidth(0))
-							ui.Button(fmt.Sprintf("Open #%d", res.Number)).Style(s.Height(20), s.FontSize(10), s.Padding(0, 6)).OnClick(func() {
-								a.switchStackToPR(v, res.Number)
+	}
+	backdropColor := s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.34))
+	sheetShadow := func() s.Attr {
+		near, far := s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.26)
+		if c.Theme().Dark {
+			near, far = s.RGBA(0, 0, 0, 0.32), s.RGBA(0, 0, 0, 0.56)
+		}
+		return s.Shadow(
+			s.BoxShadow{X: 0, Y: 2, Blur: 6, Color: near},
+			s.BoxShadow{X: 0, Y: 20, Blur: 48, Color: far},
+		)
+	}
+
+	ui.Overlay(func() {
+		backdrop := ui.Column().Key("approve-stack-backdrop").Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(20),
+			s.Background(backdropColor),
+		).Modal()
+		backdrop.OverlayShortcut(0, ui.KeyEscape, closeSheet)
+		backdrop.OnClick(closeSheet)
+		backdrop.Children(func() {
+			ui.Column().Key("approve-stack-panel").Style(
+				s.Width(s.Fill), s.MaxWidth(456), s.Radius(12), s.Padding(20), s.Gap(14),
+				s.Background(p.Popover), s.BorderWidth(1), s.BorderColor(p.PopoverEdge), s.Dynamic(sheetShadow),
+			).OnClick(func() {}).Children(func() {
+				// Header (macOS sheets omit the trailing ellipsis shown on trigger buttons)
+				sheetTitle := strings.TrimRight(prText("prStackApprove"), ".…")
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Text(sheetTitle).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
+					ui.Text(prText("prStackApproveConfirm")).Style(s.FontSize(12), s.TextColor(p.Muted), s.Width(s.Fill))
+				})
+
+				// SwiftUI .formStyle(.grouped) inset PR list card
+				ui.Column().Style(
+					s.Width(s.Fill), s.Radius(8), s.Background(p.Card),
+					s.BorderWidth(1), s.BorderColor(p.Hairline), s.Overflow(s.Clip),
+				).Children(func() {
+					for i, pr := range v.stack.path {
+						pr := pr
+						alreadyApproved := v.isPRAlreadyApprovedInBatch(pr.Number)
+						eligible := strings.EqualFold(pr.State, "OPEN") && !pr.IsDraft && pr.HeadSHA != "" && !alreadyApproved
+						stale := v.isPRStaleInStack(pr.Number)
+						short := pr.HeadSHA
+						if len(short) > 7 {
+							short = short[:7]
+						}
+						checked := ui.NewSignal(v.stack.approveSelected[pr.Number] && !alreadyApproved)
+						rowStyle := s.Of(s.Width(s.Fill), s.Padding(9, 12), s.Gap(8), s.Align(s.Center))
+						if i > 0 {
+							rowStyle = s.Of(rowStyle, s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline))
+						}
+						ui.Row().Key(fmt.Sprintf("approve-pr-%d", pr.Number)).Style(rowStyle).Children(func() {
+							ui.Checkbox(checked, fmt.Sprintf("#%d", pr.Number)).Disabled(!eligible).OnChange(func() {
+								v.stack.approveSelected[pr.Number] = checked.Peek()
 							})
+							titleCol := p.Text
+							if !eligible {
+								titleCol = p.Muted
+							}
+							ui.Text(pr.Title).Style(s.FontSize(12), s.TextColor(titleCol), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+							if short != "" {
+								ui.Text(short).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Dim), s.NoShrink(true))
+							}
+							switch {
+							case alreadyApproved:
+								ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+									symbolIcon(icons.CheckCircle, 11, a.gitStatusColor('A'))
+									ui.Text("Approved").Style(s.FontSize(10.5), s.TextColor(a.gitStatusColor('A')))
+								})
+							case pr.IsDraft:
+								ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+									symbolIcon(icons.DraftCircle, 11, p.Dim)
+									ui.Text("Draft").Style(s.FontSize(10.5), s.TextColor(p.Dim))
+								})
+							case stale:
+								ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+									symbolIcon(icons.Warning, 11, prWarningColor())
+									ui.Text("Stale").Style(s.FontSize(10.5), s.FontWeight(500), s.TextColor(prWarningColor()))
+								})
+							}
 						})
 					}
+				})
+
+				if len(v.stack.approveResults) > 0 {
+					ui.Column().Style(
+						s.Width(s.Fill), s.Radius(8), s.Background(p.Card),
+						s.BorderWidth(1), s.BorderColor(p.Hairline), s.Padding(8, 10), s.Gap(5),
+					).Children(func() {
+						for _, res := range v.stack.approveResults {
+							res := res
+							switch {
+							case res.Approved:
+								ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+									symbolIcon(icons.CheckCircle, 12, a.gitStatusColor('A'))
+									ui.Textf("#%d · Approved", res.Number).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')))
+								})
+							case res.Err != nil:
+								ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+									symbolIcon(icons.XCircle, 12, p.Err)
+									ui.Textf("#%d · %s", res.Number, res.Err.Error()).Style(s.FontSize(11), s.TextColor(p.Err), s.Grow(1), s.MinWidth(0))
+									ui.Button(fmt.Sprintf("Open #%d", res.Number)).Style(s.Height(22), s.FontSize(10.5), s.Padding(0, 8), s.Radius(5)).OnClick(func() {
+										a.switchStackToPR(v, res.Number)
+									})
+								})
+							}
+						}
+					})
 				}
-			})
-		}
-		bodySig := ui.NewSignal(v.stack.approveBody)
-		ui.TextInput(bodySig).OnChange(func() { v.stack.approveBody = bodySig.Peek() }).Placeholder(prText("prSummary")).Style(s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(6)).Children(func() {
-			ui.Button(locales.Cancel()).OnClick(func() {
-				v.mutate(func() { v.stack.approving = false })
-			})
-			ui.PrimaryButton(prText("prApprove")).OnClick(func() {
-				a.executeApproveStack(v)
+
+				// Optional summary input
+				ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+					ui.Text(prText("prSummary")).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Muted))
+					bodySig := ui.NewSignal(v.stack.approveBody)
+					ui.TextInput(bodySig).OnChange(func() { v.stack.approveBody = bodySig.Peek() }).Placeholder(prText("prSummary")).Style(s.Width(s.Fill), s.Height(28), s.FontSize(12), s.Radius(6))
+				})
+
+				// Standard macOS right-aligned modal footer
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Padding(2, 0, 0, 0)).Children(func() {
+					ui.Button(locales.Cancel()).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(closeSheet)
+					ui.PrimaryButton(prText("prApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(func() {
+						a.executeApproveStack(v)
+					})
+				})
 			})
 		})
 	})
