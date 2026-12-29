@@ -133,6 +133,7 @@ func (a *App) view() {
 	}, func() {
 		a.workspaceView(vibrant)
 	})
+	a.whatsNewPanel()
 }
 
 func (a *App) observeWorkspaceInput(ev ui.InputEvent) {

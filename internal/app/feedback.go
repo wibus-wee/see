@@ -54,8 +54,8 @@ type feedbackEntry struct {
 	kind feedbackKind
 }
 
-// feedbackActionTime is how long a failure with a recovery action shows,
-// time enough for the user to reach the button.
+// feedbackActionTime is how long a toast with an action shows, time
+// enough for the user to reach the button.
 const feedbackActionTime = 8 * time.Second
 
 // flash records a success for the next frame's toasts. The text names the
@@ -76,6 +76,12 @@ func (a *App) flashKeyed(id, msg string) {
 // nothing needs.
 func (a *App) note(msg string) {
 	a.record(feedbackEvent{msg: msg, kind: feedbackNote})
+}
+
+// noteAction is note with an action the user runs from the toast, as
+// View What's New on the post-update notice.
+func (a *App) noteAction(msg string, act action) {
+	a.record(feedbackEvent{msg: msg, kind: feedbackNote, action: &act})
 }
 
 // fail records a failure or warning for the next frame's toasts. The

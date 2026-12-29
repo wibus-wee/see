@@ -173,7 +173,7 @@ func appMenu(a *App) *mygo.MenuItem {
 	return &mygo.MenuItem{Label: appName(), Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout},
 		updater.MenuItem(),
-		{Label: "What's New…", Click: func(*mygo.MenuItem, *mygo.Window) { a.openWhatsNewFromMenu() }},
+		whatsNewMenuItem(a),
 		{Label: "Copy Diagnostic Info", Click: func(*mygo.MenuItem, *mygo.Window) { a.copyDiagnosticSummary() }},
 		mygo.Separator(),
 		{Label: locales.MsgSettings(), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.host.OpenSettings() }},
@@ -185,6 +185,18 @@ func appMenu(a *App) *mygo.MenuItem {
 		{Role: mygo.RoleUnhide},
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},
+	}}
+}
+
+// whatsNewMenuItem opens the in-app release notes reader from the app
+// menu, off the menu callback's thread when it carries a window.
+func whatsNewMenuItem(a *App) *mygo.MenuItem {
+	return &mygo.MenuItem{Label: "What's New…", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+		if w != nil {
+			w.Update(a.openWhatsNewFromMenu)
+			return
+		}
+		a.openWhatsNewFromMenu()
 	}}
 }
 

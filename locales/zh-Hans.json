@@ -1528,5 +1528,10 @@
   "commandCompareWithPreviousVersion": "与上一版本对比",
   "commandShowSelectionHistory": "查看选中代码历史",
   "msgNoPreviousVersion": "该文件没有更早的提交记录",
-  "msgCompareWithWorkingTree": "与工作区对比"
+  "msgCompareWithWorkingTree": "与工作区对比",
+  "whatsNewTitle": "更新说明",
+  "whatsNewNotice": "已更新至 v{version}（原 v{previous}）",
+  "whatsNewOpen": "查看更新说明",
+  "whatsNewUnavailable": "此版本没有可显示的更新说明。",
+  "whatsNewOpenReleases": "打开发布页面"
 }

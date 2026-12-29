@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+
 	"see/internal/datadir"
 	"see/internal/platform"
 	"see/internal/updater"
@@ -15,6 +17,7 @@ import (
 type releaseLifecycleState struct {
 	whatsNewNotice string
 	whatsNewNotes  string
+	whatsNewOpen   *ui.Signal[bool]
 	bundleStatus   platform.BundleLocationStatus
 	channel        updater.InstallChannel
 	channelNotice  string
@@ -86,22 +89,9 @@ func (a *App) checkPostUpdateLifecycle(changelogMD string) bool {
 		sliced = updater.SliceChangelog(changelogMD, "", curr)
 	}
 	a.release.whatsNewNotes = updater.SanitizeReleaseNotes(sliced)
-	a.release.whatsNewNotice = fmt.Sprintf("Updated to v%s (from v%s). Open What's New to inspect changes.", curr, prev)
-	a.note(a.release.whatsNewNotice)
+	a.release.whatsNewNotice = locales.WhatsNewNotice(curr, prev)
+	a.noteAction(a.release.whatsNewNotice, action{locales.WhatsNewOpen(), a.showWhatsNew})
 	return true
-}
-
-func (a *App) openWhatsNewFromMenu() {
-	notes := a.release.whatsNewNotes
-	if notes == "" {
-		notes = updater.SanitizeReleaseNotes(updater.SliceChangelog(loadLocalChangelog(), "", a.version))
-		a.release.whatsNewNotes = notes
-	}
-	if notes == "" {
-		a.note("Release notes unavailable locally for v" + a.version)
-		return
-	}
-	a.flash(fmt.Sprintf("See v%s release notes ready (%d chars)", a.version, len(notes)))
 }
 
 // diagnosticSummary builds standardized environment details matching bug_report.yml (`REQ-REL-090`).

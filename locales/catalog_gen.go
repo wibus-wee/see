@@ -18309,3 +18309,63 @@ func MsgCompareWithWorkingTree() string {
 func (msgs Messages) MsgCompareWithWorkingTree() string {
 	return Catalog.Format(msgs.locale, "msgCompareWithWorkingTree", nil)
 }
+
+// WhatsNewTitle says "What's New"
+// in the language the app shows.
+func WhatsNewTitle() string {
+	return Catalog.Say("whatsNewTitle", nil)
+}
+
+// WhatsNewTitle says "What's New"
+// in the language of msgs.
+func (msgs Messages) WhatsNewTitle() string {
+	return Catalog.Format(msgs.locale, "whatsNewTitle", nil)
+}
+
+// WhatsNewNotice says "Updated to v{version} from v{previous}"
+// in the language the app shows.
+func WhatsNewNotice(version string, previous string) string {
+	return Catalog.Say("whatsNewNotice", map[string]any{"version": version, "previous": previous})
+}
+
+// WhatsNewNotice says "Updated to v{version} from v{previous}"
+// in the language of msgs.
+func (msgs Messages) WhatsNewNotice(version string, previous string) string {
+	return Catalog.Format(msgs.locale, "whatsNewNotice", map[string]any{"version": version, "previous": previous})
+}
+
+// WhatsNewOpen says "View What's New"
+// in the language the app shows.
+func WhatsNewOpen() string {
+	return Catalog.Say("whatsNewOpen", nil)
+}
+
+// WhatsNewOpen says "View What's New"
+// in the language of msgs.
+func (msgs Messages) WhatsNewOpen() string {
+	return Catalog.Format(msgs.locale, "whatsNewOpen", nil)
+}
+
+// WhatsNewUnavailable says "No release notes are available for this build."
+// in the language the app shows.
+func WhatsNewUnavailable() string {
+	return Catalog.Say("whatsNewUnavailable", nil)
+}
+
+// WhatsNewUnavailable says "No release notes are available for this build."
+// in the language of msgs.
+func (msgs Messages) WhatsNewUnavailable() string {
+	return Catalog.Format(msgs.locale, "whatsNewUnavailable", nil)
+}
+
+// WhatsNewOpenReleases says "Open Releases Page"
+// in the language the app shows.
+func WhatsNewOpenReleases() string {
+	return Catalog.Say("whatsNewOpenReleases", nil)
+}
+
+// WhatsNewOpenReleases says "Open Releases Page"
+// in the language of msgs.
+func (msgs Messages) WhatsNewOpenReleases() string {
+	return Catalog.Format(msgs.locale, "whatsNewOpenReleases", nil)
+}
