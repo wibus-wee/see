@@ -53,27 +53,27 @@ import (
 // App is the reader's state. It lives on the UI thread: background work
 // hands its results back through post, which runs them there.
 type App struct {
-	wakaTime            *wakaTimeIntegration
-	mobile              mobileState
-	post                *poster // runs fn on the UI thread, then redraws
-	trustHub            *trustHub
-	trustChanged        func()
-	editorPrefsChanged  func()
-	gitDiscoveryChanged func()
-	vibrancyChanged     func()
-	configReloaded      func(configReloadDiff)
-	host                platform.Desktop // the window and the desktop around it
-	windowWidth         int
-	windowHeight        int
-	startLSP            func(logf func(string, ...any)) langserver.Starter
-	loadingAfterFunc    func(time.Duration, func()) stoppableTimer
-	cfg                 *config.Config
-	removeRecentHook    func()
-	ipcServer           *ipc.Server
-	ipcEndpoint         string
-	waitCoord           *WaitCoordinator
-	modal               modalState
-
+	wakaTime             *wakaTimeIntegration
+	mobile               mobileState
+	post                 *poster // runs fn on the UI thread, then redraws
+	trustHub             *trustHub
+	trustChanged         func()
+	keymapRev            *ui.Signal[int]
+	editorPrefsChanged   func()
+	gitDiscoveryChanged  func()
+	vibrancyChanged      func()
+	configReloaded       func(configReloadDiff)
+	host                 platform.Desktop // the window and the desktop around it
+	windowWidth          int
+	windowHeight         int
+	startLSP             func(logf func(string, ...any)) langserver.Starter
+	loadingAfterFunc     func(time.Duration, func()) stoppableTimer
+	cfg                  *config.Config
+	removeRecentHook     func()
+	ipcServer            *ipc.Server
+	ipcEndpoint          string
+	waitCoord            *WaitCoordinator
+	modal                modalState
 	diffWhitespaceHidden bool
 
 	logf func(string, ...any)

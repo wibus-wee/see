@@ -42,12 +42,10 @@ func (a *App) projectTreeMenu(m *ui.Menu, p string, dir, isWorkspaceRoot bool) {
 			t.item(locales.QuickLook()).Shortcut(mods, key).OnClick(func() { a.quickLook(p) })
 		}
 	}
-	revealMods, revealKey := revealShortcut()
-	t.item(showInFolderLabel()).Shortcut(revealMods, revealKey).OnClick(func() {
+	a.applyCommandShortcut(t.item(showInFolderLabel()), "files.revealInFinder").OnClick(func() {
 		mygo.Shell.ShowItemInFolder(p)
 	})
-	termMods, termKey := externalTerminalShortcut()
-	t.item(commandLabel("terminal.openExternal")).Shortcut(termMods, termKey).Disabled(!a.terminalDirOK(targetDir)).OnClick(func() {
+	a.applyCommandShortcut(t.item(commandLabel("terminal.openExternal")), "terminal.openExternal").Disabled(!a.terminalDirOK(targetDir)).OnClick(func() {
 		a.openExternalTerminalAt(targetDir)
 	})
 	if dir {
@@ -57,10 +55,8 @@ func (a *App) projectTreeMenu(m *ui.Menu, p string, dir, isWorkspaceRoot bool) {
 
 	copyMods, copyKey := copyShortcut()
 	t.item(locales.Copy()).Shortcut(copyMods, copyKey).OnClick(func() { a.copyFile(p) })
-	pathMods, pathKey := copyPathShortcut()
-	t.item(locales.MsgCopyPath()).Shortcut(pathMods, pathKey).OnClick(func() { a.copyText(p) })
-	relMods, relKey := copyRelativePathShortcut()
-	t.item(locales.MsgCopyRelativePath()).Shortcut(relMods, relKey).OnClick(func() {
+	a.applyCommandShortcut(t.item(locales.MsgCopyPath()), "files.copyPath").OnClick(func() { a.copyText(p) })
+	a.applyCommandShortcut(t.item(locales.MsgCopyRelativePath()), "files.copyRelativePath").OnClick(func() {
 		a.copyText(a.workspacePath(p))
 	})
 	t.item(locales.MsgCopyFileName()).OnClick(func() { a.copyText(filepath.Base(p)) })
@@ -140,7 +136,7 @@ func (a *App) handleProjectTreeKey(ev ui.KeyEvent, tree *ui.TreeElement[string, 
 		return false
 	}
 	trashMods, trashKey := trashShortcut()
-	termMods, termKey := externalTerminalShortcut()
+	termMods, termKey, termBound := a.commandShortcutBinding("terminal.openExternal")
 	switch {
 	case ev.Key == ui.KeySpace && ev.Mods == 0:
 		if runtime.GOOS == "darwin" && !a.isTreeDir(p) {
@@ -156,7 +152,7 @@ func (a *App) handleProjectTreeKey(ev ui.KeyEvent, tree *ui.TreeElement[string, 
 	case ev.Mods == trashMods && ev.Key == trashKey:
 		a.requestTrash(p)
 		return true
-	case ev.Mods == termMods && ev.Key == termKey:
+	case termBound && ev.Mods == termMods && ev.Key == termKey:
 		if a.cfg != nil && !a.cfg.Modules.TerminalEnabled() {
 			return false
 		}
@@ -272,14 +268,6 @@ func (a *App) beginEntryInTree(folder bool) {
 func quickLookShortcut() (ui.Modifiers, ui.Key) { return 0, ui.KeySpace }
 
 func copyShortcut() (ui.Modifiers, ui.Key) { return ui.Cmd, ui.KeyC }
-
-func externalTerminalShortcut() (ui.Modifiers, ui.Key) { return ui.Cmd | ui.Shift, ui.KeyC }
-
-func revealShortcut() (ui.Modifiers, ui.Key) { return ui.Cmd | ui.Alt, ui.KeyR }
-
-func copyPathShortcut() (ui.Modifiers, ui.Key) { return ui.Cmd | ui.Alt, ui.KeyC }
-
-func copyRelativePathShortcut() (ui.Modifiers, ui.Key) { return ui.Cmd | ui.Alt | ui.Shift, ui.KeyC }
 
 func renameShortcut() (ui.Modifiers, ui.Key) {
 	if runtime.GOOS == "darwin" {

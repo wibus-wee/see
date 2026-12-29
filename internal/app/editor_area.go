@@ -518,7 +518,7 @@ func (a *App) groupContent(g *group) {
 	case tabModeEmpty:
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(locales.MsgNoEditor()).Style(style.FontSize(20), style.TextColor(colors().Dim))
-			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+keyLabel("Cmd+Shift+", "O")+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
+			ui.Text(locales.MsgChooseAFileInTheNavigatorOrPress()+a.commandKeyLabel("file.openQuickly", keyLabel("Cmd+Shift+", "O"))+locales.MsgToOpenOneQuickly()).Style(style.FontSize(12), style.TextColor(colors().Dim))
 		})
 	}
 }

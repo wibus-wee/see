@@ -7,18 +7,14 @@ import (
 func (a *App) editorFontSizeMenu(run func(func())) []*mygo.MenuItem {
 	var items []*mygo.MenuItem
 	for _, cmd := range commands() {
-		var accelerator string
 		switch cmd.id {
-		case "font.bigger":
-			accelerator = "CmdOrCtrl+="
-		case "font.smaller":
-			accelerator = "CmdOrCtrl+-"
-		case "font.reset":
+		case "font.bigger", "font.smaller", "font.reset":
 		default:
 			continue
 		}
+		cmd := cmd
 		items = append(items, &mygo.MenuItem{
-			Label: commandLabel(cmd.id), Accelerator: accelerator,
+			Label: commandLabel(cmd.id), Accelerator: a.menuAccelerator(cmd.id),
 			Click: func(*mygo.MenuItem, *mygo.Window) { run(func() { cmd.run(a) }) },
 		})
 	}

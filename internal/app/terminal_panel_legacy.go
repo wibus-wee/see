@@ -98,7 +98,7 @@ func (a *App) legacyTermList() {
 			small := func(icon *ui.SVG, label, tip string, fn func()) {
 				iconButton(icon, label, tip, false).Style(s.Padding(3)).OnClick(fn)
 			}
-			small(icons.Plus, commandLabel("terminal.new"), commandLabel("terminal.new")+" ("+keyLabel("Ctrl+Shift+", "`")+")", func() {
+			small(icons.Plus, commandLabel("terminal.new"), a.commandTooltip("terminal.new", commandLabel("terminal.new")), func() {
 				a.newTerminalTab()
 			})
 			small(icons.SplitH, commandLabel("terminal.splitRight"), commandLabel("terminal.splitRight")+" ("+keyLabel("Cmd+", "D")+")", func() {
@@ -120,7 +120,7 @@ func (a *App) legacyTermList() {
 				b.OnClick(fn)
 			}
 			compact(maxIcon, maxTip, maxTip, a.togglePanelMaximize)
-			compact(icons.Close, locales.MsgHideThePanel(), locales.MsgHideThePanel()+" ("+keyLabel("Cmd+Shift+", "Y")+")", a.hidePanel)
+			compact(icons.Close, locales.MsgHideThePanel(), a.commandTooltip("terminal.toggle", locales.MsgHideThePanel()), a.hidePanel)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 4, 4, 4), s.Gap(1)).Children(func() {
