@@ -405,7 +405,7 @@ func (a *App) prNavigatorSourceList(list *github.PullRequestList) {
 			row.Children(func() {
 				iconCol := p.Muted
 				if selected {
-					iconCol = s.Palette.Accent
+					iconCol = p.Text
 				}
 				symbolIcon(prPresetIcon(preset), 13, iconCol)
 				weight := 400
@@ -487,7 +487,7 @@ func (a *App) prNavigatorSourceList(list *github.PullRequestList) {
 				row.Children(func() {
 					iconCol := p.Muted
 					if selected {
-						iconCol = s.Palette.Accent
+						iconCol = p.Text
 					}
 					symbolIcon(icons.Worktree, 13, iconCol)
 					weight := 400

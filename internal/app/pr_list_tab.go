@@ -243,11 +243,11 @@ func (a *App) prListTabSegmentedPresets(_ *github.PullRequestList) {
 					ui.Dynamic(func() {
 						a.prNavListRevision().Get()
 						active := presetSig.Get() == preset
-						col, iconCol, weight := p.Muted, p.Muted, 400
+						col, weight := p.Muted, 400
 						if active {
-							col, iconCol, weight = p.Text, s.Palette.Accent, 600
+							col, weight = p.Text, 600
 						}
-						symbolIcon(prPresetIcon(preset), 13, iconCol)
+						symbolIcon(prPresetIcon(preset), 13, col)
 						ui.Text(title).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
 						if cur := a.currentPRList(); cur != nil {
 							if cnt := prPresetCount(cur, preset); cnt > 0 {
@@ -290,9 +290,9 @@ func (a *App) prListTabSegmentedPresets(_ *github.PullRequestList) {
 				s.InsetStart(func() float32 { return anchorX.Get() }),
 				s.Bottom(0),
 				s.Width(func() float32 { return anchorW.Get() }),
-				s.Height(2.5),
-				s.Radius(1.25),
-				s.Background(s.Palette.Accent),
+				s.Height(2),
+				s.Radius(1),
+				s.Background(p.Text),
 			).PassThrough(true)
 		})
 	})

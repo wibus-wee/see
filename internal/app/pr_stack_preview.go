@@ -508,51 +508,51 @@ func (a *App) prStackBar(v *pullRequestReview) {
 	}
 	p := colors()
 	idx := v.stack.activeLayerIndex(v)
-	activeIdx := 0
-	if !v.stack.overviewMode && idx >= 0 {
-		activeIdx = idx + 1
-	}
-	const tabGap float32 = 4
-	const anchorInset float32 = 7
 
-	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Shrink(1), s.MinWidth(0), s.Height(32)).Scrollbars(false).Children(func() {
-			totalTabs := 1 + len(v.stack.path)
-			sizes := make([]ui.Reader[ui.Size], totalTabs)
-			activeSig := ui.NewSignal(activeIdx)
-			ui.Row().Key("stack-underline-nav").Style(s.Gap(tabGap), s.Align(s.Center), s.Padding(0, 0, 5, 0)).Children(func() {
+	ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Shrink(1), s.MinWidth(0), s.Height(26)).Scrollbars(false).Children(func() {
+			ui.Row().Key("stack-layer-strip").Style(s.Gap(3), s.Align(s.Center)).Children(func() {
 				allLabel := fmt.Sprintf("%s (%d)", prText("prStackAllTab"), len(v.stack.path))
 				allBtn := ui.ButtonBase().Key("stack-tab-all").Style(
-					s.Direction(s.Horizontal), s.Height(26), s.Padding(0, 9), s.Radius(6),
+					s.Direction(s.Horizontal), s.Height(24), s.Padding(0, 8), s.Radius(6),
 					s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-					s.Hover(s.Background(p.Pill)),
 				).Label(allLabel)
+				if v.stack.overviewMode {
+					allBtn.Style(s.Background(p.SelectedRow))
+				} else {
+					allBtn.Style(s.Hover(s.Background(p.Pill)))
+				}
 				allBtn.Children(func() {
-					col, iconCol, weight := p.Muted, p.Muted, 400
+					col, weight := p.Muted, 400
 					if v.stack.overviewMode {
-						col, iconCol, weight = p.Text, s.Palette.Accent, 600
+						col, weight = p.Text, 600
 					}
-					symbolIcon(icons.Worktree, 12, iconCol)
-					ui.Text(allLabel).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
+					symbolIcon(icons.Worktree, 12, col)
+					ui.Text(allLabel).Style(s.FontSize(11.5), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
 				})
 				allBtn.OnClick(func() { a.switchStackToOverview(v) })
-				sizes[0] = allBtn.Size()
 
-				for i, pr := range v.stack.path {
-					i, pr := i, pr
+				ui.Box().Style(s.Width(1), s.Height(11), s.Background(p.Separator), s.NoShrink(true))
+
+				for _, pr := range v.stack.path {
+					pr := pr
 					active := !v.stack.overviewMode && v.review != nil && v.review.Number == pr.Number
 					numLabel := fmt.Sprintf("#%d", pr.Number)
 					btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(
-						s.Direction(s.Horizontal), s.Height(26), s.Padding(0, 9), s.Radius(6),
+						s.Direction(s.Horizontal), s.Height(24), s.Padding(0, 8), s.Radius(6),
 						s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-						s.Hover(s.Background(p.Pill)),
 					).Label(numLabel).Tooltip(pr.Title)
+					if active {
+						btn.Style(s.Background(p.SelectedRow))
+					} else {
+						btn.Style(s.Hover(s.Background(p.Pill)))
+					}
 					btn.Children(func() {
 						col, weight := p.Muted, 400
 						if active {
 							col, weight = p.Text, 600
 						}
-						ui.Text(numLabel).Style(s.FontSize(12), s.FontWeight(weight), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
+						ui.Text(numLabel).Style(s.FontSize(11.5), s.FontWeight(weight), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
 						switch {
 						case pr.IsDraft:
 							symbolIcon(icons.DraftCircle, 10, p.Dim)
@@ -563,43 +563,11 @@ func (a *App) prStackBar(v *pullRequestReview) {
 						}
 					})
 					btn.OnClick(func() { a.switchStackToPR(v, pr.Number) })
-					sizes[i+1] = btn.Size()
 				}
-
-				anchorX := ui.AnimateTo(func() float32 {
-					cur := activeSig.Get()
-					var x float32
-					for i := 0; i < cur && i < len(sizes); i++ {
-						x += sizes[i].Get().Width + tabGap
-					}
-					return x + anchorInset
-				}, prTabAnchorSpring)
-				anchorW := ui.AnimateTo(func() float32 {
-					cur := activeSig.Get()
-					if cur < 0 || cur >= len(sizes) {
-						return 0
-					}
-					w := sizes[cur].Get().Width - 2*anchorInset
-					if w < 12 {
-						return 0
-					}
-					return w
-				}, prTabAnchorSpring)
-
-				ui.Box().Key("stack-tab-anchor").Style(
-					s.Position(s.Absolute),
-					s.InsetStart(func() float32 { return anchorX.Get() }),
-					s.Bottom(0),
-					s.Width(func() float32 { return anchorW.Get() }),
-					s.Height(2.5),
-					s.Radius(1.25),
-					s.Background(s.Palette.Accent),
-				).PassThrough(true)
 			})
 		})
 
-		// Compact layer steppers sit beside the underline switcher.
-		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(1), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.mutating || v.stack.overviewMode || idx <= 0).OnClick(func() {
 				if idx > 0 {
 					a.switchStackToPR(v, v.stack.path[idx-1].Number)
@@ -632,14 +600,18 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 	}
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		// Row 1: macOS Segmented Stack Switcher + Primary Actions.
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		// Row 1: Title first on the left + primary actions on the right.
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 			if compact {
 				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
 					v.mutate(func() { v.showNavigation = !v.showNavigation })
 				})
 			}
-			a.prStackBar(v)
+			title := fmt.Sprintf("#%d–#%d · %s", rootPR.Number, tipPR.Number, tipPR.Title)
+			ui.Text(title).Style(
+				s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text),
+				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				a.prStackThreadPicker(v)
 				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
@@ -651,22 +623,16 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 			})
 		})
 
-		// Row 2: Compact 15pt Xcode-style single-line title + quiet metadata bar.
-		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-			title := fmt.Sprintf("#%d–#%d · %s", rootPR.Number, tipPR.Number, tipPR.Title)
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true), s.Ellipsis("…"), s.Width(s.Fill))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					symbolIcon(icons.Worktree, 11, p.Muted)
-					ui.Text(v.repo.FullName()).Style(s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true))
-				})
-				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator), s.NoShrink(true))
+		// Row 2: Monochrome Stack layer switcher + quiet branch & diff stats.
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+			a.prStackBar(v)
+			ui.Box().Style(s.Grow(1))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Text(tipPR.HeadRefName+" → "+rootPR.BaseRefName).Style(
 					s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted),
-					s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0),
+					s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(240),
 				)
-				ui.Box().Style(s.Width(1), s.Height(10), s.Background(p.Separator), s.NoShrink(true))
-				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
 					ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
 				})
