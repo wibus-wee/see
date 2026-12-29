@@ -216,6 +216,7 @@ func TestKeymapEditClearResetPersistAndReload(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	cfg := config.Load(path)
 	root := writeTree(t, map[string]string{"main.go": "package main\n\nfunc main() {}\n"})
+	cfg.Trust(root)
 	h := newHarnessWithConfig(t, root, cfg)
 	cmd := keymapCommand(t, "edit.indent")
 	newMods, newKey := ui.Cmd|ui.Alt, ui.KeyY
