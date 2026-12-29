@@ -80,7 +80,7 @@ func settingsSections() []settingsSection {
 			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
 			{"modules", locales.SettingsModules, icons.Grid, style.RGB(0x34, 0xc7, 0x59), "modules subsystems git terminal remote lsp 模块 子系统"},
 			{"advanced", locales.Advanced, icons.Gear, style.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
-			{"about", locales.About, nil, style.Transparent, "see version about"},
+			{"about", locales.About, nil, style.Transparent, "see version about wibus"},
 		}},
 	}
 }
@@ -647,9 +647,19 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 				s.publishPane()
 			})
 		})
-		ui.ScrollView().Key(s.pane).Style(style.Grow(1), style.Width(style.Fill),
+		paneTransition := []style.Attr{
+			style.Grow(1),
+			style.Width(style.Fill),
 			style.Enter(style.Opacity(0.5), style.X(24*float32(s.motionDir))),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})).Children(func() {
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}),
+		}
+		if s.pane == "about" || s.pane == "" {
+			ui.Box().Key(s.pane).Style(append(paneTransition, style.MinHeight(0))...).Children(func() {
+				a.aboutPane()
+			})
+			return
+		}
+		ui.ScrollView().Key(s.pane).Style(paneTransition...).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 20, 16), style.Gap(10)).Children(func() {
 				switch s.pane {
 				case "wakatime":
@@ -683,7 +693,7 @@ func (a *App) settingsContent(bar ui.Reader[ui.TitleBar]) {
 				case "dev":
 					a.devPane()
 				default:
-					a.aboutPane()
+					a.aboutPaneBody()
 				}
 			})
 		})
@@ -2102,18 +2112,6 @@ func (a *App) advancedPane() {
 			})
 		},
 	)
-}
-
-func (a *App) aboutPane() {
-	ui.Column().Style(style.Width(style.Fill), style.Padding(24, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
-		ui.Image(appIcon()).Style(style.Width(96), style.Height(96))
-		ui.Text(appName()).Style(style.FontSize(20), style.FontWeight(style.Bold))
-		ui.Text(a.versionLabel()).Style(style.TextColor(mutedColor))
-		ui.Text(locales.MsgFastFocusedReadingOfSourceCodeDrawnNatively()).Style(style.FontSize(12), style.TextColor(mutedColor))
-	})
-	if a.root != "" {
-		card(func() { labeled(locales.MsgFolderOpen(), tildePath(a.root)) })
-	}
 }
 
 func (a *App) terminalPane() {
