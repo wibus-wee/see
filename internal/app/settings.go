@@ -377,31 +377,9 @@ func (a *App) applyDiffPrefs(diff *editor.DiffState) {
 	diff.Wrap = a.cfg.SoftWrapForLanguage(documentLanguageName(diff.New))
 	diff.NoLineNumbers = !diff.LineSelection && a.cfg.LineNumbers == int(editor.LineNumbersOff)
 	diff.ExpandUnchanged = a.cfg.DiffShowUnchanged
-	diff.Layout = editor.DiffSplit
-	if a.cfg.DiffUnified {
-		diff.Layout = editor.DiffUnified
-	}
-	if a.cfg.DiffLayout == "unified" {
-		diff.Layout = editor.DiffUnified
-	}
-	if a.cfg.DiffLayout == "split" {
-		diff.Layout = editor.DiffSplit
-	}
+	diff.Connectors = !a.cfg.DiffNoConnectors
+	diff.Layout = a.resolveDiffLayout(a.activeDiffPaneWidth())
 	diff.Refresh()
-}
-
-// toggleDiffLayout shows every diff inline, or side by side again, and
-// keeps the choice for the next ones.
-func (a *App) toggleDiffLayout() {
-	a.cfg.DiffUnified = !a.cfg.DiffUnified
-	for _, g := range a.groups() {
-		for _, v := range g.diffs {
-			for _, d := range v.diffStates() {
-				a.applyDiffPrefs(d)
-			}
-		}
-	}
-	a.saveConfig()
 }
 
 // toggleDiffUnchanged shows every unchanged line, or folds them again,
@@ -413,13 +391,19 @@ func (a *App) toggleDiffUnchanged() {
 }
 
 // goToChange moves the active tab's caret to the next change, or the
-// previous one with dir -1, as Xcode's and Peek's Next and Previous
-// Change; it wraps around. A diff tab steps through its hunks, a file
-// editor through the hunks of its uncommitted changes.
+// previous one with dir -1; it wraps around. A single-file diff tab steps
+// through its hunks, a multi-file diff steps across hunks and files, and a
+// file editor steps through the hunks of its uncommitted changes.
 func (a *App) goToChange(dir int) {
 	if isDiffTab(a.focus.active) {
 		v := a.focus.diffs[a.focus.active]
-		if v == nil || v.state == nil {
+		if v == nil {
+			return
+		}
+		if v.state == nil {
+			if a.stepMultiFileChange(v, dir) {
+				a.recordActiveTab(a.focus)
+			}
 			return
 		}
 		n := len(v.state.Hunks())
@@ -1049,6 +1033,15 @@ func (a *App) sourceControlPane() {
 			on := ui.NewSignal(a.cfg.DiffShowUnchanged)
 			settingsSwitch(on, locales.MsgShowUnchangedDiffLines()).OnChange(func() {
 				a.cfg.DiffShowUnchanged = on.Get()
+				a.applyEditorPrefsAcrossWindows()
+				a.settingsChanged()
+			})
+		},
+		func() {
+			labeled(locales.MsgDiffConnectors(), locales.MsgDiffConnectorsDescription())
+			on := ui.NewSignal(!a.cfg.DiffNoConnectors)
+			settingsSwitch(on, locales.MsgDiffConnectors()).OnChange(func() {
+				a.cfg.DiffNoConnectors = !on.Get()
 				a.applyEditorPrefsAcrossWindows()
 				a.settingsChanged()
 			})

@@ -1489,5 +1489,10 @@
   "msgLargeDocPrevMatch": "上一个匹配项",
   "msgLargeDocNextMatch": "下一个匹配项",
   "msgLargeDocLines": "{count} 行",
-  "msgLargeDocReadOnly": "磁盘分页只读文本"
+  "msgLargeDocReadOnly": "磁盘分页只读文本",
+  "commandToggleDiffConnectors": "切换差异连接带",
+  "commandJumpToSource": "跳转到源码",
+  "msgDiffConnectors": "差异连接带",
+  "msgDiffConnectorsDescription": "分栏对比时用连接带对齐两侧改动，替代空白填充行",
+  "msgSourceFileMissing": "工作区中找不到对应源文件"
 }

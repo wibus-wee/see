@@ -763,7 +763,7 @@ func (a *App) loadPendingTabs(repo bool) {
 			continue
 		}
 		v := p.v
-		gen, scopeSeq, ctx, root := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root
+		gen, scopeSeq, ctx, root, hideWhitespace := a.gen, a.git.scopeSeq, a.gitCtx(), a.git.root, a.cfg.HideWhitespaceChanges
 		change := git.Change{Path: v.name, Index: ' ', Work: ' '}
 		if v.untracked {
 			change.Index = '?'
@@ -798,7 +798,7 @@ func (a *App) loadPendingTabs(repo bool) {
 					err = errors.New("no text diff")
 				}
 				if err == nil {
-					state = prepareGitChangeState(view)
+					state = prepareGitChangeState(view, hideWhitespace)
 				}
 			}
 			if err == nil && v.hash != "" && v.commit == nil {

@@ -1489,5 +1489,10 @@
   "msgLargeDocPrevMatch": "Previous match",
   "msgLargeDocNextMatch": "Next match",
   "msgLargeDocLines": "{count} lines",
-  "msgLargeDocReadOnly": "Disk-backed read-only text"
+  "msgLargeDocReadOnly": "Disk-backed read-only text",
+  "commandToggleDiffConnectors": "Toggle Diff Connectors",
+  "commandJumpToSource": "Jump to Source",
+  "msgDiffConnectors": "Diff Connectors",
+  "msgDiffConnectorsDescription": "Draw connecting bands between split diff sides instead of blank filler rows",
+  "msgSourceFileMissing": "Source file is not present in the workspace"
 }

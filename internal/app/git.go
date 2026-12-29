@@ -183,6 +183,34 @@ func (v *gitDiffTab) page() bool {
 	return v.commit != nil || v.log != nil || v.branch != nil || v.search != nil || v.review != nil
 }
 
+func (v *gitDiffTab) bumpView() {
+	if v == nil {
+		return
+	}
+	bumpGitView(v.partRevision)
+	if v.commit != nil {
+		bumpGitView(v.commit.viewRevision)
+	}
+	if v.log != nil {
+		if v.log.detail != nil {
+			bumpGitView(v.log.detail.viewRevision)
+		}
+		bumpGitView(v.log.viewRevision)
+	}
+	if v.branch != nil {
+		bumpGitView(v.branch.viewRevision)
+	}
+	if v.revision != nil {
+		bumpGitView(v.revision.viewRevision)
+	}
+	if v.localHistory != nil {
+		bumpGitView(v.localHistory.viewRevision)
+	}
+	if v.review != nil {
+		v.review.refreshView()
+	}
+}
+
 // diffStates are the diffs the tab shows: its own, or the log's of the
 // commit chosen.
 func (v *gitDiffTab) diffStates() []*editor.DiffState {
@@ -1280,12 +1308,12 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 	checkout := a.gitCheckout(workingCopy)
 	checkout.diffSeq++
 	seq := checkout.diffSeq
-	gen, ctx := a.gen, a.gitCtx()
+	gen, ctx, hideWhitespace := a.gen, a.gitCtx(), a.cfg.HideWhitespaceChanges
 	a.safeGo("app/git/showGitDiffInRepository", func() {
 		view, err := readGitChangeView(ctx, root, ch, staged)
 		var state *editor.DiffState
 		if err == nil {
-			state = prepareGitChangeState(view)
+			state = prepareGitChangeState(view, hideWhitespace)
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.layout.find(target) == nil {

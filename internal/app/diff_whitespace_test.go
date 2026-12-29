@@ -72,3 +72,88 @@ func TestBufferWhitespaceDiffDisablesLineSelection(t *testing.T) {
 		t.Fatal("line selection remains enabled while whitespace changes are hidden")
 	}
 }
+
+func TestWorkingCopyDiffHonorsHideWhitespaceOnOpen(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "alpha\nbeta\n"})
+	writeFile(t, root, "a.txt", "alpha  \nbeta\n")
+
+	h := newHarness(t, root)
+	h.a.cfg.HideWhitespaceChanges = true
+	h.a.diffWhitespaceHidden = true
+	h.readGit()
+
+	if len(h.a.git.changes) == 0 {
+		t.Fatal("expected unstaged change")
+	}
+	ch := h.a.git.changes[0]
+	h.a.showGitDiff(ch, false)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.state != nil && !v.pending
+	})
+	v := h.a.focus.diffs[h.a.focus.active]
+	if !h.a.diffChangesHidden(v.state) {
+		t.Fatalf("working-copy diff kept whitespace-only change on open; hunks = %d", len(v.state.Hunks()))
+	}
+}
+
+func TestToggleDiffLayoutOverridesExplicitDiffLayout(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "one\n"})
+	writeFile(t, root, "a.txt", "two\n")
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.cfg.DiffLayout = "split"
+	h.a.cfg.DiffUnified = false
+	h.a.showGitDiff(h.a.git.changes[0], false)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.state != nil && !v.pending
+	})
+	v := h.a.focus.diffs[h.a.focus.active]
+	if v.state.Layout != editor.DiffSplit {
+		t.Fatalf("initial layout = %v, want DiffSplit", v.state.Layout)
+	}
+
+	h.a.toggleDiffLayout()
+	if v.state.Layout != editor.DiffUnified {
+		t.Fatalf("after first toggle layout = %v, want DiffUnified (DiffLayout=%q)", v.state.Layout, h.a.cfg.DiffLayout)
+	}
+	if h.a.cfg.DiffLayout != "unified" || !h.a.cfg.DiffUnified {
+		t.Fatalf("config after toggle: DiffLayout=%q DiffUnified=%v", h.a.cfg.DiffLayout, h.a.cfg.DiffUnified)
+	}
+
+	h.a.toggleDiffLayout()
+	if v.state.Layout != editor.DiffSplit {
+		t.Fatalf("after second toggle layout = %v, want DiffSplit (DiffLayout=%q)", v.state.Layout, h.a.cfg.DiffLayout)
+	}
+	if h.a.cfg.DiffLayout != "split" || h.a.cfg.DiffUnified {
+		t.Fatalf("config after second toggle: DiffLayout=%q DiffUnified=%v", h.a.cfg.DiffLayout, h.a.cfg.DiffUnified)
+	}
+}
+
+func TestDiffLayoutAutoRespondsToWidth(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.a.cfg.DiffLayout = "auto"
+	h.a.cfg.DiffUnified = false
+	if got := h.a.resolveDiffLayout(600); got != editor.DiffUnified {
+		t.Fatalf("narrow auto layout = %v, want DiffUnified", got)
+	}
+	if got := h.a.resolveDiffLayout(900); got != editor.DiffSplit {
+		t.Fatalf("wide auto layout = %v, want DiffSplit", got)
+	}
+}
+
+func TestDiffConnectorsDefaultEnabledAndConfigurable(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	d := &editor.DiffState{}
+	h.a.applyDiffPrefs(d)
+	if !d.Connectors {
+		t.Fatal("Connectors should default to enabled")
+	}
+	h.a.cfg.DiffNoConnectors = true
+	h.a.applyDiffPrefs(d)
+	if d.Connectors {
+		t.Fatal("Connectors should be disabled when DiffNoConnectors is true")
+	}
+}

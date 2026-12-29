@@ -87,6 +87,8 @@ var commandMessages = map[string]string{
 	"git.stash":                        "commandGitStashChanges",
 	"search.editResults":               "commandEditSearchResults",
 	"diff.toggleInline":                "commandToggleInlineDiff",
+	"diff.toggleConnectors":            "commandToggleDiffConnectors",
+	"diff.jumpToSource":                "commandJumpToSource",
 	"change.next":                      "commandNextChange",
 	"change.previous":                  "commandPreviousChange",
 	"change.discard":                   "commandDiscardChange",

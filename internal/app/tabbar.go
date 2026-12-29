@@ -304,7 +304,8 @@ func (a *App) diffJumpBar(g *group) {
 				a.toggleDiffWhitespace()
 			})
 		}
-		if v.state != nil {
+		hasDiff := v.state != nil || v.branch != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+		if hasDiff {
 			unchangedTip := locales.MsgShowUnchangedDiffLines()
 			if a.cfg.DiffShowUnchanged {
 				unchangedTip = locales.MsgCollapseUnchangedDiffLines()
@@ -312,33 +313,47 @@ func (a *App) diffJumpBar(g *group) {
 			glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
 				a.toggleDiffUnchanged()
 			})
-			if v.partRevision == nil {
-				v.partRevision = ui.NewSignal(uint64(0))
+			if !a.effectiveDiffUnified() {
+				glyphToggle(icons.Chain, locales.MsgDiffConnectors(), locales.MsgDiffConnectors(), !a.cfg.DiffNoConnectors, false).OnClick(func() {
+					a.toggleDiffConnectors()
+				})
 			}
-			ui.Dynamic(func() {
-				v.partRevision.Get()
-				if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
-					i, _ := v.state.CurrentHunk()
-					ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+			if v.state != nil {
+				if v.partRevision == nil {
+					v.partRevision = ui.NewSignal(uint64(0))
 				}
-			})
-			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
+				ui.Dynamic(func() {
+					v.partRevision.Get()
+					if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
+						i, _ := v.state.CurrentHunk()
+						ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+					}
+				})
+			}
+			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(-1)
 			})
-			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return len(v.state.Hunks()) == 0 }).OnClick(func() {
+			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
 				a.setFocusedGroup(g)
 				a.goToChange(1)
 			})
-			ui.Dynamic(func() {
-				v.partRevision.Get()
-				a.gitViewRevision().Get()
-				if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
-					a.gitDiffPartButton(v)
-				}
-			})
+			if v.state != nil {
+				ui.Dynamic(func() {
+					v.partRevision.Get()
+					a.gitViewRevision().Get()
+					if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
+						a.gitDiffPartButton(v)
+					}
+				})
+			}
+			if _, _, _, canJump := a.diffSourceTarget(v); canJump {
+				glyphButton(icons.GitOpen, locales.CommandJumpToSource(), locales.CommandJumpToSource(), false, false).OnClick(func() {
+					a.jumpToDiffSourceIn(g)
+				})
+			}
 			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
-			if a.cfg.DiffUnified {
+			if a.effectiveDiffUnified() {
 				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
 			}
 			glyphButton(icon, label, tip, false, false).OnClick(func() {

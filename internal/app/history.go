@@ -55,6 +55,7 @@ type commitView struct {
 	filesLoading bool
 	shown        int
 	collapsed    map[string]bool
+	selectedPath string
 	loading      bool
 	err          string
 	scroll       ui.ScrollState
