@@ -79,7 +79,15 @@ func (a *App) commitFilesFromPatches(stats []git.FileStat, patches []editor.File
 		if name == "" {
 			name = p.OldName
 		}
-		byName[name] = p
+		if prev, exists := byName[name]; exists {
+			if p.Binary {
+				prev.Binary = true
+			}
+			prev.Hunks = append(prev.Hunks, p.Hunks...)
+			byName[name] = prev
+		} else {
+			byName[name] = p
+		}
 	}
 	files := make([]commitFile, 0, len(stats))
 	for _, f := range stats {

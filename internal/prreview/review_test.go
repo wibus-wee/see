@@ -371,3 +371,94 @@ func TestReplyThreadValidationAndMultilineDraft(t *testing.T) {
 		t.Fatal("expected invalid StartLine > Line error")
 	}
 }
+
+func TestReplyThreadUsesStdinJSONAndChecksGraphQLErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	dir := t.TempDir()
+	argsLog := filepath.Join(t.TempDir(), "args.log")
+	stdinLog := filepath.Join(t.TempDir(), "stdin.log")
+	script := `#!/bin/sh
+printf '%s\n' "$*" > "$GH_ARGS"
+cat > "$GH_STDIN"
+if [ "$GQL_ERR" = yes ]; then
+	echo '{"errors":[{"message":"thread locked"}]}'
+	exit 0
+fi
+if [ "$GQL_EMPTY" = yes ]; then
+	echo '{"data":{"addPullRequestReviewThreadReply":{"comment":{}}}}'
+	exit 0
+fi
+echo '{"data":{"addPullRequestReviewThreadReply":{"comment":{"body":"--flag body","author":{"login":"reviewer"}}}}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("GH_ARGS", argsLog)
+	t.Setenv("GH_STDIN", stdinLog)
+
+	r := &Review{
+		dir:     dir,
+		repo:    "o/r",
+		host:    "github.com",
+		Number:  3,
+		Threads: []Thread{{ID: "PRRT_1"}},
+	}
+	got, err := r.ReplyThread(context.Background(), "PRRT_1", "--flag body")
+	if err != nil {
+		t.Fatalf("ReplyThread failed: %v", err)
+	}
+	if got.Body != "--flag body" || got.Author.Login != "reviewer" {
+		t.Fatalf("unexpected comment %+v", got)
+	}
+	argvBytes, _ := os.ReadFile(argsLog)
+	stdinBytes, _ := os.ReadFile(stdinLog)
+	if strings.Contains(string(argvBytes), "--flag body") {
+		t.Fatalf("reply body leaked into argv: %s", string(argvBytes))
+	}
+	if !strings.Contains(string(stdinBytes), `"--flag body"`) || !strings.Contains(string(stdinBytes), `"PRRT_1"`) {
+		t.Fatalf("stdin JSON missing variables: %s", string(stdinBytes))
+	}
+
+	t.Setenv("GQL_ERR", "yes")
+	if _, err := r.ReplyThread(context.Background(), "PRRT_1", "reply"); err == nil || !strings.Contains(err.Error(), "thread locked") {
+		t.Fatalf("expected GraphQL error, got %v", err)
+	}
+	t.Setenv("GQL_ERR", "")
+	t.Setenv("GQL_EMPTY", "yes")
+	if _, err := r.ReplyThread(context.Background(), "PRRT_1", "reply"); err == nil {
+		t.Fatal("expected error when GraphQL comment is empty")
+	}
+}
+
+func TestLoadPaginatesPRCommits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+'pr view 7 '*) echo '{"number":7,"url":"https://github.com/o/r/pull/7","baseRefOid":"base","headRefOid":"head","author":{"login":"author"}}';;
+*base...head*) echo full-patch;;
+*'user --jq'*) echo viewer;;
+*reviews\?*) echo '[]';;
+*commits\?*) printf '%s\n' '[[{"sha":"aaa1111","commit":{"message":"first\nbody","author":{"name":"A"}}}],[{"sha":"bbb2222","commit":{"message":"second","author":{"name":"B"}}}]]';;
+*graphql*) echo '[{"data":{"repository":{"pullRequest":{"headRefOid":"head","reviewThreads":{"nodes":[]}}}}}]';;
+*) exit 9;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	r, err := Load(context.Background(), t.TempDir(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Commits) != 2 || r.Commits[0].SHA != "aaa1111" || r.Commits[0].Subject != "first" || r.Commits[1].SHA != "bbb2222" {
+		t.Fatalf("paginated commits = %+v", r.Commits)
+	}
+}

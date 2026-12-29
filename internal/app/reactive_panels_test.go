@@ -322,7 +322,7 @@ func TestReactivePRReviewControls(t *testing.T) {
 	}
 	h.tt.Frame()
 
-	// 5. Viewed checkbox updates state and bumps view/nav revisions immediately.
+	// 5. Viewed checkbox updates state, auto-folds file_00.go, and bumps view/nav revisions immediately.
 	navBefore := v.navRevisionSignal().Peek()
 	if err := h.tt.Click(prText("prDiffViewed")); err != nil {
 		t.Fatalf("clicking Viewed checkbox: %v", err)
@@ -331,9 +331,19 @@ func TestReactivePRReviewControls(t *testing.T) {
 	if v.state.Viewed[v.viewKey("file_00.go")] != files[0].fingerprint {
 		t.Fatalf("expected Viewed state to persist for file_00.go")
 	}
+	if !v.expanded["\x00fold:file_00.go"] {
+		t.Fatalf("expected checking Viewed to auto-fold file_00.go")
+	}
 	if v.navRevisionSignal().Peek() == navBefore {
 		t.Fatalf("expected Viewed checkbox to bump navRevision")
 	}
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
+
+	// Unfold file_00.go so its inline Discussion thread is visible for step 6.
+	if err := h.tt.Click(prText("prDiffFold")); err != nil {
+		t.Fatalf("unfolding file_00.go after Viewed: %v", err)
+	}
+	h.tt.Frame()
 
 	// 6. Thread expand -> Resolve confirmation UI updates immediately.
 	if err := h.tt.Click(prText("prDiffThread")); err != nil {

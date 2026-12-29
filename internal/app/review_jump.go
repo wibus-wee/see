@@ -43,6 +43,44 @@ func (a *App) effectiveDiffUnified() bool {
 	return a.resolveDiffLayout(a.activeDiffPaneWidth()) == editor.DiffUnified
 }
 
+func (a *App) effectiveDiffUnifiedFor(g *group) bool {
+	var w float32
+	if g != nil {
+		w = g.focusHandle.Bounds().W
+	}
+	if w <= 0 {
+		w = a.activeDiffPaneWidth()
+	}
+	return a.resolveDiffLayout(w) == editor.DiffUnified
+}
+
+func (a *App) syncGroupDiffLayout(g *group, layout editor.DiffLayout) {
+	if g == nil {
+		return
+	}
+	changed := false
+	for _, v := range g.diffs {
+		if v == nil {
+			continue
+		}
+		tabChanged := false
+		for _, d := range v.diffStates() {
+			if d != nil && d.Layout != layout {
+				d.Layout = layout
+				d.Refresh()
+				tabChanged = true
+			}
+		}
+		if tabChanged {
+			v.bumpView()
+			changed = true
+		}
+	}
+	if changed {
+		g.touch()
+	}
+}
+
 // toggleDiffLayout shows every diff inline, or side by side again, and
 // keeps the choice for the next ones.
 func (a *App) toggleDiffLayout() {
@@ -173,6 +211,13 @@ func (a *App) commitSourceTarget(root string, cv *commitView) (string, string, i
 	if cv == nil || len(cv.files) == 0 {
 		return "", "", 0, false
 	}
+	if cv.selectedPath != "" {
+		for _, f := range cv.files {
+			if f.path == cv.selectedPath {
+				return root, f.path, diffTargetLine(f.diff), true
+			}
+		}
+	}
 	for _, f := range cv.files {
 		if f.diff != nil {
 			return root, f.path, diffTargetLine(f.diff), true
@@ -263,6 +308,9 @@ func (a *App) stepBranchDiffChange(b *branchDiffView, dir int) bool {
 	}
 	entries := make([]multiFileDiffEntry, 0, len(b.files))
 	for _, f := range b.files {
+		if b.unviewedOnly && b.viewed[f.Path] {
+			continue
+		}
 		if f.diff != nil && len(f.diff.Hunks()) > 0 {
 			entries = append(entries, multiFileDiffEntry{path: f.Path, diff: f.diff})
 		}
@@ -319,6 +367,9 @@ func (a *App) stepUncommittedReviewChange(u *uncommittedReviewView, dir int) boo
 	}
 	entries := make([]multiFileDiffEntry, 0, len(u.files))
 	for _, f := range u.files {
+		if u.unviewedOnly && u.viewed[f.key] {
+			continue
+		}
 		if f.diff != nil && len(f.diff.Hunks()) > 0 {
 			entries = append(entries, multiFileDiffEntry{path: f.key, diff: f.diff})
 		}
@@ -342,12 +393,15 @@ func (a *App) stepPRReviewChange(v *pullRequestReview, dir int) bool {
 	if v == nil {
 		return false
 	}
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if len(files) == 0 {
 		return false
 	}
 	entries := make([]multiFileDiffEntry, 0, len(files))
 	for i := range files {
+		if v.unviewedOnly && v.state.Viewed[v.viewKey(files[i].path)] == files[i].fingerprint {
+			continue
+		}
 		d, _ := a.ensurePRFileDiff(v, &files[i])
 		if d != nil && len(d.Hunks()) > 0 {
 			entries = append(entries, multiFileDiffEntry{path: files[i].path, diff: d})

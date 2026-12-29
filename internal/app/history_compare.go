@@ -64,12 +64,15 @@ func (a *App) compareWithPreviousVersion() {
 			ctx = git.WithUntrusted(ctx)
 		}
 	}
+	slashed := filepath.ToSlash(rel)
 	a.safeGo("app/history_compare/compareWithPreviousVersion", func() {
-		commits, err := git.LogFile(ctx, root, false, 0, 2, filepath.ToSlash(rel))
+		commits, err := git.LogFile(ctx, root, false, 0, 2, slashed)
 		var targetHash string
 		if err == nil && len(commits) > 0 {
-			headText, headErr := git.FileAtCommit(ctx, root, rel, commits[0].Hash)
-			if headErr == nil && string(headText) == current {
+			headText, headErr := git.FileAtCommit(ctx, root, slashed, commits[0].Hash)
+			if headErr != nil {
+				err = headErr
+			} else if string(headText) == current {
 				if len(commits) >= 2 {
 					targetHash = commits[1].Hash
 				}

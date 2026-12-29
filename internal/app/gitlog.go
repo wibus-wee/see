@@ -505,9 +505,20 @@ func (a *App) chooseLogCommitWithMods(v *gitLogView, cm git.Commit, mods ui.Modi
 		return
 	}
 	commits := a.git.history.commits
+	visible := commits
+	if v.query != nil {
+		if q := strings.TrimSpace(v.query.Peek()); q != "" {
+			visible = make([]git.Commit, 0, len(commits))
+			for _, c := range commits {
+				if logMatches(c, q) {
+					visible = append(visible, c)
+				}
+			}
+		}
+	}
 	if mods&ui.Shift != 0 && v.selected != "" {
 		aIdx, bIdx := -1, -1
-		for i, c := range commits {
+		for i, c := range visible {
 			if c.Hash == v.selected {
 				aIdx = i
 			}
@@ -519,7 +530,7 @@ func (a *App) chooseLogCommitWithMods(v *gitLogView, cm git.Commit, mods ui.Modi
 			lo, hi := min(aIdx, bIdx), max(aIdx, bIdx)
 			hashes := make([]string, 0, hi-lo+1)
 			for i := lo; i <= hi; i++ {
-				hashes = append(hashes, commits[i].Hash)
+				hashes = append(hashes, visible[i].Hash)
 			}
 			v.selectedHashes = hashes
 			v.multiReversed = false

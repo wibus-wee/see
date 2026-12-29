@@ -126,6 +126,9 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 	filePath := f.path
 	filePatch := f.FilePatch
 	selectAnchor := func(r editor.DiffLineRange) {
+		if sel, ok := d.SelectedLines(); ok && sel.Side == r.Side && r.Start >= sel.Start && r.End <= sel.End {
+			r = sel
+		}
 		endLine, ok := patchBufLineToFileLine(filePatch, r.Side, r.End)
 		if !ok {
 			return
@@ -145,58 +148,55 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 		v.selected = filePath
 		v.anchor = anchor
 		v.editingDraftID = ""
+		v.setNote("")
 		v.refreshView()
 	}
 	d.OnGutterButton = selectAnchor
-	d.OnLineSelection = func(r editor.DiffLineRange) {
-		if r.Start == 0 && r.End == 0 {
-			return
-		}
-		selectAnchor(r)
-	}
+	d.OnLineSelection = nil
 
 	var anns []editor.DiffAnnotation
 	threadByKey := map[string]prreview.Thread{}
 	draftByKey := map[string]reviewstate.Draft{}
 
-	for _, t := range v.review.Threads {
-		if t.Path != f.path || t.IsOutdated || (v.scope != 0 && t.DiffSide != "RIGHT") {
-			continue
+	if v.commitIndex == 0 {
+		for _, t := range v.review.Threads {
+			if t.Path != f.path || t.IsOutdated || (v.scope != 0 && t.DiffSide != "RIGHT") {
+				continue
+			}
+			side := prDiffSideFromString(t.DiffSide)
+			bufLine, ok := patchFileLineToBufLine(f.FilePatch, side, t.Line)
+			if !ok {
+				continue
+			}
+			key := "thread:" + t.ID
+			threadByKey[key] = t
+			anns = append(anns, editor.DiffAnnotation{
+				Side:   side,
+				Line:   bufLine,
+				Height: prThreadAnnotationHeight(v, t),
+				Key:    key,
+			})
+			matched[t.ID] = true
 		}
-		side := prDiffSideFromString(t.DiffSide)
-		bufLine, ok := patchFileLineToBufLine(f.FilePatch, side, t.Line)
-		if !ok {
-			continue
+		for _, dr := range v.state.Drafts {
+			if dr.Path != f.path || dr.HeadSHA != v.review.HeadSHA || (v.scope != 0 && dr.Side != "RIGHT") {
+				continue
+			}
+			side := prDiffSideFromString(dr.Side)
+			bufLine, ok := patchFileLineToBufLine(f.FilePatch, side, dr.Line)
+			if !ok {
+				continue
+			}
+			key := "draft:" + dr.ID
+			draftByKey[key] = dr
+			anns = append(anns, editor.DiffAnnotation{
+				Side:   side,
+				Line:   bufLine,
+				Height: 42,
+				Key:    key,
+			})
 		}
-		key := "thread:" + t.ID
-		threadByKey[key] = t
-		anns = append(anns, editor.DiffAnnotation{
-			Side:   side,
-			Line:   bufLine,
-			Height: prThreadAnnotationHeight(v, t),
-			Key:    key,
-		})
-		matched[t.ID] = true
 	}
-	for _, dr := range v.state.Drafts {
-		if dr.Path != f.path || dr.HeadSHA != v.review.HeadSHA || (v.scope != 0 && dr.Side != "RIGHT") {
-			continue
-		}
-		side := prDiffSideFromString(dr.Side)
-		bufLine, ok := patchFileLineToBufLine(f.FilePatch, side, dr.Line)
-		if !ok {
-			continue
-		}
-		key := "draft:" + dr.ID
-		draftByKey[key] = dr
-		anns = append(anns, editor.DiffAnnotation{
-			Side:   side,
-			Line:   bufLine,
-			Height: 42,
-			Key:    key,
-		})
-	}
-	d.Annotations = anns
 	d.RenderAnnotation = func(ann editor.DiffAnnotation) {
 		key, _ := ann.Key.(string)
 		ui.DynamicOn(v.revisionSignal().Get, func(uint64) {
@@ -227,7 +227,10 @@ func (a *App) ensurePRFileDiff(v *pullRequestReview, f *reviewFile) (*editor.Dif
 			}
 		})
 	}
-	d.Refresh()
+	if !diffAnnotationsEqual(d.Annotations, anns) {
+		d.Annotations = anns
+		d.Refresh()
+	}
 	return d, matched
 }
 
@@ -240,7 +243,7 @@ func (a *App) prInlineDraftCard(v *pullRequestReview, dr reviewstate.Draft) {
 			v.mutate(func() {
 				v.editingDraftID = dr.ID
 				v.anchor = prreview.Draft{Path: dr.Path, StartLine: dr.StartLine, Line: dr.Line, Side: dr.Side}
-				v.note = dr.Body
+				v.setNote(dr.Body)
 			})
 		})
 	})
@@ -269,27 +272,33 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 		a.prSingleFileView(g, v, idx)
 		return
 	}
+	inScopePaths := make(map[string]bool, len(files))
+	for _, f := range files {
+		inScopePaths[f.path] = true
+	}
+	vis := v.visibleIndices()
 	matched := map[string]bool{}
-	shown := min(v.shown, len(files))
-	for i := 0; i < shown; i++ {
-		if v.unviewedOnly && v.state.Viewed[v.viewKey(files[i].path)] == files[i].fingerprint {
-			continue
+	rendered := 0
+	for _, i := range vis {
+		if rendered >= v.shown {
+			rest := len(vis) - rendered
+			ui.Button(branchDiffMoreFiles(rest)).Style(style.FontSize(12)).OnClick(func() {
+				v.mutate(func() { v.shown += prDiffFilesAtOnce })
+			})
+			break
 		}
+		rendered++
 		fileMatched := a.prFileCard(g, v, &files[i], false)
 		for id := range fileMatched {
 			matched[id] = true
 		}
 	}
-	if shown < len(files) {
-		rest := len(files) - shown
-		ui.Button(branchDiffMoreFiles(rest)).Style(style.FontSize(12)).OnClick(func() {
-			v.mutate(func() { v.shown += prDiffFilesAtOnce })
-		})
-	}
-	for _, t := range v.review.Threads {
-		if !matched[t.ID] {
-			ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
-			a.prDiffThread(v, t)
+	if v.commitIndex == 0 {
+		for _, t := range v.review.Threads {
+			if !matched[t.ID] && !inScopePaths[t.Path] {
+				ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.TextColor(mutedColor))
+				a.prDiffThread(v, t)
+			}
 		}
 	}
 }
@@ -297,16 +306,29 @@ func (a *App) prFiles(g *group, v *pullRequestReview) {
 func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 	files := v.activeFiles()
 	f := &files[idx]
+	vis := v.visibleIndices()
+	if len(vis) == 0 {
+		for i := range files {
+			vis = append(vis, i)
+		}
+	}
+	visPos := 0
+	for i, fi := range vis {
+		if fi == idx {
+			visPos = i
+			break
+		}
+	}
 	p := colors()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Background(p.Card), style.BorderColor(p.Separator), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(files) <= 1).OnClick(func() {
-				prev := (idx - 1 + len(files)) % len(files)
+			glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(vis) <= 1).OnClick(func() {
+				prev := vis[(visPos-1+len(vis))%len(vis)]
 				v.mutate(func() { v.revealPath(files[prev].path) })
 			})
-			ui.Textf("%d / %d", idx+1, len(files)).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
-			glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(files) <= 1).OnClick(func() {
-				next := (idx + 1) % len(files)
+			ui.Textf("%d / %d", visPos+1, len(vis)).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true))
+			glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(vis) <= 1).OnClick(func() {
+				next := vis[(visPos+1)%len(vis)]
 				v.mutate(func() { v.revealPath(files[next].path) })
 			})
 			fileIcon(filepath.Base(f.path), 14)
@@ -316,7 +338,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			key := v.viewKey(f.path)
 			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
 			ui.Checkbox(viewed, prText("prDiffViewed")).Key("pr-single-viewed:" + f.path).OnChange(func() {
-				v.setFileViewed(*f, viewed.Get(), true)
+				a.setPRFileViewed(v, *f, viewed.Get(), true)
 			})
 		})
 		d, matched := a.ensurePRFileDiff(v, f)
@@ -334,10 +356,12 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			}
 			ui.Text(prText(key)).Style(style.Padding(12))
 		}
-		for _, t := range v.review.Threads {
-			if t.Path == f.path && !matched[t.ID] {
-				ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
-				a.prDiffThread(v, t)
+		if v.commitIndex == 0 {
+			for _, t := range v.review.Threads {
+				if t.Path == f.path && !matched[t.ID] {
+					ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
+					a.prDiffThread(v, t)
+				}
 			}
 		}
 	})
@@ -379,7 +403,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 			key := v.viewKey(f.path)
 			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
 			ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
-				v.setFileViewed(*f, viewed.Get(), false)
+				a.setPRFileViewed(v, *f, viewed.Get(), false)
 			})
 		})
 		if v.expanded[folded] {
@@ -405,11 +429,13 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 				}
 			}
 		}
-		for _, t := range v.review.Threads {
-			if t.Path == f.path && !matched[t.ID] {
-				matched[t.ID] = true
-				ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
-				a.prDiffThread(v, t)
+		if v.commitIndex == 0 {
+			for _, t := range v.review.Threads {
+				if t.Path == f.path && !matched[t.ID] {
+					matched[t.ID] = true
+					ui.Textf("%s:%d · %s", t.Path, max(t.Line, t.OriginalLine), prText("prDiffOutside")).Style(style.Padding(4, 12), style.TextColor(mutedColor))
+					a.prDiffThread(v, t)
+				}
 			}
 		}
 	})
@@ -494,7 +520,7 @@ func (a *App) prDiffThread(v *pullRequestReview, t prreview.Thread) {
 				if v.replyDrafts == nil {
 					v.replyDrafts = map[string]string{}
 				}
-				replySig := ui.NewSignal(v.replyDrafts[t.ID])
+				replySig := v.replySignal(t.ID)
 				ui.Row().Style(style.Width(style.Fill), style.Padding(4, 14, 8, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
 					ui.TextInput(replySig).OnChange(func() { v.replyDrafts[t.ID] = replySig.Get() }).Placeholder(locales.MsgReplyHint()).Label(locales.MsgReplyHint()).Style(style.Grow(1), style.Height(26))
 					ui.Button(locales.MsgReply()).Style(style.FontSize(11), style.Height(26), style.Padding(0, 10)).Disabled(func() bool { return strings.TrimSpace(replySig.Get()) == "" || v.busy }).OnClick(func() {

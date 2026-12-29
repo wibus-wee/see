@@ -18,6 +18,7 @@ import (
 
 type localNoteAnchor struct {
 	path      string
+	section   string
 	side      string
 	startLine int
 	endLine   int
@@ -28,7 +29,76 @@ type localNoteAnchor struct {
 type localNotesUI struct {
 	anchor     localNoteAnchor
 	body       string
+	bodySig    *ui.Signal[string]
 	drawerOpen bool
+}
+
+func (u *localNotesUI) bodySignal() *ui.Signal[string] {
+	if u.bodySig == nil {
+		u.bodySig = ui.NewSignal(u.body)
+	}
+	return u.bodySig
+}
+
+func (u *localNotesUI) setBody(text string) {
+	u.body = text
+	if u.bodySig != nil {
+		u.bodySig.Set(text)
+	}
+}
+
+func cloneReviewState(s reviewstate.State) reviewstate.State {
+	out := reviewstate.State{
+		Viewed: make(map[string]string, len(s.Viewed)),
+		Drafts: append([]reviewstate.Draft(nil), s.Drafts...),
+		Notes:  append([]reviewstate.LocalNote(nil), s.Notes...),
+	}
+	for k, v := range s.Viewed {
+		out.Viewed[k] = v
+	}
+	return out
+}
+
+func (a *App) saveReviewStateAsync(repo, scope string, state reviewstate.State, corrupt bool, onErr func(string)) {
+	if repo == "" || scope == "" || corrupt {
+		return
+	}
+	snap := cloneReviewState(state)
+	gen := a.gen
+	a.reviewStateSaves++
+	a.safeGo("app/reviewstate/save", func() {
+		err := reviewstate.Save(repo, scope, snap)
+		a.post.Post(func() {
+			if a.reviewStateSaves > 0 {
+				a.reviewStateSaves--
+			}
+			if a.gen != gen || err == nil {
+				return
+			}
+			if onErr != nil {
+				onErr(err.Error())
+			} else {
+				a.fail(err.Error())
+			}
+		})
+	})
+}
+
+func diffAnnotationsEqual(a, b []editor.DiffAnnotation) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func localNoteAnnotationHeight(n reviewstate.LocalNote) float32 {
+	lines := max(1, strings.Count(n.Body, "\n")+1+len(n.Body)/64)
+	return min(float32(34+lines*18), 220)
 }
 
 func formatReviewNotesMarkdown(scopeTitle string, notes []reviewstate.LocalNote) string {
@@ -126,30 +196,34 @@ func (a *App) sendReviewNotesToTerminal(markdown string) bool {
 	return true
 }
 
-func (a *App) attachLocalNotesToDiff(root, scope string, state *reviewstate.State, notesUI *localNotesUI, rel string, d *editor.DiffState, bump func()) {
+func (a *App) attachLocalNotesToDiff(root, scope string, state *reviewstate.State, corrupt bool, notesUI *localNotesUI, rel, section string, d *editor.DiffState, bump func()) {
 	if d == nil || state == nil || notesUI == nil {
 		return
 	}
 	d.LineSelection = true
 	openNote := func(r editor.DiffLineRange) {
+		if sel, ok := d.SelectedLines(); ok && sel.Side == r.Side && r.Start >= sel.Start && r.End <= sel.End {
+			r = sel
+		}
 		side := prStringFromDiffSide(r.Side)
 		start1 := max(1, r.Start+1)
 		end1 := max(start1, r.End+1)
 		notesUI.anchor = localNoteAnchor{
 			path:      rel,
+			section:   section,
 			side:      side,
 			startLine: start1,
 			endLine:   end1,
 			quote:     extractDiffQuote(d, r),
 		}
-		notesUI.body = ""
+		notesUI.setBody("")
 		bump()
 	}
 	d.OnGutterButton = openNote
 
 	var anns []editor.DiffAnnotation
 	for _, n := range state.Notes {
-		if n.Path != rel {
+		if n.Path != rel || (section != "" && n.Section != "" && n.Section != section) {
 			continue
 		}
 		side := prDiffSideFromString(n.Side)
@@ -157,20 +231,22 @@ func (a *App) attachLocalNotesToDiff(root, scope string, state *reviewstate.Stat
 		anns = append(anns, editor.DiffAnnotation{
 			Side:   side,
 			Line:   line0,
-			Height: 54,
+			Height: localNoteAnnotationHeight(n),
 			Key:    "local-note:" + n.ID,
 		})
 	}
-	d.Annotations = anns
 	d.RenderAnnotation = func(ann editor.DiffAnnotation) {
 		key, _ := ann.Key.(string)
 		id := strings.TrimPrefix(key, "local-note:")
-		a.localNoteAnnotationCard(root, scope, state, notesUI, id, bump)
+		a.localNoteAnnotationCard(root, scope, state, corrupt, notesUI, id, bump)
 	}
-	d.Refresh()
+	if !diffAnnotationsEqual(d.Annotations, anns) {
+		d.Annotations = anns
+		d.Refresh()
+	}
 }
 
-func (a *App) localNoteAnnotationCard(root, scope string, state *reviewstate.State, notesUI *localNotesUI, id string, bump func()) {
+func (a *App) localNoteAnnotationCard(root, scope string, state *reviewstate.State, corrupt bool, notesUI *localNotesUI, id string, bump func()) {
 	var found *reviewstate.LocalNote
 	for i := range state.Notes {
 		if state.Notes[i].ID == id {
@@ -189,15 +265,15 @@ func (a *App) localNoteAnnotationCard(root, scope string, state *reviewstate.Sta
 			loc = fmt.Sprintf("L%d–%d", n.StartLine, n.EndLine)
 		}
 		ui.Text(loc).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true))
-		bodyText := ui.Text(n.Body).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		bodyText := ui.Text(n.Body).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0))
 		if n.Resolved {
 			bodyText.Style(s.TextColor(mutedColor))
 		}
 		ui.Button(locales.MsgEdit()).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
 			notesUI.anchor = localNoteAnchor{
-				path: n.Path, side: n.Side, startLine: n.StartLine, endLine: n.EndLine, quote: n.CodeQuote, editingID: n.ID,
+				path: n.Path, section: n.Section, side: n.Side, startLine: n.StartLine, endLine: n.EndLine, quote: n.CodeQuote, editingID: n.ID,
 			}
-			notesUI.body = n.Body
+			notesUI.setBody(n.Body)
 			bump()
 		})
 		resLbl := prText("prDiffResolve")
@@ -212,18 +288,22 @@ func (a *App) localNoteAnnotationCard(root, scope string, state *reviewstate.Sta
 				}
 			}
 			if root != "" {
-				_ = reviewstate.Save(root, scope, *state)
+				a.saveReviewStateAsync(root, scope, *state, corrupt, nil)
 			}
 			bump()
 		})
 		ui.Button(prText("prRemove")).Style(s.FontSize(11), s.Height(20), s.Padding(0, 6)).OnClick(func() {
-			a.deleteLocalNote(root, scope, state, n.ID)
+			a.deleteLocalNote(root, scope, state, corrupt, n.ID)
 			bump()
 		})
 	})
 }
 
 func (a *App) saveLocalNote(root, scope string, state *reviewstate.State, notesUI *localNotesUI) bool {
+	return a.saveLocalNoteWithCorrupt(root, scope, state, false, notesUI)
+}
+
+func (a *App) saveLocalNoteWithCorrupt(root, scope string, state *reviewstate.State, corrupt bool, notesUI *localNotesUI) bool {
 	if state == nil || notesUI == nil || notesUI.anchor.path == "" || strings.TrimSpace(notesUI.body) == "" {
 		return false
 	}
@@ -240,6 +320,7 @@ func (a *App) saveLocalNote(root, scope string, state *reviewstate.State, notesU
 		state.Notes = append(state.Notes, reviewstate.LocalNote{
 			ID:        strconv.FormatInt(time.Now().UnixNano(), 36),
 			Path:      notesUI.anchor.path,
+			Section:   notesUI.anchor.section,
 			Side:      notesUI.anchor.side,
 			StartLine: max(1, notesUI.anchor.startLine),
 			EndLine:   max(max(1, notesUI.anchor.startLine), notesUI.anchor.endLine),
@@ -249,16 +330,14 @@ func (a *App) saveLocalNote(root, scope string, state *reviewstate.State, notesU
 		})
 	}
 	notesUI.anchor = localNoteAnchor{}
-	notesUI.body = ""
+	notesUI.setBody("")
 	if root != "" {
-		if err := reviewstate.Save(root, scope, *state); err != nil {
-			a.fail(err.Error())
-		}
+		a.saveReviewStateAsync(root, scope, *state, corrupt, nil)
 	}
 	return true
 }
 
-func (a *App) deleteLocalNote(root, scope string, state *reviewstate.State, id string) {
+func (a *App) deleteLocalNote(root, scope string, state *reviewstate.State, corrupt bool, id string) {
 	if state == nil {
 		return
 	}
@@ -266,11 +345,44 @@ func (a *App) deleteLocalNote(root, scope string, state *reviewstate.State, id s
 		if state.Notes[i].ID == id {
 			state.Notes = append(state.Notes[:i], state.Notes[i+1:]...)
 			if root != "" {
-				_ = reviewstate.Save(root, scope, *state)
+				a.saveReviewStateAsync(root, scope, *state, corrupt, nil)
 			}
 			return
 		}
 	}
+}
+
+func localNoteAnchorFromDiff(path, section string, d *editor.DiffState) localNoteAnchor {
+	if d != nil {
+		if sel, ok := d.SelectedLines(); ok {
+			start1 := max(1, sel.Start+1)
+			end1 := max(start1, sel.End+1)
+			return localNoteAnchor{
+				path:      path,
+				section:   section,
+				side:      prStringFromDiffSide(sel.Side),
+				startLine: start1,
+				endLine:   end1,
+				quote:     extractDiffQuote(d, sel),
+			}
+		}
+		side := d.ActiveSide()
+		line0 := d.CursorPos().Line
+		if line0 <= 0 && side == editor.DiffNew {
+			line0 = diffTargetLine(d)
+		}
+		line0 = max(0, line0)
+		r := editor.DiffLineRange{Side: side, Start: line0, End: line0}
+		return localNoteAnchor{
+			path:      path,
+			section:   section,
+			side:      prStringFromDiffSide(side),
+			startLine: line0 + 1,
+			endLine:   line0 + 1,
+			quote:     extractDiffQuote(d, r),
+		}
+	}
+	return localNoteAnchor{path: path, section: section, side: "RIGHT", startLine: 1, endLine: 1}
 }
 
 func (a *App) openLocalNoteForActiveDiff(v *gitDiffTab) bool {
@@ -285,9 +397,8 @@ func (a *App) openLocalNoteForActiveDiff(v *gitDiffTab) bool {
 			return false
 		}
 		f := u.files[idx]
-		line1 := max(1, diffTargetLine(f.diff)+1)
-		u.notesUI.anchor = localNoteAnchor{path: f.change.Path, side: "RIGHT", startLine: line1, endLine: line1}
-		u.notesUI.body = ""
+		u.notesUI.anchor = localNoteAnchorFromDiff(f.change.Path, uncommittedNoteSection(f.staged), f.diff)
+		u.notesUI.setBody("")
 		bumpGitView(u.revisionSignal())
 		return true
 	case v.branch != nil:
@@ -297,9 +408,8 @@ func (a *App) openLocalNoteForActiveDiff(v *gitDiffTab) bool {
 			return false
 		}
 		f := b.files[idx]
-		line1 := max(1, diffTargetLine(f.diff)+1)
-		b.notesUI.anchor = localNoteAnchor{path: f.Path, side: "RIGHT", startLine: line1, endLine: line1}
-		b.notesUI.body = ""
+		b.notesUI.anchor = localNoteAnchorFromDiff(f.Path, "", f.diff)
+		b.notesUI.setBody("")
 		bumpGitView(b.revisionSignal())
 		return true
 	default:
@@ -307,7 +417,7 @@ func (a *App) openLocalNoteForActiveDiff(v *gitDiffTab) bool {
 	}
 }
 
-func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *reviewstate.State, notesUI *localNotesUI, bump func()) {
+func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *reviewstate.State, corrupt bool, notesUI *localNotesUI, bump func()) {
 	if state == nil || notesUI == nil {
 		return
 	}
@@ -323,26 +433,32 @@ func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *revi
 				ui.Box().Style(s.Grow(1))
 				ui.Button(locales.Cancel()).OnClick(func() {
 					notesUI.anchor = localNoteAnchor{}
-					notesUI.body = ""
+					notesUI.setBody("")
 					bump()
 				})
 			})
 			ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				body := ui.NewSignal(notesUI.body)
+				body := notesUI.bodySignal()
 				ui.TextInput(body).OnChange(func() { notesUI.body = body.Get() }).Placeholder(locales.MsgLocalNoteHint()).Label(locales.MsgLocalNoteHint()).Style(s.Grow(1))
 				ui.Button(locales.MsgSaveNote()).Disabled(func() bool { return strings.TrimSpace(body.Get()) == "" }).OnClick(func() {
-					if a.saveLocalNote(root, scope, state, notesUI) {
+					if a.saveLocalNoteWithCorrupt(root, scope, state, corrupt, notesUI) {
 						bump()
 					}
 				})
 			})
 		})
 	} else if notesUI.drawerOpen {
+		openNotes := 0
+		for _, n := range state.Notes {
+			if !n.Resolved {
+				openNotes++
+			}
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Background(func() s.Color { return colors().Sidebar }), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(8, 12), s.Gap(6)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 				prCaption(fmt.Sprintf("%s · %d", locales.MsgReviewNotes(), len(state.Notes)))
 				ui.Box().Style(s.Grow(1))
-				ui.Button(locales.MsgCopyMarkdown()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).Disabled(len(state.Notes) == 0).OnClick(func() {
+				ui.Button(locales.MsgCopyMarkdown()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).Disabled(openNotes == 0).OnClick(func() {
 					a.copyText(formatReviewNotesMarkdown(title, state.Notes))
 				})
 				ui.Button(locales.MsgCopyJSON()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).Disabled(len(state.Notes) == 0).OnClick(func() {
@@ -350,7 +466,7 @@ func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *revi
 						a.copyText(raw)
 					}
 				})
-				ui.Button(locales.MsgSendToTerminal()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).Disabled(len(state.Notes) == 0).OnClick(func() {
+				ui.Button(locales.MsgSendToTerminal()).Style(s.FontSize(11), s.Height(22), s.Padding(0, 8)).Disabled(openNotes == 0).OnClick(func() {
 					a.sendReviewNotesToTerminal(formatReviewNotesMarkdown(title, state.Notes))
 				})
 				glyphButton(icons.Close, locales.MsgClose(), locales.MsgClose(), false, false).OnClick(func() {
@@ -367,7 +483,7 @@ func (a *App) localNotesComposerAndDrawer(root, scope, title string, state *revi
 					}
 					ui.Text(loc+" · "+note.Body).Style(s.FontSize(12), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
 					ui.Button(prText("prRemove")).Style(s.FontSize(11)).OnClick(func() {
-						a.deleteLocalNote(root, scope, state, note.ID)
+						a.deleteLocalNote(root, scope, state, corrupt, note.ID)
 						bump()
 					})
 				})

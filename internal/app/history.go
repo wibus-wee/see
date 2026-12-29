@@ -165,7 +165,7 @@ func (a *App) gitChangesHeader() {
 			a.openPullRequestReview()
 		})
 		if a.git.branchDiffMode != compareBaseMode && len(a.git.changes) > 0 {
-			glyphButton(icons.List, commandLabel("git.reviewUncommitted"), commandLabel("git.reviewUncommitted"), false, a.git.root == "").OnClick(func() {
+			glyphButton(icons.List, locales.MsgAllFilesMode(), locales.MsgAllFilesMode(), false, a.git.root == "").OnClick(func() {
 				a.openUncommittedReview(a.focus, "")
 			})
 		}

@@ -96,6 +96,7 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	if err := h.tt.Click(prText("prSaveDraft")); err != nil {
 		t.Fatal(err)
 	}
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
 	saved, e := reviewstate.Load(v.review.URL, "1")
 	if e != nil || len(saved.Drafts) != 1 || saved.Drafts[0].HeadSHA != "head" || saved.Drafts[0].Path != "x" {
 		t.Fatalf("saved: %+v, %v", saved, e)
@@ -406,7 +407,7 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 	}, nil)
 	v.event = "COMMENT"
 	h.a.submitPullRequestReview(v)
-	h.settle(func() bool { return !v.busy })
+	h.settle(func() bool { return !v.busy && h.a.reviewStateSaves == 0 })
 	if v.mutating || v.msg != locales.PrSubmitted() || len(v.state.Drafts) != 0 || v.body != "" {
 		t.Fatalf("after submit: mutating=%v msg=%q drafts=%d body=%q", v.mutating, v.msg, len(v.state.Drafts), v.body)
 	}
@@ -928,5 +929,39 @@ func TestPRReviewNativeDiffViewLayoutWhitespaceAndThreadJump(t *testing.T) {
 	}
 	if v.scopes[0][11].diff == nil || len(v.scopes[0][11].diff.Annotations) != 1 {
 		t.Fatalf("expected annotation on file_11.go DiffState, got %+v", v.scopes[0][11].diff)
+	}
+	if v.scopes[0][11].diff.OnLineSelection != nil {
+		t.Fatal("OnLineSelection should not auto-open draft composer on drag selection")
+	}
+}
+
+func TestPRCommitByCommitViewKeyAndThreadIsolation(t *testing.T) {
+	isolatePRStateHome(t)
+	h := newHarness(t, t.TempDir())
+	commitPatch := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n"
+	cFiles, err := reviewFiles("commit:sha1", commitPatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &pullRequestReview{
+		review: &prreview.Review{
+			Number:  9,
+			HeadSHA: "head9",
+			Commits: []prreview.PRCommit{{SHA: "sha1", Subject: "first"}},
+			Threads: []prreview.Thread{{ID: "t1", Path: "a.go", Line: 1, DiffSide: "RIGHT"}},
+		},
+		commitIndex: 1,
+		commitFiles: map[string][]reviewFile{"sha1": cFiles},
+	}
+	if got := v.viewKey("a.go"); got != "commit:sha1\x00a.go" {
+		t.Fatalf("commit viewKey = %q, want commit:sha1\\x00a.go", got)
+	}
+	d, matched := h.a.ensurePRFileDiff(v, &v.commitFiles["sha1"][0])
+	if d == nil || len(matched) != 0 || len(d.Annotations) != 0 {
+		t.Fatalf("commit-by-commit diff should not attach full-PR threads: matched=%v anns=%+v", matched, d.Annotations)
+	}
+	tab := &gitDiffTab{review: v}
+	if states := tab.diffStates(); len(states) != 1 || states[0] != d {
+		t.Fatalf("gitDiffTab.diffStates() missing PR commitFiles diff: %+v", states)
 	}
 }

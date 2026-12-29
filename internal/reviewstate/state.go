@@ -32,6 +32,7 @@ type Draft struct {
 type LocalNote struct {
 	ID        string `json:"id"`
 	Path      string `json:"path"`
+	Section   string `json:"section,omitempty"`
 	Side      string `json:"side"`
 	StartLine int    `json:"startLine"`
 	EndLine   int    `json:"endLine"`

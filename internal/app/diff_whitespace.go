@@ -287,6 +287,14 @@ func (a *App) updateDiffWhitespace() {
 						}
 					}
 				}
+				for _, files := range v.review.commitFiles {
+					for i := range files {
+						f := &files[i]
+						if f.diff != nil {
+							a.setDiffPatch(f.diff, f.FilePatch, false)
+						}
+					}
+				}
 				v.review.refreshView()
 				touched = true
 			}

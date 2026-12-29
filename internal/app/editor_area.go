@@ -175,6 +175,13 @@ func (a *App) groupView(g *group) {
 		})
 	}
 	col.Children(func() {
+		ui.Watch(func() editor.DiffLayout {
+			return a.resolveDiffLayout(paneSize.Get().Width)
+		}, func(layout, _ editor.DiffLayout) {
+			if a.cfg != nil && a.cfg.DiffLayout == "auto" {
+				a.syncGroupDiffLayout(g, layout)
+			}
+		})
 		ui.Watch(func() string {
 			g.revisionSignal().Get()
 			return g.active
@@ -416,9 +423,18 @@ func (a *App) dropTab(v *tabDrag, g *group, s side, at int) {
 
 func (a *App) groupContent(g *group) {
 	mode, v, d := a.resolveTabMode(g)
+	wrapReadOnly := func(body func()) {
+		if v != nil && a.reviewIsReadOnlyTab(v) {
+			box := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+			a.bindReadOnlyReviewShortcuts(box, g, v)
+			box.Children(body)
+			return
+		}
+		body()
+	}
 	switch mode {
 	case tabModeCommit:
-		a.commitContent(g, v.commit)
+		wrapReadOnly(func() { a.commitContent(g, v.commit) })
 	case tabModeSearchEdit:
 		a.searchEditContent(g, v.search)
 	case tabModeBranchDiff:
@@ -428,13 +444,13 @@ func (a *App) groupContent(g *group) {
 	case tabModePRReview:
 		a.pullRequestReviewContent(g, v.review)
 	case tabModeGitLog:
-		a.gitLogContent(g, v.log)
+		wrapReadOnly(func() { a.gitLogContent(g, v.log) })
 	case tabModeRevision:
-		a.revisionContent(g, v)
+		wrapReadOnly(func() { a.revisionContent(g, v) })
 	case tabModeSelectionHistory:
-		a.selectionHistoryContent(g, v.selectionHistory)
+		wrapReadOnly(func() { a.selectionHistoryContent(g, v.selectionHistory) })
 	case tabModeLocalHistory:
-		a.localHistoryContent(g, v)
+		wrapReadOnly(func() { a.localHistoryContent(g, v) })
 	case tabModeGitConflict:
 		a.gitConflictContent(g, v)
 	case tabModeDiffLoading:
@@ -447,34 +463,36 @@ func (a *App) groupContent(g *group) {
 			ui.Text(locales.MsgNoChanges()).Style(style.TextColor(colors().Muted))
 		})
 	case tabModeDiff:
-		if a.diffChangesHidden(v.state) {
-			a.hiddenWhitespaceDiff()
-			return
-		}
-		if v.rev != "" {
-			// A commit's file: the diff over a bar with its permalink,
-			// as the revision comparison's.
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-				view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
-				a.diffActivity(view, a.tabFile(g, g.active))
-				if a.focusGroupTarget == g {
-					view.Focus()
-				}
-				if a.focusGroupTarget == nil && view.FocusWithin() {
-					a.observeFocusedGroup(g)
-				}
-				a.commitFileBar(v)
-			})
-			return
-		}
-		view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
-		a.diffActivity(view, a.tabFile(g, g.active))
-		if a.focusGroupTarget == g {
-			view.Focus()
-		}
-		if a.focusGroupTarget == nil && view.FocusWithin() {
-			a.observeFocusedGroup(g)
-		}
+		wrapReadOnly(func() {
+			if a.diffChangesHidden(v.state) {
+				a.hiddenWhitespaceDiff()
+				return
+			}
+			if v.rev != "" {
+				// A commit's file: the diff over a bar with its permalink,
+				// as the revision comparison's.
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
+					view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+					a.diffActivity(view, a.tabFile(g, g.active))
+					if a.focusGroupTarget == g {
+						view.Focus()
+					}
+					if a.focusGroupTarget == nil && view.FocusWithin() {
+						a.observeFocusedGroup(g)
+					}
+					a.commitFileBar(v)
+				})
+				return
+			}
+			view := editor.DiffView(v.state).Style(style.Grow(1), style.Width(style.Fill))
+			a.diffActivity(view, a.tabFile(g, g.active))
+			if a.focusGroupTarget == g {
+				view.Focus()
+			}
+			if a.focusGroupTarget == nil && view.FocusWithin() {
+				a.observeFocusedGroup(g)
+			}
+		})
 	case tabModeDocument:
 		if d.loading {
 			visible := d.loadingVisible

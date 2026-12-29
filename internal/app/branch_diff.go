@@ -49,6 +49,7 @@ type branchDiffView struct {
 	collapsed         map[string]bool
 	viewed            map[string]bool
 	state             reviewstate.State
+	stateCorrupt      bool
 	notesUI           localNotesUI
 	commits           []git.Commit
 	commitIndex       int // 0 = all changes since merge-base, 1..N = specific commit (index-1)
@@ -133,7 +134,7 @@ func (a *App) setBranchFileViewed(v *branchDiffView, path string, on, advance bo
 		bumpGitView(a.git.viewRevision)
 	}
 	if v.root != "" && v.baseRef != "" {
-		_ = reviewstate.Save(v.root, "branch:"+v.baseRef, v.state)
+		a.saveReviewStateAsync(v.root, "branch:"+v.baseRef, v.state, v.stateCorrupt, nil)
 	}
 	if on && advance {
 		if next := v.nextUnviewedPath(path); next != "" {
@@ -153,14 +154,37 @@ func (v *branchDiffView) setSingleFile(on bool) {
 	bumpGitView(v.revisionSignal())
 }
 
+func (v *branchDiffView) visibleIndices() []int {
+	if !v.unviewedOnly {
+		idx := make([]int, len(v.files))
+		for i := range v.files {
+			idx[i] = i
+		}
+		return idx
+	}
+	var idx []int
+	for i, f := range v.files {
+		if !v.viewed[f.Path] {
+			idx = append(idx, i)
+		}
+	}
+	return idx
+}
+
 func (v *branchDiffView) activeFileIndex() int {
 	if len(v.files) == 0 {
 		return -1
 	}
 	for i, f := range v.files {
 		if f.Path == v.selectedPath {
-			return i
+			if !v.unviewedOnly || !v.viewed[f.Path] {
+				return i
+			}
+			break
 		}
+	}
+	if vis := v.visibleIndices(); len(vis) > 0 {
+		return vis[0]
 	}
 	return 0
 }
@@ -476,8 +500,9 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 		}
 		var files []branchDiffFile
 		var saved reviewstate.State
+		var stateErr error
 		if err == nil {
-			saved, _ = reviewstate.Load(root, "branch:"+baseRef)
+			saved, stateErr = reviewstate.Load(root, "branch:"+baseRef)
 			if !(hadResult && !swapped && commitIdx == 0 && bytes.Equal(previousPatch, result.Patch)) {
 				var patches []editor.FilePatch
 				patches, err = editor.ParsePatch(string(result.Patch))
@@ -488,7 +513,7 @@ func (a *App) loadBranchDiff(v *branchDiffView, force bool) {
 		}
 		a.post.Post(func() {
 			v.commits = commits
-			a.acceptBranchDiffWithState(v, seq, gen, baseRef, root, fingerprint, result, files, saved, err)
+			a.acceptBranchDiffWithState(v, seq, gen, baseRef, root, fingerprint, result, files, saved, stateErr, err)
 		})
 	})
 }
@@ -522,10 +547,10 @@ func (a *App) branchDiffFiles(baseRef string, stats []git.BranchDiffFile, patche
 }
 
 func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, root, fingerprint string, result git.BranchDiffResult, files []branchDiffFile, err error) {
-	a.acceptBranchDiffWithState(v, seq, gen, baseRef, root, fingerprint, result, files, v.state, err)
+	a.acceptBranchDiffWithState(v, seq, gen, baseRef, root, fingerprint, result, files, v.state, nil, err)
 }
 
-func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, baseRef, root, fingerprint string, result git.BranchDiffResult, files []branchDiffFile, saved reviewstate.State, err error) {
+func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, baseRef, root, fingerprint string, result git.BranchDiffResult, files []branchDiffFile, saved reviewstate.State, stateErr, err error) {
 	if a.gen != gen || a.git.root != root || v.seq != seq || v.baseRef != baseRef {
 		return
 	}
@@ -538,10 +563,24 @@ func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, 
 		return
 	}
 	v.root = root
-	if saved.Viewed == nil {
-		saved.Viewed = map[string]string{}
+	if stateErr != nil {
+		v.stateCorrupt = true
+		a.fail(stateErr.Error())
+		if v.state.Viewed == nil {
+			v.state.Viewed = map[string]string{}
+		}
+	} else {
+		v.stateCorrupt = false
+		if saved.Viewed == nil {
+			saved.Viewed = map[string]string{}
+		}
+		for path, fp := range v.state.Viewed {
+			if fp != "" {
+				saved.Viewed[path] = fp
+			}
+		}
+		v.state = saved
 	}
-	v.state = saved
 	if v.result != nil && bytes.Equal(v.patch, result.Patch) {
 		v.result, v.fingerprint = &result, fingerprint
 		v.reveal(v.jumpPath)
@@ -549,7 +588,7 @@ func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, 
 	}
 	v.viewed = map[string]bool{}
 	for _, f := range files {
-		if f.fingerprint != "" && saved.Viewed[f.Path] == f.fingerprint {
+		if f.fingerprint != "" && v.state.Viewed[f.Path] == f.fingerprint {
 			v.viewed[f.Path] = true
 			if v.collapsed == nil {
 				v.collapsed = map[string]bool{}
@@ -561,7 +600,8 @@ func (a *App) acceptBranchDiffWithState(v *branchDiffView, seq uint64, gen int, 
 	if !v.swapped && v.commitIndex == 0 {
 		for i := range v.files {
 			if v.files[i].diff != nil && !v.files[i].binary {
-				a.bindEditableWorkingDiff(v.files[i].diff, v.root, v.files[i].Path, v.files[i].binary)
+				autoLoad := v.files[i].Path == v.selectedPath || len(v.files) <= 10
+				a.bindEditableWorkingDiff(v.files[i].diff, v.files[i].patch, v.root, v.files[i].Path, autoLoad)
 			}
 		}
 	}
@@ -577,13 +617,13 @@ func (a *App) branchDiffContent(g *group, v *branchDiffView) {
 			scope := "branch:" + v.baseRef
 			for i := range v.files {
 				if v.files[i].diff != nil {
-					a.attachLocalNotesToDiff(v.root, scope, &v.state, &v.notesUI, v.files[i].Path, v.files[i].diff, func() {
+					a.attachLocalNotesToDiff(v.root, scope, &v.state, v.stateCorrupt, &v.notesUI, v.files[i].Path, "", v.files[i].diff, func() {
 						bumpGitView(v.revisionSignal())
 					})
 				}
 			}
 			a.branchDiffDocument(g, v)
-			a.localNotesComposerAndDrawer(v.root, scope, branchDiffText("gitSince")+" "+v.baseName, &v.state, &v.notesUI, func() {
+			a.localNotesComposerAndDrawer(v.root, scope, branchDiffText("gitSince")+" "+v.baseName, &v.state, v.stateCorrupt, &v.notesUI, func() {
 				bumpGitView(v.revisionSignal())
 			})
 		})
@@ -611,17 +651,30 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 			return
 		}
 		f := v.files[idx]
+		vis := v.visibleIndices()
+		if len(vis) == 0 {
+			for i := range v.files {
+				vis = append(vis, i)
+			}
+		}
+		visPos := 0
+		for i, fi := range vis {
+			if fi == idx {
+				visPos = i
+				break
+			}
+		}
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			p := colors()
 			ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(p.Card), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-				glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(v.files) <= 1).OnClick(func() {
-					prev := (idx - 1 + len(v.files)) % len(v.files)
+				glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(vis) <= 1).OnClick(func() {
+					prev := vis[(visPos-1+len(vis))%len(vis)]
 					v.selectedPath = v.files[prev].Path
 					bumpGitView(v.revisionSignal())
 				})
-				ui.Textf("%d / %d", idx+1, len(v.files)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
-				glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(v.files) <= 1).OnClick(func() {
-					next := (idx + 1) % len(v.files)
+				ui.Textf("%d / %d", visPos+1, len(vis)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+				glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(vis) <= 1).OnClick(func() {
+					next := vis[(visPos+1)%len(vis)]
 					v.selectedPath = v.files[next].Path
 					bumpGitView(v.revisionSignal())
 				})
@@ -637,6 +690,9 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 				})
 			})
 			if f.diff != nil {
+				if !v.swapped && v.commitIndex == 0 && !f.diff.Editable {
+					a.bindEditableWorkingDiff(f.diff, f.patch, v.root, f.Path, true)
+				}
 				f.diff.FitContent = false
 				if a.diffChangesHidden(f.diff) {
 					a.hiddenWhitespaceDiff()
@@ -652,13 +708,12 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 	default:
 		ui.ScrollView().Key(v.baseRef).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(branchDiffText("gitCompareAgainstBase")).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16)).Children(func() {
+				vis := v.visibleIndices()
 				rendered := 0
-				for i, f := range v.files {
-					if v.unviewedOnly && v.viewed[f.Path] {
-						continue
-					}
-					if i >= v.shown {
-						rest := len(v.files) - v.shown
+				for _, i := range vis {
+					f := v.files[i]
+					if rendered >= v.shown {
+						rest := len(vis) - rendered
 						ui.Button(branchDiffMoreFiles(rest)).Style(s.FontSize(12)).OnClick(func() {
 							v.shown += branchDiffFilesAtOnce
 							bumpGitView(v.revisionSignal())

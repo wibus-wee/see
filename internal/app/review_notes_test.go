@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/config"
 	"see/internal/prreview"
@@ -45,6 +46,7 @@ func TestLocalReviewNotesPersistFormatAndPasteWithoutNewline(t *testing.T) {
 	if !h.a.saveLocalNote(root, "uncommitted", &state, &notesUI) {
 		t.Fatal("saveLocalNote returned false")
 	}
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
 	if len(state.Notes) != 1 || state.Notes[0].StartLine != 10 || state.Notes[0].EndLine != 14 {
 		t.Fatalf("saved notes = %+v", state.Notes)
 	}
@@ -129,5 +131,18 @@ func TestPRReplyThreadAppendsCommentAndRespectsTrust(t *testing.T) {
 	}
 	if v.replyDrafts["t1"] != "" {
 		t.Fatalf("reply draft was not cleared: %q", v.replyDrafts["t1"])
+	}
+}
+
+func TestLocalNoteAnchorPreservesMultilineAndLeftSide(t *testing.T) {
+	d := &editor.DiffState{
+		Old:           editor.NewBuffer("old1\nold2\nold3\n"),
+		New:           editor.NewBuffer("new1\nnew2\nnew3\n"),
+		LineSelection: true,
+	}
+	d.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffOld, Start: 0, End: 2}, true)
+	anc := localNoteAnchorFromDiff("a.go", "unstaged", d)
+	if anc.side != "LEFT" || anc.startLine != 1 || anc.endLine != 3 || !strings.Contains(anc.quote, "old2") {
+		t.Fatalf("unexpected localNoteAnchor: %+v", anc)
 	}
 }

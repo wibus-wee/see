@@ -28,18 +28,36 @@ func (a *App) reviewStepFile(dir int) bool {
 	switch {
 	case v.uncommitted != nil:
 		u := v.uncommitted
-		if len(u.files) == 0 {
+		vis := u.visibleIndices()
+		if len(vis) == 0 {
 			return false
 		}
-		next := step(max(0, u.activeFileIndex()), len(u.files))
+		cur := u.activeFileIndex()
+		pos := 0
+		for i, fi := range vis {
+			if fi == cur {
+				pos = i
+				break
+			}
+		}
+		next := vis[step(pos, len(vis))]
 		u.selectFile(u.files[next].key, u.files[next].change.Path)
 		return true
 	case v.branch != nil:
 		b := v.branch
-		if len(b.files) == 0 {
+		vis := b.visibleIndices()
+		if len(vis) == 0 {
 			return false
 		}
-		next := step(max(0, b.activeFileIndex()), len(b.files))
+		cur := b.activeFileIndex()
+		pos := 0
+		for i, fi := range vis {
+			if fi == cur {
+				pos = i
+				break
+			}
+		}
+		next := vis[step(pos, len(vis))]
 		b.selectedPath = b.files[next].Path
 		b.jumpPath = b.selectedPath
 		b.reveal(b.selectedPath)
@@ -47,11 +65,20 @@ func (a *App) reviewStepFile(dir int) bool {
 		return true
 	case v.review != nil:
 		r := v.review
-		files := r.scopes[r.scope]
-		if len(files) == 0 {
+		files := r.activeFiles()
+		vis := r.visibleIndices()
+		if len(vis) == 0 {
 			return false
 		}
-		next := step(max(0, r.activeFileIndex()), len(files))
+		cur := r.activeFileIndex()
+		pos := 0
+		for i, fi := range vis {
+			if fi == cur {
+				pos = i
+				break
+			}
+		}
+		next := vis[step(pos, len(vis))]
 		r.mutate(func() { r.revealPath(files[next].path) })
 		r.refreshNav()
 		return true
@@ -104,11 +131,11 @@ func (a *App) reviewMarkViewedAndNext() bool {
 	case v.review != nil:
 		r := v.review
 		idx := r.activeFileIndex()
-		files := r.scopes[r.scope]
+		files := r.activeFiles()
 		if idx < 0 || idx >= len(files) {
 			return false
 		}
-		r.setFileViewed(files[idx], true, true)
+		a.setPRFileViewed(r, files[idx], true, true)
 		return true
 	default:
 		return false
@@ -127,11 +154,12 @@ func (a *App) reviewAddCommentAtActive() bool {
 	case v.review != nil:
 		r := v.review
 		idx := r.activeFileIndex()
-		files := r.scopes[r.scope]
+		files := r.activeFiles()
 		if idx < 0 || idx >= len(files) {
 			return false
 		}
 		f := &files[idx]
+		startLine := 0
 		line1 := 1
 		side := "RIGHT"
 		if f.diff != nil {
@@ -139,6 +167,18 @@ func (a *App) reviewAddCommentAtActive() bool {
 				if fl, ok2 := patchBufLineToFileLine(f.FilePatch, sel.Side, sel.End); ok2 {
 					line1 = fl
 					side = prStringFromDiffSide(sel.Side)
+					if sel.Start < sel.End {
+						if sl, ok3 := patchBufLineToFileLine(f.FilePatch, sel.Side, sel.Start); ok3 && sl < fl {
+							startLine = sl
+						}
+					}
+				}
+			} else if activeSide := f.diff.ActiveSide(); activeSide == editor.DiffOld {
+				if fl, ok2 := patchBufLineToFileLine(f.FilePatch, editor.DiffOld, f.diff.CursorPos().Line); ok2 {
+					line1 = fl
+					side = "LEFT"
+				} else if fl, ok2 := patchBufLineToFileLine(f.FilePatch, editor.DiffNew, diffTargetLine(f.diff)); ok2 {
+					line1 = fl
 				}
 			} else if fl, ok2 := patchBufLineToFileLine(f.FilePatch, editor.DiffNew, diffTargetLine(f.diff)); ok2 {
 				line1 = fl
@@ -148,7 +188,9 @@ func (a *App) reviewAddCommentAtActive() bool {
 		}
 		r.mutate(func() {
 			r.selected = f.path
-			r.anchor = prreview.Draft{Path: f.path, Side: side, Line: line1}
+			r.editingDraftID = ""
+			r.setNote("")
+			r.anchor = prreview.Draft{Path: f.path, Side: side, StartLine: startLine, Line: line1}
 		})
 		return true
 	case v.uncommitted != nil:
@@ -165,7 +207,7 @@ func (a *App) reviewIsReadOnlyTab(v *gitDiffTab) bool {
 		return false
 	}
 	switch {
-	case v.review != nil, v.commit != nil, v.log != nil:
+	case v.review != nil, v.commit != nil, v.log != nil, v.selectionHistory != nil, v.revision != nil, v.localHistory != nil:
 		return true
 	case v.state != nil:
 		return !v.state.Editable
@@ -178,7 +220,13 @@ func (a *App) reviewTextInputActive(v *gitDiffTab) bool {
 	if v == nil {
 		return true
 	}
-	if (a.quick.open != nil && a.quick.open.Peek()) || a.git.stashing || (a.deleteConfirm != nil && a.deleteConfirm.Get() != nil) {
+	if (a.quick.open != nil && a.quick.open.Peek()) ||
+		a.git.stashing ||
+		(a.confirm != nil && a.confirm.Get() != nil) ||
+		(a.deleteConfirm != nil && a.deleteConfirm.Get() != nil) ||
+		a.createEntry != nil ||
+		a.renameEntry != nil ||
+		a.jumpDate.open {
 		return true
 	}
 	if v.review != nil {
@@ -186,6 +234,17 @@ func (a *App) reviewTextInputActive(v *gitDiffTab) bool {
 		if r.choosing || r.submitting || r.anchor.Line > 0 || r.note != "" {
 			return true
 		}
+		for _, draft := range r.replyDrafts {
+			if strings.TrimSpace(draft) != "" {
+				return true
+			}
+		}
+	}
+	if v.uncommitted != nil && v.uncommitted.notesUI.anchor.path != "" {
+		return true
+	}
+	if v.branch != nil && v.branch.notesUI.anchor.path != "" {
+		return true
 	}
 	for _, d := range v.diffStates() {
 		if d != nil && d.BarOpen() {
@@ -334,8 +393,16 @@ func discardDiffPart(d *editor.DiffState, part gitDiffPart) bool {
 		}
 		return discardDiffHunk(d, idx)
 	}
-	// Selected lines on the new side: remove selected added lines inside a single undoable Set.
+	// Selected lines on the new side: if the selection intersects a replacement
+	// hunk (OldEnd > OldStart), revert that hunk so deleted old lines are
+	// restored instead of leaving a hole. For pure insertions, drop only the
+	// selected inserted lines inside a single undoable Set.
 	if part.lines.Side == editor.DiffNew {
+		for i, h := range hunks {
+			if max(h.NewStart, part.lines.Start) < min(h.NewEnd, part.lines.End+1) && h.OldEnd > h.OldStart {
+				return discardDiffHunk(d, i)
+			}
+		}
 		newText := d.New.String()
 		newLines := strings.SplitAfter(newText, "\n")
 		if len(newLines) > 0 && newLines[len(newLines)-1] == "" {

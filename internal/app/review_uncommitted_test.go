@@ -5,6 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"see/internal/git"
+	"see/internal/reviewstate"
 )
 
 func TestUncommittedReviewOpensCombinedAndSwitchesSingleFile(t *testing.T) {
@@ -98,7 +103,8 @@ func TestBranchDiffSwitchesAllInOneAndSingleFile(t *testing.T) {
 	h.a.openBranchDiff(h.a.focus, "main", "main", "")
 	h.settle(func() bool {
 		v := h.a.focus.diffs[h.a.focus.active]
-		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.files) == 2
+		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.files) == 2 &&
+			(h.a.git.branchPanel == nil || !h.a.git.branchPanel.loading)
 	})
 	v := h.a.focus.diffs[h.a.focus.active].branch
 	if v.singleFile {
@@ -182,11 +188,13 @@ func TestBranchDiffViewedPersistsSyncsSidebarAndInvalidatesOnChange(t *testing.T
 	h.a.openBranchDiff(h.a.focus, "main", "main", "")
 	h.settle(func() bool {
 		v := h.a.focus.diffs[h.a.focus.active]
-		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.files) == 2
+		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.files) == 2 &&
+			(h.a.git.branchPanel == nil || !h.a.git.branchPanel.loading)
 	})
 	v := h.a.focus.diffs[h.a.focus.active].branch
 
 	h.a.setBranchFileViewed(v, "a.txt", true, true)
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
 	viewed, total := v.viewedCount()
 	if viewed != 1 || total != 2 {
 		t.Fatalf("viewedCount = %d/%d, want 1/2", viewed, total)
@@ -212,5 +220,145 @@ func TestBranchDiffViewedPersistsSyncsSidebarAndInvalidatesOnChange(t *testing.T
 	h.settle(func() bool { return !v2.loading && len(v2.files) == 2 })
 	if v2.viewed["a.txt"] {
 		t.Fatal("viewed state for a.txt should invalidate after patch changed")
+	}
+}
+
+func TestEditableDiffPreservesCRLFGuardsDirtyAndRejectsUnsafePatches(t *testing.T) {
+	root := gitRepo(t, map[string]string{
+		"crlf.txt": "line1\r\nline2\r\n",
+		"gone.txt": "will delete\n",
+	})
+	writeFile(t, root, "crlf.txt", "line1\r\nline2-edited\r\n")
+	if err := os.Remove(filepath.Join(root, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, root)
+	h.readGit()
+
+	var crlfCh, goneCh git.Change
+	for _, ch := range h.a.git.changes {
+		switch ch.Path {
+		case "crlf.txt":
+			crlfCh = ch
+		case "gone.txt":
+			goneCh = ch
+		}
+	}
+
+	// Unopened CRLF file auto-loads its real backing *doc and preserves CRLF on save.
+	h.a.showGitDiff(crlfCh, false)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.state != nil && v.state.Editable
+	})
+	v := h.a.focus.diffs[h.a.focus.active]
+	v.state.New.Set("line1\r\nline2-saved\r\n")
+	if len(h.a.dirtyDocs()) == 0 {
+		t.Fatal("dirty editable diff must be reported by dirtyDocs()")
+	}
+	// Background git refresh must NOT clobber unsaved edits in an editable diff.
+	h.a.refreshGitWorkingDiffs(root, h.a.git.changes)
+	h.tt.Frame()
+	if !strings.Contains(v.state.New.String(), "line2-saved") {
+		t.Fatalf("refreshGitWorkingDiffs clobbered unsaved diff edits: %q", v.state.New.String())
+	}
+	h.a.saveActive()
+	raw, err := os.ReadFile(filepath.Join(root, "crlf.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "line1\r\nline2-saved\r\n" {
+		t.Fatalf("CRLF was not preserved on save: %q", string(raw))
+	}
+
+	// Deleted file diff must stay strictly read-only.
+	h.a.showGitDiff(goneCh, false)
+	h.settle(func() bool {
+		dv := h.a.focus.diffs[h.a.focus.active]
+		return dv != nil && dv.name == "gone.txt" && dv.state != nil && !dv.pending
+	})
+	if h.a.focus.diffs[h.a.focus.active].state.Editable {
+		t.Fatal("deleted file diff must not be Editable")
+	}
+
+	// Symlink mode 120000 and partial patch must fail patchEditable.
+	if patchEditable(editor.FilePatch{NewName: "link", NewMode: "120000", Hunks: []editor.PatchHunk{{OldStart: 1, NewStart: 1, Lines: []string{"+target"}}}}) {
+		t.Fatal("symlink patch must not be editable")
+	}
+	if patchEditable(editor.FilePatch{NewName: "partial.go", NewMode: "100644", Hunks: []editor.PatchHunk{{OldStart: 10, NewStart: 10, Lines: []string{"+x"}}}}) {
+		t.Fatal("partial hunk patch must not be editable")
+	}
+}
+
+func TestUncommittedReviewUnviewedPaginationNoteIsolationAndCorruptStateGuard(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(k, home)
+	}
+	root := gitRepo(t, map[string]string{
+		"a.txt": "a1\n",
+		"b.txt": "b1\n",
+		"c.txt": "c1\n",
+	})
+	writeFile(t, root, "a.txt", "a2\n")
+	gitRun(t, root, "add", "a.txt")
+	writeFile(t, root, "a.txt", "a3\n") // both staged and unstaged
+	writeFile(t, root, "b.txt", "b2\n")
+	writeFile(t, root, "c.txt", "c2\n")
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.openUncommittedReview(h.a.focus, "")
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.uncommitted != nil && !v.uncommitted.loading && len(v.uncommitted.files) == 4
+	})
+	u := h.a.focus.diffs[h.a.focus.active].uncommitted
+	u.shown = 1
+	u.unviewedOnly = true
+	h.a.setUncommittedFileViewed(u, u.files[0].key, true, false)
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
+	if vis := u.visibleIndices(); len(vis) != 3 {
+		t.Fatalf("visibleIndices = %v, want 3 unviewed", vis)
+	}
+
+	// Notes on staged vs unstaged sections of a.txt must not duplicate across sections.
+	u.state.Notes = []reviewstate.LocalNote{
+		{ID: "n1", Path: "a.txt", Section: "staged", Side: "RIGHT", StartLine: 1, EndLine: 1, Body: "staged note"},
+		{ID: "n2", Path: "a.txt", Section: "unstaged", Side: "RIGHT", StartLine: 1, EndLine: 1, Body: "unstaged note"},
+	}
+	var stagedFile, unstagedFile uncommittedReviewFile
+	for _, f := range u.files {
+		if f.change.Path == "a.txt" && f.staged {
+			stagedFile = f
+		}
+		if f.change.Path == "a.txt" && !f.staged {
+			unstagedFile = f
+		}
+	}
+	h.a.attachLocalNotesToDiff(root, "uncommitted", &u.state, false, &u.notesUI, "a.txt", "staged", stagedFile.diff, func() {})
+	h.a.attachLocalNotesToDiff(root, "uncommitted", &u.state, false, &u.notesUI, "a.txt", "unstaged", unstagedFile.diff, func() {})
+	if len(stagedFile.diff.Annotations) != 1 || stagedFile.diff.Annotations[0].Key != "local-note:n1" {
+		t.Fatalf("staged annotations = %+v, want only n1", stagedFile.diff.Annotations)
+	}
+	if len(unstagedFile.diff.Annotations) != 1 || unstagedFile.diff.Annotations[0].Key != "local-note:n2" {
+		t.Fatalf("unstaged annotations = %+v, want only n2", unstagedFile.diff.Annotations)
+	}
+
+	// Corrupt state file must NOT be overwritten on subsequent save attempts.
+	u.stateCorrupt = true
+	beforeState, err := reviewstate.Load(root, "uncommitted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.a.setUncommittedFileViewed(u, u.files[1].key, true, false)
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
+	afterState, err := reviewstate.Load(root, "uncommitted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterState.Viewed) != len(beforeState.Viewed) {
+		t.Fatalf("corrupt state guard failed: viewed changed from %v to %v", beforeState.Viewed, afterState.Viewed)
 	}
 }

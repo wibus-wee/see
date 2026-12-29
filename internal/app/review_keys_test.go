@@ -41,6 +41,7 @@ func TestReviewStepFileAndMarkViewedNext(t *testing.T) {
 	if !h.a.reviewMarkViewedAndNext() {
 		t.Fatal("reviewMarkViewedAndNext returned false")
 	}
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
 	if !b.viewed["a.txt"] || b.selectedPath != "b.txt" {
 		t.Fatalf("after markViewedNext: viewed=%v selected=%q", b.viewed["a.txt"], b.selectedPath)
 	}
@@ -84,6 +85,48 @@ func TestReadOnlyReviewSingleKeysGuardedAgainstEditing(t *testing.T) {
 	if h.a.reviewIsReadOnlyTab(editableTab) {
 		t.Fatal("editable diff tab must never enable single-key review shortcuts")
 	}
+
+	// Read-only history/revision tabs allow single-key shortcuts.
+	for _, ro := range []*gitDiffTab{
+		{selectionHistory: &selectionHistoryView{}},
+		{revision: &revisionView{}},
+		{localHistory: &localHistoryView{}},
+	} {
+		if !h.a.reviewIsReadOnlyTab(ro) {
+			t.Fatalf("expected read-only diff tab %+v to allow review shortcuts", ro)
+		}
+	}
+
+	// Modals & active reply drafts block single-key shortcuts.
+	pr.anchor = prreview.Draft{}
+	pr.replyDrafts = map[string]string{"t1": "typing"}
+	if !h.a.reviewTextInputActive(prTab) {
+		t.Fatal("active reply draft must block single-key shortcuts")
+	}
+	pr.replyDrafts = nil
+	h.a.jumpDate.open = true
+	if !h.a.reviewTextInputActive(prTab) {
+		t.Fatal("open jump-to-date modal must block single-key shortcuts")
+	}
+	h.a.jumpDate.open = false
+
+	// Multi-line selection preserves StartLine and LEFT side on 'c'.
+	pr.scopes[0][0].diff = &editor.DiffState{
+		Old:           editor.NewBuffer("old1\nold2\n"),
+		New:           editor.NewBuffer("new1\nnew2\n"),
+		LineSelection: true,
+	}
+	pr.scopes[0][0].FilePatch = editor.FilePatch{
+		OldName: "a.go", NewName: "a.go",
+		Hunks: []editor.PatchHunk{{OldStart: 1, OldLines: 2, NewStart: 1, NewLines: 2, Lines: []string{"-old1", "-old2", "+new1", "+new2"}}},
+	}
+	pr.scopes[0][0].diff.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffOld, Start: 0, End: 1}, true)
+	if !h.a.reviewAddCommentAtActive() {
+		t.Fatal("reviewAddCommentAtActive returned false")
+	}
+	if pr.anchor.Side != "LEFT" || pr.anchor.StartLine != 1 || pr.anchor.Line != 2 {
+		t.Fatalf("multiline PR anchor = %+v, want LEFT 1..2", pr.anchor)
+	}
 }
 
 func TestDiscardHunkAndSelectedLinesInEditableDiffIsUndoable(t *testing.T) {
@@ -123,5 +166,19 @@ func TestDiscardHunkAndSelectedLinesInEditableDiffIsUndoable(t *testing.T) {
 	}
 	if got := d2.New.String(); got != "keep\nadd2\n" {
 		t.Fatalf("after discarding 1 selected line got %q, want %q", got, "keep\nadd2\n")
+	}
+
+	// Selecting a replacement line must restore the old line instead of leaving a hole.
+	d3 := &editor.DiffState{
+		Old:      editor.NewBuffer("keep\noldVal\n"),
+		New:      editor.NewBuffer("keep\nnewVal\n"),
+		Editable: true,
+	}
+	repPart := gitDiffPart{selection: true, lines: editor.DiffLineRange{Side: editor.DiffNew, Start: 1, End: 1}}
+	if !discardDiffPart(d3, repPart) {
+		t.Fatal("discardDiffPart returned false for replacement hunk")
+	}
+	if got := d3.New.String(); got != "keep\noldVal\n" {
+		t.Fatalf("after discarding replacement line got %q, want %q", got, "keep\noldVal\n")
 	}
 }

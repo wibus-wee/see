@@ -268,9 +268,28 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 				}
 			}
 		}
+		for _, files := range v.review.commitFiles {
+			for i := range files {
+				if files[i].diff != nil {
+					out = append(out, files[i].diff)
+				}
+			}
+		}
 		return out
 	}
 	return nil
+}
+
+func (v *gitDiffTab) hasDirtyEditableDiff() bool {
+	if v == nil {
+		return false
+	}
+	for _, d := range v.diffStates() {
+		if d != nil && d.Editable && d.New != nil && d.New.Modified() {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) newGitDiffTab(p editor.FilePatch, name string, staged bool) *gitDiffTab {
@@ -622,6 +641,7 @@ func (a *App) refreshSelectedGit() {
 			}
 			a.maybeFetchGit(time.Now())
 			a.refreshBranchDiffs()
+			a.refreshUncommittedReviews(s.Root)
 		})
 	})
 }

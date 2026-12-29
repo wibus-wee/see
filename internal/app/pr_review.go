@@ -52,6 +52,7 @@ type pullRequestReview struct {
 	root, key                    string
 	review                       *prreview.Review
 	state                        reviewstate.State
+	stateCorrupt                 bool
 	scopes                       [2][]reviewFile
 	scope                        int
 	commitIndex                  int // 0 = scope 0/1, 1..N = PR commit index-1
@@ -195,9 +196,13 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		defer cancel()
 		r, e := load(ctx, v.root, number)
 		var s reviewstate.State
+		var stateErr error
 		var scopes [2][]reviewFile
 		if e == nil {
-			s, e = reviewstate.Load(r.URL, strconv.Itoa(r.Number))
+			s, stateErr = reviewstate.Load(r.URL, strconv.Itoa(r.Number))
+			if stateErr != nil {
+				s = reviewstate.State{Viewed: map[string]string{}}
+			}
 		}
 		if e == nil {
 			scopes[0], e = reviewFiles("full", r.Diff)
@@ -239,7 +244,12 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.anchor = prreview.Draft{}
 			v.note, v.body, v.event = "", "", ""
 			v.numberText = strconv.Itoa(r.Number)
-			v.review, v.state, v.scopes, v.msg = r, s, scopes, r.IntervalError
+			v.stateCorrupt = stateErr != nil
+			msg := r.IntervalError
+			if stateErr != nil {
+				msg = stateErr.Error()
+			}
+			v.review, v.state, v.scopes, v.msg = r, s, scopes, msg
 		})
 	})
 }
@@ -288,10 +298,14 @@ func (a *App) hasPRReviewTab(v *pullRequestReview) bool {
 	return false
 }
 
-func (v *pullRequestReview) save() {
-	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {
-		v.msg = e.Error()
+func (a *App) savePRReviewState(v *pullRequestReview) {
+	if v == nil || v.review == nil {
+		return
 	}
+	a.saveReviewStateAsync(v.review.URL, strconv.Itoa(v.review.Number), v.state, v.stateCorrupt, func(msg string) {
+		v.msg = msg
+		v.refreshView()
+	})
 	v.refreshView()
 }
 func (a *App) submitPullRequestReview(v *pullRequestReview) {
@@ -357,7 +371,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.body = ""
 			v.submitting = false
 			v.msg = locales.PrSubmitted()
-			v.save()
+			a.savePRReviewState(v)
 		})
 	})
 }
@@ -467,6 +481,11 @@ func (a *App) replyPRThread(v *pullRequestReview, t prreview.Thread, body string
 			}
 			if v.replyDrafts != nil {
 				delete(v.replyDrafts, t.ID)
+			}
+			if v.replySigs != nil {
+				if sig := v.replySigs[t.ID]; sig != nil {
+					sig.Set("")
+				}
 			}
 		})
 	})
@@ -585,6 +604,9 @@ func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
 }
 
 func (v *pullRequestReview) viewKey(path string) string {
+	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
+		return "commit:" + v.review.Commits[v.commitIndex-1].SHA + "\x00" + path
+	}
 	if v.scope == 0 {
 		return path
 	}

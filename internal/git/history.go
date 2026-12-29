@@ -586,6 +586,30 @@ func MultiCommitPatch(ctx context.Context, root string, hashes []string, reverse
 		}
 		return CompareCommits(ctx, root, from, to)
 	}
+	// When 3+ selected commits form a contiguous chain (newest..oldest), diff
+	// directly from oldest's parent to newest for an exact net diff without
+	// per-commit duplicate hunks.
+	contiguous := true
+	for i := 0; i < len(hashes)-1; i++ {
+		if Parent(ctx, root, hashes[i]) != hashes[i+1] {
+			contiguous = false
+			break
+		}
+	}
+	if contiguous {
+		base := Parent(ctx, root, hashes[len(hashes)-1])
+		numArgs := noTextconvInUntrusted(ctx, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color")
+		numstat, err := Command(ctx, root, append(numArgs, base, hashes[0], "--")...)
+		if err != nil {
+			return nil, nil, err
+		}
+		patchArgs := noTextconvInUntrusted(ctx, "diff", "--no-ext-diff", "--no-color", "-M")
+		patch, err := Command(ctx, root, append(patchArgs, base, hashes[0], "--")...)
+		if err != nil {
+			return nil, nil, err
+		}
+		return ParseNumstat(numstat), patch, nil
+	}
 	var allFiles []FileStat
 	seen := map[string]int{}
 	var patchBuf []byte
@@ -627,7 +651,7 @@ const selectionLogFormat = "--format=%x1e%H%x00%h%x00%P%x00%an%x00%ae%x00%at%x00
 // of relPath, bounded by limit commits and per-entry patch byte cap.
 func LogSelection(ctx context.Context, root, relPath string, startLine, endLine, limit int) ([]SelectionHistoryEntry, error) {
 	rel := filepath.ToSlash(strings.TrimSpace(relPath))
-	if rel == "" || strings.HasPrefix(rel, "-") || strings.HasPrefix(rel, "/") || strings.Contains(rel, "..") {
+	if rel == "" || strings.HasPrefix(rel, "-") || strings.HasPrefix(rel, "/") || slices.Contains(strings.Split(rel, "/"), "..") {
 		return nil, fmt.Errorf("invalid path %q", relPath)
 	}
 	if startLine < 1 || endLine < startLine {

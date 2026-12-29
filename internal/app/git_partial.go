@@ -204,7 +204,7 @@ func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor
 	v.state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(v.partRevision) }
 	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
 	if v.change && !v.staged && !view.file.Binary {
-		a.bindEditableWorkingDiff(v.state, a.gitDiffRoot(v), v.name, view.file.Binary)
+		a.bindEditableWorkingDiff(v.state, view.file, a.gitDiffRoot(v), v.name, true)
 	}
 	if v.change {
 		a.attachWorkingDiffHunkActions(v, v.state, v.staged)
@@ -332,6 +332,9 @@ func (a *App) updateGitChangeViews(root, name string, working, index gitChangeVi
 			if v == nil || v.state == nil || !v.change || v.root != root && !(v.root == "" && root == a.git.root) {
 				continue
 			}
+			if !v.staged && v.state.Editable && v.state.New != nil && v.state.New.Modified() {
+				continue
+			}
 			if v.partial != nil && view.patch.partial != nil && v.partial.digest == view.patch.partial.digest {
 				continue
 			}
@@ -377,6 +380,9 @@ func (a *App) refreshGitWorkingDiffs(root string, changes []git.Change) {
 	for _, g := range a.groups() {
 		for key, view := range g.diffs {
 			if view == nil || !view.change || view.state == nil || a.gitDiffRoot(view) != root {
+				continue
+			}
+			if !view.staged && view.state.Editable && view.state.New != nil && view.state.New.Modified() {
 				continue
 			}
 			view.changeRefreshSeq++

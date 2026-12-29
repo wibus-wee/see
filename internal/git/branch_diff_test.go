@@ -265,4 +265,46 @@ func TestLogSelectionTracksLineEvolution(t *testing.T) {
 	if _, err := LogSelection(context.Background(), root, "../escape.go", 1, 2, 10); err == nil {
 		t.Fatal("accepted path traversal")
 	}
+
+	// Filenames containing ".." as part of a segment name must be allowed.
+	write(t, root, "foo..bar.go", "package p\n\nvar x = 1\n")
+	run("add", "foo..bar.go")
+	run("commit", "-qm", "add double dot file")
+	dotEntries, err := LogSelection(context.Background(), root, "foo..bar.go", 1, 3, 10)
+	if err != nil || len(dotEntries) != 1 {
+		t.Fatalf("LogSelection(foo..bar.go) = %+v err=%v", dotEntries, err)
+	}
+}
+
+func TestMultiCommitPatchContiguousThreeCommitsDiffsDirectly(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "a.txt", "v0\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v0")
+
+	write(t, root, "a.txt", "v1\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v1")
+	c1 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "a.txt", "v2\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v2")
+	c2 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "a.txt", "v3\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v3")
+	c3 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	stats, patch, err := MultiCommitPatch(context.Background(), root, []string{c3, c2, c1}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].Path != "a.txt" {
+		t.Fatalf("stats = %+v, want single a.txt", stats)
+	}
+	if strings.Count(string(patch), "diff --git ") != 1 || !strings.Contains(string(patch), "-v0") || !strings.Contains(string(patch), "+v3") {
+		t.Fatalf("contiguous 3-commit patch should be single direct diff v0->v3, got:\n%s", string(patch))
+	}
 }

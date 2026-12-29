@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"path/filepath"
 	"strings"
 
@@ -12,9 +11,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"see/internal/atomicfile"
 	"see/internal/git"
 	"see/internal/reviewstate"
+	"see/internal/workspace"
 	"see/locales"
 )
 
@@ -26,6 +25,7 @@ type uncommittedReviewFile struct {
 	staged      bool
 	untracked   bool
 	binary      bool
+	err         string
 	fingerprint string
 	diff        *editor.DiffState
 	patch       editor.FilePatch
@@ -45,6 +45,7 @@ type uncommittedReviewView struct {
 	collapsed    map[string]bool
 	viewed       map[string]bool
 	state        reviewstate.State
+	stateCorrupt bool
 	notesUI      localNotesUI
 	unviewedOnly bool
 	singleFile   bool
@@ -112,7 +113,7 @@ func (a *App) setUncommittedFileViewed(v *uncommittedReviewView, key string, on,
 		delete(v.state.Viewed, key)
 	}
 	if v.root != "" {
-		_ = reviewstate.Save(v.root, "uncommitted", v.state)
+		a.saveReviewStateAsync(v.root, "uncommitted", v.state, v.stateCorrupt, nil)
 	}
 	if on && advance {
 		if next := v.nextUnviewedKey(key); next != "" {
@@ -176,21 +177,44 @@ func (v *uncommittedReviewView) selectFile(key, path string) {
 	bumpGitView(v.revisionSignal())
 }
 
+func (v *uncommittedReviewView) visibleIndices() []int {
+	if !v.unviewedOnly {
+		idx := make([]int, len(v.files))
+		for i := range v.files {
+			idx[i] = i
+		}
+		return idx
+	}
+	var idx []int
+	for i, f := range v.files {
+		if !v.viewed[f.key] {
+			idx = append(idx, i)
+		}
+	}
+	return idx
+}
+
 func (v *uncommittedReviewView) activeFileIndex() int {
 	if len(v.files) == 0 {
 		return -1
 	}
 	for i, f := range v.files {
 		if f.key == v.selectedKey {
-			return i
+			if !v.unviewedOnly || !v.viewed[f.key] {
+				return i
+			}
+			break
 		}
 	}
 	if v.selectedPath != "" {
 		for i, f := range v.files {
-			if f.change.Path == v.selectedPath {
+			if f.change.Path == v.selectedPath && (!v.unviewedOnly || !v.viewed[f.key]) {
 				return i
 			}
 		}
+	}
+	if vis := v.visibleIndices(); len(vis) > 0 {
+		return vis[0]
 	}
 	return 0
 }
@@ -372,11 +396,12 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 		staged bool
 		view   gitChangeView
 		binary bool
+		err    string
 		state  *editor.DiffState
 	}
 
 	a.safeGo("app/review_uncommitted/load", func() {
-		saved, _ := reviewstate.Load(root, "uncommitted")
+		saved, loadErr := reviewstate.Load(root, "uncommitted")
 		var entries []rawEntry
 		for _, staged := range []bool{true, false} {
 			for _, ch := range changes {
@@ -385,7 +410,11 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 				}
 				view, err := readGitChangeView(ctx, root, ch, staged)
 				if err != nil {
-					entries = append(entries, rawEntry{change: ch, staged: staged, binary: true})
+					if strings.HasPrefix(err.Error(), locales.MsgNoTextDiffAvailableFor()) {
+						entries = append(entries, rawEntry{change: ch, staged: staged, binary: true})
+					} else {
+						entries = append(entries, rawEntry{change: ch, staged: staged, err: gitErrLine(err)})
+					}
 					continue
 				}
 				if view.file.OldName == "" && view.file.NewName == "" {
@@ -409,13 +438,22 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 				return
 			}
 			v.loading = false
-			if saved.Viewed == nil {
-				saved.Viewed = map[string]string{}
+			if loadErr != nil {
+				v.stateCorrupt = true
+				a.fail(loadErr.Error())
+				if v.state.Viewed == nil {
+					v.state.Viewed = map[string]string{}
+				}
+			} else {
+				v.stateCorrupt = false
+				if saved.Viewed == nil {
+					saved.Viewed = map[string]string{}
+				}
+				v.state = saved
 			}
-			v.state = saved
 			v.viewed = map[string]bool{}
 			files := make([]uncommittedReviewFile, 0, len(entries))
-			for _, e := range entries {
+			for idx, e := range entries {
 				fk := uncommittedFileKey(e.staged, e.change.Path)
 				rawPatch, _ := json.Marshal(e.view.file)
 				fp := reviewstate.Fingerprint(fk, string(rawPatch))
@@ -428,11 +466,12 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 					staged:      e.staged,
 					untracked:   e.change.Index == '?',
 					binary:      e.binary,
+					err:         e.err,
 					fingerprint: fp,
 					patch:       e.view.file,
 					partial:     e.view.partial,
 				}
-				if saved.Viewed[fk] == fp {
+				if v.state.Viewed[fk] == fp {
 					v.viewed[fk] = true
 					if v.collapsed == nil {
 						v.collapsed = map[string]bool{}
@@ -446,14 +485,16 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 						e.state.Inline = editor.DiffInlineNone
 					}
 					if !e.staged {
-						a.bindEditableWorkingDiff(e.state, root, e.change.Path, e.binary)
-						a.attachWorkingDiffHunkActions(nil, e.state, false)
+						autoLoad := fk == v.selectedKey || e.change.Path == v.selectedPath || len(entries) <= 10 || idx == 0
+						a.bindEditableWorkingDiff(e.state, e.view.file, root, e.change.Path, autoLoad)
 					}
-					a.attachLocalNotesToDiff(root, "uncommitted", &v.state, &v.notesUI, e.change.Path, e.state, func() {
+					f.diff = e.state
+					a.attachUncommittedFileHunkActions(v, f)
+					section := uncommittedNoteSection(e.staged)
+					a.attachLocalNotesToDiff(root, "uncommitted", &v.state, v.stateCorrupt, &v.notesUI, e.change.Path, section, e.state, func() {
 						bumpGitView(v.revisionSignal())
 					})
 					e.state.FitContent = !v.singleFile && !patchHunkLarge(e.view.file)
-					f.diff = e.state
 					f.added, f.deleted = e.state.Stats()
 				}
 				files = append(files, f)
@@ -483,35 +524,184 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 	})
 }
 
+func uncommittedNoteSection(staged bool) string {
+	if staged {
+		return "staged"
+	}
+	return "unstaged"
+}
+
+func (a *App) attachUncommittedFileHunkActions(v *uncommittedReviewView, f uncommittedReviewFile) {
+	d := f.diff
+	if d == nil {
+		return
+	}
+	d.HunkActions = true
+	d.RenderHunkActions = func(bar ui.Element, ha *editor.DiffHunkActions) {
+		bar.Style(s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.Padding(2, 4), s.Radius(4), s.Background(colors().Card))
+		bar.Children(func() {
+			if f.partial != nil {
+				lbl := gitPartialText("gitStageHunk")
+				if f.staged {
+					lbl = gitPartialText("gitUnstageHunk")
+				}
+				ui.Button(lbl).Style(s.FontSize(10), s.Height(18), s.Padding(0, 6)).KeepFocus().OnClick(func() {
+					tmp := &gitDiffTab{name: f.change.Path, root: v.root, staged: f.staged, partial: f.partial, patch: f.patch}
+					a.applyGitDiffPart(tmp, gitDiffPart{hunk: ha.Hunk})
+				})
+			}
+			if !f.staged && d.Editable {
+				ui.Button(locales.MsgDiscardHunk()).Style(s.FontSize(10), s.Height(18), s.Padding(0, 6)).KeepFocus().OnClick(func() {
+					if discardDiffHunk(d, ha.Index) {
+						bumpGitView(v.revisionSignal())
+					}
+				})
+			}
+		})
+	}
+}
+
+func patchEditable(p editor.FilePatch) bool {
+	if p.Binary || p.NewName == "" || p.NewMode == "120000" {
+		return false
+	}
+	_, _, full := patchFiles(p)
+	return full
+}
+
+func isDocEditableForDiff(d *doc) bool {
+	return d != nil && d.buf != nil && !d.lossy && !d.gone && !d.diskTextOmitted && !d.plain && d.largeDoc == nil
+}
+
+func (a *App) ensureBackingDoc(abs string) *doc {
+	if abs == "" {
+		return nil
+	}
+	if open := a.openDocForSearchPath(abs); open != nil {
+		return open
+	}
+	path := workspace.DiskSpelling(a.docPath(abs))
+	if existing := a.docs[path]; existing != nil {
+		return existing
+	}
+	if a.docs == nil {
+		a.docs = map[string]*doc{}
+	}
+	d := &doc{path: path, uri: uriOf(path), name: filepath.Base(path)}
+	delete(a.discardedSessionDocs, path)
+	a.docs[path] = d
+	a.loadDoc(d)
+	return d
+}
+
 // bindEditableWorkingDiff enables live editing on the working-tree side of a
-// diff. When the file is already open in a document tab, DiffState.New shares
-// that document's live *editor.Buffer so edits synchronize immediately.
-func (a *App) bindEditableWorkingDiff(d *editor.DiffState, root, rel string, binary bool) {
-	if d == nil || binary || rel == "" || root == "" {
+// diff ONLY when backed by a real, live, full-file *doc buffer in a.docs.
+// When autoLoad is true and the file is not yet open, it triggers an off-thread
+// load via loadDoc and activates Editable once the document finishes loading.
+func (a *App) bindEditableWorkingDiff(d *editor.DiffState, p editor.FilePatch, root, rel string, autoLoad bool) {
+	if d == nil {
+		return
+	}
+	if !patchEditable(p) || rel == "" || root == "" {
+		d.Editable = false
 		return
 	}
 	abs, ok := gitFilePath(root, rel)
 	if !ok {
+		d.Editable = false
 		return
 	}
-	if open := a.openDocForSearchPath(abs); open != nil && open.buf != nil && !open.lossy && !open.gone && !open.diskTextOmitted {
-		d.New = open.buf
-	} else if d.New != nil {
-		d.New.MarkSaved()
-	} else {
+	if open := a.openDocForSearchPath(abs); open != nil {
+		if isDocEditableForDiff(open) {
+			if !open.buf.Modified() && d.New != nil &&
+				strings.ReplaceAll(open.buf.String(), "\r\n", "\n") != strings.ReplaceAll(d.New.String(), "\r\n", "\n") {
+				d.Editable = false
+				a.reloadDoc(open)
+				return
+			}
+			d.New = open.buf
+			d.Editable = true
+			d.IgnoreWhitespace = a.cfg.HideWhitespaceChanges
+			d.Refresh()
+		} else {
+			d.Editable = false
+		}
 		return
 	}
-	d.Editable = true
-	d.IgnoreWhitespace = a.cfg.HideWhitespaceChanges
-	d.Refresh()
+	d.Editable = false
+	if autoLoad {
+		a.ensureBackingDoc(abs)
+	}
+}
+
+func (a *App) rebindEditableDiffsForDoc(d *doc) {
+	if !isDocEditableForDiff(d) {
+		return
+	}
+	bindIfMatch := func(diff *editor.DiffState, p editor.FilePatch, root, rel string) bool {
+		if diff == nil || !patchEditable(p) || root == "" || rel == "" {
+			return false
+		}
+		if diff.Editable && diff.New == d.buf {
+			return false
+		}
+		abs, ok := gitFilePath(root, rel)
+		if !ok || a.openDocForSearchPath(abs) != d {
+			return false
+		}
+		diff.New = d.buf
+		diff.Editable = true
+		diff.IgnoreWhitespace = a.cfg.HideWhitespaceChanges
+		diff.Refresh()
+		return true
+	}
+	for _, g := range a.groups() {
+		for _, v := range g.diffs {
+			if v == nil {
+				continue
+			}
+			switch {
+			case v.state != nil && v.change && !v.staged:
+				if bindIfMatch(v.state, v.patch, a.gitDiffRoot(v), v.name) {
+					bumpGitView(v.partRevision)
+					g.touch()
+				}
+			case v.uncommitted != nil:
+				changed := false
+				for _, f := range v.uncommitted.files {
+					if !f.staged && bindIfMatch(f.diff, f.patch, v.uncommitted.root, f.change.Path) {
+						changed = true
+					}
+				}
+				if changed {
+					bumpGitView(v.uncommitted.revisionSignal())
+				}
+			case v.branch != nil && !v.branch.swapped && v.branch.commitIndex == 0:
+				bRoot := v.branch.root
+				if bRoot == "" {
+					bRoot = a.git.root
+				}
+				changed := false
+				for _, f := range v.branch.files {
+					if bindIfMatch(f.diff, f.patch, bRoot, f.Path) {
+						changed = true
+					}
+				}
+				if changed {
+					bumpGitView(v.branch.revisionSignal())
+				}
+			}
+		}
+	}
 }
 
 func (a *App) saveEditableDiffTab(v *gitDiffTab) bool {
 	if v == nil {
 		return false
 	}
-	savedAny := false
-	saveOne := func(root, rel string, d *editor.DiffState) {
+	var docs []*doc
+	seen := map[*doc]bool{}
+	collect := func(root, rel string, d *editor.DiffState) {
 		if d == nil || !d.Editable || d.New == nil || !d.New.Modified() {
 			return
 		}
@@ -519,29 +709,10 @@ func (a *App) saveEditableDiffTab(v *gitDiffTab) bool {
 		if !ok {
 			return
 		}
-		if open := a.openDocForSearchPath(abs); open != nil && open.buf != nil {
-			if open.buf != d.New {
-				open.buf.Set(d.New.String())
-			}
-			a.saveDocs([]*doc{open}, nil)
-			d.New.MarkSaved()
-			savedAny = true
-			return
+		if open := a.openDocForSearchPath(abs); open != nil && open.buf == d.New && !seen[open] {
+			seen[open] = true
+			docs = append(docs, open)
 		}
-		if a.replaceProtected(abs) {
-			a.fail(locales.MsgReplaceProtected(filepath.Base(abs)))
-			return
-		}
-		text := d.New.String()
-		if err := atomicfile.WriteFile(abs, func(w io.Writer) error {
-			_, err := io.WriteString(w, text)
-			return err
-		}); err != nil {
-			a.fail(err.Error())
-			return
-		}
-		d.New.MarkSaved()
-		savedAny = true
 	}
 
 	root := a.gitDiffRoot(v)
@@ -550,26 +721,31 @@ func (a *App) saveEditableDiffTab(v *gitDiffTab) bool {
 	}
 	switch {
 	case v.state != nil && v.change && !v.staged:
-		saveOne(root, v.name, v.state)
+		collect(root, v.name, v.state)
 	case v.uncommitted != nil:
 		for _, f := range v.uncommitted.files {
 			if !f.staged {
-				saveOne(v.uncommitted.root, f.change.Path, f.diff)
+				collect(v.uncommitted.root, f.change.Path, f.diff)
 			}
 		}
-	case v.branch != nil:
+	case v.branch != nil && !v.branch.swapped && v.branch.commitIndex == 0:
 		bRoot := v.branch.root
 		if bRoot == "" {
 			bRoot = root
 		}
 		for _, f := range v.branch.files {
-			saveOne(bRoot, f.Path, f.diff)
+			collect(bRoot, f.Path, f.diff)
 		}
 	}
-	if savedAny {
-		a.refreshGitForUser()
+	if len(docs) == 0 {
+		return false
 	}
-	return savedAny
+	a.saveDocs(docs, func(ok bool) {
+		if ok {
+			a.refreshGitForUser()
+		}
+	})
+	return true
 }
 
 func (a *App) uncommittedReviewContent(g *group, v *uncommittedReviewView) {
@@ -577,13 +753,13 @@ func (a *App) uncommittedReviewContent(g *group, v *uncommittedReviewView) {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			for i := range v.files {
 				if v.files[i].diff != nil {
-					a.attachLocalNotesToDiff(v.root, "uncommitted", &v.state, &v.notesUI, v.files[i].change.Path, v.files[i].diff, func() {
+					a.attachLocalNotesToDiff(v.root, "uncommitted", &v.state, v.stateCorrupt, &v.notesUI, v.files[i].change.Path, uncommittedNoteSection(v.files[i].staged), v.files[i].diff, func() {
 						bumpGitView(v.revisionSignal())
 					})
 				}
 			}
 			a.uncommittedReviewDocument(g, v)
-			a.localNotesComposerAndDrawer(v.root, "uncommitted", locales.CommandReviewUncommittedChanges(), &v.state, &v.notesUI, func() {
+			a.localNotesComposerAndDrawer(v.root, "uncommitted", locales.CommandReviewUncommittedChanges(), &v.state, v.stateCorrupt, &v.notesUI, func() {
 				bumpGitView(v.revisionSignal())
 			})
 		})
@@ -612,12 +788,17 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			a.uncommittedSingleFileBar(g, v, idx)
 			if f.diff != nil {
+				if !f.staged && !f.diff.Editable {
+					a.bindEditableWorkingDiff(f.diff, f.patch, v.root, f.change.Path, true)
+				}
 				f.diff.FitContent = false
 				if a.diffChangesHidden(f.diff) {
 					a.hiddenWhitespaceDiff()
 				} else {
 					editor.DiffView(f.diff).Key("uncommitted-single:"+f.key).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 				}
+			} else if f.err != "" {
+				ui.Text(f.err).Style(s.FontSize(12), s.TextColor(errColor), s.Padding(12))
 			} else if f.binary {
 				ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
 			} else {
@@ -627,13 +808,12 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 	default:
 		ui.ScrollView().Key("uncommitted:"+v.root).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(locales.CommandReviewUncommittedChanges()).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16)).Children(func() {
+				vis := v.visibleIndices()
 				rendered := 0
-				for i, f := range v.files {
-					if v.unviewedOnly && v.viewed[f.key] {
-						continue
-					}
-					if i >= v.shown {
-						rest := len(v.files) - v.shown
+				for _, i := range vis {
+					f := v.files[i]
+					if rendered >= v.shown {
+						rest := len(vis) - rendered
 						ui.Button(branchDiffMoreFiles(rest)).Style(s.FontSize(12)).OnClick(func() {
 							v.shown += uncommittedFilesAtOnce
 							bumpGitView(v.revisionSignal())
@@ -653,15 +833,28 @@ func (a *App) uncommittedReviewDocument(g *group, v *uncommittedReviewView) {
 
 func (a *App) uncommittedSingleFileBar(g *group, v *uncommittedReviewView, idx int) {
 	f := v.files[idx]
+	vis := v.visibleIndices()
+	if len(vis) == 0 {
+		for i := range v.files {
+			vis = append(vis, i)
+		}
+	}
+	visPos := 0
+	for i, fi := range vis {
+		if fi == idx {
+			visPos = i
+			break
+		}
+	}
 	p := colors()
 	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(p.Card), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(v.files) <= 1).OnClick(func() {
-			prev := (idx - 1 + len(v.files)) % len(v.files)
+		glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(vis) <= 1).OnClick(func() {
+			prev := vis[(visPos-1+len(vis))%len(vis)]
 			v.selectFile(v.files[prev].key, v.files[prev].change.Path)
 		})
-		ui.Textf("%d / %d", idx+1, len(v.files)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
-		glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(v.files) <= 1).OnClick(func() {
-			next := (idx + 1) % len(v.files)
+		ui.Textf("%d / %d", visPos+1, len(vis)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+		glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(vis) <= 1).OnClick(func() {
+			next := vis[(visPos+1)%len(vis)]
 			v.selectFile(v.files[next].key, v.files[next].change.Path)
 		})
 		fileIcon(filepath.Base(f.change.Path), 14)
@@ -744,6 +937,8 @@ func (a *App) uncommittedFileSection(g *group, v *uncommittedReviewView, f uncom
 		case f.diff != nil:
 			f.diff.FitContent = !patchHunkLarge(f.patch)
 			embeddedPatchDiffView(f.diff)
+		case f.err != "":
+			ui.Text(f.err).Style(s.FontSize(12), s.TextColor(errColor), s.Padding(8, 10))
 		case f.binary:
 			ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(8, 10))
 		default:

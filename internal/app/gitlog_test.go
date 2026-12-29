@@ -264,4 +264,33 @@ func TestGitLogMultiCommitSelectionAndBranchSwapCommitStep(t *testing.T) {
 	if !bv.swapped {
 		t.Fatal("expected swapped branch diff")
 	}
+
+	// Shift+Click respects active log filter.
+	lv.query.Set("commit")
+	h.a.chooseLogCommitWithMods(lv, cNewest, 0)
+	h.a.chooseLogCommitWithMods(lv, cOlder, ui.Shift)
+	if len(lv.selectedHashes) != 2 {
+		t.Fatalf("filtered Shift+Click selectedHashes = %v, want 2 filtered commits", lv.selectedHashes)
+	}
+
+	// commitFilesFromPatches merges hunks when multiple patches touch the same file.
+	merged := h.a.commitFilesFromPatches(
+		[]git.FileStat{{Path: "x.go", Added: 2, Deleted: 0}},
+		[]editor.FilePatch{
+			{NewName: "x.go", Hunks: []editor.PatchHunk{{OldStart: 1, NewStart: 1, Lines: []string{"+a"}}}},
+			{NewName: "x.go", Hunks: []editor.PatchHunk{{OldStart: 10, NewStart: 11, Lines: []string{"+b"}}}},
+		},
+	)
+	if len(merged) != 1 || len(merged[0].patch.Hunks) != 2 {
+		t.Fatalf("merged commitFile hunks = %+v, want 2", merged)
+	}
+
+	// commitSourceTarget respects selectedPath.
+	cv := &commitView{
+		selectedPath: "b.go",
+		files:        []commitFile{{path: "a.go"}, {path: "b.go"}},
+	}
+	if _, rel, _, ok := h.a.commitSourceTarget(root, cv); !ok || rel != "b.go" {
+		t.Fatalf("commitSourceTarget = (%q, %v), want b.go", rel, ok)
+	}
 }

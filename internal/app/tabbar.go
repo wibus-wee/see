@@ -192,7 +192,7 @@ func (a *App) tabStrip(g *group) {
 					nameLabel += " (" + diff.label() + ")"
 				}
 				tab.Label(nameLabel)
-				isModified := d.buf != nil && d.buf.Modified() || diff != nil && diff.search != nil && diff.search.dirty()
+				isModified := d.buf != nil && d.buf.Modified() || diff != nil && (diff.search != nil && diff.search.dirty() || diff.hasDirtyEditableDiff())
 				cl := ui.ButtonBase().Label(locales.MsgClose()+nameLabel).Tooltip(locales.MsgClose()+nameLabel).Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).KeepFocus()
 				cl.Style(hoverBackground(pillColor)).Children(func() {
 					ui.Show(hovered, func() { symbolIcon(icons.Close, 10, colors().Muted) }, func() {
@@ -260,160 +260,180 @@ func (a *App) diffJumpBar(g *group) {
 	if v == nil {
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		if len(a.workspaceFolders) > 1 || len(a.git.repositories) > 1 {
-			repositoryLabel := a.workspaceTitle()
-			if a.git.root != "" {
-				repositoryLabel = a.gitRepositoryLabel(a.git.root)
-			}
-			ui.Text(repositoryLabel).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
-			symbolIcon(icons.Chevron, 9, colors().Dim)
+	ui.Dynamic(func() {
+		switch {
+		case v.uncommitted != nil:
+			v.uncommitted.revisionSignal().Get()
+		case v.branch != nil:
+			v.branch.revisionSignal().Get()
+		case v.review != nil:
+			v.review.revisionSignal().Get()
+		case v.commit != nil && v.commit.viewRevision != nil:
+			v.commit.viewRevision.Get()
+		case v.log != nil && v.log.viewRevision != nil:
+			v.log.viewRevision.Get()
+		case v.selectionHistory != nil:
+			v.selectionHistory.revisionSignal().Get()
 		}
-		label := v.label()
-		if v.search != nil {
-			symbolIcon(icons.Search, 12, colors().Muted)
-			ui.Text("“"+v.search.opts.Query+"”").Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-			ui.Text(v.search.summary()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
-			label = ""
-		} else if v.branch != nil {
-			symbolIcon(icons.Git, 12, colors().Muted)
-			ui.Text(branchDiffText("gitSince")+" "+v.branch.baseName).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-			label = ""
-		} else if v.uncommitted != nil {
-			symbolIcon(icons.Git, 12, colors().Muted)
-			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-			label = ""
-		} else if v.review != nil {
-			symbolIcon(icons.ReviewPR, 12, colors().Muted)
-			title := v.name
-			if v.review.review != nil {
-				title = fmt.Sprintf("#%d %s", v.review.review.Number, v.review.review.Title)
-			}
-			ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-			label = ""
-		} else if v.log != nil {
-			symbolIcon(icons.Git, 12, colors().Muted)
-			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
-			label = ""
-		} else if v.commit != nil {
-			symbolIcon(icons.Git, 12, colors().Muted)
-			ui.Text(v.rev).Style(s.FontSize(12), s.SingleLine(true))
-			ui.Text(v.name).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
-			label = ""
-		} else {
-			fileIcon(filepath.Base(v.name), 12)
-			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
-		}
-		if label != "" {
-			ui.Text(label).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
-		}
-		ui.Box().Style(s.Grow(1))
-		if v.commit == nil || len(v.commit.files) > 0 {
-			label, tip := diffWhitespaceText("msgWhitespaceChanges"), diffWhitespaceText("msgHideWhitespaceChanges")
-			if a.cfg.HideWhitespaceChanges {
-				tip = diffWhitespaceText("msgShowWhitespaceChanges")
-			}
-			glyphToggle(icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).OnClick(func() {
-				a.toggleDiffWhitespace()
-			})
-		}
-		hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.review != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
-		a.diffViewedControls(v)
-		if v.uncommitted != nil {
-			single := v.uncommitted.singleFile
-			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
-			if single {
-				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
-			}
-			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
-				v.uncommitted.setSingleFile(!single)
-			})
-		} else if v.branch != nil {
-			single := v.branch.singleFile
-			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
-			if single {
-				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
-			}
-			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
-				v.branch.setSingleFile(!single)
-			})
-		} else if v.review != nil {
-			single := v.review.singleFile
-			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
-			if single {
-				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
-			}
-			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
-				v.review.setSingleFile(!single)
-			})
-		}
-		if hasDiff {
-			unchangedTip := locales.MsgShowUnchangedDiffLines()
-			if a.cfg.DiffShowUnchanged {
-				unchangedTip = locales.MsgCollapseUnchangedDiffLines()
-			}
-			glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
-				a.toggleDiffUnchanged()
-			})
-			if !a.effectiveDiffUnified() {
-				glyphToggle(icons.Chain, locales.MsgDiffConnectors(), locales.MsgDiffConnectors(), !a.cfg.DiffNoConnectors, false).OnClick(func() {
-					a.toggleDiffConnectors()
-				})
-			}
-			if v.state != nil {
-				if v.partRevision == nil {
-					v.partRevision = ui.NewSignal(uint64(0))
+		ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(5), s.Align(s.Center), s.Background(colors().Editor), s.BorderColor(colors().Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+			if len(a.workspaceFolders) > 1 || len(a.git.repositories) > 1 {
+				repositoryLabel := a.workspaceTitle()
+				if a.git.root != "" {
+					repositoryLabel = a.gitRepositoryLabel(a.git.root)
 				}
-				ui.Dynamic(func() {
-					v.partRevision.Get()
-					if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
-						i, _ := v.state.CurrentHunk()
-						ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
-					}
+				ui.Text(repositoryLabel).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+				symbolIcon(icons.Chevron, 9, colors().Dim)
+			}
+			label := v.label()
+			if v.search != nil {
+				symbolIcon(icons.Search, 12, colors().Muted)
+				ui.Text("“"+v.search.opts.Query+"”").Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				ui.Text(v.search.summary()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+				label = ""
+			} else if v.branch != nil {
+				symbolIcon(icons.Git, 12, colors().Muted)
+				ui.Text(branchDiffText("gitSince")+" "+v.branch.baseName).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				label = ""
+			} else if v.uncommitted != nil {
+				symbolIcon(icons.Git, 12, colors().Muted)
+				ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				label = ""
+			} else if v.review != nil {
+				symbolIcon(icons.ReviewPR, 12, colors().Muted)
+				title := v.name
+				if v.review.review != nil {
+					title = fmt.Sprintf("#%d %s", v.review.review.Number, v.review.review.Title)
+				}
+				ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				label = ""
+			} else if v.log != nil {
+				symbolIcon(icons.Git, 12, colors().Muted)
+				ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+				label = ""
+			} else if v.commit != nil {
+				symbolIcon(icons.Git, 12, colors().Muted)
+				ui.Text(v.rev).Style(s.FontSize(12), s.SingleLine(true))
+				ui.Text(v.name).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+				label = ""
+			} else {
+				fileIcon(filepath.Base(v.name), 12)
+				ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+			}
+			if label != "" {
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true))
+			}
+			ui.Box().Style(s.Grow(1))
+			if v.commit == nil || len(v.commit.files) > 0 {
+				label, tip := diffWhitespaceText("msgWhitespaceChanges"), diffWhitespaceText("msgHideWhitespaceChanges")
+				if a.cfg.HideWhitespaceChanges {
+					tip = diffWhitespaceText("msgShowWhitespaceChanges")
+				}
+				glyphToggle(icons.DiffWhitespace, label, tip, a.cfg.HideWhitespaceChanges, false).OnClick(func() {
+					a.toggleDiffWhitespace()
 				})
 			}
-			glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
-				a.setFocusedGroup(g)
-				a.goToChange(-1)
-			})
-			glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
-				a.setFocusedGroup(g)
-				a.goToChange(1)
-			})
-			if v.state != nil {
-				ui.Dynamic(func() {
-					v.partRevision.Get()
-					a.gitViewRevision().Get()
-					if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
-						a.gitDiffPartButton(v)
-					}
-					if !v.staged && v.state.Editable && len(v.state.Hunks()) > 0 {
-						a.gitDiffDiscardButton(v)
-					}
+			hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.review != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+			a.diffViewedControls(v)
+			if v.uncommitted != nil {
+				single := v.uncommitted.singleFile
+				modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+				if single {
+					modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+				}
+				glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+					v.uncommitted.setSingleFile(!single)
+				})
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, v.uncommitted.loading).OnClick(func() {
+					a.loadUncommittedReview(v.uncommitted, true)
+				})
+			} else if v.branch != nil {
+				single := v.branch.singleFile
+				modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+				if single {
+					modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+				}
+				glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+					v.branch.setSingleFile(!single)
+				})
+			} else if v.review != nil {
+				single := v.review.singleFile
+				modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+				if single {
+					modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+				}
+				glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+					v.review.setSingleFile(!single)
 				})
 			}
-			if _, _, _, canJump := a.diffSourceTarget(v); canJump {
-				glyphButton(icons.GitOpen, locales.CommandJumpToSource(), locales.CommandJumpToSource(), false, false).OnClick(func() {
-					a.jumpToDiffSourceIn(g)
+			if hasDiff {
+				unchangedTip := locales.MsgShowUnchangedDiffLines()
+				if a.cfg.DiffShowUnchanged {
+					unchangedTip = locales.MsgCollapseUnchangedDiffLines()
+				}
+				glyphToggle(icons.DiffUnchanged, locales.MsgShowUnchangedDiffLines(), unchangedTip, a.cfg.DiffShowUnchanged, false).OnClick(func() {
+					a.toggleDiffUnchanged()
+				})
+				unified := a.effectiveDiffUnifiedFor(g)
+				if !unified {
+					glyphToggle(icons.Chain, locales.MsgDiffConnectors(), locales.MsgDiffConnectors(), !a.cfg.DiffNoConnectors, false).OnClick(func() {
+						a.toggleDiffConnectors()
+					})
+				}
+				if v.state != nil {
+					if v.partRevision == nil {
+						v.partRevision = ui.NewSignal(uint64(0))
+					}
+					ui.Dynamic(func() {
+						v.partRevision.Get()
+						if n := len(v.state.Hunks()); v.partial != nil && n > 0 {
+							i, _ := v.state.CurrentHunk()
+							ui.Textf("%d / %d", max(0, i)+1, n).Style(s.FontSize(11), s.TextColor(colors().Muted), s.SingleLine(true))
+						}
+					})
+				}
+				glyphButton(icons.ChangeUp, "Previous Change", "Previous Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
+					a.setFocusedGroup(g)
+					a.goToChange(-1)
+				})
+				glyphButton(icons.ChangeDown, "Next Change", "Next Change", false, false).Disabled(func() bool { return !diffHasHunks(v) }).OnClick(func() {
+					a.setFocusedGroup(g)
+					a.goToChange(1)
+				})
+				if v.state != nil {
+					ui.Dynamic(func() {
+						v.partRevision.Get()
+						a.gitViewRevision().Get()
+						if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
+							a.gitDiffPartButton(v)
+						}
+						if !v.staged && v.state.Editable && len(v.state.Hunks()) > 0 {
+							a.gitDiffDiscardButton(v)
+						}
+					})
+				}
+				if _, _, _, canJump := a.diffSourceTarget(v); canJump {
+					glyphButton(icons.GitOpen, locales.CommandJumpToSource(), locales.CommandJumpToSource(), false, false).OnClick(func() {
+						a.jumpToDiffSourceIn(g)
+					})
+				}
+				icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
+				if unified {
+					icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
+				}
+				glyphButton(icon, label, tip, false, false).OnClick(func() {
+					a.toggleDiffLayout()
 				})
 			}
-			icon, label, tip := icons.DiffInline, locales.MsgInlineDiff(), locales.MsgShowChangesInline()
-			if a.effectiveDiffUnified() {
-				icon, label, tip = icons.DiffSplit, locales.MsgSideBySide(), locales.MsgShowChangesSideBySide()
+			if !a.showsTabBar(g) {
+				label := locales.MsgClose() + filepath.Base(v.name) + " (" + v.label() + ")"
+				if v.branch != nil {
+					label = locales.MsgClose() + v.name
+				}
+				glyphButton(icons.Close, label, locales.MsgCloseDiff(), false, false).OnClick(func() {
+					a.closeTab(g, g.active)
+				})
 			}
-			glyphButton(icon, label, tip, false, false).OnClick(func() {
-				a.toggleDiffLayout()
-			})
-		}
-		if !a.showsTabBar(g) {
-			label := locales.MsgClose() + filepath.Base(v.name) + " (" + v.label() + ")"
-			if v.branch != nil {
-				label = locales.MsgClose() + v.name
-			}
-			glyphButton(icons.Close, label, locales.MsgCloseDiff(), false, false).OnClick(func() {
-				a.closeTab(g, g.active)
-			})
-		}
+		})
 	})
 }
 

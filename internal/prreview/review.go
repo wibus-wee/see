@@ -310,15 +310,15 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 		}
 	})
 
-	// Branch D: fetch PR commits metadata (best-effort so older mocks keep working).
+	// Branch D: fetch PR commits metadata (paginated, best-effort so older mocks keep working).
 	wg.Add(1)
 	safego.Go("prreview/commits", func() {
 		defer wg.Done()
-		raw, err := r.apiPath(branchCtx, ghPath, nil, r.endpoint()+"/commits?per_page=100")
+		raw, err := r.apiPath(branchCtx, ghPath, nil, "--paginate", "--slurp", r.endpoint()+"/commits?per_page=100")
 		if err != nil || strings.TrimSpace(raw) == "" {
 			return
 		}
-		var items []struct {
+		type commitItem struct {
 			SHA    string `json:"sha"`
 			Commit struct {
 				Message string `json:"message"`
@@ -331,7 +331,13 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 				Login string `json:"login"`
 			} `json:"author"`
 		}
-		if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		var items []commitItem
+		var pages [][]commitItem
+		if err := json.Unmarshal([]byte(raw), &pages); err == nil {
+			for _, page := range pages {
+				items = append(items, page...)
+			}
+		} else if err := json.Unmarshal([]byte(raw), &items); err != nil {
 			return
 		}
 		loaded := make([]PRCommit, 0, len(items))
@@ -419,6 +425,8 @@ func (r *Review) SetResolved(ctx context.Context, id string, resolved bool) erro
 	return fmt.Errorf("thread not found in this pull request")
 }
 
+const replyThreadMutation = `mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{body author{login}}}}`
+
 func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, error) {
 	if strings.TrimSpace(body) == "" {
 		return Comment{}, fmt.Errorf("reply body cannot be empty")
@@ -433,11 +441,14 @@ func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, err
 	if !found {
 		return Comment{}, fmt.Errorf("thread not found in this pull request")
 	}
-	raw, e := r.api(ctx, nil, "graphql",
-		"-f", "query=mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{body author{login}}}}",
-		"-f", "id="+id,
-		"-f", "body="+body,
-	)
+	payload := map[string]any{
+		"query": replyThreadMutation,
+		"variables": map[string]any{
+			"id":   id,
+			"body": body,
+		},
+	}
+	raw, e := r.api(ctx, payload, "graphql")
 	if e != nil {
 		return Comment{}, e
 	}
@@ -447,11 +458,20 @@ func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, err
 				Comment Comment `json:"comment"`
 			} `json:"addPullRequestReviewThreadReply"`
 		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
-	if err := json.Unmarshal([]byte(raw), &resp); err == nil && resp.Data.AddPullRequestReviewThreadReply.Comment.Body != "" {
-		return resp.Data.AddPullRequestReviewThreadReply.Comment, nil
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		return Comment{}, fmt.Errorf("decode reply response: %w", err)
 	}
-	return Comment{Body: body}, nil
+	if len(resp.Errors) > 0 {
+		return Comment{}, fmt.Errorf("GitHub GraphQL error: %s", resp.Errors[0].Message)
+	}
+	if resp.Data.AddPullRequestReviewThreadReply.Comment.Body == "" {
+		return Comment{}, fmt.Errorf("GitHub did not return the created reply")
+	}
+	return resp.Data.AddPullRequestReviewThreadReply.Comment, nil
 }
 
 // CommitDiff fetches the unified diff for a single commit in this pull request.
