@@ -144,6 +144,108 @@ func TestDiffLayoutAutoRespondsToWidth(t *testing.T) {
 	}
 }
 
+// The settings show an unchosen layout as Auto, so an empty layout must
+// follow the pane width the way auto does. A legacy DiffUnified flag
+// still selects unified for configs written before the layout setting.
+func TestEmptyDiffLayoutBehavesLikeAuto(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.a.cfg.DiffLayout = ""
+	h.a.cfg.DiffUnified = false
+	if got := h.a.resolveDiffLayout(600); got != editor.DiffUnified {
+		t.Fatalf("narrow empty layout = %v, want DiffUnified", got)
+	}
+	if got := h.a.resolveDiffLayout(900); got != editor.DiffSplit {
+		t.Fatalf("wide empty layout = %v, want DiffSplit", got)
+	}
+	h.a.cfg.DiffUnified = true
+	if got := h.a.resolveDiffLayout(900); got != editor.DiffUnified {
+		t.Fatalf("wide empty layout with DiffUnified = %v, want DiffUnified", got)
+	}
+	if got := h.a.resolveDiffLayout(0); got != editor.DiffUnified {
+		t.Fatalf("unsized empty layout with DiffUnified = %v, want DiffUnified", got)
+	}
+}
+
+// Every explicit choice keeps its meaning at any pane width; a stale
+// DiffUnified flag cannot override an explicit auto.
+func TestExplicitDiffLayoutsIgnorePaneWidth(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	for _, tt := range []struct {
+		name    string
+		layout  string
+		unified bool
+		width   float32
+		want    editor.DiffLayout
+	}{
+		{"unified narrow", "unified", false, 600, editor.DiffUnified},
+		{"unified wide", "unified", false, 900, editor.DiffUnified},
+		{"split narrow", "split", true, 600, editor.DiffSplit},
+		{"split wide", "split", true, 900, editor.DiffSplit},
+		{"auto narrow with legacy flag", "auto", true, 600, editor.DiffUnified},
+		{"auto wide with legacy flag", "auto", true, 900, editor.DiffSplit},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h.a.cfg.DiffLayout = tt.layout
+			h.a.cfg.DiffUnified = tt.unified
+			if got := h.a.resolveDiffLayout(tt.width); got != tt.want {
+				t.Fatalf("layout %q at width %v = %v, want %v", tt.layout, tt.width, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEmptyDiffLayoutSyncsWithPaneWidth(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "one\n"})
+	writeFile(t, root, "a.txt", "two\n")
+	h := newHarness(t, root)
+	h.tt.Resize(1400, 800)
+	h.a.cfg.DiffLayout = ""
+	h.a.cfg.DiffUnified = false
+	h.readGit()
+	h.a.showGitDiff(h.a.git.changes[0], false)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.state != nil && !v.pending
+	})
+	h.tt.Frame()
+	v := h.a.focus.diffs[h.a.focus.active]
+	if v.state.Layout != editor.DiffSplit {
+		t.Fatalf("wide empty layout = %v, want DiffSplit", v.state.Layout)
+	}
+	h.tt.Resize(700, 800)
+	h.tt.Frame()
+	if v.state.Layout != editor.DiffUnified {
+		t.Fatalf("narrow empty layout = %v, want DiffUnified", v.state.Layout)
+	}
+	h.tt.Resize(1400, 800)
+	h.tt.Frame()
+	if v.state.Layout != editor.DiffSplit {
+		t.Fatalf("wide empty layout after growing = %v, want DiffSplit", v.state.Layout)
+	}
+}
+
+func TestExplicitSplitDiffLayoutSurvivesResize(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "one\n"})
+	writeFile(t, root, "a.txt", "two\n")
+	h := newHarness(t, root)
+	h.tt.Resize(1400, 800)
+	h.a.cfg.DiffLayout = "split"
+	h.a.cfg.DiffUnified = false
+	h.readGit()
+	h.a.showGitDiff(h.a.git.changes[0], false)
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.state != nil && !v.pending
+	})
+	h.tt.Frame()
+	h.tt.Resize(700, 800)
+	h.tt.Frame()
+	v := h.a.focus.diffs[h.a.focus.active]
+	if v.state.Layout != editor.DiffSplit {
+		t.Fatalf("narrow explicit split layout = %v, want DiffSplit", v.state.Layout)
+	}
+}
+
 func TestDiffConnectorsDefaultEnabledAndConfigurable(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	d := &editor.DiffState{}

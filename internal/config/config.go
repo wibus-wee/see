@@ -94,7 +94,7 @@ type Config struct {
 	HideReadingPin       bool            `json:"hideReadingPositionPin,omitempty"`
 	FormatOnSave         bool            `json:"formatOnSave,omitempty"`
 	DiffUnified          bool            `json:"diffUnified,omitempty"`       // diffs inline rather than side by side
-	DiffLayout           string          `json:"diffLayout,omitempty"`        // "auto", "unified", "split"
+	DiffLayout           string          `json:"diffLayout,omitempty"`        // "auto", "unified", "split"; empty behaves like "auto"
 	DiffShowUnchanged    bool            `json:"diffShowUnchanged,omitempty"` // unchanged lines shown rather than folded
 	DiffNoConnectors     bool            `json:"diffNoConnectors,omitempty"`  // hide connecting bands between split diff panes
 	GitStatus            bool            `json:"gitStatus,omitempty"`

@@ -22,21 +22,32 @@ func (a *App) activeDiffPaneWidth() float32 {
 	return math.Float32frombits(a.activeDiffPaneW.Load())
 }
 
-func (a *App) resolveDiffLayout(paneWidth float32) editor.DiffLayout {
+// diffLayoutMode is the single reading of the configured diff layout.
+// An unchosen layout shows as Auto in settings, so it behaves like auto;
+// the legacy DiffUnified flag still selects unified for configs written
+// before the layout setting existed.
+func (a *App) diffLayoutMode() string {
 	switch a.cfg.DiffLayout {
+	case "auto", "unified", "split":
+		return a.cfg.DiffLayout
+	default:
+		if a.cfg.DiffUnified {
+			return "unified"
+		}
+		return "auto"
+	}
+}
+
+func (a *App) resolveDiffLayout(paneWidth float32) editor.DiffLayout {
+	switch a.diffLayoutMode() {
 	case "unified":
 		return editor.DiffUnified
-	case "split":
-		return editor.DiffSplit
 	case "auto":
 		if paneWidth > 0 && paneWidth < diffAutoSplitWidth {
 			return editor.DiffUnified
 		}
 		return editor.DiffSplit
 	default:
-		if a.cfg.DiffUnified {
-			return editor.DiffUnified
-		}
 		return editor.DiffSplit
 	}
 }

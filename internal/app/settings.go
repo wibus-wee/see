@@ -1014,9 +1014,10 @@ func (a *App) sourceControlPane() {
 		func() {
 			labeled(locales.MsgDiffLayout(), locales.MsgShowDiffsInlineOrSideBySide())
 			layout := 0
-			if a.cfg.DiffLayout == "unified" || (a.cfg.DiffLayout == "" && a.cfg.DiffUnified) {
+			switch a.diffLayoutMode() {
+			case "unified":
 				layout = 1
-			} else if a.cfg.DiffLayout == "split" {
+			case "split":
 				layout = 2
 			}
 			selection := ui.NewSignal(layout)
