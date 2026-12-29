@@ -135,6 +135,18 @@ func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, heigh
 	h.a = newApp(cfg)
 	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
 	t.Cleanup(func() {
+		if h.a.reviewStateSaves > 0 {
+			deadline := time.After(2 * time.Second)
+			for h.a.reviewStateSaves > 0 {
+				select {
+				case fn := <-h.q:
+					fn()
+				case <-deadline:
+					goto doneDrain
+				}
+			}
+		}
+	doneDrain:
 		if h.a.wsCancel != nil {
 			h.a.wsCancel()
 		}

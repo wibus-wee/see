@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"see/internal/git"
+	"see/locales"
 )
 
 const (
@@ -367,11 +368,25 @@ func (a *App) blameHoverContent(b git.BlameLine) {
 		if b.Subject != "" {
 			commitSubject(b.Subject, commitSubjectPreview).Style(s.TextColor(textColor))
 		}
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			if a.focus != nil {
+				if activeDoc := a.docs[a.activePath()]; activeDoc != nil && !activeDoc.untitled {
+					ui.Button(locales.MsgCompareWithWorkingTree()).Style(s.FontSize(10.5), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+						a.showRevision(a.focus, activeDoc, b.Hash)
+					})
+				}
+			}
+			ui.Button(locales.MsgCopyCommitHash()).Style(s.FontSize(10.5), s.Height(20), s.Padding(0, 6)).OnClick(func() {
+				a.copyText(b.Hash)
+			})
+		})
 		if root := a.git.root; root != "" && b.Hash != "" {
 			sig := a.blamePatchSignal(root, b.Hash)
 			ui.Dynamic(func() {
 				if patch := sig.Get(); patch != "" {
-					ui.Text(patch).Style(s.FontSize(10.5), s.TextColor(mutedColor))
+					ui.ScrollView().Key("blame-patch:"+b.Hash).Style(s.Width(s.Fill), s.MaxHeight(180), s.Background(colors().Card), s.Radius(4), s.Padding(6)).Children(func() {
+						ui.Text(patch).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(mutedColor))
+					})
 				}
 			})
 		}

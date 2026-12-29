@@ -28,12 +28,19 @@ var (
 	prReviewSetResolved = func(ctx context.Context, r *prreview.Review, id string, resolved bool) error {
 		return r.SetResolved(ctx, id, resolved)
 	}
+	prReviewReply = func(ctx context.Context, r *prreview.Review, id, body string) (prreview.Comment, error) {
+		return r.ReplyThread(ctx, id, body)
+	}
+	prReviewCommitDiff = func(ctx context.Context, r *prreview.Review, sha string) (string, error) {
+		return r.CommitDiff(ctx, sha)
+	}
 )
 
 type reviewFile struct {
 	editor.FilePatch
 	path, fingerprint string
 	adds, dels        int
+	diff              *editor.DiffState
 }
 type pullRequestReview struct {
 	prReviewPresentation
@@ -45,8 +52,12 @@ type pullRequestReview struct {
 	root, key                    string
 	review                       *prreview.Review
 	state                        reviewstate.State
+	stateCorrupt                 bool
 	scopes                       [2][]reviewFile
 	scope                        int
+	commitIndex                  int // 0 = scope 0/1, 1..N = PR commit index-1
+	commitFiles                  map[string][]reviewFile
+	commitSeq                    uint64
 	scroll                       ui.ScrollState
 	jump, msg, event, body, note string
 	anchor                       prreview.Draft
@@ -185,9 +196,13 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		defer cancel()
 		r, e := load(ctx, v.root, number)
 		var s reviewstate.State
+		var stateErr error
 		var scopes [2][]reviewFile
 		if e == nil {
-			s, e = reviewstate.Load(r.URL, strconv.Itoa(r.Number))
+			s, stateErr = reviewstate.Load(r.URL, strconv.Itoa(r.Number))
+			if stateErr != nil {
+				s = reviewstate.State{Viewed: map[string]string{}}
+			}
 		}
 		if e == nil {
 			scopes[0], e = reviewFiles("full", r.Diff)
@@ -220,6 +235,8 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.prReviewPresentation = prReviewPresentation{}
 			v.jump = ""
 			v.scope = 0
+			v.commitIndex = 0
+			v.commitFiles = nil
 			if r.PreviousSHA != "" && r.IntervalError == "" {
 				v.scope = 1
 			}
@@ -227,7 +244,12 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			v.anchor = prreview.Draft{}
 			v.note, v.body, v.event = "", "", ""
 			v.numberText = strconv.Itoa(r.Number)
-			v.review, v.state, v.scopes, v.msg = r, s, scopes, r.IntervalError
+			v.stateCorrupt = stateErr != nil
+			msg := r.IntervalError
+			if stateErr != nil {
+				msg = stateErr.Error()
+			}
+			v.review, v.state, v.scopes, v.msg = r, s, scopes, msg
 		})
 	})
 }
@@ -276,10 +298,14 @@ func (a *App) hasPRReviewTab(v *pullRequestReview) bool {
 	return false
 }
 
-func (v *pullRequestReview) save() {
-	if e := reviewstate.Save(v.review.URL, strconv.Itoa(v.review.Number), v.state); e != nil {
-		v.msg = e.Error()
+func (a *App) savePRReviewState(v *pullRequestReview) {
+	if v == nil || v.review == nil {
+		return
 	}
+	a.saveReviewStateAsync(v.review.URL, strconv.Itoa(v.review.Number), v.state, v.stateCorrupt, func(msg string) {
+		v.msg = msg
+		v.refreshView()
+	})
 	v.refreshView()
 }
 func (a *App) submitPullRequestReview(v *pullRequestReview) {
@@ -301,7 +327,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.msg = locales.PrStaleDraft()
 			return
 		}
-		drafts = append(drafts, prreview.Draft{Path: d.Path, Line: d.Line, Side: d.Side, Body: d.Body})
+		drafts = append(drafts, prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: d.Body})
 	}
 	if v.cancel != nil {
 		v.cancel()
@@ -345,7 +371,7 @@ func (a *App) submitPullRequestReview(v *pullRequestReview) {
 			v.body = ""
 			v.submitting = false
 			v.msg = locales.PrSubmitted()
-			v.save()
+			a.savePRReviewState(v)
 		})
 	})
 }
@@ -405,6 +431,66 @@ func (a *App) setPRResolved(v *pullRequestReview, t prreview.Thread) {
 	})
 }
 
+func (a *App) replyPRThread(v *pullRequestReview, t prreview.Thread, body string) {
+	if !a.workspaceTrusted() || v == nil || v.busy || v.review == nil || strings.TrimSpace(body) == "" {
+		return
+	}
+	if v.cancel != nil {
+		v.cancel()
+	}
+	v.mutationSeq++
+	seq, gen := v.mutationSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
+	r := v.review
+	v.busy, v.mutating = true, true
+	v.refreshView()
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewMutationTimeout)
+	v.cancel = cancel
+	reply := prReviewReply
+	a.safeGo("app/pr_review/replyPRThread", func() {
+		defer cancel()
+		comment, e := reply(ctx, r, t.ID, body)
+		ctxErr := ctx.Err()
+		a.post.Post(func() {
+			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
+				return
+			}
+			v.cancel = nil
+			defer v.refreshView()
+			v.busy, v.mutating = false, false
+			if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(e, context.DeadlineExceeded) {
+				v.msg = "Timed out replying to discussion. Refresh to verify."
+				return
+			}
+			if ctxErr != nil {
+				return
+			}
+			if e != nil {
+				v.msg = e.Error()
+				return
+			}
+			for i := range r.Threads {
+				if r.Threads[i].ID == t.ID {
+					r.Threads[i].Comments = append(r.Threads[i].Comments, comment)
+					break
+				}
+			}
+			if v.replyDrafts != nil {
+				delete(v.replyDrafts, t.ID)
+			}
+			if v.replySigs != nil {
+				if sig := v.replySigs[t.ID]; sig != nil {
+					sig.Set("")
+				}
+			}
+		})
+	})
+}
+
 // GitHub accepts coordinates from the full PR patch, not a previous review's left side.
 func reviewAnchorExists(files []reviewFile, d reviewstate.Draft) bool {
 	for _, f := range files {
@@ -440,7 +526,87 @@ func reviewAnchorExists(files []reviewFile, d reviewstate.Draft) bool {
 	return false
 }
 
+func (v *pullRequestReview) activeFiles() []reviewFile {
+	if v == nil {
+		return nil
+	}
+	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
+		sha := v.review.Commits[v.commitIndex-1].SHA
+		if v.commitFiles != nil {
+			return v.commitFiles[sha]
+		}
+		return nil
+	}
+	return v.scopes[v.scope]
+}
+
+func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
+	if v == nil || v.review == nil {
+		return
+	}
+	if idx <= 0 {
+		v.commitIndex = 0
+		v.selected = ""
+		v.navTree = nil
+		v.refreshNav()
+		v.refreshView()
+		return
+	}
+	if idx > len(v.review.Commits) {
+		return
+	}
+	v.commitIndex = idx
+	v.selected = ""
+	v.navTree = nil
+	sha := v.review.Commits[idx-1].SHA
+	if v.commitFiles != nil {
+		if _, ok := v.commitFiles[sha]; ok {
+			v.refreshNav()
+			v.refreshView()
+			return
+		}
+	}
+	v.commitSeq++
+	seq, gen := v.commitSeq, a.gen
+	r := v.review
+	fetch := prReviewCommitDiff
+	parent := a.wsCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, prReviewLoadTimeout)
+	v.refreshView()
+	a.safeGo("app/pr_review/selectPRCommit", func() {
+		defer cancel()
+		raw, err := fetch(ctx, r, sha)
+		var parsed []reviewFile
+		if err == nil {
+			parsed, err = reviewFiles("commit:"+sha, raw)
+		}
+		a.post.Post(func() {
+			if a.gen != gen || v.commitSeq != seq || v.review != r {
+				return
+			}
+			if err != nil {
+				v.msg = err.Error()
+				v.refreshView()
+				return
+			}
+			if v.commitFiles == nil {
+				v.commitFiles = map[string][]reviewFile{}
+			}
+			v.commitFiles[sha] = parsed
+			v.navTree = nil
+			v.refreshNav()
+			v.refreshView()
+		})
+	})
+}
+
 func (v *pullRequestReview) viewKey(path string) string {
+	if v.review != nil && v.commitIndex > 0 && v.commitIndex <= len(v.review.Commits) {
+		return "commit:" + v.review.Commits[v.commitIndex-1].SHA + "\x00" + path
+	}
 	if v.scope == 0 {
 		return path
 	}

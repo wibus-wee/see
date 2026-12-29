@@ -537,6 +537,160 @@ func CommitPatch(ctx context.Context, root, hash string) ([]byte, error) {
 	return Command(ctx, root, append(args, Parent(ctx, root, hash), hash)...)
 }
 
+// CompareCommits returns the file stats and unified patch from fromRef to toRef.
+func CompareCommits(ctx context.Context, root, fromRef, toRef string) ([]FileStat, []byte, error) {
+	fromOut, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", fromRef+"^{commit}")
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve commit %q: %w", fromRef, err)
+	}
+	toOut, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", toRef+"^{commit}")
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve commit %q: %w", toRef, err)
+	}
+	fromHash, toHash := strings.TrimSpace(string(fromOut)), strings.TrimSpace(string(toOut))
+	numArgs := noTextconvInUntrusted(ctx, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color")
+	numstat, err := Command(ctx, root, append(numArgs, fromHash, toHash, "--")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	patchArgs := noTextconvInUntrusted(ctx, "diff", "--no-ext-diff", "--no-color", "-M")
+	patch, err := Command(ctx, root, append(patchArgs, fromHash, toHash, "--")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseNumstat(numstat), patch, nil
+}
+
+// MultiCommitPatch builds a combined diff for two or more selected commits.
+// For two commits, it diffs from older to newer (or reversed when swapped).
+// For three or more commits, it aggregates their diffs in chronological order.
+func MultiCommitPatch(ctx context.Context, root string, hashes []string, reversed bool) ([]FileStat, []byte, error) {
+	if len(hashes) == 0 {
+		return nil, nil, nil
+	}
+	if len(hashes) == 1 {
+		details, err := Show(ctx, root, hashes[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		patch, err := CommitPatch(ctx, root, hashes[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		return details.Files, patch, nil
+	}
+	if len(hashes) == 2 {
+		from, to := hashes[1], hashes[0]
+		if reversed {
+			from, to = to, from
+		}
+		return CompareCommits(ctx, root, from, to)
+	}
+	// When 3+ selected commits form a contiguous chain (newest..oldest), diff
+	// directly from oldest's parent to newest for an exact net diff without
+	// per-commit duplicate hunks.
+	contiguous := true
+	for i := 0; i < len(hashes)-1; i++ {
+		if Parent(ctx, root, hashes[i]) != hashes[i+1] {
+			contiguous = false
+			break
+		}
+	}
+	if contiguous {
+		base := Parent(ctx, root, hashes[len(hashes)-1])
+		numArgs := noTextconvInUntrusted(ctx, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-color")
+		numstat, err := Command(ctx, root, append(numArgs, base, hashes[0], "--")...)
+		if err != nil {
+			return nil, nil, err
+		}
+		patchArgs := noTextconvInUntrusted(ctx, "diff", "--no-ext-diff", "--no-color", "-M")
+		patch, err := Command(ctx, root, append(patchArgs, base, hashes[0], "--")...)
+		if err != nil {
+			return nil, nil, err
+		}
+		return ParseNumstat(numstat), patch, nil
+	}
+	var allFiles []FileStat
+	seen := map[string]int{}
+	var patchBuf []byte
+	for i := len(hashes) - 1; i >= 0; i-- {
+		h := hashes[i]
+		details, err := Show(ctx, root, h)
+		if err != nil {
+			return nil, nil, err
+		}
+		p, err := CommitPatch(ctx, root, h)
+		if err != nil {
+			return nil, nil, err
+		}
+		patchBuf = append(patchBuf, p...)
+		for _, f := range details.Files {
+			if idx, ok := seen[f.Path]; ok {
+				if allFiles[idx].Added >= 0 && f.Added >= 0 {
+					allFiles[idx].Added += f.Added
+					allFiles[idx].Deleted += f.Deleted
+				}
+			} else {
+				seen[f.Path] = len(allFiles)
+				allFiles = append(allFiles, f)
+			}
+		}
+	}
+	return allFiles, patchBuf, nil
+}
+
+// SelectionHistoryEntry holds one commit and its line-range patch from git log -L.
+type SelectionHistoryEntry struct {
+	Commit Commit
+	Patch  string
+}
+
+const selectionLogFormat = "--format=%x1e%H%x00%h%x00%P%x00%an%x00%ae%x00%at%x00%D%x00%s%x00%(trailers:key=Co-authored-by,valueonly,separator=%x1f)%x1d"
+
+// LogSelection runs git log -L for 1-based inclusive line range [startLine, endLine]
+// of relPath, bounded by limit commits and per-entry patch byte cap.
+func LogSelection(ctx context.Context, root, relPath string, startLine, endLine, limit int) ([]SelectionHistoryEntry, error) {
+	rel := filepath.ToSlash(strings.TrimSpace(relPath))
+	if rel == "" || strings.HasPrefix(rel, "-") || strings.HasPrefix(rel, "/") || slices.Contains(strings.Split(rel, "/"), "..") {
+		return nil, fmt.Errorf("invalid path %q", relPath)
+	}
+	if startLine < 1 || endLine < startLine {
+		return nil, fmt.Errorf("invalid line range %d..%d", startLine, endLine)
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 30
+	}
+	args := []string{"log", fmt.Sprintf("-n%d", limit), "--no-ext-diff", "--no-color", selectionLogFormat}
+	args = noTextconvInUntrusted(ctx, args...)
+	args = append(args, fmt.Sprintf("-L%d,%d:%s", startLine, endLine, rel))
+	out, err := Command(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+	const maxPatchBytes = 256 << 10
+	records := strings.Split(string(out), "\x1e")
+	entries := make([]SelectionHistoryEntry, 0, len(records))
+	for _, rec := range records {
+		if strings.TrimSpace(rec) == "" {
+			continue
+		}
+		header, patch, ok := strings.Cut(rec, "\x1d")
+		if !ok {
+			continue
+		}
+		commits := ParseLog([]byte("\x1e" + header))
+		if len(commits) == 0 {
+			continue
+		}
+		patch = strings.TrimLeft(patch, "\r\n")
+		if len(patch) > maxPatchBytes {
+			patch = patch[:maxPatchBytes]
+		}
+		entries = append(entries, SelectionHistoryEntry{Commit: commits[0], Patch: patch})
+	}
+	return entries, nil
+}
+
 // LineCounts are the lines added and deleted of each changed file, by
 // its path: those staged, and those of the working tree not staged.
 // Untracked files have none.

@@ -55,6 +55,7 @@ type commitView struct {
 	filesLoading bool
 	shown        int
 	collapsed    map[string]bool
+	selectedPath string
 	loading      bool
 	err          string
 	scroll       ui.ScrollState
@@ -163,6 +164,11 @@ func (a *App) gitChangesHeader() {
 		glyphButton(icons.ReviewPR, commandLabel("git.reviewPullRequest"), commandLabel("git.reviewPullRequest"), false, a.git.root == "").OnClick(func() {
 			a.openPullRequestReview()
 		})
+		if a.git.branchDiffMode != compareBaseMode && len(a.git.changes) > 0 {
+			glyphButton(icons.List, locales.MsgAllFilesMode(), locales.MsgAllFilesMode(), false, a.git.root == "").OnClick(func() {
+				a.openUncommittedReview(a.focus, "")
+			})
+		}
 		a.branchDiffModePicker()
 		if a.git.branchDiffMode == compareBaseMode {
 			return

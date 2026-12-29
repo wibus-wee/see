@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -188,20 +189,23 @@ type App struct {
 	term                   termPanel
 	logs                   logs.Store
 	logState
-	lspWorkerLog  lspWorkerLogger
-	settings      settingsState
-	find          findState
-	problems      problemsState
-	problemGroups problemGroups // the Problems navigator's rows of the frame being built
-	bookmarksUI   bookmarksState
-	quick         quickOpen
-	jumpDate      jumpToDate
-	confirm       *ui.Signal[*confirmation]
-	deleteConfirm *ui.Signal[*confirmation]
-	createEntry   *entryPrompt
-	renameEntry   *renamePrompt
-	allowDirty    bool
-	quitApproved  bool
+	lspWorkerLog     lspWorkerLogger
+	settings         settingsState
+	find             findState
+	problems         problemsState
+	problemGroups    problemGroups // the Problems navigator's rows of the frame being built
+	bookmarksUI      bookmarksState
+	quick            quickOpen
+	jumpDate         jumpToDate
+	confirm          *ui.Signal[*confirmation]
+	deleteConfirm    *ui.Signal[*confirmation]
+	reviewHelpOpen   *ui.Signal[bool]
+	reviewStateSaves int
+	activeDiffPaneW  atomic.Uint32
+	createEntry      *entryPrompt
+	renameEntry      *renamePrompt
+	allowDirty       bool
+	quitApproved     bool
 
 	navigator             *ui.Signal[int]    // the primary sidebar's navigator
 	workspace             *ui.Signal[string] // root, for the views that follow it
@@ -2045,6 +2049,7 @@ func (a *App) loaded(d *doc, f workspace.File, buf *editor.Buffer, same bool, er
 	for _, g := range a.groups() {
 		a.showLoaded(g, d)
 	}
+	a.rebindEditableDiffsForDoc(d)
 	a.finishPendingPreview(d)
 	if requested {
 		a.recordSourceOpen(d)

@@ -142,6 +142,8 @@ type gitDiffTab struct {
 	log                  *gitLogView // the log, which shows in place of a diff
 	review               *pullRequestReview
 	branch               *branchDiffView
+	uncommitted          *uncommittedReviewView
+	selectionHistory     *selectionHistoryView
 	localHistory         *localHistoryView
 	conflict             *gitConflictView
 	revision             *revisionView
@@ -180,7 +182,41 @@ func (v *gitDiffTab) label() string {
 // page reports whether the tab shows a commit or the log, not a file's
 // diff.
 func (v *gitDiffTab) page() bool {
-	return v.commit != nil || v.log != nil || v.branch != nil || v.search != nil || v.review != nil
+	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.selectionHistory != nil || v.search != nil || v.review != nil
+}
+
+func (v *gitDiffTab) bumpView() {
+	if v == nil {
+		return
+	}
+	bumpGitView(v.partRevision)
+	if v.commit != nil {
+		bumpGitView(v.commit.viewRevision)
+	}
+	if v.log != nil {
+		if v.log.detail != nil {
+			bumpGitView(v.log.detail.viewRevision)
+		}
+		bumpGitView(v.log.viewRevision)
+	}
+	if v.branch != nil {
+		bumpGitView(v.branch.viewRevision)
+	}
+	if v.uncommitted != nil {
+		bumpGitView(v.uncommitted.viewRevision)
+	}
+	if v.selectionHistory != nil {
+		bumpGitView(v.selectionHistory.viewRevision)
+	}
+	if v.revision != nil {
+		bumpGitView(v.revision.viewRevision)
+	}
+	if v.localHistory != nil {
+		bumpGitView(v.localHistory.viewRevision)
+	}
+	if v.review != nil {
+		v.review.refreshView()
+	}
 }
 
 // diffStates are the diffs the tab shows: its own, or the log's of the
@@ -213,8 +249,47 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 			}
 		}
 		return out
+	case v.uncommitted != nil:
+		var out []*editor.DiffState
+		for _, f := range v.uncommitted.files {
+			if f.diff != nil {
+				out = append(out, f.diff)
+			}
+		}
+		return out
+	case v.selectionHistory != nil && v.selectionHistory.diff != nil:
+		return []*editor.DiffState{v.selectionHistory.diff}
+	case v.review != nil:
+		var out []*editor.DiffState
+		for si := range v.review.scopes {
+			for i := range v.review.scopes[si] {
+				if v.review.scopes[si][i].diff != nil {
+					out = append(out, v.review.scopes[si][i].diff)
+				}
+			}
+		}
+		for _, files := range v.review.commitFiles {
+			for i := range files {
+				if files[i].diff != nil {
+					out = append(out, files[i].diff)
+				}
+			}
+		}
+		return out
 	}
 	return nil
+}
+
+func (v *gitDiffTab) hasDirtyEditableDiff() bool {
+	if v == nil {
+		return false
+	}
+	for _, d := range v.diffStates() {
+		if d != nil && d.Editable && d.New != nil && d.New.Modified() {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) newGitDiffTab(p editor.FilePatch, name string, staged bool) *gitDiffTab {
@@ -566,6 +641,7 @@ func (a *App) refreshSelectedGit() {
 			}
 			a.maybeFetchGit(time.Now())
 			a.refreshBranchDiffs()
+			a.refreshUncommittedReviews(s.Root)
 		})
 	})
 }
@@ -1280,12 +1356,12 @@ func (a *App) showGitDiffInRepository(root string, ch git.Change, staged bool, t
 	checkout := a.gitCheckout(workingCopy)
 	checkout.diffSeq++
 	seq := checkout.diffSeq
-	gen, ctx := a.gen, a.gitCtx()
+	gen, ctx, hideWhitespace := a.gen, a.gitCtx(), a.cfg.HideWhitespaceChanges
 	a.safeGo("app/git/showGitDiffInRepository", func() {
 		view, err := readGitChangeView(ctx, root, ch, staged)
 		var state *editor.DiffState
 		if err == nil {
-			state = prepareGitChangeState(view)
+			state = prepareGitChangeState(view, hideWhitespace)
 		}
 		a.post.Post(func() {
 			if a.gen != gen || a.layout.find(target) == nil {
@@ -1793,7 +1869,7 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, selectedCheckou
 				}
 				checkout.selectChange(changeKey, mods)
 				if mods&(ui.Cmd|ui.Ctrl|ui.Shift) == 0 {
-					a.showGitDiffInRepository(root, ch, staged, a.focus, sideNone, len(a.focus.order), workingCopy)
+					a.selectGitChangeFromSidebar(root, ch, staged, workingCopy)
 				}
 			})
 			ui.Show(hovered, func() {

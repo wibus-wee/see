@@ -17,12 +17,29 @@ import (
 type State struct {
 	Viewed map[string]string `json:"viewed"`
 	Drafts []Draft           `json:"drafts"`
+	Notes  []LocalNote       `json:"notes,omitempty"`
 }
 
 // Draft records the original head and diff coordinates, not a moving branch reference.
+// StartLine is optional (0 for single-line comments, or 1..Line for range comments).
 type Draft struct {
 	ID, HeadSHA, Side, Path, Body string
 	Line                          int
+	StartLine                     int `json:"StartLine,omitempty"`
+}
+
+// LocalNote records an inline review note anchored to a local working-tree or branch diff.
+type LocalNote struct {
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	Section   string `json:"section,omitempty"`
+	Side      string `json:"side"`
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
+	CodeQuote string `json:"codeQuote,omitempty"`
+	Body      string `json:"body"`
+	Resolved  bool   `json:"resolved,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 func Fingerprint(scope, patch string) string {
@@ -53,10 +70,17 @@ func (s State) validate() error {
 		}
 	}
 	for i, d := range s.Drafts {
-		if strings.TrimSpace(d.ID) == "" || seen[d.ID] || strings.TrimSpace(d.HeadSHA) == "" || d.Path == "" || strings.TrimSpace(d.Body) == "" || d.Line < 1 || (d.Side != "LEFT" && d.Side != "RIGHT") {
+		if strings.TrimSpace(d.ID) == "" || seen[d.ID] || strings.TrimSpace(d.HeadSHA) == "" || d.Path == "" || strings.TrimSpace(d.Body) == "" || d.Line < 1 || (d.StartLine != 0 && (d.StartLine < 1 || d.StartLine > d.Line)) || (d.Side != "LEFT" && d.Side != "RIGHT") {
 			return fmt.Errorf("invalid anchor, body or duplicate ID for draft %d", i)
 		}
 		seen[d.ID] = true
+	}
+	seenNotes := map[string]bool{}
+	for i, n := range s.Notes {
+		if strings.TrimSpace(n.ID) == "" || seenNotes[n.ID] || n.Path == "" || strings.TrimSpace(n.Body) == "" || n.StartLine < 1 || n.EndLine < n.StartLine || (n.Side != "LEFT" && n.Side != "RIGHT") {
+			return fmt.Errorf("invalid anchor, body or duplicate ID for note %d", i)
+		}
+		seenNotes[n.ID] = true
 	}
 	return nil
 }

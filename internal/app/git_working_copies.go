@@ -633,6 +633,7 @@ func (a *App) updateGitWorkingCopy(root string, state git.State, err error, coun
 		workingCopy.err = err.Error()
 	} else {
 		a.refreshGitWorkingDiffs(root, state.Changes)
+		a.refreshUncommittedReviews(root)
 	}
 	if counting || len(state.Changes) == 0 {
 		workingCopy.counts = [2]map[string]git.FileStat{state.Staged, state.Unstaged}
@@ -710,6 +711,7 @@ func (a *App) refreshGitWorkingCopy(root string) {
 				a.syncGitWorktrees()
 			} else {
 				a.refreshGitWorkingDiffs(root, state.Changes)
+				a.refreshUncommittedReviews(root)
 			}
 			if counting || len(state.Changes) == 0 {
 				workingCopy.counts = [2]map[string]git.FileStat{state.Staged, state.Unstaged}

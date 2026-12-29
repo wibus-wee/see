@@ -96,6 +96,7 @@ type Config struct {
 	DiffUnified          bool            `json:"diffUnified,omitempty"`       // diffs inline rather than side by side
 	DiffLayout           string          `json:"diffLayout,omitempty"`        // "auto", "unified", "split"
 	DiffShowUnchanged    bool            `json:"diffShowUnchanged,omitempty"` // unchanged lines shown rather than folded
+	DiffNoConnectors     bool            `json:"diffNoConnectors,omitempty"`  // hide connecting bands between split diff panes
 	GitStatus            bool            `json:"gitStatus,omitempty"`
 	GitAutoDiscover      bool            `json:"gitAutoDiscover,omitempty"`
 	GitAutoFetch         *bool           `json:"gitAutoFetch,omitempty"` // nil uses the default, on

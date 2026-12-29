@@ -15,6 +15,7 @@ import (
 	"see/locales"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestReviewDoesNotStartGitHubBeforeTrust(t *testing.T) {
@@ -79,9 +80,10 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	if v.scope != 0 {
 		t.Fatal("full scope not selected")
 	}
-	if err := h.tt.Click("new value"); err != nil {
-		t.Fatal(err)
+	if v.scopes[0][0].diff == nil || v.scopes[0][0].diff.OnGutterButton == nil {
+		t.Fatal("PR file did not initialize native DiffState with gutter comment callback")
 	}
+	v.scopes[0][0].diff.OnGutterButton(editor.DiffLineRange{Side: editor.DiffNew, Start: 0, End: 0})
 	h.tt.Frame()
 	if v.anchor.Line != 1 || v.anchor.Side != "RIGHT" {
 		t.Fatalf("selected anchor: %+v", v.anchor)
@@ -94,6 +96,7 @@ func TestReviewWorkspaceSwitchesScopeAndSavesInlineDraft(t *testing.T) {
 	if err := h.tt.Click(prText("prSaveDraft")); err != nil {
 		t.Fatal(err)
 	}
+	h.settle(func() bool { return h.a.reviewStateSaves == 0 })
 	saved, e := reviewstate.Load(v.review.URL, "1")
 	if e != nil || len(saved.Drafts) != 1 || saved.Drafts[0].HeadSHA != "head" || saved.Drafts[0].Path != "x" {
 		t.Fatalf("saved: %+v, %v", saved, e)
@@ -404,7 +407,7 @@ func TestSubmitPullRequestReviewValidationSuccessAndErrorRetention(t *testing.T)
 	}, nil)
 	v.event = "COMMENT"
 	h.a.submitPullRequestReview(v)
-	h.settle(func() bool { return !v.busy })
+	h.settle(func() bool { return !v.busy && h.a.reviewStateSaves == 0 })
 	if v.mutating || v.msg != locales.PrSubmitted() || len(v.state.Drafts) != 0 || v.body != "" {
 		t.Fatalf("after submit: mutating=%v msg=%q drafts=%d body=%q", v.mutating, v.msg, len(v.state.Drafts), v.body)
 	}
@@ -847,5 +850,118 @@ func TestPRMutationTimeoutCancelRetentionAndLifecycleGuards(t *testing.T) {
 	h.tt.Frame()
 	if v.review.Threads[0].IsResolved {
 		t.Fatal("late resolve callback mutated thread after tab was removed")
+	}
+}
+
+func TestPRReviewNativeDiffViewLayoutWhitespaceAndThreadJump(t *testing.T) {
+	h := newHarness(t, "")
+	g := h.a.focus
+	key := diffTabPrefix + "pr-native"
+
+	var raw strings.Builder
+	for i := 0; i < 12; i++ {
+		name := fmt.Sprintf("file_%02d.go", i)
+		fmt.Fprintf(&raw, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -100,2 +100,2 @@\n-old%d\n+old%d  \n-real%d\n+changed%d\n", name, name, name, name, i, i, i, i)
+	}
+	files, err := reviewFiles("full", raw.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &pullRequestReview{
+		key:   key,
+		scope: 0,
+		review: &prreview.Review{
+			Number:  99,
+			Title:   "Native diff view PR",
+			URL:     "https://example.test/o/r/pull/99",
+			HeadSHA: "head99",
+			State:   "OPEN",
+			Threads: []prreview.Thread{
+				{
+					ID:       "t-deep",
+					Path:     "file_11.go",
+					Line:     101,
+					DiffSide: "RIGHT",
+					Comments: []prreview.Comment{{Author: struct{ Login string }{Login: "alice"}, Body: "deep thread comment"}},
+				},
+			},
+		},
+		scopes: [2][]reviewFile{files, nil},
+		shown:  4,
+	}
+	g.diffs = map[string]*gitDiffTab{key: {name: "PR #99", review: v}}
+	g.addTab(key, len(g.order))
+	h.a.activateIn(g, key)
+	h.tt.Frame()
+
+	// Layout toggle applies to PR DiffStates.
+	h.a.cfg.DiffLayout = "split"
+	h.a.refreshAllDiffPrefs()
+	if v.scopes[0][0].diff == nil {
+		t.Fatal("expected PR file 0 to create a native DiffState")
+	}
+	if v.scopes[0][0].diff.Layout != editor.DiffSplit {
+		t.Fatalf("PR diff layout = %v, want DiffSplit", v.scopes[0][0].diff.Layout)
+	}
+	h.a.toggleDiffLayout()
+	if v.scopes[0][0].diff.Layout != editor.DiffUnified {
+		t.Fatalf("PR diff layout after toggle = %v, want DiffUnified", v.scopes[0][0].diff.Layout)
+	}
+
+	// Whitespace toggle applies to PR DiffStates.
+	h.a.toggleDiffWhitespace()
+	if got := len(v.scopes[0][0].diff.Hunks()); got != 1 {
+		t.Fatalf("after hiding whitespace PR hunks = %d, want 1", got)
+	}
+	h.tt.Frame()
+
+	// Thread picker jumps past initial shown limit and expands file_11.go + t-deep.
+	if err := h.tt.Click(prText("prUnresolved")); err != nil {
+		t.Fatalf("click prUnresolved: %v", err)
+	}
+	h.tt.Frame()
+	if err := h.tt.Click("file_11.go:101  ·  deep thread comment"); err != nil {
+		t.Fatalf("click deep thread item: %v", err)
+	}
+	h.tt.Frame()
+	if v.selected != "file_11.go" || v.shown < 12 || !v.expanded["t-deep"] {
+		t.Fatalf("deep jump state: selected=%q shown=%d expanded=%v", v.selected, v.shown, v.expanded["t-deep"])
+	}
+	if v.scopes[0][11].diff == nil || len(v.scopes[0][11].diff.Annotations) != 1 {
+		t.Fatalf("expected annotation on file_11.go DiffState, got %+v", v.scopes[0][11].diff)
+	}
+	if v.scopes[0][11].diff.OnLineSelection != nil {
+		t.Fatal("OnLineSelection should not auto-open draft composer on drag selection")
+	}
+}
+
+func TestPRCommitByCommitViewKeyAndThreadIsolation(t *testing.T) {
+	isolatePRStateHome(t)
+	h := newHarness(t, t.TempDir())
+	commitPatch := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n"
+	cFiles, err := reviewFiles("commit:sha1", commitPatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &pullRequestReview{
+		review: &prreview.Review{
+			Number:  9,
+			HeadSHA: "head9",
+			Commits: []prreview.PRCommit{{SHA: "sha1", Subject: "first"}},
+			Threads: []prreview.Thread{{ID: "t1", Path: "a.go", Line: 1, DiffSide: "RIGHT"}},
+		},
+		commitIndex: 1,
+		commitFiles: map[string][]reviewFile{"sha1": cFiles},
+	}
+	if got := v.viewKey("a.go"); got != "commit:sha1\x00a.go" {
+		t.Fatalf("commit viewKey = %q, want commit:sha1\\x00a.go", got)
+	}
+	d, matched := h.a.ensurePRFileDiff(v, &v.commitFiles["sha1"][0])
+	if d == nil || len(matched) != 0 || len(d.Annotations) != 0 {
+		t.Fatalf("commit-by-commit diff should not attach full-PR threads: matched=%v anns=%+v", matched, d.Annotations)
+	}
+	tab := &gitDiffTab{review: v}
+	if states := tab.diffStates(); len(states) != 1 || states[0] != d {
+		t.Fatalf("gitDiffTab.diffStates() missing PR commitFiles diff: %+v", states)
 	}
 }

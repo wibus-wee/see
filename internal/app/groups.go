@@ -160,6 +160,11 @@ func (a *App) observeFocusedGroup(g *group) {
 			a.focus.focusSeq++
 		}
 		a.focus = g
+		if g != nil {
+			if w := g.focusHandle.Bounds().W; w > 0 {
+				a.setActiveDiffPaneWidth(w)
+			}
+		}
 		a.bumpFocus()
 		if a.scopeEdit.pendingState != nil || a.scopeEdit.modeState != nil {
 			bumpGitView(a.scopeEdit.revision)
@@ -1060,6 +1065,19 @@ func (a *App) splitActive(s side) {
 			}
 			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, branch: branch}}
 			a.loadBranchDiff(branch, false)
+		} else if v != nil && v.uncommitted != nil {
+			u := &uncommittedReviewView{
+				scroll:       *ui.NewScrollState(),
+				root:         v.uncommitted.root,
+				shown:        max(v.uncommitted.shown, uncommittedFilesAtOnce),
+				collapsed:    cloneBoolMap(v.uncommitted.collapsed),
+				viewed:       cloneBoolMap(v.uncommitted.viewed),
+				singleFile:   v.uncommitted.singleFile,
+				selectedKey:  v.uncommitted.selectedKey,
+				selectedPath: v.uncommitted.selectedPath,
+			}
+			ng.diffs = map[string]*gitDiffTab{path: {name: v.name, root: v.root, uncommitted: u}}
+			a.loadUncommittedReview(u, true)
 		} else if v != nil && v.commit != nil {
 			if v.commit.loading || v.commit.err != "" || v.commit.filesLoading {
 				cv := newCommitView(v.commit.commit)

@@ -222,3 +222,75 @@ func TestGitLogAllBranchesToggleRefreshesImmediately(t *testing.T) {
 		t.Fatalf("every branch's log lacks the side commit: %q", h.tt.Texts())
 	}
 }
+
+func TestGitLogMultiCommitSelectionAndBranchSwapCommitStep(t *testing.T) {
+	root := gitRepo(t, map[string]string{"a.txt": "base\n"})
+	gitRun(t, root, "checkout", "-b", "feature")
+	writeFile(t, root, "f1.txt", "one\n")
+	gitRun(t, root, "add", "f1.txt")
+	gitRun(t, root, "commit", "-qm", "commit one")
+	writeFile(t, root, "f2.txt", "two\n")
+	gitRun(t, root, "add", "f2.txt")
+	gitRun(t, root, "commit", "-qm", "commit two")
+
+	h := newHarness(t, root)
+	h.readGit()
+	h.a.openGitLog()
+	h.settle(func() bool { return !h.a.git.history.loading && len(h.a.git.history.commits) >= 3 })
+	lv := h.a.focus.diffs[gitLogTab].log
+	cNewest, cOlder := h.a.git.history.commits[0], h.a.git.history.commits[1]
+
+	h.a.chooseLogCommitWithMods(lv, cNewest, 0)
+	h.a.chooseLogCommitWithMods(lv, cOlder, ui.Cmd)
+	h.settle(func() bool { return lv.detail != nil && !lv.detail.loading && lv.detail.filesLoaded })
+	if len(lv.selectedHashes) != 2 || len(lv.detail.files) != 1 || lv.detail.files[0].path != "f2.txt" {
+		t.Fatalf("multi-commit detail = hashes:%v files:%+v", lv.selectedHashes, lv.detail.files)
+	}
+
+	// Branch Diff Commit-by-Commit stepping + Swap Sides.
+	h.a.openBranchDiff(h.a.focus, "main", "main", "")
+	h.settle(func() bool {
+		v := h.a.focus.diffs[h.a.focus.active]
+		return v != nil && v.branch != nil && !v.branch.loading && len(v.branch.commits) == 2
+	})
+	bv := h.a.focus.diffs[h.a.focus.active].branch
+	h.a.selectBranchCommit(bv, 1)
+	h.settle(func() bool { return !bv.loading && len(bv.files) == 1 })
+	if bv.files[0].Path != "f2.txt" {
+		t.Fatalf("commit 1 file = %q, want f2.txt", bv.files[0].Path)
+	}
+	h.a.toggleBranchDiffSwap(bv)
+	h.settle(func() bool { return !bv.loading })
+	if !bv.swapped {
+		t.Fatal("expected swapped branch diff")
+	}
+
+	// Shift+Click respects active log filter.
+	lv.query.Set("commit")
+	h.a.chooseLogCommitWithMods(lv, cNewest, 0)
+	h.a.chooseLogCommitWithMods(lv, cOlder, ui.Shift)
+	if len(lv.selectedHashes) != 2 {
+		t.Fatalf("filtered Shift+Click selectedHashes = %v, want 2 filtered commits", lv.selectedHashes)
+	}
+
+	// commitFilesFromPatches merges hunks when multiple patches touch the same file.
+	merged := h.a.commitFilesFromPatches(
+		[]git.FileStat{{Path: "x.go", Added: 2, Deleted: 0}},
+		[]editor.FilePatch{
+			{NewName: "x.go", Hunks: []editor.PatchHunk{{OldStart: 1, NewStart: 1, Lines: []string{"+a"}}}},
+			{NewName: "x.go", Hunks: []editor.PatchHunk{{OldStart: 10, NewStart: 11, Lines: []string{"+b"}}}},
+		},
+	)
+	if len(merged) != 1 || len(merged[0].patch.Hunks) != 2 {
+		t.Fatalf("merged commitFile hunks = %+v, want 2", merged)
+	}
+
+	// commitSourceTarget respects selectedPath.
+	cv := &commitView{
+		selectedPath: "b.go",
+		files:        []commitFile{{path: "a.go"}, {path: "b.go"}},
+	}
+	if _, rel, _, ok := h.a.commitSourceTarget(root, cv); !ok || rel != "b.go" {
+		t.Fatalf("commitSourceTarget = (%q, %v), want b.go", rel, ok)
+	}
+}

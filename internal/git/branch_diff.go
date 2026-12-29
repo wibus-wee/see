@@ -81,6 +81,69 @@ func CompareBranch(ctx context.Context, root, baseRef string) (BranchDiffResult,
 	return result, nil
 }
 
+// CompareBranchReversed compares the merge base against baseRef (what the base
+// branch introduced since the two branches diverged).
+func CompareBranchReversed(ctx context.Context, root, baseRef string) (BranchDiffResult, error) {
+	var result BranchDiffResult
+	base, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", baseRef+"^{commit}")
+	if err != nil {
+		return result, fmt.Errorf("resolve base %q: %w", baseRef, err)
+	}
+	head, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
+	if err != nil {
+		return result, fmt.Errorf("resolve HEAD: %w", err)
+	}
+	baseHash, headHash := strings.TrimSpace(string(base)), strings.TrimSpace(string(head))
+	mergeBase, err := Command(ctx, root, "merge-base", baseHash, headHash)
+	if err != nil {
+		return result, fmt.Errorf("find merge base for %q and HEAD: %w", baseRef, err)
+	}
+	mergeBaseHash := strings.TrimSpace(string(mergeBase))
+	numstat, err := Command(ctx, root, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--no-color", mergeBaseHash, baseHash, "--")
+	if err != nil {
+		return result, err
+	}
+	patch, err := Command(ctx, root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "--unified=2147483647", mergeBaseHash, baseHash, "--")
+	if err != nil {
+		return result, err
+	}
+	for _, f := range ParseNumstat(numstat) {
+		result.Files = append(result.Files, BranchDiffFile{FileStat: f})
+	}
+	result.Patch = patch
+	result.BaseHash, result.MergeBase = baseHash, mergeBaseHash
+	return result, nil
+}
+
+// BranchCommits returns the commits reachable from HEAD since diverging from baseRef.
+func BranchCommits(ctx context.Context, root, baseRef string, limit int) ([]Commit, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	base, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", baseRef+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("resolve base %q: %w", baseRef, err)
+	}
+	head, err := Command(ctx, root, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("resolve HEAD: %w", err)
+	}
+	baseHash, headHash := strings.TrimSpace(string(base)), strings.TrimSpace(string(head))
+	mergeBase, err := Command(ctx, root, "merge-base", baseHash, headHash)
+	if err != nil {
+		return nil, fmt.Errorf("find merge base for %q and HEAD: %w", baseRef, err)
+	}
+	mergeBaseHash := strings.TrimSpace(string(mergeBase))
+	if mergeBaseHash == headHash {
+		return nil, nil
+	}
+	out, err := Command(ctx, root, "log", fmt.Sprintf("-n%d", limit), logFormat, mergeBaseHash+".."+headHash, "--")
+	if err != nil {
+		return nil, err
+	}
+	return ParseLog(out), nil
+}
+
 func noIndexDiff(ctx context.Context, root, path string, options ...string) ([]byte, error) {
 	args := append([]string{"diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color"}, options...)
 	args = append(args, "--", os.DevNull, path)

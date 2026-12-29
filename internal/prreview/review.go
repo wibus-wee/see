@@ -16,11 +16,19 @@ import (
 	"sync"
 )
 
+type PRCommit struct {
+	SHA     string
+	Subject string
+	Author  string
+	Date    string
+}
+
 type Review struct {
 	Author, BaseRefName, HeadRefName, State, IntervalError        string
 	Number                                                        int
 	Title, URL, BaseSHA, HeadSHA, PreviousSHA, Diff, IntervalDiff string
 	Threads                                                       []Thread
+	Commits                                                       []PRCommit
 	dir, repo, host                                               string
 }
 type Thread struct {
@@ -37,7 +45,7 @@ type Comment struct {
 }
 type Draft struct {
 	Path, Side, Body string
-	Line             int
+	StartLine, Line  int
 }
 
 func resolveGH(dir string) (string, error) {
@@ -159,6 +167,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 		wg            sync.WaitGroup
 		fullDiff      string
 		threads       []Thread
+		commits       []PRCommit
 		previousSHA   string
 		intervalDiff  string
 		intervalError string
@@ -301,6 +310,56 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 		}
 	})
 
+	// Branch D: fetch PR commits metadata (paginated, best-effort so older mocks keep working).
+	wg.Add(1)
+	safego.Go("prreview/commits", func() {
+		defer wg.Done()
+		raw, err := r.apiPath(branchCtx, ghPath, nil, "--paginate", "--slurp", r.endpoint()+"/commits?per_page=100")
+		if err != nil || strings.TrimSpace(raw) == "" {
+			return
+		}
+		type commitItem struct {
+			SHA    string `json:"sha"`
+			Commit struct {
+				Message string `json:"message"`
+				Author  struct {
+					Name string `json:"name"`
+					Date string `json:"date"`
+				} `json:"author"`
+			} `json:"commit"`
+			Author struct {
+				Login string `json:"login"`
+			} `json:"author"`
+		}
+		var items []commitItem
+		var pages [][]commitItem
+		if err := json.Unmarshal([]byte(raw), &pages); err == nil {
+			for _, page := range pages {
+				items = append(items, page...)
+			}
+		} else if err := json.Unmarshal([]byte(raw), &items); err != nil {
+			return
+		}
+		loaded := make([]PRCommit, 0, len(items))
+		for _, it := range items {
+			if it.SHA == "" {
+				continue
+			}
+			subj, _, _ := strings.Cut(it.Commit.Message, "\n")
+			author := it.Author.Login
+			if author == "" {
+				author = it.Commit.Author.Name
+			}
+			loaded = append(loaded, PRCommit{
+				SHA:     it.SHA,
+				Subject: strings.TrimSpace(subj),
+				Author:  author,
+				Date:    it.Commit.Author.Date,
+			})
+		}
+		commits = loaded
+	})
+
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
@@ -310,6 +369,7 @@ func Load(ctx context.Context, dir string, number int) (*Review, error) {
 	}
 	r.Diff = fullDiff
 	r.Threads = threads
+	r.Commits = commits
 	r.PreviousSHA = previousSHA
 	r.IntervalDiff = intervalDiff
 	r.IntervalError = intervalError
@@ -327,10 +387,15 @@ func (r *Review) Submit(ctx context.Context, event, body string, comments []Draf
 	}
 	var lines []map[string]any
 	for _, c := range comments {
-		if c.Path == "" || c.Line < 1 || (c.Side != "LEFT" && c.Side != "RIGHT") || strings.TrimSpace(c.Body) == "" {
+		if c.Path == "" || c.Line < 1 || (c.StartLine != 0 && (c.StartLine < 1 || c.StartLine > c.Line)) || (c.Side != "LEFT" && c.Side != "RIGHT") || strings.TrimSpace(c.Body) == "" {
 			return fmt.Errorf("inline comment needs a path, positive line, LEFT or RIGHT side, and text")
 		}
-		lines = append(lines, map[string]any{"path": c.Path, "side": c.Side, "line": c.Line, "body": c.Body})
+		entry := map[string]any{"path": c.Path, "side": c.Side, "line": c.Line, "body": c.Body}
+		if c.StartLine > 0 && c.StartLine < c.Line {
+			entry["start_line"] = c.StartLine
+			entry["start_side"] = c.Side
+		}
+		lines = append(lines, entry)
 	}
 	p := map[string]any{"commit_id": r.HeadSHA, "event": event, "body": body}
 	if len(lines) > 0 {
@@ -358,4 +423,71 @@ func (r *Review) SetResolved(ctx context.Context, id string, resolved bool) erro
 		}
 	}
 	return fmt.Errorf("thread not found in this pull request")
+}
+
+const replyThreadMutation = `mutation($id:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$id,body:$body}){comment{body author{login}}}}`
+
+func (r *Review) ReplyThread(ctx context.Context, id, body string) (Comment, error) {
+	if strings.TrimSpace(body) == "" {
+		return Comment{}, fmt.Errorf("reply body cannot be empty")
+	}
+	found := false
+	for _, t := range r.Threads {
+		if t.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return Comment{}, fmt.Errorf("thread not found in this pull request")
+	}
+	payload := map[string]any{
+		"query": replyThreadMutation,
+		"variables": map[string]any{
+			"id":   id,
+			"body": body,
+		},
+	}
+	raw, e := r.api(ctx, payload, "graphql")
+	if e != nil {
+		return Comment{}, e
+	}
+	var resp struct {
+		Data struct {
+			AddPullRequestReviewThreadReply struct {
+				Comment Comment `json:"comment"`
+			} `json:"addPullRequestReviewThreadReply"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		return Comment{}, fmt.Errorf("decode reply response: %w", err)
+	}
+	if len(resp.Errors) > 0 {
+		return Comment{}, fmt.Errorf("GitHub GraphQL error: %s", resp.Errors[0].Message)
+	}
+	if resp.Data.AddPullRequestReviewThreadReply.Comment.Body == "" {
+		return Comment{}, fmt.Errorf("GitHub did not return the created reply")
+	}
+	return resp.Data.AddPullRequestReviewThreadReply.Comment, nil
+}
+
+// CommitDiff fetches the unified diff for a single commit in this pull request.
+func (r *Review) CommitDiff(ctx context.Context, sha string) (string, error) {
+	if strings.TrimSpace(sha) == "" {
+		return "", fmt.Errorf("missing commit sha")
+	}
+	found := false
+	for _, c := range r.Commits {
+		if c.SHA == sha {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("commit %q not found in pull request", sha)
+	}
+	return r.api(ctx, nil, "-H", "Accept: application/vnd.github.diff", "repos/"+r.repo+"/commits/"+sha)
 }

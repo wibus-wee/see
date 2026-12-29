@@ -180,3 +180,131 @@ func TestCompareBranchDoesNotAlterWorktreeOrIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBranchCommitsReversedAndMultiCommitDiff(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "shared.txt", "base\n")
+	run("add", "shared.txt")
+	run("commit", "-qm", "base")
+
+	run("switch", "-qc", "feature")
+	write(t, root, "feat1.txt", "first feature\n")
+	run("add", "feat1.txt")
+	run("commit", "-qm", "feat commit 1")
+	c1 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "feat2.txt", "second feature\n")
+	run("add", "feat2.txt")
+	run("commit", "-qm", "feat commit 2")
+	c2 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	run("switch", "-q", "main")
+	write(t, root, "main_only.txt", "base branch advance\n")
+	run("add", "main_only.txt")
+	run("commit", "-qm", "main advance")
+	run("switch", "-q", "feature")
+
+	commits, err := BranchCommits(context.Background(), root, "refs/heads/main", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 2 || commits[0].Hash != c2 || commits[1].Hash != c1 {
+		t.Fatalf("BranchCommits = %+v, want [%s, %s]", commits, c2, c1)
+	}
+
+	rev, err := CompareBranchReversed(context.Background(), root, "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rev.Files) != 1 || rev.Files[0].Path != "main_only.txt" {
+		t.Fatalf("CompareBranchReversed files = %+v, want main_only.txt", rev.Files)
+	}
+
+	stats, patch, err := MultiCommitPatch(context.Background(), root, []string{c2, c1}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].Path != "feat2.txt" || !strings.Contains(string(patch), "+second feature") {
+		t.Fatalf("MultiCommitPatch(c2,c1) = %+v %q", stats, patch)
+	}
+	revStats, revPatch, err := MultiCommitPatch(context.Background(), root, []string{c2, c1}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revStats) != 1 || !strings.Contains(string(revPatch), "-second feature") {
+		t.Fatalf("MultiCommitPatch reversed = %+v %q", revStats, revPatch)
+	}
+}
+
+func TestLogSelectionTracksLineEvolution(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "code.go", "package p\n\nfunc calc() int {\n\treturn 1\n}\n")
+	run("add", "code.go")
+	run("commit", "-qm", "v1 calc")
+
+	write(t, root, "code.go", "package p\n\nfunc calc() int {\n\treturn 2\n}\n")
+	run("add", "code.go")
+	run("commit", "-qm", "v2 calc")
+
+	entries, err := LogSelection(context.Background(), root, "code.go", 3, 5, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("LogSelection returned %d entries, want 2", len(entries))
+	}
+	if entries[0].Commit.Subject != "v2 calc" || !strings.Contains(entries[0].Patch, "+	return 2") {
+		t.Fatalf("entry[0] = %+v", entries[0])
+	}
+	if entries[1].Commit.Subject != "v1 calc" {
+		t.Fatalf("entry[1] = %+v", entries[1])
+	}
+	if _, err := LogSelection(context.Background(), root, "-bad", 1, 2, 10); err == nil {
+		t.Fatal("accepted path starting with '-'")
+	}
+	if _, err := LogSelection(context.Background(), root, "../escape.go", 1, 2, 10); err == nil {
+		t.Fatal("accepted path traversal")
+	}
+
+	// Filenames containing ".." as part of a segment name must be allowed.
+	write(t, root, "foo..bar.go", "package p\n\nvar x = 1\n")
+	run("add", "foo..bar.go")
+	run("commit", "-qm", "add double dot file")
+	dotEntries, err := LogSelection(context.Background(), root, "foo..bar.go", 1, 3, 10)
+	if err != nil || len(dotEntries) != 1 {
+		t.Fatalf("LogSelection(foo..bar.go) = %+v err=%v", dotEntries, err)
+	}
+}
+
+func TestMultiCommitPatchContiguousThreeCommitsDiffsDirectly(t *testing.T) {
+	root, run := newRepo(t)
+	write(t, root, "a.txt", "v0\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v0")
+
+	write(t, root, "a.txt", "v1\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v1")
+	c1 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "a.txt", "v2\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v2")
+	c2 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	write(t, root, "a.txt", "v3\n")
+	run("add", "a.txt")
+	run("commit", "-qm", "v3")
+	c3 := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	stats, patch, err := MultiCommitPatch(context.Background(), root, []string{c3, c2, c1}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].Path != "a.txt" {
+		t.Fatalf("stats = %+v, want single a.txt", stats)
+	}
+	if strings.Count(string(patch), "diff --git ") != 1 || !strings.Contains(string(patch), "-v0") || !strings.Contains(string(patch), "+v3") {
+		t.Fatalf("contiguous 3-commit patch should be single direct diff v0->v3, got:\n%s", string(patch))
+	}
+}

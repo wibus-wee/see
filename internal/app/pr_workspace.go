@@ -18,6 +18,8 @@ import (
 
 const prReadingWidth = 1000
 
+const prDiffFilesAtOnce = 20
+
 type prReviewPresentation struct {
 	readerScroll                                     *ui.ScrollState
 	fileFilter                                       string
@@ -27,10 +29,166 @@ type prReviewPresentation struct {
 	navRevision                                      *ui.Signal[uint64]
 	folderClosed                                     map[string]bool
 	selected, confirmThread, jumpThread              string
+	editingDraftID                                   string
+	replyDrafts                                      map[string]string
+	replySigs                                        map[string]*ui.Signal[string]
+	noteSig                                          *ui.Signal[string]
 	expanded                                         map[string]bool
-	limits                                           map[string]int
+	shown                                            int
+	singleFile                                       bool
+	unviewedOnly                                     bool
 	scopeOpen                                        *ui.Signal[bool]
 	choosing, submitting, draftsOpen, showNavigation bool
+}
+
+func (v *pullRequestReview) setSingleFile(on bool) {
+	v.singleFile = on
+	files := v.activeFiles()
+	if on && v.selected == "" && len(files) > 0 {
+		v.selected = files[0].path
+	}
+	v.refreshView()
+}
+
+func (v *pullRequestReview) revealPath(path string) {
+	if path == "" {
+		return
+	}
+	v.selected = path
+	v.jump = path
+	if v.expanded == nil {
+		v.expanded = map[string]bool{}
+	}
+	v.expanded["\x00fold:"+path] = false
+	for i, f := range v.activeFiles() {
+		if f.path == path {
+			if v.shown == 0 {
+				v.shown = prDiffFilesAtOnce
+			}
+			v.shown = max(v.shown, i+1)
+			break
+		}
+	}
+}
+
+func (v *pullRequestReview) noteSignal() *ui.Signal[string] {
+	if v.noteSig == nil {
+		v.noteSig = ui.NewSignal(v.note)
+	}
+	return v.noteSig
+}
+
+func (v *pullRequestReview) setNote(text string) {
+	v.note = text
+	if v.noteSig != nil {
+		v.noteSig.Set(text)
+	}
+}
+
+func (v *pullRequestReview) replySignal(threadID string) *ui.Signal[string] {
+	if v.replySigs == nil {
+		v.replySigs = map[string]*ui.Signal[string]{}
+	}
+	if sig := v.replySigs[threadID]; sig != nil {
+		return sig
+	}
+	sig := ui.NewSignal(v.replyDrafts[threadID])
+	v.replySigs[threadID] = sig
+	return sig
+}
+
+func (v *pullRequestReview) visibleIndices() []int {
+	files := v.activeFiles()
+	if !v.unviewedOnly {
+		idx := make([]int, len(files))
+		for i := range files {
+			idx[i] = i
+		}
+		return idx
+	}
+	var idx []int
+	for i, f := range files {
+		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+			idx = append(idx, i)
+		}
+	}
+	return idx
+}
+
+func (v *pullRequestReview) activeFileIndex() int {
+	files := v.activeFiles()
+	if len(files) == 0 {
+		return -1
+	}
+	for i, f := range files {
+		if f.path == v.selected {
+			if !v.unviewedOnly || v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+				return i
+			}
+			break
+		}
+	}
+	if vis := v.visibleIndices(); len(vis) > 0 {
+		return vis[0]
+	}
+	return 0
+}
+
+func (v *pullRequestReview) viewedCount() (int, int) {
+	files := v.activeFiles()
+	viewed := 0
+	for _, f := range files {
+		if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+			viewed++
+		}
+	}
+	return viewed, len(files)
+}
+
+func (v *pullRequestReview) nextUnviewedPath(after string) string {
+	files := v.activeFiles()
+	if len(files) == 0 {
+		return ""
+	}
+	start := -1
+	for i, f := range files {
+		if f.path == after {
+			start = i
+			break
+		}
+	}
+	for off := 1; off <= len(files); off++ {
+		f := files[(start+off)%len(files)]
+		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+			return f.path
+		}
+	}
+	return ""
+}
+
+func (a *App) setPRFileViewed(v *pullRequestReview, f reviewFile, on, advance bool) {
+	key := v.viewKey(f.path)
+	if v.expanded == nil {
+		v.expanded = map[string]bool{}
+	}
+	if on {
+		if v.state.Viewed == nil {
+			v.state.Viewed = map[string]string{}
+		}
+		v.state.Viewed[key] = f.fingerprint
+		v.expanded["\x00fold:"+f.path] = true
+	} else {
+		delete(v.state.Viewed, key)
+		v.expanded["\x00fold:"+f.path] = false
+	}
+	a.savePRReviewState(v)
+	if on && advance {
+		if next := v.nextUnviewedPath(f.path); next != "" {
+			v.revealPath(next)
+		}
+	}
+	v.refreshNav()
+	v.refreshView()
 }
 
 func prText(key string) string { return locales.Catalog.Format(i18n.Locale(), key, nil) }
@@ -47,7 +205,11 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 	if v.readerScroll == nil {
 		v.readerScroll = ui.NewScrollState()
 	}
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor)).Children(func() {
+	page := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor))
+	if tab := g.diffs[g.active]; tab != nil && tab.review == v {
+		a.bindReadOnlyReviewShortcuts(page, g, tab)
+	}
+	page.Children(func() {
 		if v.msg != "" && !v.busy {
 			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
 		}
@@ -86,8 +248,8 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 		if v.expanded == nil {
 			v.expanded = map[string]bool{}
 		}
-		if v.limits == nil {
-			v.limits = map[string]int{}
+		if v.shown == 0 {
+			v.shown = prDiffFilesAtOnce
 		}
 		width := g.focusHandle.Bounds().W
 		compact := width > 0 && width < 680
@@ -104,11 +266,17 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(inset, inset, 18, inset)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() { a.prHeading(v, compact) })
 				})
-				ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+				if v.singleFile {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						a.prFiles(g, v)
 					})
-				})
+				} else {
+					ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, inset, inset, inset)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(18)).Children(func() { a.prFiles(g, v) })
+						})
+					})
+				}
 				if v.submitting {
 					a.prSubmitPanel(v)
 				} else if v.anchor.Line > 0 {
@@ -166,7 +334,7 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 }
 func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 	p := colors()
-	files := v.scopes[v.scope]
+	files := v.activeFiles()
 	if v.navRevision == nil {
 		v.navRevision = ui.NewSignal(uint64(0))
 	}
@@ -200,9 +368,12 @@ func (a *App) prNavigation(v *pullRequestReview, width float32, compact bool) {
 func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []reviewFile) {
 	p := colors()
 	query := strings.ToLower(strings.TrimSpace(v.fileFilter))
-	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope {
+	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope || v.unviewedOnly {
 		filtered := make([]reviewFile, 0, len(files))
 		for _, f := range files {
+			if v.unviewedOnly && v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+				continue
+			}
 			if strings.Contains(strings.ToLower(f.path), query) {
 				filtered = append(filtered, f)
 			}
@@ -267,8 +438,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 					return
 				}
 				v.mutate(func() {
-					v.selected = item.path
-					v.jump = item.path
+					v.revealPath(item.path)
 					if compact {
 						v.showNavigation = false
 					}
@@ -292,7 +462,15 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	picker := ui.ButtonBase().Key("scope-picker").Style(s.Direction(s.Horizontal), s.Justify(s.Start), s.Align(s.Center), s.Padding(0, 8), s.Gap(5), s.Height(24), s.Radius(4)).Label(prText("prScope")).Tooltip(prText("prScope"))
 	picker.Style(s.Hover(s.Background(p.Pill)))
 	picker.Children(func() {
-		ui.Text(prText(keys[v.scope])).Style(s.FontSize(12), s.TextColor(p.Muted))
+		label := prText(keys[v.scope])
+		if v.commitIndex > 0 && v.commitIndex <= len(r.Commits) {
+			short := r.Commits[v.commitIndex-1].SHA
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			label = fmt.Sprintf("%d/%d %s", v.commitIndex, len(r.Commits), short)
+		}
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(p.Muted))
 		symbolIcon(icons.Chevron, 8, p.Muted).Style(s.Rotate(90))
 	})
 	if v.scopeOpen == nil {
@@ -301,19 +479,43 @@ func (a *App) prScopePicker(v *pullRequestReview) {
 	picker.PopoverMenuButton(func(m *ui.Menu) {
 		for i, k := range keys {
 			m.Item(prText(k)).Disabled(i == 1 && (r.PreviousSHA == "" || r.IntervalError != "")).OnClick(func() {
-				if i == v.scope {
+				if i == v.scope && v.commitIndex == 0 {
 					return
 				}
 				v.scope = i
+				v.commitIndex = 0
 				v.readerScroll.ScrollTo(0, 0)
 				v.anchor = prreview.Draft{}
 				v.note = ""
 				v.selected = ""
+				v.navTree = nil
 				v.showNavigation = false
+				v.refreshNav()
 				v.refreshView()
 			})
 		}
+		if len(r.Commits) > 0 {
+			m.Separator()
+			for idx, cm := range r.Commits {
+				ci := idx + 1
+				short := cm.SHA
+				if len(short) > 7 {
+					short = short[:7]
+				}
+				m.Item(fmt.Sprintf("%s  %s", short, cm.Subject)).OnClick(func() {
+					a.selectPRCommit(v, ci)
+				})
+			}
+		}
 	}, ui.PopoverMenuButtonOptions{Open: v.scopeOpen, Panel: popoverMenuPanel()})
+	if len(r.Commits) > 0 {
+		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.commitIndex <= 0).OnClick(func() {
+			a.selectPRCommit(v, v.commitIndex-1)
+		})
+		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.commitIndex >= len(r.Commits)).OnClick(func() {
+			a.selectPRCommit(v, v.commitIndex+1)
+		})
+	}
 }
 func (a *App) prThreadPicker(v *pullRequestReview) {
 	unresolved := slices.DeleteFunc(slices.Clone(v.review.Threads), func(t prreview.Thread) bool { return t.IsResolved })
@@ -339,9 +541,7 @@ func (a *App) prThreadPicker(v *pullRequestReview) {
 			}
 			m.Item(label).OnClick(func() {
 				v.mutate(func() {
-					if v.expanded == nil {
-						v.expanded = map[string]bool{}
-					}
+					v.revealPath(t.Path)
 					v.jumpThread = t.ID
 					v.expanded[t.ID] = true
 				})
@@ -354,13 +554,17 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 	allowed := v.scope == 0 || d.Side == "RIGHT" && v.inFullPatch(d)
 	ui.Column().Style(s.Gap(5), s.Width(s.Fill), s.Padding(8, 12), s.Background(func() s.Color { return colors().Sidebar })).Children(func() {
 		ui.Row().Style(s.Gap(7), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			prCaption(fmt.Sprintf("%s:%d · %s", d.Path, d.Line, d.Side))
+			loc := fmt.Sprintf("%s:%d", d.Path, d.Line)
+			if d.StartLine > 0 && d.StartLine < d.Line {
+				loc = fmt.Sprintf("%s:%d–%d", d.Path, d.StartLine, d.Line)
+			}
+			prCaption(fmt.Sprintf("%s · %s", loc, d.Side))
 			ui.Box().Style(s.Grow(1))
 			if d.Side == "RIGHT" {
 				ui.Button(prText("prSource")).OnClick(func() { a.inspectPRCallers(g, v, d.Path, d.Line) })
 			}
 			ui.Button(locales.Cancel()).OnClick(func() {
-				v.mutate(func() { v.anchor = prreview.Draft{}; v.note = "" })
+				v.mutate(func() { v.anchor = prreview.Draft{}; v.setNote(""); v.editingDraftID = "" })
 			})
 		})
 		if !allowed {
@@ -368,13 +572,23 @@ func (a *App) prDraftPanel(g *group, v *pullRequestReview) {
 			return
 		}
 		ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-			note := ui.NewSignal(v.note)
+			note := v.noteSignal()
 			ui.TextInput(note).OnChange(func() { v.note = note.Get() }).Placeholder(prText("prDraftHint")).Label(prText("prDraftHint")).Style(s.Grow(1))
 			ui.Button(prText("prSaveDraft")).Disabled(func() bool { return strings.TrimSpace(note.Get()) == "" }).OnClick(func() {
-				v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, Line: d.Line, Side: d.Side, Body: v.note})
-				v.save()
+				if v.editingDraftID != "" {
+					for i := range v.state.Drafts {
+						if v.state.Drafts[i].ID == v.editingDraftID {
+							v.state.Drafts[i].Body = v.note
+							break
+						}
+					}
+				} else {
+					v.state.Drafts = append(v.state.Drafts, reviewstate.Draft{ID: strconv.FormatInt(time.Now().UnixNano(), 36), HeadSHA: v.review.HeadSHA, Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side, Body: v.note})
+				}
+				a.savePRReviewState(v)
 				v.anchor = prreview.Draft{}
-				v.note = ""
+				v.setNote("")
+				v.editingDraftID = ""
 				v.refreshView()
 			})
 		})
@@ -406,10 +620,18 @@ func (a *App) prDraftList(v *pullRequestReview) {
 						label = prText("prStale") + " · " + label
 					}
 					ui.Text(label).Style(s.Grow(1), s.FontSize(12))
+					ui.Button(locales.MsgEdit()).OnClick(func() {
+						v.mutate(func() {
+							v.editingDraftID = d.ID
+							v.anchor = prreview.Draft{Path: d.Path, StartLine: d.StartLine, Line: d.Line, Side: d.Side}
+							v.setNote(d.Body)
+							v.draftsOpen = false
+						})
+					})
 					ui.Button(prText("prRemove")).OnClick(func() {
 						v.mutate(func() {
 							v.state.Drafts = append(v.state.Drafts[:i], v.state.Drafts[i+1:]...)
-							v.save()
+							a.savePRReviewState(v)
 						})
 					})
 				})

@@ -228,7 +228,12 @@ func (a *App) updateDiffWhitespace() {
 				bumpGitView(v.revision.viewRevision)
 				touched = true
 			case v.state != nil:
-				a.setDiffPatch(v.state, v.patch, true)
+				if v.state.Editable {
+					v.state.IgnoreWhitespace = hide
+					v.state.Refresh()
+				} else {
+					a.setDiffPatch(v.state, v.patch, true)
+				}
 				touched = true
 			case v.log != nil && v.log.detail != nil:
 				for _, f := range v.log.detail.files {
@@ -250,10 +255,47 @@ func (a *App) updateDiffWhitespace() {
 			case v.branch != nil:
 				for _, f := range v.branch.files {
 					if f.diff != nil {
-						a.setDiffPatch(f.diff, f.patch, true)
+						if f.diff.Editable {
+							f.diff.IgnoreWhitespace = hide
+							f.diff.Refresh()
+						} else {
+							a.setDiffPatch(f.diff, f.patch, true)
+						}
 					}
 				}
 				bumpGitView(v.branch.viewRevision)
+				touched = true
+			case v.uncommitted != nil:
+				for _, f := range v.uncommitted.files {
+					if f.diff != nil {
+						if f.diff.Editable {
+							f.diff.IgnoreWhitespace = hide
+							f.diff.Refresh()
+						} else {
+							a.setDiffPatch(f.diff, f.patch, true)
+						}
+					}
+				}
+				bumpGitView(v.uncommitted.viewRevision)
+				touched = true
+			case v.review != nil:
+				for si := range v.review.scopes {
+					for i := range v.review.scopes[si] {
+						f := &v.review.scopes[si][i]
+						if f.diff != nil {
+							a.setDiffPatch(f.diff, f.FilePatch, false)
+						}
+					}
+				}
+				for _, files := range v.review.commitFiles {
+					for i := range files {
+						f := &files[i]
+						if f.diff != nil {
+							a.setDiffPatch(f.diff, f.FilePatch, false)
+						}
+					}
+				}
+				v.review.refreshView()
 				touched = true
 			}
 		}
