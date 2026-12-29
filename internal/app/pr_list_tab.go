@@ -209,9 +209,14 @@ func (a *App) prListTabHeaderRow(_ *github.PullRequestList) {
 	})
 }
 
-func (a *App) prListTabSegmentedPresets(list *github.PullRequestList) {
+var prTabAnchorSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.28}}
+
+// prListTabSegmentedPresets renders GitHub-style borderless underline tabs
+// without an enclosing rail, paired with a spring-animated floating anchor bar
+// that glides between tabs on selection changes.
+func (a *App) prListTabSegmentedPresets(_ *github.PullRequestList) {
 	p := colors()
-	nav := &a.github.nav
+	presetSig := a.prNavPresetSignal()
 	presets := []prNavPreset{
 		prPresetOpen,
 		prPresetReviewRequested,
@@ -219,35 +224,76 @@ func (a *App) prListTabSegmentedPresets(list *github.PullRequestList) {
 		prPresetDraft,
 		prPresetClosed,
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Padding(2), s.Gap(2), s.Radius(7), s.Background(p.Pill), s.Align(s.Center)).Children(func() {
-			for _, preset := range presets {
-				preset := preset
-				active := nav.preset == preset
+	const tabGap float32 = 4
+	const anchorInset float32 = 8
+
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		sizes := make([]ui.Reader[ui.Size], len(presets))
+		tabRow := ui.Row().Key("pr-tab-underline-nav").Style(s.Gap(tabGap), s.Align(s.Center), s.Padding(0, 0, 6, 0))
+		tabRow.Children(func() {
+			for i, preset := range presets {
+				i, preset := i, preset
 				title := prPresetTitle(preset)
-				cnt := prPresetCount(list, preset)
 				btn := ui.ButtonBase().Key("pr-tab-preset-"+strconv.Itoa(int(preset))).Style(
-					s.Direction(s.Horizontal), s.Height(24), s.Padding(0, 10), s.Radius(5),
-					s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Direction(s.Horizontal), s.Height(28), s.Padding(0, 10), s.Radius(6),
+					s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Hover(s.Background(p.Pill)),
 				).Label(title)
-				if active {
-					btn.Style(s.Background(p.TabActive), s.BorderWidth(1), s.BorderColor(p.Hairline))
-				} else {
-					btn.Style(s.Hover(s.Background(p.TabHover)))
-				}
 				btn.Children(func() {
-					col, iconCol, weight := p.Muted, p.Muted, 500
-					if active {
-						col, iconCol, weight = p.Text, s.Palette.Accent, 600
-					}
-					symbolIcon(prPresetIcon(preset), 12, iconCol)
-					ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
-					if list != nil && cnt > 0 {
-						ui.Text(strconv.Itoa(cnt)).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.Dim), s.SingleLine(true))
-					}
+					ui.Dynamic(func() {
+						a.prNavListRevision().Get()
+						active := presetSig.Get() == preset
+						col, iconCol, weight := p.Muted, p.Muted, 400
+						if active {
+							col, iconCol, weight = p.Text, s.Palette.Accent, 600
+						}
+						symbolIcon(prPresetIcon(preset), 13, iconCol)
+						ui.Text(title).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
+						if cur := a.currentPRList(); cur != nil {
+							if cnt := prPresetCount(cur, preset); cnt > 0 {
+								gitSidebarCount(cnt)
+							}
+						}
+					})
 				})
 				btn.OnClick(func() { a.setPRNavPreset(preset) })
+				sizes[i] = btn.Size()
 			}
+
+			anchorX := ui.AnimateTo(func() float32 {
+				active := presetSig.Get()
+				var x float32
+				for i, preset := range presets {
+					if preset == active {
+						return x + anchorInset
+					}
+					x += sizes[i].Get().Width + tabGap
+				}
+				return anchorInset
+			}, prTabAnchorSpring)
+			anchorW := ui.AnimateTo(func() float32 {
+				active := presetSig.Get()
+				for i, preset := range presets {
+					if preset == active {
+						w := sizes[i].Get().Width - 2*anchorInset
+						if w < 12 {
+							return 0
+						}
+						return w
+					}
+				}
+				return 0
+			}, prTabAnchorSpring)
+
+			ui.Box().Key("pr-tab-anchor").Style(
+				s.Position(s.Absolute),
+				s.InsetStart(func() float32 { return anchorX.Get() }),
+				s.Bottom(0),
+				s.Width(func() float32 { return anchorW.Get() }),
+				s.Height(2.5),
+				s.Radius(1.25),
+				s.Background(s.Palette.Accent),
+			).PassThrough(true)
 		})
 	})
 }

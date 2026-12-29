@@ -56,6 +56,7 @@ type prNavigatorState struct {
 	selectedRemote    string
 	selectedRepo      github.RepoRef
 	preset            prNavPreset
+	presetSig         *ui.Signal[prNavPreset]
 	filterText        string
 	filterSig         *ui.Signal[string]
 	urlInput          string
@@ -89,6 +90,13 @@ func (a *App) prNavListRevision() *ui.Signal[uint64] {
 		a.github.nav.listRevision = ui.NewSignal(uint64(0))
 	}
 	return a.github.nav.listRevision
+}
+
+func (a *App) prNavPresetSignal() *ui.Signal[prNavPreset] {
+	if a.github.nav.presetSig == nil {
+		a.github.nav.presetSig = ui.NewSignal(a.github.nav.preset)
+	}
+	return a.github.nav.presetSig
 }
 
 func (a *App) prNavFilterSignal() *ui.Signal[string] {
@@ -491,7 +499,8 @@ func (a *App) setPRNavPreset(preset prNavPreset) {
 		return
 	}
 	a.github.nav.preset = preset
-	a.bumpPRNav()
+	a.prNavPresetSignal().Set(preset)
+	a.bumpPRNavList()
 	if preset == prPresetClosed {
 		if list := a.currentPRList(); list == nil || len(list.Closed) == 0 {
 			a.refreshPullRequestsIfStale(true)

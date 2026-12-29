@@ -508,47 +508,51 @@ func (a *App) prStackBar(v *pullRequestReview) {
 	}
 	p := colors()
 	idx := v.stack.activeLayerIndex(v)
+	activeIdx := 0
+	if !v.stack.overviewMode && idx >= 0 {
+		activeIdx = idx + 1
+	}
+	const tabGap float32 = 4
+	const anchorInset float32 = 7
+
 	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Shrink(1), s.MinWidth(0), s.Height(26)).Scrollbars(false).Children(func() {
-			ui.Row().Style(s.Padding(2), s.Gap(2), s.Radius(7), s.Background(p.Pill), s.Align(s.Center)).Children(func() {
+		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Shrink(1), s.MinWidth(0), s.Height(32)).Scrollbars(false).Children(func() {
+			totalTabs := 1 + len(v.stack.path)
+			sizes := make([]ui.Reader[ui.Size], totalTabs)
+			activeSig := ui.NewSignal(activeIdx)
+			ui.Row().Key("stack-underline-nav").Style(s.Gap(tabGap), s.Align(s.Center), s.Padding(0, 0, 5, 0)).Children(func() {
 				allLabel := fmt.Sprintf("%s (%d)", prText("prStackAllTab"), len(v.stack.path))
 				allBtn := ui.ButtonBase().Key("stack-tab-all").Style(
-					s.Direction(s.Horizontal), s.Height(22), s.Padding(0, 9), s.Radius(5),
-					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Direction(s.Horizontal), s.Height(26), s.Padding(0, 9), s.Radius(6),
+					s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Hover(s.Background(p.Pill)),
 				).Label(allLabel)
-				if v.stack.overviewMode {
-					allBtn.Style(s.Background(p.TabActive), s.BorderWidth(1), s.BorderColor(p.Hairline))
-				} else {
-					allBtn.Style(s.Hover(s.Background(p.TabHover)))
-				}
 				allBtn.Children(func() {
-					col, weight := p.Muted, 500
+					col, iconCol, weight := p.Muted, p.Muted, 400
 					if v.stack.overviewMode {
-						col, weight = p.Text, 600
+						col, iconCol, weight = p.Text, s.Palette.Accent, 600
 					}
-					ui.Text(allLabel).Style(s.FontSize(11), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
+					symbolIcon(icons.Worktree, 12, iconCol)
+					ui.Text(allLabel).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
 				})
 				allBtn.OnClick(func() { a.switchStackToOverview(v) })
+				sizes[0] = allBtn.Size()
 
-				for _, pr := range v.stack.path {
-					pr := pr
+				for i, pr := range v.stack.path {
+					i, pr := i, pr
 					active := !v.stack.overviewMode && v.review != nil && v.review.Number == pr.Number
 					numLabel := fmt.Sprintf("#%d", pr.Number)
 					btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(
-						s.Direction(s.Horizontal), s.Height(22), s.Padding(0, 8), s.Radius(5),
+						s.Direction(s.Horizontal), s.Height(26), s.Padding(0, 9), s.Radius(6),
 						s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+						s.Hover(s.Background(p.Pill)),
 					).Label(numLabel).Tooltip(pr.Title)
-					if active {
-						btn.Style(s.Background(p.TabActive), s.BorderWidth(1), s.BorderColor(p.Hairline))
-					} else {
-						btn.Style(s.Hover(s.Background(p.TabHover)))
-					}
 					btn.Children(func() {
-						col, weight := p.Muted, 500
+						col, weight := p.Muted, 400
 						if active {
 							col, weight = p.Text, 600
 						}
-						ui.Text(numLabel).Style(s.FontSize(11), s.FontWeight(weight), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
+						ui.Text(numLabel).Style(s.FontSize(12), s.FontWeight(weight), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
 						switch {
 						case pr.IsDraft:
 							symbolIcon(icons.DraftCircle, 10, p.Dim)
@@ -559,11 +563,42 @@ func (a *App) prStackBar(v *pullRequestReview) {
 						}
 					})
 					btn.OnClick(func() { a.switchStackToPR(v, pr.Number) })
+					sizes[i+1] = btn.Size()
 				}
+
+				anchorX := ui.AnimateTo(func() float32 {
+					cur := activeSig.Get()
+					var x float32
+					for i := 0; i < cur && i < len(sizes); i++ {
+						x += sizes[i].Get().Width + tabGap
+					}
+					return x + anchorInset
+				}, prTabAnchorSpring)
+				anchorW := ui.AnimateTo(func() float32 {
+					cur := activeSig.Get()
+					if cur < 0 || cur >= len(sizes) {
+						return 0
+					}
+					w := sizes[cur].Get().Width - 2*anchorInset
+					if w < 12 {
+						return 0
+					}
+					return w
+				}, prTabAnchorSpring)
+
+				ui.Box().Key("stack-tab-anchor").Style(
+					s.Position(s.Absolute),
+					s.InsetStart(func() float32 { return anchorX.Get() }),
+					s.Bottom(0),
+					s.Width(func() float32 { return anchorW.Get() }),
+					s.Height(2.5),
+					s.Radius(1.25),
+					s.Background(s.Palette.Accent),
+				).PassThrough(true)
 			})
 		})
 
-		// Compact layer steppers sit beside the segmented switcher.
+		// Compact layer steppers sit beside the underline switcher.
 		ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.mutating || v.stack.overviewMode || idx <= 0).OnClick(func() {
 				if idx > 0 {
