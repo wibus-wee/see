@@ -1500,5 +1500,13 @@
   "msgAllFilesMode": "切换为全部改动视图",
   "msgPreviousFile": "上一个文件",
   "msgNextFile": "下一个文件",
-  "msgUnviewedOnly": "仅看未读文件"
+  "msgUnviewedOnly": "仅看未读文件",
+  "commandToggleWhitespace": "切换空白字符变更",
+  "commandReviewNextFile": "下一个审查文件",
+  "commandReviewPreviousFile": "上一个审查文件",
+  "commandReviewMarkViewedNext": "标记已读并跳下一个",
+  "commandReviewAddComment": "添加审查评论",
+  "msgReviewShortcutsTitle": "审查快捷键",
+  "msgDiscardHunk": "丢弃更改块",
+  "msgDiscardSelectedLines": "丢弃选中行"
 }

@@ -1500,5 +1500,13 @@
   "msgAllFilesMode": "Switch to All Changes View",
   "msgPreviousFile": "Previous File",
   "msgNextFile": "Next File",
-  "msgUnviewedOnly": "Unviewed Files Only"
+  "msgUnviewedOnly": "Unviewed Files Only",
+  "commandToggleWhitespace": "Toggle Whitespace Changes",
+  "commandReviewNextFile": "Next Review File",
+  "commandReviewPreviousFile": "Previous Review File",
+  "commandReviewMarkViewedNext": "Mark Viewed and Next",
+  "commandReviewAddComment": "Add Review Comment",
+  "msgReviewShortcutsTitle": "Review Shortcuts",
+  "msgDiscardHunk": "Discard Hunk",
+  "msgDiscardSelectedLines": "Discard Selected Lines"
 }

@@ -387,6 +387,9 @@ func (a *App) diffJumpBar(g *group) {
 					if hunks := v.state.Hunks(); v.partial != nil && len(hunks) > 0 {
 						a.gitDiffPartButton(v)
 					}
+					if !v.staged && v.state.Editable && len(v.state.Hunks()) > 0 {
+						a.gitDiffDiscardButton(v)
+					}
 				})
 			}
 			if _, _, _, canJump := a.diffSourceTarget(v); canJump {
@@ -447,6 +450,35 @@ func (a *App) gitDiffPartButton(v *gitDiffTab) {
 			part.hunk = hunks[max(0, i)]
 		}
 		a.applyGitDiffPart(v, part)
+	})
+}
+
+func (a *App) gitDiffDiscardButton(v *gitDiffTab) {
+	_, canDiscardLines := gitSelectedPart(v.state, v.state.Hunks())
+	_, selected := v.state.SelectedLines()
+	label := locales.MsgDiscardHunk()
+	if selected {
+		label = locales.MsgDiscardSelectedLines()
+	}
+	button := ui.Button(label).Key("git-diff-discard").Style(s.FontSize(11), s.Height(20), s.Padding(0, 7), s.NoShrink(true)).KeepFocus().
+		Disabled(a.git.busy || selected && !canDiscardLines)
+	button.OnClick(func() {
+		hunks := v.state.Hunks()
+		if len(hunks) == 0 {
+			return
+		}
+		part, ok := gitSelectedPart(v.state, hunks)
+		if _, selected := v.state.SelectedLines(); selected {
+			if !ok {
+				return
+			}
+		} else {
+			i, _ := v.state.CurrentHunk()
+			part.hunk = hunks[max(0, i)]
+		}
+		if discardDiffPart(v.state, part) {
+			bumpGitView(v.partRevision)
+		}
 	})
 }
 

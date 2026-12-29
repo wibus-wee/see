@@ -166,7 +166,8 @@ func (a *App) commandEnabled(id string) bool {
 		return a.canRevealInProjectNavigator(a.activeProjectFile())
 	// Commands that only read or act on the repository.
 	case "git.reviewPullRequest", "git.reviewUncommitted", "git.show", "git.showHistory", "git.showLog", "change.next",
-		"change.previous", "diff.toggleInline", "diff.toggleConnectors", "diff.jumpToSource", "git.toggleBlame":
+		"change.previous", "diff.toggleInline", "diff.toggleConnectors", "diff.toggleWhitespace", "diff.jumpToSource",
+		"review.nextFile", "review.previousFile", "review.markViewedNext", "review.addComment", "git.toggleBlame":
 		return a.git.root != ""
 	case "git.fetch", "git.pull", "git.push", "git.switchBranch":
 		return a.git.root != "" && !a.git.busy

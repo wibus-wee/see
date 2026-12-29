@@ -430,6 +430,7 @@ func (a *App) loadUncommittedReview(v *uncommittedReviewView, force bool) {
 					}
 					if !e.staged {
 						a.bindEditableWorkingDiff(e.state, root, e.change.Path, e.binary)
+						a.attachWorkingDiffHunkActions(nil, e.state, false)
 					}
 					e.state.FitContent = !v.singleFile && !patchHunkLarge(e.view.file)
 					f.diff = e.state

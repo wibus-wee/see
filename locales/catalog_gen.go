@@ -17973,3 +17973,99 @@ func MsgUnviewedOnly() string {
 func (msgs Messages) MsgUnviewedOnly() string {
 	return Catalog.Format(msgs.locale, "msgUnviewedOnly", nil)
 }
+
+// CommandToggleWhitespace says "Toggle Whitespace Changes"
+// in the language the app shows.
+func CommandToggleWhitespace() string {
+	return Catalog.Say("commandToggleWhitespace", nil)
+}
+
+// CommandToggleWhitespace says "Toggle Whitespace Changes"
+// in the language of msgs.
+func (msgs Messages) CommandToggleWhitespace() string {
+	return Catalog.Format(msgs.locale, "commandToggleWhitespace", nil)
+}
+
+// CommandReviewNextFile says "Next Review File"
+// in the language the app shows.
+func CommandReviewNextFile() string {
+	return Catalog.Say("commandReviewNextFile", nil)
+}
+
+// CommandReviewNextFile says "Next Review File"
+// in the language of msgs.
+func (msgs Messages) CommandReviewNextFile() string {
+	return Catalog.Format(msgs.locale, "commandReviewNextFile", nil)
+}
+
+// CommandReviewPreviousFile says "Previous Review File"
+// in the language the app shows.
+func CommandReviewPreviousFile() string {
+	return Catalog.Say("commandReviewPreviousFile", nil)
+}
+
+// CommandReviewPreviousFile says "Previous Review File"
+// in the language of msgs.
+func (msgs Messages) CommandReviewPreviousFile() string {
+	return Catalog.Format(msgs.locale, "commandReviewPreviousFile", nil)
+}
+
+// CommandReviewMarkViewedNext says "Mark Viewed and Next"
+// in the language the app shows.
+func CommandReviewMarkViewedNext() string {
+	return Catalog.Say("commandReviewMarkViewedNext", nil)
+}
+
+// CommandReviewMarkViewedNext says "Mark Viewed and Next"
+// in the language of msgs.
+func (msgs Messages) CommandReviewMarkViewedNext() string {
+	return Catalog.Format(msgs.locale, "commandReviewMarkViewedNext", nil)
+}
+
+// CommandReviewAddComment says "Add Review Comment"
+// in the language the app shows.
+func CommandReviewAddComment() string {
+	return Catalog.Say("commandReviewAddComment", nil)
+}
+
+// CommandReviewAddComment says "Add Review Comment"
+// in the language of msgs.
+func (msgs Messages) CommandReviewAddComment() string {
+	return Catalog.Format(msgs.locale, "commandReviewAddComment", nil)
+}
+
+// MsgReviewShortcutsTitle says "Review Shortcuts"
+// in the language the app shows.
+func MsgReviewShortcutsTitle() string {
+	return Catalog.Say("msgReviewShortcutsTitle", nil)
+}
+
+// MsgReviewShortcutsTitle says "Review Shortcuts"
+// in the language of msgs.
+func (msgs Messages) MsgReviewShortcutsTitle() string {
+	return Catalog.Format(msgs.locale, "msgReviewShortcutsTitle", nil)
+}
+
+// MsgDiscardHunk says "Discard Hunk"
+// in the language the app shows.
+func MsgDiscardHunk() string {
+	return Catalog.Say("msgDiscardHunk", nil)
+}
+
+// MsgDiscardHunk says "Discard Hunk"
+// in the language of msgs.
+func (msgs Messages) MsgDiscardHunk() string {
+	return Catalog.Format(msgs.locale, "msgDiscardHunk", nil)
+}
+
+// MsgDiscardSelectedLines says "Discard Selected Lines"
+// in the language the app shows.
+func MsgDiscardSelectedLines() string {
+	return Catalog.Say("msgDiscardSelectedLines", nil)
+}
+
+// MsgDiscardSelectedLines says "Discard Selected Lines"
+// in the language of msgs.
+func (msgs Messages) MsgDiscardSelectedLines() string {
+	return Catalog.Format(msgs.locale, "msgDiscardSelectedLines", nil)
+}

@@ -151,7 +151,11 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 	if v.readerScroll == nil {
 		v.readerScroll = ui.NewScrollState()
 	}
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor)).Children(func() {
+	page := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip), s.MinWidth(0), s.Background(p.Editor))
+	if tab := g.diffs[g.active]; tab != nil && tab.review == v {
+		a.bindReadOnlyReviewShortcuts(page, g, tab)
+	}
+	page.Children(func() {
 		if v.msg != "" && !v.busy {
 			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
 		}

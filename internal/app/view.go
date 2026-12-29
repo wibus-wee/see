@@ -253,6 +253,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	a.quickOpenPanel()
 	a.branchPickerPanel()
 	a.jumpToDatePanel()
+	a.reviewShortcutsOverlay()
 	ui.DynamicOn(a.codeActionsSignal().Get, func(cs *codeActions) {
 		if cs != nil {
 			a.codeActionMenu(cs)

@@ -206,6 +206,9 @@ func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor
 	if v.change && !v.staged && !view.file.Binary {
 		a.bindEditableWorkingDiff(v.state, a.gitDiffRoot(v), v.name, view.file.Binary)
 	}
+	if v.change {
+		a.attachWorkingDiffHunkActions(v, v.state, v.staged)
+	}
 	bumpGitView(v.partRevision)
 }
 
