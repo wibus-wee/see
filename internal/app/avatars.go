@@ -214,8 +214,9 @@ func (a *App) commitAvatars(cm git.Commit, size float32) {
 
 // personLine is someone of a commit in its tab: their picture, their
 // name with their part where they are not the author, and under it detail.
-func (a *App) personLine(p git.Person, role, detail string) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+// It returns the row so the caller can name it with .Key.
+func (a *App) personLine(p git.Person, role, detail string) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		a.personAvatar(p.Name, p.Email, 24)
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {

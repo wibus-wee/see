@@ -377,7 +377,6 @@ func (a *App) regexPlaygroundResults(p *regexPlayground) {
 			ui.Text(locales.RegexMatches()).Style(s.FontSize(12), s.FontWeight(600))
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(p.result.Matches) > 0 && p.pattern != "" {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf(locales.RegexMatchCount(), len(p.result.Matches)).Style(s.FontSize(10), s.TextColor(colors().Muted))
 			}
 			ui.Box().Style(s.Grow(1))
@@ -385,47 +384,35 @@ func (a *App) regexPlaygroundResults(p *regexPlayground) {
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case len(p.unsupportedFlags) > 0:
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(locales.RegexUnsupportedFlags(), strings.Join(p.unsupportedFlags, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
 		case len(p.activeUnsupportedFeatures) > 0:
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(locales.RegexUnsupportedFeatures(), strings.Join(p.activeUnsupportedFeatures, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
 		case p.pattern == "":
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.RegexEnterPattern()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
 		case len(p.pattern) > regexplayground.MaxPatternBytes:
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(locales.RegexPatternTooLarge(), regexplayground.MaxPatternBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
 		case len(p.cacheSample) > regexplayground.MaxSampleBytes:
-			// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(locales.RegexSampleTooLarge(), regexplayground.MaxSampleBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
 		case p.result.Error != "":
 			ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(colors().Err) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.RegexInvalidPattern()).Style(s.FontSize(12), s.TextColor(colors().Err))
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(p.result.Error).Style(s.FontSize(11), s.TextColor(colors().Muted))
 			})
 		case p.cacheSample == "" && len(p.result.Matches) == 0:
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.RegexEmptySample()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
 		case len(p.result.Matches) == 0:
 			ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
 				ui.Text(locales.RegexNoMatches()).Style(s.FontSize(12))
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.RegexNoMatchesDetail()).Style(s.FontSize(11), s.TextColor(colors().Muted))
 			})
 		default:
 			if p.result.Truncated {
-				// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf(locales.RegexMatchesLimited(), regexplayground.MaxMatches).Style(s.FontSize(10), s.TextColor(colors().Muted))
 			}
 			a.regexMatchDetails(p)
 		}
 		ui.Column().Style(s.NoShrink(true), s.Gap(1), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(4, 0, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.RegexRangeNote()).Style(s.FontSize(8), s.TextColor(colors().Muted))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.RegexEngineNote()).Style(s.FontSize(8), s.TextColor(colors().Muted))
 		})
 	})
@@ -459,13 +446,10 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 						if index == p.selected {
 							bar = s.Palette.Accent
 						}
-						// TODO(mygo 1.0): .Background(bar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(3), s.Height(18), s.NoShrink(true), s.Radius(2), s.Background(bar))
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf("%d", index+1).Style(s.FontSize(9), s.TextColor(colors().Muted), s.Width(14), s.NoShrink(true))
 						ui.Text(regexMatchPreview(match)).Style(s.FontSize(11), s.Font("monospace"), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 						ui.Box().Style(s.Grow(1))
-						// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(regexCharacterRange(p.cacheSample, match.Start, match.End)).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
 					})
 				})
@@ -491,10 +475,8 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 				}{p, p.selected, true}).Style(s.FontSize(9), s.Padding(1, 5), s.NoShrink(true))
 				copy.OnClick(func() { c.WriteClipboard(wholeMatch) })
 			}
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(regexCharacterRange(p.cacheSample, match.Start, match.End)).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
 		})
-		// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.RegexCaptures()).Style(s.FontSize(9), s.TextColor(colors().Muted))
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
@@ -514,13 +496,9 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 					} else if capture.Start == capture.End {
 						value = locales.RegexEmptyCapture()
 					}
-					// TODO(mygo 1.0): .Background(palette.fill.Alpha(0.09)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(palette.stroke.Alpha(0.28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.NoShrink(true), s.Gap(7), s.Align(s.Center), s.Padding(3, 6), s.Radius(6), s.Background(palette.fill.Alpha(0.09)), s.BorderWidth(1), s.BorderColor(palette.stroke.Alpha(0.28))).Children(func() {
-						// TODO(mygo 1.0): .Background(palette.stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(3), s.Height(26), s.NoShrink(true), s.Radius(2), s.Background(palette.stroke))
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.NoShrink(true), s.Gap(2)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(valueColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(value).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(valueColor), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 							name := fmt.Sprintf("%d", capture.Number)
 							if capture.Name != "" {
@@ -529,7 +507,6 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 							if capture.Matched {
 								name += " · " + regexCharacterRange(p.cacheSample, capture.Start, capture.End)
 							}
-							// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(name).Style(s.FontSize(10), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
 						})
 						if capture.Matched && utf8.RuneCountInString(capture.Value) > maxCapturePreviewRunes {
@@ -542,7 +519,6 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 					})
 				}
 				if !foundCapture {
-					// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(locales.RegexNoCapture()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, 0))
 				}
 			})

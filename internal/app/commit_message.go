@@ -83,8 +83,7 @@ func (a *App) commitMessageHeader(v *commitView, openInTab bool) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		a.personLine(git.Person{Name: cm.Author, Email: cm.Email}, "", commitWhen(cm, v.details))
 		for _, p := range coAuthors {
-			// TODO(mygo 1.0): personLine no longer takes a context: give the key to the element it makes with .Key
-			a.personLine(p, locales.MsgCoAuthor(), p.Email)
+			a.personLine(p, locales.MsgCoAuthor(), p.Email).Key(p.Email)
 		}
 	})
 }

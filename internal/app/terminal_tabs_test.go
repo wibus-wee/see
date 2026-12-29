@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/config"
+	"see/internal/theme"
 	"see/locales"
 )
 
@@ -53,6 +54,31 @@ func TestTerminalTabsBarSelectsTabs(t *testing.T) {
 		t.Fatalf("click selected tab %p focus %p signal %p", h.a.term.active, h.a.term.focus, h.a.term.focusSig.Get())
 	}
 	_ = t1
+}
+
+// The tabs bar paints colors().TabBar, a theme color that resolves as it
+// paints: a window appearance change recolors the bar the panel built
+// once, with no rebuild of the bar's view.
+func TestTerminalTabsBarFollowsAppearance(t *testing.T) {
+	h, _, _ := termTabsHarness(t)
+	h.tt.SetDark(false)
+	h.tt.Frame()
+	tab, ok := h.tt.Find("zsh")
+	if !ok {
+		t.Fatalf("terminal tab missing: %v", h.tt.Texts())
+	}
+	// The bar is termBarH tall around its termTabH tabs, so the band just
+	// above a tab shows the bar's own color alone.
+	at := image.Pt(int(tab.X+tab.W/2), int(tab.Y+tab.H/2)-termBarH/2+1)
+	for _, dark := range []bool{false, true} {
+		h.tt.SetDark(dark)
+		h.tt.Frame()
+		want := theme.For(dark).TabBar
+		got := h.tt.Image().RGBAAt(at.X, at.Y)
+		if got.R != want.R || got.G != want.G || got.B != want.B {
+			t.Errorf("tabs bar at %v painted %v with dark=%v, want rgb(%d,%d,%d)", at, got, dark, want.R, want.G, want.B)
+		}
+	}
 }
 
 func TestTerminalTabLongTitleStaysInTab(t *testing.T) {

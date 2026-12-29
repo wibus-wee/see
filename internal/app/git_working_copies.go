@@ -382,7 +382,7 @@ func (a *App) gitWorkingCopiesNavigator() {
 			count += len(workingCopy.changes)
 		}
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			a.gitSectionHeader(locales.MsgChanges(), count, &a.git.changesClosed, func() {
+			a.gitSectionHeader("git-section:changes", locales.MsgChanges(), count, &a.git.changesClosed, func() {
 				if a.git.root != "" {
 					a.branchDiffModePicker()
 					if a.git.syncing != "" {
@@ -463,8 +463,7 @@ func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, leve
 		icon = icons.Worktree
 	}
 	ui.Column().Key("changes-repository:" + root).Style(s.Width(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-		a.repoDisclosure(level, label, icon, workingCopy.closed, func() {
+		a.repoDisclosure("repository-header", level, label, icon, workingCopy.closed, func() {
 			workingCopy.closed = !workingCopy.closed
 		}, func() {
 			busy := workingCopy.busy || selectedCheckout && a.git.busy

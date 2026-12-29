@@ -221,8 +221,7 @@ func (a *App) syncGitWorktrees() {
 // page: the repository's own checkout and the ones git worktree add made.
 func (a *App) gitWorktreesNavigator() {
 	v := &a.git.repositoryView
-	// TODO(mygo 1.0): repoDisclosure no longer takes a context: give the key to the element it makes with .Key
-	a.repoDisclosure(1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
+	a.repoDisclosure("worktrees", 1, locales.GitRepositoryWorktrees(), icons.Worktree, v.worktreesClosed,
 		func() { v.worktreesClosed = !v.worktreesClosed }, func() {
 			glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, a.git.worktrees.loading).OnClick(func() {
 				a.markGitWorktreesStale()
@@ -244,8 +243,7 @@ func (a *App) gitWorktreesNavigator() {
 			ui.Text(locales.GitScanningWorktrees()).Style(s.FontSize(11), s.TextColor(mutedColor))
 		})
 	case len(w.list) == 0:
-		// TODO(mygo 1.0): repoEmpty no longer takes a context: give the key to the element it makes with .Key
-		a.repoEmpty(1, locales.GitNoWorktrees())
+		a.repoEmpty("no-worktrees", 1, locales.GitNoWorktrees())
 	default:
 		for _, worktree := range w.list {
 			a.gitWorktreeRow(worktree)

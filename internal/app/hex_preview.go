@@ -286,12 +286,8 @@ func (a *App) hexView(g *group, d *doc) {
 				}
 			}
 		})
-		// TODO(mygo 1.0): .Background(colors().TabBar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(colors().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 16), style.Gap(12), style.Align(style.Center), style.Background(colors().TabBar), style.BorderColor(colors().Hairline), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.MsgREADONLY()).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(colors().Muted))
-			// TODO(mygo 1.0): .TextColor(colors().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(size(viewSize)).Style(style.FontSize(11), style.TextColor(colors().Muted))
 			ui.Text(func() string {
 				control.revision.Get()

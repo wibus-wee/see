@@ -615,9 +615,7 @@ func completionBadge(kind editor.CompletionKind) (string, s.Color) {
 
 func completionBadgeView(size float32, kind editor.CompletionKind) ui.Element {
 	glyph, color := completionBadge(kind)
-	// TODO(mygo 1.0): .Background(color.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Background(color.Alpha(0.16)), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(glyph).Style(s.FontSize(max(size-3, 9)), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
 	})
 }
