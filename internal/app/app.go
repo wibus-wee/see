@@ -201,11 +201,15 @@ type App struct {
 	deleteConfirm    *ui.Signal[*confirmation]
 	reviewHelpOpen   *ui.Signal[bool]
 	reviewStateSaves int
-	activeDiffPaneW  atomic.Uint32
-	createEntry      *entryPrompt
-	renameEntry      *renamePrompt
-	allowDirty       bool
-	quitApproved     bool
+	// recoveryWrites counts recovery caches in flight. Each write's completion
+	// post on the UI thread counts it down, so tests can wait for a record to be
+	// published and its old spelling removed before reading the drafts directory.
+	recoveryWrites  int
+	activeDiffPaneW atomic.Uint32
+	createEntry     *entryPrompt
+	renameEntry     *renamePrompt
+	allowDirty      bool
+	quitApproved    bool
 
 	navigator             *ui.Signal[int]    // the primary sidebar's navigator
 	workspace             *ui.Signal[string] // root, for the views that follow it

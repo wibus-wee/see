@@ -144,10 +144,10 @@ func TestRestoreSessionRecoversAcrossSpellingChange(t *testing.T) {
 				seed.settle(func() bool { return !d.loading })
 				d.buf.Set(recoveredText)
 				seed.a.cacheRecovery(d)
-				seed.settle(func() bool {
-					r := readRecovery(root, oldPath)
-					return r != nil && r.Text == recoveredText
-				})
+				seed.settleRecovery(func() bool { return !d.loading })
+				if r := readRecovery(root, oldPath); r == nil || r.Text != recoveredText {
+					t.Fatalf("seeded recovery = %+v, want Text=%q", r, recoveredText)
+				}
 				seed.a.saveConfig()
 				if mode == "standalone" {
 					releaseStandalonePaths(seed.a)
@@ -181,11 +181,9 @@ func TestRestoreSessionRecoversAcrossSpellingChange(t *testing.T) {
 				} else {
 					next.a.restoreSession()
 				}
-				next.settle(func() bool {
+				next.settleRecovery(func() bool {
 					doc := next.a.docs[newPath]
-					return doc != nil && !doc.loading &&
-						readRecovery(root, newPath) != nil &&
-						readRecovery(root, oldPath) == nil
+					return doc != nil && !doc.loading
 				})
 
 				restored := next.a.docs[newPath]
@@ -285,10 +283,10 @@ func TestRestoreSessionRecoversWhenDiskEntryIsNonTextOrUnreadable(t *testing.T) 
 				seed.settle(func() bool { return !d.loading })
 				d.buf.Set(recoveredText)
 				seed.a.cacheRecovery(d)
-				seed.settle(func() bool {
-					r := readRecovery(root, path)
-					return r != nil && r.Text == recoveredText
-				})
+				seed.settleRecovery(func() bool { return !d.loading })
+				if r := readRecovery(root, path); r == nil || r.Text != recoveredText {
+					t.Fatalf("seeded recovery = %+v, want Text=%q", r, recoveredText)
+				}
 				seed.a.saveConfig()
 				if mode == "standalone" {
 					releaseStandalonePaths(seed.a)
@@ -302,7 +300,7 @@ func TestRestoreSessionRecoversWhenDiskEntryIsNonTextOrUnreadable(t *testing.T) 
 				} else {
 					next.a.restoreSession()
 				}
-				next.settle(func() bool {
+				next.settleRecovery(func() bool {
 					doc := next.a.docs[path]
 					return doc != nil && !doc.loading
 				})

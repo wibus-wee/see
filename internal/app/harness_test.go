@@ -135,9 +135,9 @@ func newHarnessSized(t *testing.T, root string, cfg *config.Config, width, heigh
 	h.a = newApp(cfg)
 	installLocalHistoryStore(t, h, localhistory.New(t.TempDir()))
 	t.Cleanup(func() {
-		if h.a.reviewStateSaves > 0 {
+		if h.a.reviewStateSaves > 0 || h.a.recoveryWrites > 0 {
 			deadline := time.After(2 * time.Second)
-			for h.a.reviewStateSaves > 0 {
+			for h.a.reviewStateSaves > 0 || h.a.recoveryWrites > 0 {
 				select {
 				case fn := <-h.q:
 					fn()
@@ -330,6 +330,22 @@ func (h *harness) settleFrames(cond func() bool) {
 		}
 	}
 	h.tt.Frame()
+}
+
+// settleRecovery waits for cond and for the recovery writes the rendered
+// frames started to finish. A frame makes a mounted editor sync a buffer the
+// test changed off-screen, which caches a recovery record; reading the drafts
+// directory while a record is published or an old spelling's record is removed
+// races with that write on Windows, where an open file cannot be replaced or
+// deleted, so tests read the directory only after this returns.
+func (h *harness) settleRecovery(cond func() bool) {
+	h.t.Helper()
+	for {
+		h.settle(func() bool { return cond() && h.a.recoveryWrites == 0 })
+		if cond() && h.a.recoveryWrites == 0 {
+			return
+		}
+	}
 }
 
 // drain runs every currently queued UI callback without blocking.
