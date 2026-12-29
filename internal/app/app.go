@@ -137,6 +137,10 @@ type App struct {
 	rightNavRev              *ui.Signal[uint64]
 
 	editorSettingsRevision *ui.Signal[uint64]
+	// editorStatusRev follows multi-cursor chrome that MyGo's change
+	// hash can miss, as a caret at offset 0 leaving the hash unchanged.
+	editorStatusRev       *ui.Signal[uint64]
+	editorStatusScheduled bool
 
 	// Navigation.
 	hist              nav.History

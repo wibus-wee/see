@@ -48,7 +48,11 @@ func (a *App) editorContextMenu(menu *ui.Menu, g *group, d *doc, st *editor.Stat
 		a.codeActionAtPoint(g, d, st, false)
 	})
 	_, _, mods, key := editAllScopeShortcut(runtime.GOOS)
-	menu.Item(commandLabel("edit.allInScope")).Disabled(!a.scopeEditCommandEnabled(g, d, st)).Shortcut(mods, key).OnClick(func() {
+	scopeItem := menu.Item(commandLabel("edit.allInScope")).Disabled(!a.scopeEditCommandEnabled(g, d, st)).Shortcut(mods, key)
+	if !a.scopeEditCommandEnabled(g, d, st) && a.serverFor(d.path) == nil {
+		scopeItem.Tooltip(scopeEditText("scopeEditNoLanguageServer", nil))
+	}
+	scopeItem.OnClick(func() {
 		a.editAllInScopeFor(g, d, st)
 	})
 	formatDoc, formatRange := a.formatEnabled(d.path)

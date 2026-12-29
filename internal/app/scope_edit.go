@@ -94,7 +94,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 	}
 	m := a.serverFor(d.path)
 	if m == nil {
-		a.note(locales.MsgNoLanguageServerIsConfiguredForThisFile())
+		a.note(scopeEditText("scopeEditNoLanguageServer", nil))
 		return
 	}
 	if !a.workspaceTrusted() {
@@ -158,6 +158,7 @@ func (a *App) editAllInScopeFor(g *group, d *doc, st *editor.State) {
 				a.note(scopeEditText("scopeEditEmpty", nil))
 			default:
 				st.SetSelections(ranges...)
+				a.bumpEditorStatus()
 				a.scopeEdit.modeState, a.scopeEdit.modeGroup, a.scopeEdit.modePath = st, g, path
 			}
 		})

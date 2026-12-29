@@ -169,8 +169,14 @@ var commandMessages = map[string]string{
 	"transform.menu":                   "commandTransformMenu",
 	"selection.all":                    "commandSelectAll",
 	"selection.nextOccurrence":         "commandSelectNextOccurrence",
+	"selection.previousOccurrence":     "commandSelectPreviousOccurrence",
 	"selection.allOccurrences":         "commandSelectAllOccurrences",
+	"selection.addCursorAbove":         "commandAddCursorAbove",
+	"selection.addCursorBelow":         "commandAddCursorBelow",
+	"selection.collapse":               "commandCollapseCursor",
 	"selection.splitLines":             "commandSplitIntoLines",
+	"selection.undoChange":             "commandUndoSelectionChange",
+	"selection.redoChange":             "commandRedoSelectionChange",
 	"transform.upperCase":              "commandUpperCase",
 	"transform.lowerCase":              "commandLowerCase",
 	"transform.titleCase":              "commandTitleCase",
@@ -184,6 +190,29 @@ var commandMessages = map[string]string{
 	"transform.joinLines":              "commandJoinLines",
 	"transform.trimTrailingWhitespace": "commandTrimTrailingWhitespace",
 	"tab.selectLast":                   "commandSelectLastTab",
+}
+
+// commandDescriptions maps a command id to its one-line explanation,
+// shown under the label in the palette and as a menu subtitle.
+var commandDescriptions = map[string]string{
+	"selection.nextOccurrence":     "commandDescSelectNextOccurrence",
+	"selection.previousOccurrence": "commandDescSelectPreviousOccurrence",
+	"selection.allOccurrences":     "commandDescSelectAllOccurrences",
+	"selection.addCursorAbove":     "commandDescAddCursorAbove",
+	"selection.addCursorBelow":     "commandDescAddCursorBelow",
+	"selection.collapse":           "commandDescCollapseCursor",
+	"selection.splitLines":         "commandDescSplitIntoLines",
+	"selection.undoChange":         "commandDescUndoSelectionChange",
+	"selection.redoChange":         "commandDescRedoSelectionChange",
+	"edit.allInScope":              "commandDescEditAllInScope",
+}
+
+func commandDescription(id string) string {
+	key := commandDescriptions[id]
+	if key == "" {
+		return ""
+	}
+	return locales.Catalog.Format(i18n.Locale(), key, nil)
 }
 
 func commandLabel(id string) string {
