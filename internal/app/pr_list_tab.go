@@ -90,11 +90,10 @@ func (a *App) renderPullRequestListTab() {
 
 		list := a.currentPRList()
 
-		// Sticky macOS toolbar header over the scrollable PR list canvas.
+		// Open macOS header over the scrollable PR list canvas (no bottom border rule).
 		ui.Column().Style(
 			s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
-			s.Padding(16, 24, 12, 24),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
+			s.Padding(16, 24, 6, 24),
 		).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(960), s.Gap(10)).Children(func() {
 				a.prListTabHeaderRow(list)
@@ -116,7 +115,7 @@ func (a *App) renderPullRequestListTab() {
 		}
 
 		ui.ScrollView().Key("pr-list-tab-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).TrackScroll(nav.listTabScroll).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, 24, 32, 24)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(12, 24, 32, 24)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(960), s.Gap(18)).Children(func() {
 					ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
 						cur := a.currentPRList()
@@ -153,7 +152,7 @@ func (a *App) prListTabHeaderRow(_ *github.PullRequestList) {
 				s.Hover(s.Background(p.Pill)),
 			).Label(repoLabel).Tooltip(repoLabel)
 			btn.Children(func() {
-				symbolIcon(icons.ReviewPR, 15, s.Palette.Accent)
+				a.personAvatar(nav.selectedRepo.Owner, "", 20)
 				ui.Text(repoLabel).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true))
 				symbolIcon(icons.Chevron, 9, p.Muted).Style(s.Rotate(90))
 			})
@@ -170,8 +169,8 @@ func (a *App) prListTabHeaderRow(_ *github.PullRequestList) {
 				}
 			}, ui.PopoverMenuButtonOptions{Open: nav.openTabRemoteMenu, Panel: popoverMenuPanel()})
 		} else {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				symbolIcon(icons.ReviewPR, 15, s.Palette.Accent)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				a.personAvatar(nav.selectedRepo.Owner, "", 20)
 				ui.Text(repoLabel).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true))
 			})
 		}
@@ -237,10 +236,11 @@ func (a *App) prListTabSegmentedPresets(list *github.PullRequestList) {
 					btn.Style(s.Hover(s.Background(p.TabHover)))
 				}
 				btn.Children(func() {
-					col, weight := p.Muted, 500
+					col, iconCol, weight := p.Muted, p.Muted, 500
 					if active {
-						col, weight = p.Text, 600
+						col, iconCol, weight = p.Text, s.Palette.Accent, 600
 					}
+					symbolIcon(prPresetIcon(preset), 12, iconCol)
 					ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true))
 					if list != nil && cnt > 0 {
 						ui.Text(strconv.Itoa(cnt)).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(p.Dim), s.SingleLine(true))
@@ -488,14 +488,16 @@ func (a *App) prListTabRow(repo github.RepoRef, pr github.PullRequestSummary, op
 			})
 
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-				meta := fmt.Sprintf("#%d", pr.Number)
+				ui.Textf("#%d", pr.Number).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 				if pr.Author != "" {
-					meta += " · " + pr.Author
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						a.personAvatar(pr.Author, "", 14)
+						ui.Text(pr.Author).Style(s.FontSize(11.5), s.TextColor(p.Muted), s.SingleLine(true))
+					})
 				}
 				if rel := prCompactTime(pr.UpdatedAt, time.Now()); rel != "" {
-					meta += " · " + rel
+					ui.Text("· "+rel).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 				}
-				ui.Text(meta).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.Muted), s.SingleLine(true), s.NoShrink(true))
 				if pr.HeadRefName != "" && pr.BaseRefName != "" {
 					ui.Text(pr.HeadRefName+" → "+pr.BaseRefName).Style(
 						s.Font("monospace"), s.FontSize(11), s.TextColor(p.Dim),
@@ -505,19 +507,24 @@ func (a *App) prListTabRow(repo github.RepoRef, pr github.PullRequestSummary, op
 			})
 		})
 
-		// Right-aligned structured metadata columns (only possible in full-width tab).
-		ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			if pr.Additions > 0 || pr.Deletions > 0 {
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Textf("+%d", pr.Additions).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
-					ui.Textf("−%d", pr.Deletions).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
-				})
-			}
+		// Right-aligned 2-line metadata stack mirroring the left 2-line rhythm:
+		// Line 1: review/CI status; Line 2: tabular diff stats + discussion count.
+		ui.Column().Style(s.Align(s.End), s.Justify(s.Center), s.Gap(3), s.NoShrink(true)).Children(func() {
 			a.prListTabStatusLabel(pr)
-			if pr.UnresolvedThreads > 0 {
-				ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
-					symbolIcon(icons.ReviewDiscussion, 11, p.Muted)
-					ui.Text(strconv.Itoa(pr.UnresolvedThreads)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Muted))
+			if pr.Additions > 0 || pr.Deletions > 0 || pr.UnresolvedThreads > 0 {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					if pr.Additions > 0 || pr.Deletions > 0 {
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							ui.Textf("+%d", pr.Additions).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')))
+							ui.Textf("−%d", pr.Deletions).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')))
+						})
+					}
+					if pr.UnresolvedThreads > 0 {
+						ui.Row().Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+							symbolIcon(icons.ReviewDiscussion, 11, p.Muted)
+							ui.Text(strconv.Itoa(pr.UnresolvedThreads)).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(p.Muted))
+						})
+					}
 				})
 			}
 		})
