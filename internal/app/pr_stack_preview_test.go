@@ -472,19 +472,28 @@ func TestRenderGitHubIntegrationShots(t *testing.T) {
 
 	h.a.showPullRequestsNavigator()
 	h.settle(func() bool { return !h.a.github.nav.loading && h.a.currentPRList() != nil })
+
+	// 1. Light + Dark: Apple HIG NavigationSplitView sidebar + dedicated Pull Requests List Tab.
+	h.a.openPullRequestsListTab()
+	h.tt.SetDark(false)
+	save(h, "pr-list-tab-light.png")
+
+	h.tt.SetDark(true)
+	save(h, "pr-list-tab-dark.png")
+
+	// 2. Light + Dark: Pull Requests sidebar + Combined Stack Preview Tab.
 	h.a.openStackPreview(repo, prs[:3])
 	key := prStackTabKey(repo, 420)
 	v := h.a.focus.diffs[key].review
 	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
 
-	// 1. Light + Dark: Pull Requests sidebar (with Stack grouping) + Combined Stack Preview.
 	h.tt.SetDark(false)
 	save(h, "stack-preview-light.png")
 
 	h.tt.SetDark(true)
 	save(h, "stack-preview-dark.png")
 
-	// 2. Dark: Approve Stack confirmation panel open.
+	// 3. Dark: Approve Stack modal sheet.
 	h.a.openApproveStackModal(v)
 	save(h, "stack-approve-dark.png")
 

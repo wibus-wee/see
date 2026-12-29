@@ -113,8 +113,8 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 		a.clearGitHubClient()
 		for _, g := range a.groups() {
 			for p, d := range g.diffs {
-				if d != nil && d.review != nil {
-					if d.review.cancel != nil {
+				if d != nil && (d.review != nil || d.prList) {
+					if d.review != nil && d.review.cancel != nil {
 						d.review.cancel()
 					}
 					a.closeTab(g, p)

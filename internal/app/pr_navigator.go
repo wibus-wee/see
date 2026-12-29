@@ -48,31 +48,33 @@ type prRemoteChoice struct {
 }
 
 type prNavigatorState struct {
-	viewRevision   *ui.Signal[uint64]
-	listRevision   *ui.Signal[uint64]
-	scroll         *ui.ScrollState
-	remotes        []prRemoteChoice
-	selectedRemote string
-	selectedRepo   github.RepoRef
-	preset         prNavPreset
-	filterText     string
-	filterSig      *ui.Signal[string]
-	urlInput       string
-	urlSig         *ui.Signal[string]
-	urlError       string
-	showURLInput   bool
-	lists          map[string]*github.PullRequestList
-	openLoaded     map[string]bool
-	lastFetch      map[string]time.Time
-	loading        bool
-	loadingMore    bool
-	seq            uint64
-	err            error
-	rateLimitedMsg string
-	openRemoteMenu *ui.Signal[bool]
-	openPresetMenu *ui.Signal[bool]
-	closedStacks   map[int]bool
-	cancel         context.CancelFunc
+	viewRevision      *ui.Signal[uint64]
+	listRevision      *ui.Signal[uint64]
+	scroll            *ui.ScrollState
+	listTabScroll     *ui.ScrollState
+	remotes           []prRemoteChoice
+	selectedRemote    string
+	selectedRepo      github.RepoRef
+	preset            prNavPreset
+	filterText        string
+	filterSig         *ui.Signal[string]
+	urlInput          string
+	urlSig            *ui.Signal[string]
+	urlError          string
+	showURLInput      bool
+	lists             map[string]*github.PullRequestList
+	openLoaded        map[string]bool
+	lastFetch         map[string]time.Time
+	loading           bool
+	loadingMore       bool
+	seq               uint64
+	err               error
+	rateLimitedMsg    string
+	openRemoteMenu    *ui.Signal[bool]
+	openTabRemoteMenu *ui.Signal[bool]
+	openPresetMenu    *ui.Signal[bool]
+	closedStacks      map[int]bool
+	cancel            context.CancelFunc
 }
 
 func (a *App) prNavRevision() *ui.Signal[uint64] {
@@ -150,6 +152,9 @@ func (a *App) showPullRequestsNavigator() {
 		a.setRightSidebarTab(rightSidebarNavigatorTab)
 	} else {
 		a.navigator.Set(navPullRequests)
+	}
+	if a.workspaceTrusted() && a.focus != nil && len(a.focus.order) == 0 {
+		a.openPullRequestsListTab()
 	}
 	a.refreshPullRequestsIfStale(false)
 }

@@ -42,6 +42,7 @@ func TestTabModeDispatchExhaustiveAndNoFallthrough(t *testing.T) {
 	check("search", &gitDiffTab{search: &searchEditView{}}, tabModeSearchEdit)
 	check("branch", &gitDiffTab{branch: &branchDiffView{}}, tabModeBranchDiff)
 	check("review", &gitDiffTab{review: &pullRequestReview{}}, tabModePRReview)
+	check("pr-list", &gitDiffTab{prList: true}, tabModePRList)
 	check("log", &gitDiffTab{log: &gitLogView{}}, tabModeGitLog)
 	check("revision", &gitDiffTab{revision: &revisionView{path: d.path}}, tabModeRevision)
 	check("localHistory", &gitDiffTab{localHistory: &localHistoryView{path: d.path}}, tabModeLocalHistory)

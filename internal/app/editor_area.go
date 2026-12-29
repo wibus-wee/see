@@ -443,6 +443,8 @@ func (a *App) groupContent(g *group) {
 		a.uncommittedReviewContent(g, v.uncommitted)
 	case tabModePRReview:
 		a.pullRequestReviewContent(g, v.review)
+	case tabModePRList:
+		a.pullRequestListTabContent(g)
 	case tabModeGitLog:
 		wrapReadOnly(func() { a.gitLogContent(g, v.log) })
 	case tabModeRevision:

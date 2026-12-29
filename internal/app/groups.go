@@ -1036,7 +1036,7 @@ func (a *App) splitActive(s side) {
 	g := a.focus
 	path := g.active
 	if isDiffTab(path) {
-		if v := g.diffs[path]; v != nil && (v.search != nil || v.review != nil) && len(g.order) == 1 {
+		if v := g.diffs[path]; v != nil && (v.search != nil || v.review != nil || v.prList) && len(g.order) == 1 {
 			return
 		}
 	}
@@ -1095,7 +1095,7 @@ func (a *App) splitActive(s side) {
 			clone := &gitDiffTab{name: v.name, revision: &r}
 			ng.diffs = map[string]*gitDiffTab{path: clone}
 			a.loadRevision(clone, "")
-		} else if v != nil && (v.search != nil || v.review != nil) {
+		} else if v != nil && (v.search != nil || v.review != nil || v.prList) {
 			ng.diffs = map[string]*gitDiffTab{path: v}
 			delete(g.diffs, path)
 			a.detachTab(g, path)
