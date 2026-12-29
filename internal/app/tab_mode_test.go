@@ -193,6 +193,179 @@ func TestMarkdownPreviewIsolatedFromHexView(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewToggleFollowsDocumentLanguage(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"notes.txt": "ordinary prose\n"}))
+	d := h.open("notes.txt")
+	h.tt.Frame()
+	if _, ok := h.tt.Find(locales.MsgMarkdownPreview()); ok {
+		t.Fatal("a non-Markdown document offered a Markdown preview toggle")
+	}
+
+	// Content detection marks an extensionless-language document Markdown;
+	// the toggle must appear without a rebuild of the group.
+	d.buf.Set("# Rendered Heading\n\nBody.\n")
+	h.tt.Frame()
+	h.settle(func() bool { return documentLanguage(d) != nil && documentLanguage(d).Name == "Markdown" })
+	h.tt.Frame()
+	if _, ok := h.tt.Find(locales.MsgMarkdownPreview()); !ok {
+		t.Fatal("detecting Markdown language did not offer the preview toggle")
+	}
+	if !h.a.commandEnabled("markdown.preview") {
+		t.Fatal("Open Preview command stayed disabled for a Markdown language document")
+	}
+
+	// Choosing plain text takes the affordance with it.
+	h.a.selectDocumentLanguage(d, nil)
+	h.tt.Frame()
+	if _, ok := h.tt.Find(locales.MsgMarkdownPreview()); ok {
+		t.Fatal("plain-text language kept the Markdown preview toggle")
+	}
+	if h.a.commandEnabled("markdown.preview") {
+		t.Fatal("Open Preview command stayed enabled for a plain-text document")
+	}
+
+	// Choosing Markdown again brings it back and it opens a rendered tab.
+	h.a.selectDocumentLanguage(d, editor.LanguageNamed("Markdown"))
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgMarkdownPreview()); err != nil {
+		t.Fatalf("click preview toggle: %v", err)
+	}
+	h.tt.Frame()
+	g := h.a.focus
+	if g.active != markdownTab(d.path) {
+		t.Fatalf("active = %q, want %q", g.active, markdownTab(d.path))
+	}
+	if _, ok := h.tt.Find("Rendered Heading"); !ok {
+		t.Fatal("Markdown preview did not render the document")
+	}
+}
+
+func TestUntitledMarkdownPreviewOpensAndReturnsToSource(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"keep.txt": "keep\n"}))
+	h.a.newFile()
+	d := h.a.docs[h.a.activePath()]
+	h.settle(func() bool { return !d.loading && d.buf != nil })
+	d.buf.Set("# Rendered Heading\n\nBody.\n")
+	h.a.selectDocumentLanguage(d, editor.LanguageNamed("Markdown"))
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgMarkdownPreview()); err != nil {
+		t.Fatalf("untitled Markdown document has no preview toggle: %v", err)
+	}
+	h.tt.Frame()
+	g := h.a.focus
+	if g.active != markdownTab(d.path) {
+		t.Fatalf("active = %q, want preview tab %q", g.active, markdownTab(d.path))
+	}
+	if _, ok := h.tt.Find("Rendered Heading"); !ok {
+		t.Fatal("Markdown preview did not render the untitled document")
+	}
+	if err := h.tt.Click(locales.MsgMarkdownSource()); err != nil {
+		t.Fatalf("click source toggle: %v", err)
+	}
+	h.tt.Frame()
+	if g.active != d.path {
+		t.Fatalf("active = %q, want source tab %q", g.active, d.path)
+	}
+}
+
+func TestUntitledMarkdownPreviewTabSurvivesSessionRestore(t *testing.T) {
+	root := writeTree(t, map[string]string{"keep.txt": "keep\n"})
+	h := newHarness(t, root)
+	h.a.newFile()
+	d := h.a.docs[h.a.activePath()]
+	h.settle(func() bool { return !d.loading && d.buf != nil })
+	const body = "# Rendered Heading\n\nBody.\n"
+	d.buf.Set(body)
+	h.a.selectDocumentLanguage(d, editor.LanguageNamed("Markdown"))
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgMarkdownPreview()); err != nil {
+		t.Fatalf("untitled Markdown document has no preview toggle: %v", err)
+	}
+	h.tt.Frame()
+	preview := markdownTab(d.path)
+	if h.a.focus.active != preview {
+		t.Fatalf("active = %q, want preview tab %q", h.a.focus.active, preview)
+	}
+	// Keep only the preview tab, so the draft itself depends on it.
+	h.a.closeTab(h.a.focus, d.path)
+	h.tt.Frame()
+	if !h.a.focus.has(preview) || h.a.focus.has(d.path) {
+		t.Fatalf("preview-only draft tabs = %v", h.a.focus.order)
+	}
+	h.a.cacheDraft(d)
+	h.eventually(2*time.Second, func() bool {
+		b, err := os.ReadFile(d.path)
+		return err == nil && string(b) == body
+	}, "draft cache did not receive the buffer")
+	h.a.captureSession()
+
+	next := newHarness(t, "")
+	next.a.cfg = h.a.cfg
+	next.a.openWorkspace(root)
+	next.settle(func() bool {
+		if len(next.a.groups()) == 0 {
+			return false
+		}
+		g := next.a.groups()[0]
+		if !g.has(preview) {
+			return false
+		}
+		rd := next.a.docs[d.path]
+		return rd != nil && !rd.loading && rd.buf != nil
+	})
+	g := next.a.groups()[0]
+	if g.active != preview {
+		t.Fatalf("restored active = %q, want preview tab %q", g.active, preview)
+	}
+	// The tester made before openWorkspace still holds the pre-restore
+	// layout; build one over the restored window's view.
+	view := ui.NewTester(next.a.view, harnessWidth, harnessHeight)
+	view.Frame()
+	if _, ok := view.Find("Rendered Heading"); !ok {
+		t.Fatalf("restored untitled preview tab did not render the draft: %v", view.Texts())
+	}
+}
+
+func TestUntitledHexViewShowsBufferBytes(t *testing.T) {
+	h := newHarness(t, writeTree(t, map[string]string{"keep.txt": "keep\n"}))
+	h.a.newFile()
+	d := h.a.docs[h.a.activePath()]
+	h.settle(func() bool { return !d.loading && d.buf != nil })
+	d.buf.Set("hello\n")
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
+		t.Fatalf("untitled document has no hex toggle: %v", err)
+	}
+	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 && d.hex.bufVersion == d.buf.Version() })
+	if _, ok := h.tt.Find(locales.MsgHEXVIEW()); !ok {
+		t.Fatal("hex view did not render for the untitled document")
+	}
+	if d.hex == nil || d.hex.sess == nil {
+		t.Fatal("untitled hex view has no byte session")
+	}
+	data, _, err := d.hex.sess.ReadAt(context.Background(), 0, d.hex.sess.Size())
+	if err != nil || string(data) != "hello\n" {
+		t.Fatalf("untitled hex bytes = %q, err=%v; want %q", data, err, "hello\n")
+	}
+
+	if err := h.tt.Click(locales.MsgFileText()); err != nil {
+		t.Fatalf("click text toggle: %v", err)
+	}
+	h.tt.Frame()
+	d.buf.Set("fresh bytes\n")
+	h.tt.Frame()
+	if err := h.tt.Click(locales.MsgFileBytes()); err != nil {
+		t.Fatalf("click hex toggle after edit: %v", err)
+	}
+	h.tt.Frame()
+	h.settle(func() bool { return d.hex != nil && len(d.hex.pending) == 0 && d.hex.bufVersion == d.buf.Version() })
+	data, _, err = d.hex.sess.ReadAt(context.Background(), 0, d.hex.sess.Size())
+	if err != nil || string(data) != "fresh bytes\n" {
+		t.Fatalf("hex bytes after edit = %q, err=%v; want %q", data, err, "fresh bytes\n")
+	}
+}
+
 func TestDocumentSaveResetsHexView(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"data.txt": "short\n",

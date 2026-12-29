@@ -32,14 +32,18 @@ func hexViewSize(d *doc) int64 {
 // hexState is one view of one version of the file: every page and every
 // scan goes through the session, so the view never mixes bytes of two
 // versions. A file change fails the reads, the state is dropped, and the
-// next frame pins the version then on disk.
+// next frame pins the version then on disk. An untitled draft pins a
+// snapshot of its buffer instead; a buffer edit supersedes it.
 type hexState struct {
-	sess     *rangeio.Session
-	pages    map[int64]*hexPage
-	pending  map[int64]bool
-	clock    uint64
-	err      error
-	revision *ui.Signal[uint64]
+	sess *rangeio.Session
+	// bufVersion is the buffer version a memory session (an untitled
+	// draft's bytes) was taken of; zero for file sessions.
+	bufVersion uint64
+	pages      map[int64]*hexPage
+	pending    map[int64]bool
+	clock      uint64
+	err        error
+	revision   *ui.Signal[uint64]
 }
 
 func (a *App) resetHexView(d *doc) {
@@ -63,15 +67,34 @@ func (a *App) resetHexView(d *doc) {
 
 func (a *App) canViewBytes(path string) bool {
 	d := a.docs[path]
-	return d != nil && !d.untitled && !d.loading && d.err == nil && !(d.kind == workspace.Binary && d.image == nil && !d.video)
+	if d == nil || d.loading || d.err != nil {
+		return false
+	}
+	if d.untitled && d.buf == nil {
+		return false
+	}
+	return !(d.kind == workspace.Binary && d.image == nil && !d.video)
 }
 
 func (a *App) hexView(g *group, d *doc) {
 	c := ui.Current()
+	if d.hex != nil && d.untitled && d.buf != nil && d.hex.bufVersion != d.buf.Version() {
+		// An untitled draft's hex view is a snapshot of the buffer; a
+		// newer buffer version supersedes it.
+		d.hex = nil
+	}
 	if d.hex == nil {
 		h := &hexState{pages: map[int64]*hexPage{}, pending: map[int64]bool{}, revision: ui.NewSignal(uint64(0))}
-		sess, err := rangeio.Open(d.path)
-		if err != nil {
+		if d.untitled {
+			if d.buf == nil {
+				h.err = errors.New("document is not loaded")
+			} else {
+				// An untitled draft has no file of its own; its bytes are
+				// the buffer's text, exactly what saving would write.
+				h.bufVersion = d.buf.Version()
+				h.sess = rangeio.NewBytes([]byte(d.buf.String()))
+			}
+		} else if sess, err := rangeio.Open(d.path); err != nil {
 			h.err = err
 		} else {
 			h.sess = sess

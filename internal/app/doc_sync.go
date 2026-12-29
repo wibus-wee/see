@@ -265,6 +265,14 @@ func (a *App) onDocBufferEdited(d *doc, captureLocalHistory bool) {
 	a.invalidateHover()
 	d.lspVersion = v
 	a.dropStaleReferences()
+	if d.buf.Language() == nil && !d.languageManual {
+		a.detectDocumentLanguage(d)
+	}
+	if d.untitled && d.hex != nil {
+		// The hex view of an untitled draft pins a snapshot of the
+		// buffer; an edit supersedes it.
+		a.resetHexView(d)
+	}
 	if captureLocalHistory {
 		a.captureEditedLocalHistory(d)
 	}

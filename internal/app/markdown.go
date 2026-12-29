@@ -19,12 +19,27 @@ func isMarkdown(path string) bool {
 	return ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".mkd"
 }
 
+// markdownDocument reports whether d is a Markdown document: by its file
+// name, or by the language the editor holds. A name without a Markdown
+// suffix — an untitled draft, or a file the content detection or the
+// language menu marked Markdown — previews the same way a .md file does.
+func markdownDocument(d *doc) bool {
+	if d == nil {
+		return false
+	}
+	if isMarkdown(d.path) {
+		return true
+	}
+	lang := documentLanguage(d)
+	return lang != nil && strings.EqualFold(lang.Name, "Markdown")
+}
+
 func (a *App) openMarkdownTab(g *group) {
 	if g == nil {
 		return
 	}
 	path := tabPath(g.active)
-	if !isMarkdown(path) || a.docs[path] == nil {
+	if !markdownDocument(a.docs[path]) {
 		return
 	}
 	key := markdownTab(path)

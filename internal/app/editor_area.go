@@ -251,11 +251,9 @@ func (a *App) groupView(g *group) {
 
 func (a *App) documentLanguageMenu(d *doc) {
 	c := ui.Current()
-	if d.languageRevision == nil {
-		d.languageRevision = ui.NewSignal(uint64(0))
-	}
+	sig := d.languageSignal()
 	ui.Dynamic(func() {
-		d.languageRevision.Get()
+		sig.Get()
 		a.documentLanguageButton(c, d)
 	})
 }
@@ -506,7 +504,7 @@ func (a *App) document(g *group, d *doc) {
 	a.watchDocumentVersion(d, st)
 	a.documentBanners(g, d, st)
 	previewing := isMarkdownTab(g.active) || g.markdownPreview[d.path]
-	if previewing && isMarkdown(d.path) {
+	if previewing && (isMarkdownTab(g.active) || markdownDocument(d)) {
 		a.markdownView(g, d, st)
 		return
 	}

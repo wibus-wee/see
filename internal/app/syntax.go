@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -133,6 +134,15 @@ func documentLanguage(d *doc) *editor.Language {
 	return lang
 }
 
+// languageSignal is the revision signal of d's language, made on first
+// use so that observers mounted before the first detection still hear it.
+func (d *doc) languageSignal() *ui.Signal[uint64] {
+	if d.languageRevision == nil {
+		d.languageRevision = ui.NewSignal(uint64(0))
+	}
+	return d.languageRevision
+}
+
 func (a *App) setDocumentLanguage(d *doc) {
 	if d == nil || d.buf == nil {
 		return
@@ -161,7 +171,7 @@ func (a *App) setDocumentLanguage(d *doc) {
 	d.detectedVersion, d.detectedName, d.languageChecked = d.buf.Version(), d.name, true
 	if oldLanguage != lang {
 		a.applyEditorPrefsAll()
-		bumpGitView(d.languageRevision)
+		bumpGitView(d.languageSignal())
 	}
 }
 
