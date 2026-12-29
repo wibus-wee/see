@@ -612,7 +612,7 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 			if g.markdownPreview[p] || isMarkdownTab(tab) {
 				label, tip = locales.MsgMarkdownSource(), locales.MsgShowMarkdownSource()
 			}
-			glyphToggle(icons.Markdown, label, tip+" ("+keyLabel("Cmd+Shift+", "V")+")", g.markdownPreview[p] || isMarkdownTab(tab), false).OnClick(func() {
+			glyphToggle(icons.Markdown, label, a.commandTooltip("markdown.preview", tip), g.markdownPreview[p] || isMarkdownTab(tab), false).OnClick(func() {
 				a.setFocusedGroup(g)
 				if isMarkdownTab(tab) || g.markdownPreview[p] {
 					delete(g.markdownPreview, p)

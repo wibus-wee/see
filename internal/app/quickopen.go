@@ -283,9 +283,7 @@ func (a *App) quickRow(q *quickOpen, i int, selected bool, choose func(int)) {
 		if i < len(q.commands) {
 			cmd := q.commands[i]
 			enabled = a.commandEnabled(cmd.id)
-			if cmd.key != "" {
-				shortcut = keyLabel(cmd.mods, cmd.key)
-			}
+			shortcut = a.commandShortcutDisplay(cmd)
 			desc = commandDescription(cmd.id)
 		}
 		row := ui.Row().Key(r.Path).Style(style.Width(style.Fill), style.Padding(6, 8), style.Gap(8), style.Radius(7), style.Align(style.Center)).Disabled(!enabled)

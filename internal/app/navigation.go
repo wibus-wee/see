@@ -228,6 +228,16 @@ func (a *App) commandEnabled(id string) bool {
 	if strings.HasPrefix(id, "tab.select") {
 		return g != nil && len(g.order) > 0
 	}
+	if def, ok := editorActionDefByID(id); ok {
+		st := a.activeEditor()
+		if st == nil {
+			return false
+		}
+		if def.writable && st.ReadOnly {
+			return false
+		}
+		return true
+	}
 	return true
 }
 

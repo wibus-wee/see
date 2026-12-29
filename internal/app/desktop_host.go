@@ -545,7 +545,7 @@ func (h *desktopHost) defaultApplyMenu(current *projectWindow, canMerge bool) {
 		{Label: commandLabel("selection.menu"), Submenu: currentApp.selectionMenu(currentWin.Update)},
 		{Label: commandLabel("transform.menu"), Submenu: currentApp.transformMenu(currentWin.Update)},
 		{Label: locales.Editor(), Submenu: []*mygo.MenuItem{{Label: quickHelpText("navigate"), Submenu: []*mygo.MenuItem{{
-			Label: commandLabel("help.quick"), Accelerator: "Alt+CmdOrCtrl+K",
+			Label: commandLabel("help.quick"), Accelerator: currentApp.menuAccelerator("help.quick"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { currentWin.Update(currentApp.showQuickHelpAtCaret) },
 		}}}, {Label: commandLabel("change.discard"), Disabled: !currentApp.canDiscardChange(),
 			Click: func(*mygo.MenuItem, *mygo.Window) { currentWin.Update(currentApp.discardChange) },

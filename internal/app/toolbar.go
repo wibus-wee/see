@@ -177,10 +177,10 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 	}
 	if l.allActions {
 		ui.Row().Key("splits").Style(style.Height(32), style.Radius(16), style.Padding(0, 3), style.Align(style.Center), style.NoShrink(true)).Material(glass.Glass{}).Children(func() {
-			iconButton(icons.SplitH, commandLabel("editorGroup.splitRight"), commandLabel("editorGroup.addRight")+" ("+keyLabel("Cmd+", "D")+")", false).OnClick(func() {
+			iconButton(icons.SplitH, commandLabel("editorGroup.splitRight"), a.commandTooltip("editorGroup.addRight", commandLabel("editorGroup.addRight")), false).OnClick(func() {
 				a.splitActive(sideRight)
 			})
-			iconButton(icons.SplitV, commandLabel("editorGroup.splitDown"), commandLabel("editorGroup.addBelow")+" ("+keyLabel("Cmd+Shift+", "D")+")", false).OnClick(func() {
+			iconButton(icons.SplitV, commandLabel("editorGroup.splitDown"), a.commandTooltip("editorGroup.addBelow", commandLabel("editorGroup.addBelow")), false).OnClick(func() {
 				a.splitActive(sideBottom)
 			})
 		})
@@ -193,7 +193,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 				a.focus.revisionSignal().Get()
 				return a.focus.active == gitLogTab && a.focus.diffs[gitLogTab] != nil
 			}
-			glassToolbarButton(icons.Git, locales.MsgShowLog(), locales.MsgShowTheLogInATab()+" ("+keyLabel("Cmd+Shift+", "L")+")", logOn).
+			glassToolbarButton(icons.Git, locales.MsgShowLog(), a.commandTooltip("git.showLog", locales.MsgShowTheLogInATab()), logOn).
 				Disabled(func() bool { a.gitViewRevision().Get(); return a.git.root == "" }).OnClick(func() {
 				a.openGitLog()
 			})
@@ -201,7 +201,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 	}
 	if l.directToggles {
 		if a.cfg == nil || a.cfg.Modules.TerminalEnabled() {
-			glassToolbarButton(icons.Panel, locales.Terminal(), commandLabel("terminal.toggle")+" ("+keyLabel("Cmd+Shift+", "Y")+")", func() bool { return a.term.open }).OnClick(func() {
+			glassToolbarButton(icons.Panel, locales.Terminal(), a.commandTooltip("terminal.toggle", commandLabel("terminal.toggle")), func() bool { return a.term.open }).OnClick(func() {
 				a.toggleTerminal()
 			})
 		}
@@ -239,7 +239,7 @@ func (a *App) toolbarProjectWidth() float32 {
 
 func (a *App) quickButton(showLabel bool) ui.Element {
 	quick := ui.ButtonBase().Key("quick").Style(style.Width(toolbarButtonWidth), style.Height(toolbarButtonWidth), style.Radius(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).KeepFocus().
-		Label(locales.MsgOpenQuickly()).Tooltip(locales.MsgOpenQuickly2() + keyLabel("Cmd+Shift+", "O") + ")").Material(glass.Glass{Interactive: true})
+		Label(locales.MsgOpenQuickly()).Tooltip(a.commandTooltip("file.openQuickly", locales.MsgOpenQuickly())).Material(glass.Glass{Interactive: true})
 	if showLabel {
 		quick.Style(style.Width(toolbarQuickWidth), style.Padding(0, 12))
 	}
@@ -355,7 +355,7 @@ func (a *App) projectPopoverMenu(m *ui.Menu) {
 	if len(a.cfg.Recent) > 0 {
 		m.Separator()
 	}
-	m.Item(locales.MsgOpenFolder()).Shortcut(ui.Cmd, ui.KeyO).OnClick(func() {
+	a.applyCommandShortcut(m.Item(locales.MsgOpenFolder()), "folder.open").OnClick(func() {
 		a.openFolderDialog()
 	})
 }
@@ -382,7 +382,7 @@ func (a *App) projectMenu(x, y int) {
 	}
 	items = append(items, &mygo.MenuItem{
 		Label:       locales.MsgOpenFolder(),
-		Accelerator: "CmdOrCtrl+O",
+		Accelerator: a.menuAccelerator("folder.open"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.post.Post(a.openFolderDialog)
 		},

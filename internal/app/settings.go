@@ -301,6 +301,7 @@ func (a *App) vibrancySettingChanged() {
 
 // applyEditorPrefs gives an editor the settings of the Editor pane.
 func (a *App) applyEditorPrefs(st *editor.State) {
+	st.Bindings = a.editorBindings()
 	st.Font = editor.Font{
 		Family:   a.cfg.FontFamily,
 		Size:     float32(a.cfg.EditorFontSize()),
@@ -361,6 +362,7 @@ func (a *App) applyEditorPrefsAcrossWindows() {
 }
 
 func (a *App) applyDiffPrefs(diff *editor.DiffState) {
+	diff.Bindings = a.editorBindings()
 	diff.Font = editor.Font{
 		Family:   a.cfg.FontFamily,
 		Size:     float32(a.cfg.EditorFontSize()),
@@ -1834,60 +1836,6 @@ func (a *App) searchScopePane() {
 	card(rows...)
 }
 
-func (a *App) shortcutsPane() {
-	presets := []string{"default", "vscode", "xcode", "sublime"}
-	curPreset := 0
-	for i, p := range presets {
-		if strings.EqualFold(a.cfg.KeymapPreset, p) {
-			curPreset = i
-			break
-		}
-	}
-	presetSig := ui.NewSignal(curPreset)
-	card(
-		func() {
-			labeled(locales.KeymapPreset(), locales.KeymapPresetHint())
-			ui.Segmented(presetSig, "See Default", "VS Code", "Xcode", "Sublime").Label(locales.KeymapPreset()).OnChange(func() {
-				a.cfg.KeymapPreset = presets[presetSig.Get()]
-				a.settingsChanged()
-				a.host.RefreshMenu()
-			})
-		},
-		func() {
-			labeled("VS Code Keymap", "Import keybindings from a keybindings.json file")
-			ui.Button("Import Keymap…").OnClick(func() {
-				pick := a.host.PickFile
-				a.safeGo("app/settings/shortcutsPane", func() {
-					p, err := pick()
-					a.post.Post(func() {
-						if err != nil || p == "" {
-							return
-						}
-						n, err := a.ImportVSCodeKeymap(p)
-						if err != nil {
-							a.fail(err.Error())
-							return
-						}
-						a.flash(fmt.Sprintf("Imported %d shortcuts", n))
-					})
-				})
-			})
-		},
-	)
-	var fns []func()
-	for _, cmd := range commands() {
-		cmd := cmd
-		mods, key, _, _ := a.commandShortcut(cmd)
-		fns = append(fns, func() {
-			labeled(commandLabel(cmd.id), "")
-			if key != "" {
-				ui.Text(keyLabel(mods, key)).Style(style.TextColor(mutedColor), style.Padding(2, 8), style.Radius(6), style.Background(pillColor))
-			}
-		})
-	}
-	card(fns...)
-}
-
 func betaFeatureTitle(id string) string {
 	if id == config.BetaMultiRootWorkspaces {
 		return locales.BetaMultiRootWorkspaces()
@@ -2184,7 +2132,7 @@ func (a *App) terminalPane() {
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Radius(10), style.Background(settingsCardColor), style.Padding(0, 14)).Children(func() {
 		settingsRow(0, func() {
-			labeled(locales.MsgTerminalApp(), locales.MsgOpenTheCurrentFolderWith()+keyLabel("Cmd+Shift+", "C")+".")
+			labeled(locales.MsgTerminalApp(), locales.MsgOpenTheCurrentFolderWith()+a.commandKeyLabel("terminal.openExternal", keyLabel("Cmd+Shift+", "C"))+".")
 			a.externalTerminalPicker(selected, path)
 		})
 		ui.Show(func() bool { return selected.Get() == "Custom App" }, func() {

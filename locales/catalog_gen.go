@@ -14638,6 +14638,210 @@ func (msgs Messages) CommandTrimTrailingWhitespace() string {
 	return Catalog.Format(msgs.locale, "commandTrimTrailingWhitespace", nil)
 }
 
+// CommandSelectLine says "Select Line"
+// in the language the app shows.
+func CommandSelectLine() string {
+	return Catalog.Say("commandSelectLine", nil)
+}
+
+// CommandSelectLine says "Select Line"
+// in the language of msgs.
+func (msgs Messages) CommandSelectLine() string {
+	return Catalog.Format(msgs.locale, "commandSelectLine", nil)
+}
+
+// CommandDeleteLine says "Delete Line"
+// in the language the app shows.
+func CommandDeleteLine() string {
+	return Catalog.Say("commandDeleteLine", nil)
+}
+
+// CommandDeleteLine says "Delete Line"
+// in the language of msgs.
+func (msgs Messages) CommandDeleteLine() string {
+	return Catalog.Format(msgs.locale, "commandDeleteLine", nil)
+}
+
+// CommandMoveLinesUp says "Move Lines Up"
+// in the language the app shows.
+func CommandMoveLinesUp() string {
+	return Catalog.Say("commandMoveLinesUp", nil)
+}
+
+// CommandMoveLinesUp says "Move Lines Up"
+// in the language of msgs.
+func (msgs Messages) CommandMoveLinesUp() string {
+	return Catalog.Format(msgs.locale, "commandMoveLinesUp", nil)
+}
+
+// CommandMoveLinesDown says "Move Lines Down"
+// in the language the app shows.
+func CommandMoveLinesDown() string {
+	return Catalog.Say("commandMoveLinesDown", nil)
+}
+
+// CommandMoveLinesDown says "Move Lines Down"
+// in the language of msgs.
+func (msgs Messages) CommandMoveLinesDown() string {
+	return Catalog.Format(msgs.locale, "commandMoveLinesDown", nil)
+}
+
+// CommandDuplicateLinesUp says "Duplicate Lines Up"
+// in the language the app shows.
+func CommandDuplicateLinesUp() string {
+	return Catalog.Say("commandDuplicateLinesUp", nil)
+}
+
+// CommandDuplicateLinesUp says "Duplicate Lines Up"
+// in the language of msgs.
+func (msgs Messages) CommandDuplicateLinesUp() string {
+	return Catalog.Format(msgs.locale, "commandDuplicateLinesUp", nil)
+}
+
+// CommandDuplicateLinesDown says "Duplicate Lines Down"
+// in the language the app shows.
+func CommandDuplicateLinesDown() string {
+	return Catalog.Say("commandDuplicateLinesDown", nil)
+}
+
+// CommandDuplicateLinesDown says "Duplicate Lines Down"
+// in the language of msgs.
+func (msgs Messages) CommandDuplicateLinesDown() string {
+	return Catalog.Format(msgs.locale, "commandDuplicateLinesDown", nil)
+}
+
+// CommandInsertLineAbove says "Insert Line Above"
+// in the language the app shows.
+func CommandInsertLineAbove() string {
+	return Catalog.Say("commandInsertLineAbove", nil)
+}
+
+// CommandInsertLineAbove says "Insert Line Above"
+// in the language of msgs.
+func (msgs Messages) CommandInsertLineAbove() string {
+	return Catalog.Format(msgs.locale, "commandInsertLineAbove", nil)
+}
+
+// CommandInsertLineBelow says "Insert Line Below"
+// in the language the app shows.
+func CommandInsertLineBelow() string {
+	return Catalog.Say("commandInsertLineBelow", nil)
+}
+
+// CommandInsertLineBelow says "Insert Line Below"
+// in the language of msgs.
+func (msgs Messages) CommandInsertLineBelow() string {
+	return Catalog.Format(msgs.locale, "commandInsertLineBelow", nil)
+}
+
+// CommandDeleteToLineStart says "Delete to Line Start"
+// in the language the app shows.
+func CommandDeleteToLineStart() string {
+	return Catalog.Say("commandDeleteToLineStart", nil)
+}
+
+// CommandDeleteToLineStart says "Delete to Line Start"
+// in the language of msgs.
+func (msgs Messages) CommandDeleteToLineStart() string {
+	return Catalog.Format(msgs.locale, "commandDeleteToLineStart", nil)
+}
+
+// CommandDeleteToLineEnd says "Delete to Line End"
+// in the language the app shows.
+func CommandDeleteToLineEnd() string {
+	return Catalog.Say("commandDeleteToLineEnd", nil)
+}
+
+// CommandDeleteToLineEnd says "Delete to Line End"
+// in the language of msgs.
+func (msgs Messages) CommandDeleteToLineEnd() string {
+	return Catalog.Format(msgs.locale, "commandDeleteToLineEnd", nil)
+}
+
+// CommandIndent says "Indent"
+// in the language the app shows.
+func CommandIndent() string {
+	return Catalog.Say("commandIndent", nil)
+}
+
+// CommandIndent says "Indent"
+// in the language of msgs.
+func (msgs Messages) CommandIndent() string {
+	return Catalog.Format(msgs.locale, "commandIndent", nil)
+}
+
+// CommandOutdent says "Outdent"
+// in the language the app shows.
+func CommandOutdent() string {
+	return Catalog.Say("commandOutdent", nil)
+}
+
+// CommandOutdent says "Outdent"
+// in the language of msgs.
+func (msgs Messages) CommandOutdent() string {
+	return Catalog.Format(msgs.locale, "commandOutdent", nil)
+}
+
+// CommandToggleComment says "Toggle Comment"
+// in the language the app shows.
+func CommandToggleComment() string {
+	return Catalog.Say("commandToggleComment", nil)
+}
+
+// CommandToggleComment says "Toggle Comment"
+// in the language of msgs.
+func (msgs Messages) CommandToggleComment() string {
+	return Catalog.Format(msgs.locale, "commandToggleComment", nil)
+}
+
+// CommandFindNext says "Find Next"
+// in the language the app shows.
+func CommandFindNext() string {
+	return Catalog.Say("commandFindNext", nil)
+}
+
+// CommandFindNext says "Find Next"
+// in the language of msgs.
+func (msgs Messages) CommandFindNext() string {
+	return Catalog.Format(msgs.locale, "commandFindNext", nil)
+}
+
+// CommandFindPrevious says "Find Previous"
+// in the language the app shows.
+func CommandFindPrevious() string {
+	return Catalog.Say("commandFindPrevious", nil)
+}
+
+// CommandFindPrevious says "Find Previous"
+// in the language of msgs.
+func (msgs Messages) CommandFindPrevious() string {
+	return Catalog.Format(msgs.locale, "commandFindPrevious", nil)
+}
+
+// CommandUseSelectionForFind says "Use Selection for Find"
+// in the language the app shows.
+func CommandUseSelectionForFind() string {
+	return Catalog.Say("commandUseSelectionForFind", nil)
+}
+
+// CommandUseSelectionForFind says "Use Selection for Find"
+// in the language of msgs.
+func (msgs Messages) CommandUseSelectionForFind() string {
+	return Catalog.Format(msgs.locale, "commandUseSelectionForFind", nil)
+}
+
+// CommandFindInSelection says "Find in Selection"
+// in the language the app shows.
+func CommandFindInSelection() string {
+	return Catalog.Say("commandFindInSelection", nil)
+}
+
+// CommandFindInSelection says "Find in Selection"
+// in the language of msgs.
+func (msgs Messages) CommandFindInSelection() string {
+	return Catalog.Format(msgs.locale, "commandFindInSelection", nil)
+}
+
 // CommandRenameSymbol says "Rename Symbol"
 // in the language the app shows.
 func CommandRenameSymbol() string {
