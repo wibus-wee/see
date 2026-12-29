@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/git"
+	"see/internal/github"
 	"see/internal/workspace"
 	"see/locales"
 )
@@ -122,6 +123,11 @@ func (a *App) setGitRoot(root string, id gitDirIdentity) {
 	}
 	if changed {
 		a.invalidateWorkingCopyRoots()
+		a.github.nav.selectedRemote = ""
+		a.github.nav.selectedRepo = github.RepoRef{}
+		if prProactiveFetch() && a.workspaceTrusted() && a.prNavEnabled() && root != "" {
+			a.refreshPullRequestsIfStale(true)
+		}
 	}
 }
 

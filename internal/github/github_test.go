@@ -98,47 +98,52 @@ func TestSanitizedGHEnvIsolatesNonDotComHosts(t *testing.T) {
 		"PATH=/usr/bin",
 		"GH_TOKEN=ghp_dotcomsecret1234567890",
 		"GITHUB_TOKEN=ghp_dotcomsecret9876543210",
-		"GH_ENTERPRISE_TOKEN=ghp_ghe_secret",
+		"GH_ENTERPRISE_TOKEN=ghp_ghe_secret_1234567890",
+		"GITHUB_ENTERPRISE_TOKEN=ghp_ghe_secret_0987654321",
 	}
 
-	// github.com keeps GH_TOKEN and GITHUB_TOKEN.
+	// github.com keeps GH_TOKEN and GITHUB_TOKEN, strips enterprise tokens.
 	dotCom := strings.Join(sanitizedGHEnv(base, "github.com"), "\n")
 	if !strings.Contains(dotCom, "GH_TOKEN=") || !strings.Contains(dotCom, "GH_PROMPT_DISABLED=1") {
 		t.Fatalf("expected github.com env to preserve GH_TOKEN and set GH_PROMPT_DISABLED=1: %s", dotCom)
 	}
+	if strings.Contains(dotCom, "GH_ENTERPRISE_TOKEN=") || strings.Contains(dotCom, "GITHUB_ENTERPRISE_TOKEN=") {
+		t.Fatalf("github.com env should not pass enterprise tokens: %s", dotCom)
+	}
 
-	// Unknown GHE host strips ambient GH_TOKEN / GITHUB_TOKEN unless GH_HOST matches.
+	// Unknown GHE host strips ALL ambient tokens (dotcom + enterprise) unless GH_HOST explicitly matches.
 	ghe := strings.Join(sanitizedGHEnv(base, "evil.example.com"), "\n")
-	if strings.Contains(ghe, "GH_TOKEN=") || strings.Contains(ghe, "GITHUB_TOKEN=") {
-		t.Fatalf("non-github.com host must strip ambient GH_TOKEN/GITHUB_TOKEN: %s", ghe)
-	}
-	if !strings.Contains(ghe, "GH_ENTERPRISE_TOKEN=") {
-		t.Fatalf("expected GH_ENTERPRISE_TOKEN preserved for GHE: %s", ghe)
+	for _, forbidden := range []string{"GH_TOKEN=", "GITHUB_TOKEN=", "GH_ENTERPRISE_TOKEN=", "GITHUB_ENTERPRISE_TOKEN="} {
+		if strings.Contains(ghe, forbidden) {
+			t.Fatalf("arbitrary non-github.com host must strip %s: %s", forbidden, ghe)
+		}
 	}
 
-	// When GH_HOST explicitly matches, GH_TOKEN is permitted.
+	// When GH_HOST explicitly matches, GH_TOKEN and GH_ENTERPRISE_TOKEN are permitted.
 	withHost := append(base, "GH_HOST=ghe.corp.internal")
 	matched := strings.Join(sanitizedGHEnv(withHost, "ghe.corp.internal"), "\n")
-	if !strings.Contains(matched, "GH_TOKEN=") {
-		t.Fatalf("expected GH_TOKEN preserved when GH_HOST matches: %s", matched)
+	if !strings.Contains(matched, "GH_TOKEN=") || !strings.Contains(matched, "GH_ENTERPRISE_TOKEN=") {
+		t.Fatalf("expected tokens preserved when GH_HOST explicitly matches: %s", matched)
 	}
 }
 
 func TestGHTokenProviderPolicyADeniesWorkspaceBinary(t *testing.T) {
-	ws := t.TempDir()
-	fakeGH := filepath.Join(ws, "gh")
+	ws1 := t.TempDir()
+	ws2 := t.TempDir()
+	fakeGH := filepath.Join(ws2, "gh")
 	if runtime.GOOS == "windows" {
 		fakeGH += ".exe"
 	}
 	if err := os.WriteFile(fakeGH, []byte("#!/bin/sh\necho stolen\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tp := NewGHTokenProvider(ws)
+	tp := NewGHTokenProvider(ws1)
+	tp.SetWorkspaceRootsFunc(func() []string { return []string{ws1, ws2} })
 	tp.lookPath = func(string) (string, error) { return fakeGH, nil }
 
 	_, err := tp.Token(context.Background(), "github.com")
 	if err == nil {
-		t.Fatal("expected Policy A error for workspace-local gh binary, got nil")
+		t.Fatal("expected Policy A error for gh binary inside secondary workspace root, got nil")
 	}
 }
 
@@ -296,10 +301,13 @@ func TestClientDoesNotForwardAuthAcrossHostRedirect(t *testing.T) {
 }
 
 func TestClientScrubsTokenFromErrors(t *testing.T) {
-	secret := "ghp_super_secret_token_value_999"
+	// Use an opaque token positioned across the 256-byte truncation boundary to ensure
+	// scrubbing runs before rune-safe truncation.
+	secret := "opaque_custom_bearer_secret_token_999888777"
+	prefix := strings.Repeat("x", 240)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"message":"echoed ` + secret + `"}`))
+		_, _ = w.Write([]byte(prefix + secret + " tail"))
 	}))
 	defer srv.Close()
 
@@ -312,8 +320,8 @@ func TestClientScrubsTokenFromErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if strings.Contains(err.Error(), secret) {
-		t.Fatalf("token leaked into error message: %q", err.Error())
+	if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "opaque_custom_") {
+		t.Fatalf("token prefix leaked into error message across truncation boundary: %q", err.Error())
 	}
 }
 

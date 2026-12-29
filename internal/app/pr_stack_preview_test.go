@@ -93,6 +93,9 @@ func TestPRNavigatorRendersStackGroupsAndOpensStackPreview(t *testing.T) {
 	if !v.stack.overviewMode || len(v.activeFiles()) != 2 {
 		t.Fatalf("expected 2 net combined files in overview mode, got mode=%v files=%d", v.stack.overviewMode, len(v.activeFiles()))
 	}
+	if v.stack.overviewFiles[0].diff == nil || v.stack.overviewFiles[1].diff == nil {
+		t.Fatal("Combined Stack Preview rendered blank diff pane (overviewFiles DiffState not initialized when v.review == nil)")
+	}
 	if got := v.fileStackPRs("shared.go"); len(got) != 2 || got[0] != 101 || got[1] != 102 {
 		t.Fatalf("shared.go attribution = %v, want [101 102]", got)
 	}
@@ -225,5 +228,66 @@ func TestApproveStackConfirmationAndPartialFailure(t *testing.T) {
 	}
 	if v.stack.path[0].ReviewDecision != github.ReviewDecisionApproved {
 		t.Fatalf("PR #1 should reflect APPROVED locally after success")
+	}
+	if v.stack.approveSelected[1] {
+		t.Fatal("PR #1 should be unchecked after approval succeeds so retrying does not re-approve it")
+	}
+}
+
+func TestStackLayerSwitchPreservesPerPRStateAndGuardsMutation(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "o", Name: "r"}
+	path := []github.PullRequestSummary{
+		{Number: 101, Title: "Layer 1", State: "OPEN", HeadSHA: "s101"},
+		{Number: 102, Title: "Layer 2", State: "OPEN", HeadSHA: "s102"},
+	}
+
+	origByRepo := prReviewLoadByRepo
+	t.Cleanup(func() { prReviewLoadByRepo = origByRepo })
+	prReviewLoadByRepo = func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, number int) (*github.Review, error) {
+		return &github.Review{
+			Repo:    gotRepo,
+			Number:  number,
+			Title:   "PR",
+			URL:     "https://github.com/o/r/pull/" + string(rune('0'+number%10)),
+			State:   "OPEN",
+			HeadSHA: "sha",
+			Diff:    samplePRPatch,
+		}, nil
+	}
+
+	h.a.openPullRequestInStack(repo, 101, path)
+	key := prStackTabKey(repo, 101)
+	v := h.a.focus.diffs[key].review
+	h.settle(func() bool { return !v.busy && v.review != nil })
+
+	// Add draft and body on #101.
+	v.body = "draft for 101"
+	v.state.Viewed = map[string]string{"x.go": "fp101"}
+
+	// Switch to #102: #101's state must NOT leak into #102.
+	h.a.switchStackToPR(v, 102)
+	h.settle(func() bool { return !v.busy && v.review != nil && v.review.Number == 102 })
+	if v.body != "" || v.state.Viewed["x.go"] == "fp101" {
+		t.Fatalf("layer #101 state leaked into #102: body=%q viewed=%+v", v.body, v.state.Viewed)
+	}
+	v.body = "draft for 102"
+
+	// Switching while mutating must be rejected.
+	v.mutating = true
+	h.a.switchStackToPR(v, 101)
+	if v.review.Number != 102 {
+		t.Fatal("switchStackToPR must not switch layers while a mutation is in flight")
+	}
+	v.mutating = false
+
+	// Switch back to #101: #101's exact state must be restored.
+	h.a.switchStackToPR(v, 101)
+	if v.review.Number != 101 || v.body != "draft for 101" || v.state.Viewed["x.go"] != "fp101" {
+		t.Fatalf("layer #101 state was not restored cleanly: num=%d body=%q viewed=%+v", v.review.Number, v.body, v.state.Viewed)
 	}
 }

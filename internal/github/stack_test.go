@@ -71,15 +71,17 @@ func TestBuildStacksBreaksCycles(t *testing.T) {
 	}
 }
 
-func TestBuildStacksIgnoresCrossForkAndDefaultBranch(t *testing.T) {
+func TestBuildStacksIgnoresCrossForkDeletedForkAndDefaultBranch(t *testing.T) {
 	prs := []PullRequestSummary{
 		{Number: 1, State: "OPEN", BaseRefName: "main", HeadRefName: "feat", HeadRepoFullName: "fork-user/r"},
 		{Number: 2, State: "OPEN", BaseRefName: "feat", HeadRefName: "feat-2", HeadRepoFullName: "o/r"},
 		{Number: 3, State: "OPEN", BaseRefName: "main", HeadRefName: "main", HeadRepoFullName: "o/r"},
+		// Deleted fork (empty HeadRepoFullName) must NOT link with same-repo PRs.
+		{Number: 4, State: "OPEN", BaseRefName: "feat-2", HeadRefName: "feat-3", HeadRepoFullName: ""},
 	}
 	forest := BuildStacks("o/r", "main", prs)
-	if len(forest.Stacks) != 0 || len(forest.Standalone) != 3 {
-		t.Fatalf("cross-fork / default branch should not form stack: stacks=%+v standalone=%+v", forest.Stacks, forest.Standalone)
+	if len(forest.Stacks) != 0 || len(forest.Standalone) != 4 {
+		t.Fatalf("cross-fork / deleted-fork / default branch should not form stack: stacks=%+v standalone=%+v", forest.Stacks, forest.Standalone)
 	}
 }
 

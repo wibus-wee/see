@@ -237,3 +237,43 @@ func TestPRNavigatorAuthErrorCardAndModuleToggle(t *testing.T) {
 		t.Fatal("disabling Remote module did not hide navPullRequests")
 	}
 }
+
+func TestTrustRevocationClearsGitHubClientAndDropsInFlightFetch(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.git.root = root
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "o", Name: "r"}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{{Name: "origin", Repo: repo}}
+		},
+		func(ctx context.Context, _ *github.Client, gotRepo github.RepoRef, _ github.ListOptions) (*github.PullRequestList, error) {
+			close(started)
+			<-release
+			return &github.PullRequestList{
+				Repo: gotRepo,
+				Open: []github.PullRequestSummary{{Number: 77, Title: "Should be dropped", State: "OPEN"}},
+			}, nil
+		},
+	)
+
+	h.a.showPullRequestsNavigator()
+	<-started
+
+	// Revoke trust while fetch is in flight.
+	h.a.removeTrust(root)
+	close(release)
+	h.settle(func() bool { return !h.a.github.nav.loading })
+
+	if h.a.github.client != nil {
+		t.Fatal("revoking trust must clear in-memory GitHub client and tokens")
+	}
+	if h.a.currentPRList() != nil {
+		t.Fatalf("in-flight GitHub response populated state after trust revocation: %+v", h.a.currentPRList())
+	}
+}

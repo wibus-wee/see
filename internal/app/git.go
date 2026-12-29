@@ -486,9 +486,6 @@ func (a *App) startGit() {
 		a.refreshGit()
 	}
 	a.startGitAutoFetch()
-	if a.workspaceTrusted() && a.prNavEnabled() {
-		a.refreshPullRequestsIfStale(false)
-	}
 }
 
 // gitCtx returns a context for git commands, marked untrusted whenever the
@@ -627,6 +624,9 @@ func (a *App) refreshSelectedGit() {
 			}
 			if err == nil {
 				a.git.web, a.git.remotes = s.Web, s.Remotes
+			}
+			if prProactiveFetch() && a.workspaceTrusted() && a.prNavEnabled() && s.Root != "" {
+				a.refreshPullRequestsIfStale(false)
 			}
 			a.git.decor = git.Decorations(s.Root, s.Changes)
 			a.filter.refreshView()

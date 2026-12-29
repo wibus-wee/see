@@ -254,7 +254,7 @@ func (a *App) prInlineDraftCard(v *pullRequestReview, dr reviewstate.Draft) {
 }
 
 func (a *App) prFiles(g *group, v *pullRequestReview) {
-	if v.review == nil {
+	if v.review == nil && !v.stack.overviewMode {
 		return
 	}
 	files := v.activeFiles()
@@ -339,8 +339,7 @@ func (a *App) prSingleFileView(g *group, v *pullRequestReview, idx int) {
 			ui.Text(f.path).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
 			ui.Box().Style(style.Grow(1))
 			ui.Textf("+%d  −%d", f.adds, f.dels).Style(style.Font("monospace"), style.FontSize(11))
-			key := v.viewKey(f.path)
-			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+			viewed := ui.NewSignal(v.isFileViewed(*f))
 			ui.Checkbox(viewed, prText("prDiffViewed")).Key("pr-single-viewed:" + f.path).OnChange(func() {
 				a.setPRFileViewed(v, *f, viewed.Get(), true)
 			})
@@ -404,8 +403,7 @@ func (a *App) prFileCard(g *group, v *pullRequestReview, f *reviewFile, single b
 				title.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				v.jump = ""
 			}
-			key := v.viewKey(f.path)
-			viewed := ui.NewSignal(v.state.Viewed[key] == f.fingerprint)
+			viewed := ui.NewSignal(v.isFileViewed(*f))
 			ui.Checkbox(viewed, prText("prDiffViewed")).OnChange(func() {
 				a.setPRFileViewed(v, *f, viewed.Get(), false)
 			})

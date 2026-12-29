@@ -51,16 +51,20 @@ type prRemoteChoice struct {
 
 type prNavigatorState struct {
 	viewRevision   *ui.Signal[uint64]
+	listRevision   *ui.Signal[uint64]
 	scroll         *ui.ScrollState
 	remotes        []prRemoteChoice
 	selectedRemote string
 	selectedRepo   github.RepoRef
 	preset         prNavPreset
 	filterText     string
+	filterSig      *ui.Signal[string]
 	urlInput       string
+	urlSig         *ui.Signal[string]
 	urlError       string
 	showURLInput   bool
 	lists          map[string]*github.PullRequestList
+	openLoaded     map[string]bool
 	lastFetch      map[string]time.Time
 	loading        bool
 	loadingMore    bool
@@ -78,8 +82,34 @@ func (a *App) prNavRevision() *ui.Signal[uint64] {
 	return a.github.nav.viewRevision
 }
 
+func (a *App) prNavListRevision() *ui.Signal[uint64] {
+	if a.github.nav.listRevision == nil {
+		a.github.nav.listRevision = ui.NewSignal(uint64(0))
+	}
+	return a.github.nav.listRevision
+}
+
+func (a *App) prNavFilterSignal() *ui.Signal[string] {
+	if a.github.nav.filterSig == nil {
+		a.github.nav.filterSig = ui.NewSignal(a.github.nav.filterText)
+	}
+	return a.github.nav.filterSig
+}
+
+func (a *App) prNavURLSignal() *ui.Signal[string] {
+	if a.github.nav.urlSig == nil {
+		a.github.nav.urlSig = ui.NewSignal(a.github.nav.urlInput)
+	}
+	return a.github.nav.urlSig
+}
+
 func (a *App) bumpPRNav() {
 	bumpGitView(a.prNavRevision())
+	bumpGitView(a.prNavListRevision())
+}
+
+func (a *App) bumpPRNavList() {
+	bumpGitView(a.prNavListRevision())
 }
 
 func (a *App) prNavEnabled() bool {
@@ -125,6 +155,9 @@ func (a *App) showPullRequestsNavigator() {
 }
 
 func (a *App) openPullRequestURLPrompt() {
+	if !a.prNavEnabled() {
+		return
+	}
 	a.showPullRequestsNavigator()
 	a.github.nav.showURLInput = true
 	a.github.nav.urlError = ""
@@ -137,7 +170,8 @@ func (a *App) resetPRNavigator() {
 		a.github.nav.cancel = nil
 	}
 	rev := a.github.nav.viewRevision
-	a.github.nav = prNavigatorState{viewRevision: rev}
+	listRev := a.github.nav.listRevision
+	a.github.nav = prNavigatorState{viewRevision: rev, listRevision: listRev}
 	a.bumpPRNav()
 }
 
@@ -276,7 +310,7 @@ func (a *App) refreshPullRequestsIfStale(force bool) {
 
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if a.gen != gen || a.github.nav.seq != seq {
+			if a.gen != gen || a.github.nav.seq != seq || !a.workspaceTrusted() {
 				return
 			}
 			a.github.nav.cancel = nil
@@ -307,6 +341,9 @@ func (a *App) refreshPullRequestsIfStale(force bool) {
 			if a.github.nav.lists == nil {
 				a.github.nav.lists = map[string]*github.PullRequestList{}
 			}
+			if a.github.nav.openLoaded == nil {
+				a.github.nav.openLoaded = map[string]bool{}
+			}
 			if a.github.nav.lastFetch == nil {
 				a.github.nav.lastFetch = map[string]time.Time{}
 			}
@@ -326,6 +363,7 @@ func (a *App) refreshPullRequestsIfStale(force bool) {
 					list.EndCursorClosed = prev.EndCursorClosed
 				}
 				a.github.nav.lists[key] = list
+				a.github.nav.openLoaded[key] = true
 				a.github.nav.lastFetch[key] = time.Now()
 			}
 		})
@@ -381,7 +419,7 @@ func (a *App) loadMorePullRequests() {
 		}
 		nextPage, err := fetch(ctx, client, repo, opts)
 		a.post.Post(func() {
-			if a.gen != gen || a.github.nav.seq != seq {
+			if a.gen != gen || a.github.nav.seq != seq || !a.workspaceTrusted() {
 				return
 			}
 			a.github.nav.loadingMore = false
@@ -395,11 +433,11 @@ func (a *App) loadMorePullRequests() {
 				return
 			}
 			if includeClosed {
-				cur.Closed = append(cur.Closed, nextPage.Closed...)
+				cur.Closed = dedupePRSummaries(cur.Closed, nextPage.Closed)
 				cur.HasNextClosed = nextPage.HasNextClosed
 				cur.EndCursorClosed = nextPage.EndCursorClosed
 			} else {
-				merged := append(cur.Open, nextPage.Open...)
+				merged := dedupePRSummaries(cur.Open, nextPage.Open)
 				cur.Forest = github.BuildStacks(repo.FullName(), cur.DefaultBranch, merged)
 				cur.Open = merged
 				cur.HasNextOpen = nextPage.HasNextOpen
@@ -407,6 +445,25 @@ func (a *App) loadMorePullRequests() {
 			}
 		})
 	})
+}
+
+func dedupePRSummaries(existing, added []github.PullRequestSummary) []github.PullRequestSummary {
+	out := make([]github.PullRequestSummary, 0, len(existing)+len(added))
+	seen := make(map[int]int, len(existing)+len(added))
+	for _, pr := range existing {
+		seen[pr.Number] = len(out)
+		out = append(out, pr)
+	}
+	for _, pr := range added {
+		if idx, ok := seen[pr.Number]; ok {
+			out[idx].ReviewRequested = out[idx].ReviewRequested || pr.ReviewRequested
+			out[idx].AuthoredByViewer = out[idx].AuthoredByViewer || pr.AuthoredByViewer
+			continue
+		}
+		seen[pr.Number] = len(out)
+		out = append(out, pr)
+	}
+	return out
 }
 
 func (a *App) switchPRRemote(name string) {
@@ -418,7 +475,7 @@ func (a *App) switchPRRemote(name string) {
 			nav.err = nil
 			nav.rateLimitedMsg = ""
 			a.bumpPRNav()
-			a.refreshPullRequestsIfStale(false)
+			a.refreshPullRequestsIfStale(true)
 			return
 		}
 	}
@@ -434,6 +491,10 @@ func (a *App) setPRNavPreset(preset prNavPreset) {
 		if list := a.currentPRList(); list == nil || len(list.Closed) == 0 {
 			a.refreshPullRequestsIfStale(true)
 		}
+		return
+	}
+	if a.github.nav.selectedRepo.Valid() && !a.github.nav.openLoaded[a.prRepoKey(a.github.nav.selectedRepo)] {
+		a.refreshPullRequestsIfStale(true)
 	}
 }
 
@@ -449,6 +510,9 @@ func (a *App) submitPRURLOrNumber(raw string) {
 			return
 		}
 		a.github.nav.urlInput = ""
+		if a.github.nav.urlSig != nil {
+			a.github.nav.urlSig.Set("")
+		}
 		a.github.nav.urlError = ""
 		a.github.nav.showURLInput = false
 		a.bumpPRNav()
@@ -466,6 +530,9 @@ func (a *App) submitPRURLOrNumber(raw string) {
 		return
 	}
 	a.github.nav.urlInput = ""
+	if a.github.nav.urlSig != nil {
+		a.github.nav.urlSig.Set("")
+	}
 	a.github.nav.urlError = ""
 	a.github.nav.showURLInput = false
 	a.bumpPRNav()
@@ -595,17 +662,20 @@ func (a *App) renderPullRequestsNavigator() {
 
 		ui.ScrollView().Key("pr-nav-scroll").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).TrackScroll(nav.scroll).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(4, 6, 12, 6), s.Gap(4)).Children(func() {
-				if list != nil && list.BranchPR != nil && nav.preset != prPresetClosed && prMatchesFilter(*list.BranchPR, nav.filterText) {
-					a.prNavigatorBranchCard(list, *list.BranchPR)
-				}
-				a.prNavigatorListBody(list)
-				if list != nil && ((nav.preset != prPresetClosed && list.HasNextOpen) || (nav.preset == prPresetClosed && list.HasNextClosed)) {
-					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
-						ui.Button(prText("prNavLoadMore")).Disabled(nav.loadingMore).OnClick(func() {
-							a.loadMorePullRequests()
+				ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
+					curList := a.currentPRList()
+					if curList != nil && curList.BranchPR != nil && nav.preset != prPresetClosed && prMatchesFilter(*curList.BranchPR, nav.filterText) {
+						a.prNavigatorBranchCard(curList, *curList.BranchPR)
+					}
+					a.prNavigatorListBody(curList)
+					if curList != nil && ((nav.preset != prPresetClosed && curList.HasNextOpen) || (nav.preset == prPresetClosed && curList.HasNextClosed)) {
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
+							ui.Button(prText("prNavLoadMore")).Disabled(nav.loadingMore).OnClick(func() {
+								a.loadMorePullRequests()
+							})
 						})
-					})
-				}
+					}
+				})
 			})
 		})
 	})
@@ -710,7 +780,7 @@ func (a *App) prNavigatorURLBar() {
 	nav := &a.github.nav
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(4)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-			sig := ui.NewSignal(nav.urlInput)
+			sig := a.prNavURLSignal()
 			ui.TextInput(sig).Placeholder(prText("prNavOpenURLPlaceholder")).OnSubmit(func() {
 				a.submitPRURLOrNumber(sig.Peek())
 			}).Key("pr-nav-url-input").OnChange(func() {
@@ -750,7 +820,7 @@ func (a *App) prNavigatorPresets(list *github.PullRequestList) {
 			for _, it := range items {
 				it := it
 				active := nav.preset == it.preset
-				btn := ui.ButtonBase().Key("preset-" + strconv.Itoa(int(it.preset))).Style(s.Height(22), s.Padding(0, 8), s.Radius(11), s.Align(s.Center), s.Justify(s.Center)).Label(it.label)
+				btn := ui.ButtonBase().Key("preset-"+strconv.Itoa(int(it.preset))).Style(s.Height(22), s.Padding(0, 8), s.Radius(11), s.Align(s.Center), s.Justify(s.Center)).Label(it.label)
 				if active {
 					btn.Style(s.Background(p.SelectedRow))
 				} else {
@@ -772,18 +842,20 @@ func (a *App) prNavigatorPresets(list *github.PullRequestList) {
 func (a *App) prNavigatorFilterBar() {
 	nav := &a.github.nav
 	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
-		sig := ui.NewSignal(nav.filterText)
+		sig := a.prNavFilterSignal()
 		ui.SearchField(sig).Key("pr-nav-filter").OnChange(func() {
 			nav.filterText = sig.Peek()
-			a.bumpPRNav()
+			a.bumpPRNavList()
 		}).Placeholder(prText("prNavFilterPlaceholder")).Label(prText("prNavFilterPlaceholder")).Style(s.Grow(1), s.Height(24), s.FontSize(11), s.Radius(6))
 
-		raw := strings.TrimSpace(nav.filterText)
-		if strings.HasPrefix(raw, "https://") || (strings.HasPrefix(raw, "#") && len(raw) > 1) {
-			ui.Button(prText("prNavOpenURLAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8)).OnClick(func() {
-				a.submitPRURLOrNumber(raw)
-			})
-		}
+		ui.DynamicOn(a.prNavListRevision().Get, func(uint64) {
+			raw := strings.TrimSpace(nav.filterText)
+			if strings.HasPrefix(raw, "https://") || (strings.HasPrefix(raw, "#") && len(raw) > 1) {
+				ui.Button(prText("prNavOpenURLAction")).Style(s.Height(24), s.FontSize(11), s.Padding(0, 8)).OnClick(func() {
+					a.submitPRURLOrNumber(raw)
+				})
+			}
+		})
 	})
 }
 

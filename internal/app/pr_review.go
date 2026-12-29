@@ -33,15 +33,52 @@ var (
 	prReviewCommitDiff  func(context.Context, *github.Review, string) (string, error)
 )
 
+func (a *App) allWorkspaceRoots() []string {
+	seen := make(map[string]bool)
+	var roots []string
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			roots = append(roots, p)
+		}
+	}
+	add(a.root)
+	add(a.git.root)
+	for _, f := range a.workspaceFolders {
+		add(f.Path)
+	}
+	return roots
+}
+
 func (a *App) githubClient() *github.Client {
 	if a.github.client == nil {
 		root := a.git.root
 		if root == "" {
 			root = a.root
 		}
-		a.github.client = github.NewClient(root)
+		a.github.client = github.NewClient(root, github.WithWorkspaceRootsFunc(a.allWorkspaceRoots))
 	}
 	return a.github.client
+}
+
+func (a *App) cancelAllPRReviewTabs() {
+	for _, g := range a.groups() {
+		for _, d := range g.diffs {
+			if d != nil && d.review != nil {
+				v := d.review
+				v.loadSeq++
+				v.mutationSeq++
+				v.commitSeq++
+				if v.cancel != nil {
+					v.cancel()
+					v.cancel = nil
+				}
+				v.busy = false
+				v.mutating = false
+				v.refreshView()
+			}
+		}
+	}
 }
 
 func (a *App) clearGitHubClient() {
@@ -314,7 +351,8 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		v.cancel()
 	}
 	v.loadSeq++
-	seq := v.loadSeq
+	seq, gen := v.loadSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
 	parent := a.wsCtx
 	if parent == nil {
 		parent = context.Background()
@@ -369,7 +407,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 		}
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if v.loadSeq != seq {
+			if a.gen != gen || v.loadSeq != seq || !a.workspaceTrusted() || (hadTab && !a.hasPRReviewTab(v)) {
 				return
 			}
 			v.cancel = nil
@@ -412,14 +450,7 @@ func (a *App) loadPullRequestReview(v *pullRequestReview) {
 			}
 			v.review, v.state, v.scopes, v.msg = r, s, scopes, msg
 			if v.stack.hasStack() {
-				if v.stack.layerReviews == nil {
-					v.stack.layerReviews = map[int]*github.Review{}
-				}
-				if v.stack.layerScopes == nil {
-					v.stack.layerScopes = map[int][2][]reviewFile{}
-				}
-				v.stack.layerReviews[r.Number] = r
-				v.stack.layerScopes[r.Number] = scopes
+				v.snapshotCurrentLayer()
 				v.applyPendingStackThreadJump()
 			}
 		})
@@ -786,7 +817,7 @@ func (a *App) selectPRCommit(v *pullRequestReview, idx int) {
 			parsed, err = reviewFiles("commit:"+sha, raw)
 		}
 		a.post.Post(func() {
-			if a.gen != gen || v.commitSeq != seq || v.review != r {
+			if a.gen != gen || v.commitSeq != seq || v.review != r || !a.workspaceTrusted() {
 				return
 			}
 			if err != nil {

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -139,21 +137,21 @@ type StackApproveResult struct {
 }
 
 type gqlPRSummaryNode struct {
-	Number          int    `json:"number"`
-	Title           string `json:"title"`
-	URL             string `json:"url"`
-	State           string `json:"state"`
-	IsDraft         bool   `json:"isDraft"`
-	UpdatedAt       string `json:"updatedAt"`
-	BaseRefName     string `json:"baseRefName"`
-	HeadRefName     string `json:"headRefName"`
-	BaseRefOid      string `json:"baseRefOid"`
-	HeadRefOid      string `json:"headRefOid"`
-	Additions       int    `json:"additions"`
-	Deletions       int    `json:"deletions"`
-	ChangedFiles    int    `json:"changedFiles"`
-	ReviewDecision  string `json:"reviewDecision"`
-	Author          *struct {
+	Number         int    `json:"number"`
+	Title          string `json:"title"`
+	URL            string `json:"url"`
+	State          string `json:"state"`
+	IsDraft        bool   `json:"isDraft"`
+	UpdatedAt      string `json:"updatedAt"`
+	BaseRefName    string `json:"baseRefName"`
+	HeadRefName    string `json:"headRefName"`
+	BaseRefOid     string `json:"baseRefOid"`
+	HeadRefOid     string `json:"headRefOid"`
+	Additions      int    `json:"additions"`
+	Deletions      int    `json:"deletions"`
+	ChangedFiles   int    `json:"changedFiles"`
+	ReviewDecision string `json:"reviewDecision"`
+	Author         *struct {
 		Login     string `json:"login"`
 		AvatarURL string `json:"avatarUrl"`
 	} `json:"author"`
@@ -259,6 +257,18 @@ query($owner:String!,$name:String!,$first:Int!,$after:String,$qReview:String!,$q
   }
 }`
 
+const listOpenPRsPageQuery = prSummaryFragment + `
+query($owner:String!,$name:String!,$first:Int!,$after:String!){
+  viewer { login }
+  repository(owner:$owner,name:$name) {
+    defaultBranchRef { name }
+    openPRs: pullRequests(states:[OPEN],first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...PRSummaryFields }
+    }
+  }
+}`
+
 const listClosedPRsQuery = prSummaryFragment + `
 query($owner:String!,$name:String!,$first:Int!,$after:String){
   viewer { login }
@@ -296,6 +306,56 @@ func (c *Client) ListPullRequests(ctx context.Context, repo RepoRef, opts ListOp
 				} `json:"closedPRs"`
 			} `json:"repository"`
 		}
+		// Paginated continuation pages fetch ONLY openPRs without re-running search aliases.
+		if opts.After != "" {
+			var pageResp struct {
+				Viewer struct {
+					Login string `json:"login"`
+				} `json:"viewer"`
+				Repository struct {
+					DefaultBranchRef *struct {
+						Name string `json:"name"`
+					} `json:"defaultBranchRef"`
+					OpenPRs struct {
+						PageInfo struct {
+							HasNextPage bool   `json:"hasNextPage"`
+							EndCursor   string `json:"endCursor"`
+						} `json:"pageInfo"`
+						Nodes []gqlPRSummaryNode `json:"nodes"`
+					} `json:"openPRs"`
+				} `json:"repository"`
+			}
+			if err := c.DoGraphQL(ctx, repo.Host, listOpenPRsPageQuery, map[string]any{
+				"owner": repo.Owner,
+				"name":  repo.Name,
+				"first": first,
+				"after": opts.After,
+			}, &pageResp); err != nil {
+				return nil, err
+			}
+			viewer := pageResp.Viewer.Login
+			defaultBranch := ""
+			if pageResp.Repository.DefaultBranchRef != nil {
+				defaultBranch = pageResp.Repository.DefaultBranchRef.Name
+			}
+			open := make([]PullRequestSummary, 0, len(pageResp.Repository.OpenPRs.Nodes))
+			for _, n := range pageResp.Repository.OpenPRs.Nodes {
+				if n.Number > 0 {
+					open = append(open, n.toSummary(viewer))
+				}
+			}
+			return &PullRequestList{
+				Repo:          repo,
+				DefaultBranch: defaultBranch,
+				ViewerLogin:   viewer,
+				Open:          open,
+				HasNextOpen:   pageResp.Repository.OpenPRs.PageInfo.HasNextPage,
+				EndCursorOpen: pageResp.Repository.OpenPRs.PageInfo.EndCursor,
+				Forest:        BuildStacks(repo.FullName(), defaultBranch, open),
+				FetchedAt:     time.Now(),
+			}, nil
+		}
+
 		vars := map[string]any{
 			"owner": repo.Owner,
 			"name":  repo.Name,
@@ -320,6 +380,56 @@ func (c *Client) ListPullRequests(ctx context.Context, repo RepoRef, opts ListOp
 			HasNextClosed:   resp.Repository.ClosedPRs.PageInfo.HasNextPage,
 			EndCursorClosed: resp.Repository.ClosedPRs.PageInfo.EndCursor,
 			FetchedAt:       time.Now(),
+		}, nil
+	}
+
+	// Paginated continuation pages fetch ONLY openPRs without re-running search aliases.
+	if opts.After != "" {
+		var pageResp struct {
+			Viewer struct {
+				Login string `json:"login"`
+			} `json:"viewer"`
+			Repository struct {
+				DefaultBranchRef *struct {
+					Name string `json:"name"`
+				} `json:"defaultBranchRef"`
+				OpenPRs struct {
+					PageInfo struct {
+						HasNextPage bool   `json:"hasNextPage"`
+						EndCursor   string `json:"endCursor"`
+					} `json:"pageInfo"`
+					Nodes []gqlPRSummaryNode `json:"nodes"`
+				} `json:"openPRs"`
+			} `json:"repository"`
+		}
+		if err := c.DoGraphQL(ctx, repo.Host, listOpenPRsPageQuery, map[string]any{
+			"owner": repo.Owner,
+			"name":  repo.Name,
+			"first": first,
+			"after": opts.After,
+		}, &pageResp); err != nil {
+			return nil, err
+		}
+		viewer := pageResp.Viewer.Login
+		defaultBranch := ""
+		if pageResp.Repository.DefaultBranchRef != nil {
+			defaultBranch = pageResp.Repository.DefaultBranchRef.Name
+		}
+		open := make([]PullRequestSummary, 0, len(pageResp.Repository.OpenPRs.Nodes))
+		for _, n := range pageResp.Repository.OpenPRs.Nodes {
+			if n.Number > 0 {
+				open = append(open, n.toSummary(viewer))
+			}
+		}
+		return &PullRequestList{
+			Repo:          repo,
+			DefaultBranch: defaultBranch,
+			ViewerLogin:   viewer,
+			Open:          open,
+			HasNextOpen:   pageResp.Repository.OpenPRs.PageInfo.HasNextPage,
+			EndCursorOpen: pageResp.Repository.OpenPRs.PageInfo.EndCursor,
+			Forest:        BuildStacks(repo.FullName(), defaultBranch, open),
+			FetchedAt:     time.Now(),
 		}, nil
 	}
 
@@ -503,6 +613,7 @@ const loadPRQuery = `query($owner:String!,$name:String!,$number:Int!,$threadCurs
         }
       }
       reviews(first:100) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           author { login }
           submittedAt
@@ -516,6 +627,21 @@ const loadPRQuery = `query($owner:String!,$name:String!,$number:Int!,$threadCurs
           comments(first:100) {
             nodes { author { login } body diffHunk }
           }
+        }
+      }
+    }
+  }
+}`
+
+const loadPRReviewsPageQuery = `query($owner:String!,$name:String!,$number:Int!,$reviewCursor:String!){
+  repository(owner:$owner,name:$name) {
+    pullRequest(number:$number) {
+      reviews(first:100,after:$reviewCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          author { login }
+          submittedAt
+          commit { oid }
         }
       }
     }
@@ -601,10 +727,10 @@ func (c *Client) LoadPullRequest(ctx context.Context, repo RepoRef, number int) 
 					Commits struct {
 						Nodes []struct {
 							Commit struct {
-								Oid               string `json:"oid"`
-								MessageHeadline   string `json:"messageHeadline"`
-								AuthoredDate      string `json:"authoredDate"`
-								Author            struct {
+								Oid             string `json:"oid"`
+								MessageHeadline string `json:"messageHeadline"`
+								AuthoredDate    string `json:"authoredDate"`
+								Author          struct {
 									Name string `json:"name"`
 									User *struct {
 										Login string `json:"login"`
@@ -617,6 +743,10 @@ func (c *Client) LoadPullRequest(ctx context.Context, repo RepoRef, number int) 
 						} `json:"nodes"`
 					} `json:"commits"`
 					Reviews struct {
+						PageInfo struct {
+							HasNextPage bool   `json:"hasNextPage"`
+							EndCursor   string `json:"endCursor"`
+						} `json:"pageInfo"`
 						Nodes []struct {
 							Author *struct {
 								Login string `json:"login"`
@@ -692,14 +822,60 @@ func (c *Client) LoadPullRequest(ctx context.Context, repo RepoRef, number int) 
 
 		viewer := strings.TrimSpace(resp.Viewer.Login)
 		latestSubmitted := ""
+		scanReview := func(authorLogin, submittedAt, commitOid string) {
+			if authorLogin == "" || submittedAt == "" || commitOid == "" {
+				return
+			}
+			if viewer != "" && strings.EqualFold(authorLogin, viewer) && submittedAt >= latestSubmitted {
+				latestSubmitted = submittedAt
+				r.PreviousSHA = commitOid
+			}
+		}
 		for _, rv := range pr.Reviews.Nodes {
-			if rv.Author == nil || rv.Commit == nil || rv.SubmittedAt == "" || rv.Commit.Oid == "" {
-				continue
+			if rv.Author != nil && rv.Commit != nil {
+				scanReview(rv.Author.Login, rv.SubmittedAt, rv.Commit.Oid)
 			}
-			if viewer != "" && strings.EqualFold(rv.Author.Login, viewer) && rv.SubmittedAt >= latestSubmitted {
-				latestSubmitted = rv.SubmittedAt
-				r.PreviousSHA = rv.Commit.Oid
+		}
+		hasNextReviews := pr.Reviews.PageInfo.HasNextPage
+		reviewCursor := pr.Reviews.PageInfo.EndCursor
+		for hasNextReviews && reviewCursor != "" {
+			var revResp struct {
+				Repository struct {
+					PullRequest struct {
+						Reviews struct {
+							PageInfo struct {
+								HasNextPage bool   `json:"hasNextPage"`
+								EndCursor   string `json:"endCursor"`
+							} `json:"pageInfo"`
+							Nodes []struct {
+								Author *struct {
+									Login string `json:"login"`
+								} `json:"author"`
+								SubmittedAt string `json:"submittedAt"`
+								Commit      *struct {
+									Oid string `json:"oid"`
+								} `json:"commit"`
+							} `json:"nodes"`
+						} `json:"reviews"`
+					} `json:"pullRequest"`
+				} `json:"repository"`
 			}
+			if err := c.DoGraphQL(branchCtx, repo.Host, loadPRReviewsPageQuery, map[string]any{
+				"owner":        repo.Owner,
+				"name":         repo.Name,
+				"number":       number,
+				"reviewCursor": reviewCursor,
+			}, &revResp); err != nil {
+				fail(err)
+				return
+			}
+			for _, rv := range revResp.Repository.PullRequest.Reviews.Nodes {
+				if rv.Author != nil && rv.Commit != nil {
+					scanReview(rv.Author.Login, rv.SubmittedAt, rv.Commit.Oid)
+				}
+			}
+			hasNextReviews = revResp.Repository.PullRequest.Reviews.PageInfo.HasNextPage
+			reviewCursor = revResp.Repository.PullRequest.Reviews.PageInfo.EndCursor
 		}
 
 		appendThreads := func(nodes []gqlThreadNode) {
@@ -817,199 +993,6 @@ func (c *Client) LoadCommitDiff(ctx context.Context, repo RepoRef, sha string) (
 	return string(raw), nil
 }
 
-// LoadStackOverview builds a Combined Stack Preview for an ordered root-to-tip path:
-// 1 batch aliased GraphQL query for per-PR files, latest SHAs, and unresolved threads,
-// 1 ETag-cached net combined diff compare(root.BaseSHA...tip.HeadSHA), and
-// concurrent stale ancestry checks whenever child.BaseSHA != parent.HeadSHA.
-func (c *Client) LoadStackOverview(ctx context.Context, repo RepoRef, path []PullRequestSummary) (*StackOverview, error) {
-	if !repo.Valid() {
-		return nil, fmt.Errorf("invalid repository reference %+v", repo)
-	}
-	if len(path) < 2 {
-		return nil, fmt.Errorf("stack overview requires at least 2 pull requests")
-	}
-
-	// Build a single aliased GraphQL query for all PRs in the stack path.
-	var qb strings.Builder
-	qb.WriteString("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){")
-	for i, pr := range path {
-		fmt.Fprintf(&qb,
-			"p%d:pullRequest(number:%d){number title url state isDraft baseRefName headRefName baseRefOid headRefOid reviewDecision author{login} files(first:100){nodes{path}} reviewThreads(first:100){nodes{id path line originalLine diffSide isResolved isOutdated comments(first:100){nodes{author{login} body diffHunk}}}}}",
-			i, pr.Number,
-		)
-	}
-	qb.WriteString("}}")
-
-	type batchPRNode struct {
-		Number         int    `json:"number"`
-		Title          string `json:"title"`
-		URL            string `json:"url"`
-		State          string `json:"state"`
-		IsDraft        bool   `json:"isDraft"`
-		BaseRefName    string `json:"baseRefName"`
-		HeadRefName    string `json:"headRefName"`
-		BaseRefOid     string `json:"baseRefOid"`
-		HeadRefOid     string `json:"headRefOid"`
-		ReviewDecision string `json:"reviewDecision"`
-		Author         *struct {
-			Login string `json:"login"`
-		} `json:"author"`
-		Files struct {
-			Nodes []struct {
-				Path string `json:"path"`
-			} `json:"nodes"`
-		} `json:"files"`
-		ReviewThreads struct {
-			Nodes []gqlThreadNode `json:"nodes"`
-		} `json:"reviewThreads"`
-	}
-
-	var batchResp struct {
-		Repository map[string]*batchPRNode `json:"repository"`
-	}
-	if err := c.DoGraphQL(ctx, repo.Host, qb.String(), map[string]any{
-		"owner": repo.Owner,
-		"name":  repo.Name,
-	}, &batchResp); err != nil {
-		return nil, err
-	}
-
-	refreshed := make([]PullRequestSummary, len(path))
-	filePRs := make(map[string][]int)
-	var unresolved []StackThread
-
-	for i, orig := range path {
-		key := "p" + strconv.Itoa(i)
-		node := batchResp.Repository[key]
-		if node == nil {
-			return nil, fmt.Errorf("pull request #%d not found while loading stack overview", orig.Number)
-		}
-		cur := orig
-		cur.Number = node.Number
-		cur.Title = node.Title
-		cur.URL = node.URL
-		cur.State = node.State
-		cur.IsDraft = node.IsDraft
-		cur.BaseRefName = node.BaseRefName
-		cur.HeadRefName = node.HeadRefName
-		cur.BaseSHA = node.BaseRefOid
-		cur.HeadSHA = node.HeadRefOid
-		cur.ReviewDecision = ReviewDecision(node.ReviewDecision)
-		if node.Author != nil {
-			cur.Author = node.Author.Login
-		}
-		refreshed[i] = cur
-
-		for _, f := range node.Files.Nodes {
-			if f.Path == "" {
-				continue
-			}
-			if !slices.Contains(filePRs[f.Path], node.Number) {
-				filePRs[f.Path] = append(filePRs[f.Path], node.Number)
-			}
-		}
-		for _, tn := range node.ReviewThreads.Nodes {
-			if tn.IsResolved {
-				continue
-			}
-			t := tn.Thread
-			t.Comments = tn.Comments.Nodes
-			unresolved = append(unresolved, StackThread{PRNumber: node.Number, Thread: t})
-		}
-	}
-
-	rootBase := refreshed[0].BaseSHA
-	tipHead := refreshed[len(refreshed)-1].HeadSHA
-	if rootBase == "" || tipHead == "" {
-		return nil, fmt.Errorf("missing base or head commit SHA for stack compare")
-	}
-
-	branchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		netDiff string
-		diffErr error
-		stales  []StaleLink
-	)
-
-	// Fetch net combined diff compare(rootBase...tipHead).
-	wg.Add(1)
-	safego.Go("github/stackOverview/diff", func() {
-		defer wg.Done()
-		cmpPath := fmt.Sprintf("/repos/%s/compare/%s...%s", repo.FullName(), rootBase, tipHead)
-		raw, err := c.DoREST(branchCtx, repo.Host, http.MethodGet, cmpPath, "application/vnd.github.diff", nil, nil)
-		if err != nil {
-			diffErr = err
-			cancel()
-			return
-		}
-		netDiff = string(raw)
-	})
-
-	// Verify parent -> child ancestry for every adjacent pair whose base SHA != parent head SHA.
-	for i := 0; i < len(refreshed)-1; i++ {
-		parent := refreshed[i]
-		child := refreshed[i+1]
-		if parent.HeadSHA == "" || child.HeadSHA == "" || child.BaseSHA == parent.HeadSHA {
-			continue
-		}
-		wg.Add(1)
-		safego.Go("github/stackOverview/staleCheck", func() {
-			defer wg.Done()
-			var cmp struct {
-				Status string `json:"status"`
-			}
-			cmpPath := fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=1", repo.FullName(), parent.HeadSHA, child.HeadSHA)
-			_, err := c.DoREST(branchCtx, repo.Host, http.MethodGet, cmpPath, "", nil, &cmp)
-			if err != nil && branchCtx.Err() != nil {
-				return
-			}
-			status := strings.TrimSpace(cmp.Status)
-			if err != nil || (status != "ahead" && status != "identical") {
-				reason := fmt.Sprintf("#%d is behind #%d (needs rebase)", child.Number, parent.Number)
-				if status != "" {
-					reason = fmt.Sprintf("#%d is %s relative to #%d (needs rebase)", child.Number, status, parent.Number)
-				}
-				mu.Lock()
-				stales = append(stales, StaleLink{
-					ParentNumber: parent.Number,
-					ChildNumber:  child.Number,
-					Reason:       reason,
-				})
-				mu.Unlock()
-			}
-		})
-	}
-
-	wg.Wait()
-	if diffErr != nil {
-		return nil, diffErr
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	// Deterministic ordering for stale links matching stack order.
-	slices.SortFunc(stales, func(a, b StaleLink) int {
-		if a.ParentNumber != b.ParentNumber {
-			return a.ParentNumber - b.ParentNumber
-		}
-		return a.ChildNumber - b.ChildNumber
-	})
-
-	return &StackOverview{
-		Repo:       repo,
-		Path:       refreshed,
-		Diff:       netDiff,
-		FilePRs:    filePRs,
-		Threads:    unresolved,
-		StaleLinks: stales,
-	}, nil
-}
-
 // SubmitReview validates inline comment coordinates, checks that the remote head
 // still matches r.HeadSHA, and publishes a GitHub pull request review.
 func (c *Client) SubmitReview(ctx context.Context, r *Review, event, body string, comments []Draft) error {
@@ -1123,35 +1106,4 @@ func (c *Client) ReplyThread(ctx context.Context, r *Review, id, body string) (C
 	}
 	c.InvalidateRepo(r.Repo)
 	return data.AddPullRequestReviewThreadReply.Comment, nil
-}
-
-// ApproveStack approves each target PR in order after verifying its remote head SHA.
-// Failures on individual PRs are reported per item and never masked as full success.
-func (c *Client) ApproveStack(ctx context.Context, repo RepoRef, targets []StackApproveTarget) []StackApproveResult {
-	results := make([]StackApproveResult, len(targets))
-	if !repo.Valid() {
-		for i, t := range targets {
-			results[i] = StackApproveResult{Number: t.Number, Err: fmt.Errorf("invalid repository reference")}
-		}
-		return results
-	}
-	for i, target := range targets {
-		if target.Number < 1 || strings.TrimSpace(target.HeadSHA) == "" {
-			results[i] = StackApproveResult{Number: target.Number, Skipped: true, Err: fmt.Errorf("missing PR number or head SHA")}
-			continue
-		}
-		if ctx.Err() != nil {
-			results[i] = StackApproveResult{Number: target.Number, Err: ctx.Err()}
-			continue
-		}
-		r := &Review{Repo: repo, Number: target.Number, HeadSHA: target.HeadSHA}
-		err := c.SubmitReview(ctx, r, "APPROVE", target.Body, nil)
-		if err != nil {
-			results[i] = StackApproveResult{Number: target.Number, Err: err}
-		} else {
-			results[i] = StackApproveResult{Number: target.Number, Approved: true}
-		}
-	}
-	c.InvalidateRepo(repo)
-	return results
 }

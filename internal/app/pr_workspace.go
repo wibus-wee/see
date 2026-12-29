@@ -108,7 +108,7 @@ func (v *pullRequestReview) visibleIndices() []int {
 	}
 	var idx []int
 	for i, f := range files {
-		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+		if !v.isFileViewed(f) {
 			idx = append(idx, i)
 		}
 	}
@@ -122,7 +122,7 @@ func (v *pullRequestReview) activeFileIndex() int {
 	}
 	for i, f := range files {
 		if f.path == v.selected {
-			if !v.unviewedOnly || v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+			if !v.unviewedOnly || !v.isFileViewed(f) {
 				return i
 			}
 			break
@@ -138,7 +138,7 @@ func (v *pullRequestReview) viewedCount() (int, int) {
 	files := v.activeFiles()
 	viewed := 0
 	for _, f := range files {
-		if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+		if v.isFileViewed(f) {
 			viewed++
 		}
 	}
@@ -159,7 +159,7 @@ func (v *pullRequestReview) nextUnviewedPath(after string) string {
 	}
 	for off := 1; off <= len(files); off++ {
 		f := files[(start+off)%len(files)]
-		if v.state.Viewed[v.viewKey(f.path)] != f.fingerprint {
+		if !v.isFileViewed(f) {
 			return f.path
 		}
 	}
@@ -167,10 +167,30 @@ func (v *pullRequestReview) nextUnviewedPath(after string) string {
 }
 
 func (a *App) setPRFileViewed(v *pullRequestReview, f reviewFile, on, advance bool) {
-	key := v.viewKey(f.path)
 	if v.expanded == nil {
 		v.expanded = map[string]bool{}
 	}
+	if v.stack.overviewMode {
+		if on {
+			if v.stack.overviewViewed == nil {
+				v.stack.overviewViewed = map[string]string{}
+			}
+			v.stack.overviewViewed[f.path] = f.fingerprint
+			v.expanded["\x00fold:"+f.path] = true
+		} else {
+			delete(v.stack.overviewViewed, f.path)
+			v.expanded["\x00fold:"+f.path] = false
+		}
+		if on && advance {
+			if next := v.nextUnviewedPath(f.path); next != "" {
+				v.revealPath(next)
+			}
+		}
+		v.refreshNav()
+		v.refreshView()
+		return
+	}
+	key := v.viewKey(f.path)
 	if on {
 		if v.state.Viewed == nil {
 			v.state.Viewed = map[string]string{}
@@ -311,7 +331,11 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 				})
 			}
 			symbolIcon(icons.ReviewPR, 14, s.Palette.Accent)
-			ui.Button(fmt.Sprintf("%s / #%d ▾", filepath.Base(v.root), r.Number)).Style(s.Height(25), s.FontSize(12)).Tooltip(prText("prChoose")).OnClick(func() {
+			repoLabel := filepath.Base(v.root)
+			if r.Repo.Valid() {
+				repoLabel = r.Repo.FullName()
+			}
+			ui.Button(fmt.Sprintf("%s / #%d ▾", repoLabel, r.Number)).Style(s.Height(25), s.FontSize(12)).Tooltip(prText("prChoose")).OnClick(func() {
 				v.mutate(func() { v.choosing = true; v.numberText = "" })
 			})
 			ui.Box().Style(s.Grow(1))
@@ -384,7 +408,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 	if v.navTree == nil || v.navFilter != query || v.navScope != v.scope || v.unviewedOnly {
 		filtered := make([]reviewFile, 0, len(files))
 		for _, f := range files {
-			if v.unviewedOnly && v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+			if v.unviewedOnly && v.isFileViewed(f) {
 				continue
 			}
 			if strings.Contains(strings.ToLower(f.path), query) {
@@ -435,7 +459,7 @@ func (a *App) prNavigationRows(v *pullRequestReview, compact bool, files []revie
 						}
 						ui.Text(strings.Join(tags, " ")).Style(s.FontSize(10), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true))
 					}
-					if v.state.Viewed[v.viewKey(f.path)] == f.fingerprint {
+					if v.isFileViewed(f) {
 						symbolIcon(icons.Check, 11, p.Muted)
 					}
 					status := byte('M')

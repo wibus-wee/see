@@ -92,6 +92,15 @@ func WithTokenProvider(tp TokenProvider) ClientOption {
 	}
 }
 
+// WithWorkspaceRootsFunc configures a dynamic multi-root resolver for Policy A checks.
+func WithWorkspaceRootsFunc(fn func() []string) ClientOption {
+	return func(c *Client) {
+		if ghp, ok := c.tokens.(*GHTokenProvider); ok && fn != nil {
+			ghp.SetWorkspaceRootsFunc(fn)
+		}
+	}
+}
+
 // WithHTTPClient overrides the default HTTP client. The client is shallow-copied
 // so redirect header protection is always enforced.
 func WithHTTPClient(hc *http.Client) ClientOption {
@@ -314,16 +323,14 @@ func (c *Client) DoREST(ctx context.Context, host, method, path, accept string, 
 		}
 	}
 
-	execReq := func() ([]byte, error) {
-		return c.doRESTWithRetry(ctx, normHost, method, fullURL, accept, payload, maxBytes)
-	}
-
 	var raw []byte
 	if method == http.MethodGet && reqBody == nil {
 		flightKey := normHost + "\x00" + fullURL + "\x00" + accept
-		raw, err = c.getFlight.Do(ctx, flightKey, execReq)
+		raw, err = c.getFlight.Do(ctx, flightKey, func(flightCtx context.Context) ([]byte, error) {
+			return c.doRESTWithRetry(flightCtx, normHost, method, fullURL, accept, payload, maxBytes)
+		})
 	} else {
-		raw, err = execReq()
+		raw, err = c.doRESTWithRetry(ctx, normHost, method, fullURL, accept, payload, maxBytes)
 	}
 	if err != nil {
 		return nil, err
@@ -564,11 +571,13 @@ func classifyHTTPError(status int, hdr http.Header, body []byte, token string) e
 		msg = parsed.Message
 	} else if len(body) > 0 {
 		msg = strings.TrimSpace(string(body))
-		if len(msg) > 256 {
-			msg = msg[:256] + "…"
-		}
 	}
+	// Always scrub tokens before truncating so a token straddling the cut boundary
+	// cannot lose its tail and leak an unscrubbed prefix.
 	msg = scrubToken(msg, token)
+	if runes := []rune(msg); len(runes) > 256 {
+		msg = string(runes[:256]) + "…"
+	}
 
 	if status == http.StatusForbidden || status == http.StatusTooManyRequests {
 		retryAfter := parseRetryAfter(hdr)

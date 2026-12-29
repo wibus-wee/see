@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"see/internal/safego"
 )
 
 const (
@@ -135,44 +137,66 @@ func (c *etagCache) Bytes() int {
 }
 
 type flightCall[T any] struct {
-	done chan struct{}
-	val  T
-	err  error
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	val     T
+	err     error
 }
 
-// singleFlight deduplicates concurrent identical read calls.
+// singleFlight deduplicates concurrent identical read calls without letting one
+// cancelled caller poison unrelated concurrent waiters.
 type singleFlight[T any] struct {
 	mu    sync.Mutex
 	calls map[string]*flightCall[T]
 }
 
-func (g *singleFlight[T]) Do(ctx context.Context, key string, fn func() (T, error)) (T, error) {
+func (g *singleFlight[T]) Do(ctx context.Context, key string, fn func(context.Context) (T, error)) (T, error) {
 	g.mu.Lock()
 	if g.calls == nil {
 		g.calls = make(map[string]*flightCall[T])
 	}
-	if call, ok := g.calls[key]; ok {
+	call, joined := g.calls[key]
+	if joined {
+		call.waiters++
 		g.mu.Unlock()
-		select {
-		case <-call.done:
-			return call.val, call.err
-		case <-ctx.Done():
-			var zero T
-			return zero, ctx.Err()
-		}
+		return g.wait(ctx, call)
 	}
-	call := &flightCall[T]{done: make(chan struct{})}
+	flightCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	call = &flightCall[T]{
+		done:    make(chan struct{}),
+		cancel:  cancel,
+		waiters: 1,
+	}
 	g.calls[key] = call
 	g.mu.Unlock()
 
-	val, err := fn()
+	safego.Go("github/singleflight", func() {
+		defer cancel()
+		val, err := fn(flightCtx)
+		g.mu.Lock()
+		call.val = val
+		call.err = err
+		delete(g.calls, key)
+		close(call.done)
+		g.mu.Unlock()
+	})
 
-	g.mu.Lock()
-	call.val = val
-	call.err = err
-	delete(g.calls, key)
-	close(call.done)
-	g.mu.Unlock()
+	return g.wait(ctx, call)
+}
 
-	return val, err
+func (g *singleFlight[T]) wait(ctx context.Context, call *flightCall[T]) (T, error) {
+	select {
+	case <-call.done:
+		return call.val, call.err
+	case <-ctx.Done():
+		g.mu.Lock()
+		call.waiters--
+		if call.waiters == 0 {
+			call.cancel()
+		}
+		g.mu.Unlock()
+		var zero T
+		return zero, ctx.Err()
+	}
 }

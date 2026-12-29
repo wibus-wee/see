@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"see/internal/github"
+	"see/internal/reviewstate"
 	"see/locales"
 )
 
@@ -25,14 +26,34 @@ var (
 	}
 )
 
+// prLayerSnapshot preserves a single PR layer's complete review, drafts, and UI
+// composer state across layer switches inside a Stack tab so switching PRs never
+// leaks or corrupts another PR's persisted reviewstate.
+type prLayerSnapshot struct {
+	review       *github.Review
+	scopes       [2][]reviewFile
+	state        reviewstate.State
+	stateCorrupt bool
+	scope        int
+	commitIndex  int
+	commitFiles  map[string][]reviewFile
+	replyDrafts  map[string]string
+	replySigs    map[string]*ui.Signal[string]
+	body         string
+	event        string
+	anchor       github.Draft
+	note         string
+	msg          string
+}
+
 type prStackState struct {
 	path            []github.PullRequestSummary
 	overviewMode    bool
 	overview        *github.StackOverview
 	overviewFiles   []reviewFile
-	layerFilter     int // 0 = all layers, >0 = show only files touched by that PR number
-	layerReviews    map[int]*github.Review
-	layerScopes     map[int][2][]reviewFile
+	overviewViewed  map[string]string // session-local viewed map for overview, isolated from per-PR reviewstate
+	layerFilter     int               // 0 = all layers, >0 = show only files touched by that PR number
+	layers          map[int]*prLayerSnapshot
 	approving       bool
 	approveSelected map[int]bool
 	approveBody     string
@@ -55,6 +76,18 @@ func (st *prStackState) activeLayerIndex(v *pullRequestReview) int {
 		}
 	}
 	return -1
+}
+
+func stackPathsMatch(a, b []github.PullRequestSummary) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Number != b[i].Number || (a[i].HeadSHA != "" && b[i].HeadSHA != "" && a[i].HeadSHA != b[i].HeadSHA) {
+			return false
+		}
+	}
+	return true
 }
 
 func prStackTabKey(repo github.RepoRef, rootNumber int) string {
@@ -87,7 +120,12 @@ func (a *App) openStackTab(repo github.RepoRef, path []github.PullRequestSummary
 		if d := owner.diffs[key]; d != nil && d.review != nil {
 			a.activateIn(owner, key)
 			v := d.review
+			pathChanged := !stackPathsMatch(v.stack.path, path)
 			v.stack.path = slices.Clone(path)
+			if pathChanged {
+				v.stack.overview = nil
+				v.stack.overviewFiles = nil
+			}
 			if startOverview {
 				a.switchStackToOverview(v)
 			} else if targetNumber > 0 {
@@ -102,10 +140,10 @@ func (a *App) openStackTab(repo github.RepoRef, path []github.PullRequestSummary
 		key:  key,
 		repo: repo,
 		stack: prStackState{
-			path:         slices.Clone(path),
-			overviewMode: startOverview,
-			layerReviews: map[int]*github.Review{},
-			layerScopes:  map[int][2][]reviewFile{},
+			path:           slices.Clone(path),
+			overviewMode:   startOverview,
+			overviewViewed: map[string]string{},
+			layers:         map[int]*prLayerSnapshot{},
 		},
 	}
 	title := fmt.Sprintf("Stack #%d (%d)", path[0].Number, len(path))
@@ -122,6 +160,31 @@ func (a *App) openStackTab(repo github.RepoRef, path []github.PullRequestSummary
 	}
 }
 
+func (v *pullRequestReview) snapshotCurrentLayer() {
+	if v == nil || v.stack.overviewMode || v.review == nil || v.review.Number < 1 {
+		return
+	}
+	if v.stack.layers == nil {
+		v.stack.layers = map[int]*prLayerSnapshot{}
+	}
+	v.stack.layers[v.review.Number] = &prLayerSnapshot{
+		review:       v.review,
+		scopes:       v.scopes,
+		state:        v.state,
+		stateCorrupt: v.stateCorrupt,
+		scope:        v.scope,
+		commitIndex:  v.commitIndex,
+		commitFiles:  v.commitFiles,
+		replyDrafts:  v.replyDrafts,
+		replySigs:    v.replySigs,
+		body:         v.body,
+		event:        v.event,
+		anchor:       v.anchor,
+		note:         v.note,
+		msg:          v.msg,
+	}
+}
+
 func (a *App) loadStackOverview(v *pullRequestReview) {
 	if v == nil || !v.stack.hasStack() || v.mutating {
 		return
@@ -135,6 +198,7 @@ func (a *App) loadStackOverview(v *pullRequestReview) {
 	}
 	v.loadSeq++
 	seq, gen := v.loadSeq, a.gen
+	hadTab := a.hasPRReviewTab(v)
 	parent := a.wsCtx
 	if parent == nil {
 		parent = context.Background()
@@ -159,7 +223,7 @@ func (a *App) loadStackOverview(v *pullRequestReview) {
 		}
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if a.gen != gen || v.loadSeq != seq {
+			if a.gen != gen || v.loadSeq != seq || !a.workspaceTrusted() || (hadTab && !a.hasPRReviewTab(v)) {
 				return
 			}
 			v.cancel = nil
@@ -192,13 +256,15 @@ func (a *App) loadStackOverview(v *pullRequestReview) {
 }
 
 func (a *App) switchStackToOverview(v *pullRequestReview) {
-	if v == nil || !v.stack.hasStack() {
+	if v == nil || !v.stack.hasStack() || v.mutating {
 		return
 	}
+	v.snapshotCurrentLayer()
 	v.stack.overviewMode = true
 	v.stack.approving = false
 	v.anchor = github.Draft{}
 	v.submitting = false
+	v.draftsOpen = false
 	v.navTree = nil
 	v.selected = ""
 	if v.stack.overview == nil {
@@ -210,43 +276,52 @@ func (a *App) switchStackToOverview(v *pullRequestReview) {
 }
 
 func (a *App) switchStackToPR(v *pullRequestReview, number int) {
-	if v == nil || number < 1 {
+	if v == nil || number < 1 || v.mutating {
 		return
 	}
-	// Cache the currently loaded single PR before switching away.
-	if !v.stack.overviewMode && v.review != nil {
-		if v.stack.layerReviews == nil {
-			v.stack.layerReviews = map[int]*github.Review{}
-		}
-		if v.stack.layerScopes == nil {
-			v.stack.layerScopes = map[int][2][]reviewFile{}
-		}
-		v.stack.layerReviews[v.review.Number] = v.review
-		v.stack.layerScopes[v.review.Number] = v.scopes
-	}
+	v.snapshotCurrentLayer()
 
 	v.stack.overviewMode = false
 	v.stack.approving = false
 	v.stack.approveResults = nil
 	v.numberText = strconv.Itoa(number)
 
-	if cached, ok := v.stack.layerReviews[number]; ok && cached != nil {
-		v.review = cached
-		v.scopes = v.stack.layerScopes[number]
-		v.scope = 0
-		if cached.PreviousSHA != "" && cached.IntervalError == "" {
-			v.scope = 1
-		}
-		v.commitIndex = 0
-		v.commitFiles = nil
+	if snap, ok := v.stack.layers[number]; ok && snap != nil && snap.review != nil {
+		v.review = snap.review
+		v.scopes = snap.scopes
+		v.state = snap.state
+		v.stateCorrupt = snap.stateCorrupt
+		v.scope = snap.scope
+		v.commitIndex = snap.commitIndex
+		v.commitFiles = snap.commitFiles
+		v.replyDrafts = snap.replyDrafts
+		v.replySigs = snap.replySigs
+		v.body = snap.body
+		v.event = snap.event
+		v.anchor = snap.anchor
+		v.setNote(snap.note)
+		v.msg = snap.msg
 		v.navTree = nil
 		v.selected = ""
-		v.anchor = github.Draft{}
+		v.submitting = false
+		v.draftsOpen = false
 		v.applyPendingStackThreadJump()
 		v.refreshNav()
 		v.refreshView()
 		return
 	}
+	// Clear prior layer's state before loading a fresh PR layer so nothing leaks if load fails.
+	v.review = nil
+	v.state = reviewstate.State{Viewed: map[string]string{}}
+	v.stateCorrupt = false
+	v.scopes = [2][]reviewFile{}
+	v.commitIndex = 0
+	v.commitFiles = nil
+	v.replyDrafts = nil
+	v.replySigs = nil
+	v.body, v.event = "", ""
+	v.anchor = github.Draft{}
+	v.setNote("")
 	a.loadPullRequestReview(v)
 }
 
@@ -289,6 +364,34 @@ func (v *pullRequestReview) fileStackPRs(path string) []int {
 	return v.stack.overview.FilePRs[path]
 }
 
+func (v *pullRequestReview) isFileViewed(f reviewFile) bool {
+	if v.stack.overviewMode {
+		return v.stack.overviewViewed[f.path] == f.fingerprint
+	}
+	return v.state.Viewed[v.viewKey(f.path)] == f.fingerprint
+}
+
+func (v *pullRequestReview) isPRStaleInStack(number int) bool {
+	if v.stack.overview == nil {
+		return false
+	}
+	for _, st := range v.stack.overview.StaleLinks {
+		if st.ChildNumber == number {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *pullRequestReview) isPRAlreadyApprovedInBatch(number int) bool {
+	for _, res := range v.stack.approveResults {
+		if res.Number == number && res.Approved {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) openApproveStackModal(v *pullRequestReview) {
 	if v == nil || !v.stack.hasStack() || v.busy {
 		return
@@ -296,7 +399,7 @@ func (a *App) openApproveStackModal(v *pullRequestReview) {
 	sel := make(map[int]bool, len(v.stack.path))
 	for _, pr := range v.stack.path {
 		eligible := strings.EqualFold(pr.State, "OPEN") && !pr.IsDraft && pr.HeadSHA != ""
-		sel[pr.Number] = eligible
+		sel[pr.Number] = eligible && !v.isPRStaleInStack(pr.Number)
 	}
 	v.mutate(func() {
 		v.stack.approving = true
@@ -314,7 +417,7 @@ func (a *App) executeApproveStack(v *pullRequestReview) {
 	}
 	var targets []github.StackApproveTarget
 	for _, pr := range v.stack.path {
-		if !v.stack.approveSelected[pr.Number] {
+		if !v.stack.approveSelected[pr.Number] || v.isPRAlreadyApprovedInBatch(pr.Number) {
 			continue
 		}
 		if !strings.EqualFold(pr.State, "OPEN") || pr.IsDraft || pr.HeadSHA == "" {
@@ -353,22 +456,22 @@ func (a *App) executeApproveStack(v *pullRequestReview) {
 		results := approve(ctx, client, repo, targets)
 		ctxErr := ctx.Err()
 		a.post.Post(func() {
-			if a.gen != gen || v.mutationSeq != seq || (hadTab && !a.hasPRReviewTab(v)) {
+			if a.gen != gen || v.mutationSeq != seq || !a.workspaceTrusted() || (hadTab && !a.hasPRReviewTab(v)) {
 				return
 			}
 			v.cancel = nil
 			v.busy, v.mutating = false, false
 			defer v.refreshView()
-			if ctxErr != nil {
-				v.msg = "Stack approval interrupted. Refresh to verify on GitHub before retrying."
-				return
-			}
+
+			// Always surface per-PR results and reflect any approvals that succeeded
+			// before timeout/cancellation so partial progress is never hidden.
 			v.stack.approveResults = results
 			approvedCount := 0
 			failedCount := 0
 			for _, res := range results {
 				if res.Approved {
 					approvedCount++
+					v.stack.approveSelected[res.Number] = false
 					for i := range v.stack.path {
 						if v.stack.path[i].Number == res.Number {
 							v.stack.path[i].ReviewDecision = github.ReviewDecisionApproved
@@ -378,14 +481,19 @@ func (a *App) executeApproveStack(v *pullRequestReview) {
 					failedCount++
 				}
 			}
-			if failedCount == 0 {
+			if approvedCount > 0 {
+				a.invalidatePRNavAfterMutation(repo)
+			}
+			switch {
+			case ctxErr != nil:
+				v.msg = fmt.Sprintf("Stack approval interrupted (%d approved, %d unfinished). Verify on GitHub before retrying.", approvedCount, len(results)-approvedCount)
+			case failedCount == 0:
 				v.stack.approving = false
 				v.stack.approveBody = ""
 				v.msg = fmt.Sprintf("Approved %d pull request(s) in stack.", approvedCount)
-			} else {
+			default:
 				v.msg = fmt.Sprintf("Approved %d of %d pull requests; %d failed (see details below).", approvedCount, len(results), failedCount)
 			}
-			a.invalidatePRNavAfterMutation(repo)
 		})
 	})
 }
@@ -397,52 +505,54 @@ func (a *App) prStackBar(v *pullRequestReview) {
 	p := colors()
 	idx := v.stack.activeLayerIndex(v)
 	ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center), s.Padding(4, 0, 2, 0)).Children(func() {
-		// Combined Stack Overview pill.
-		allLabel := fmt.Sprintf("%s (%d)", prText("prStackAllTab"), len(v.stack.path))
-		allBtn := ui.ButtonBase().Key("stack-tab-all").Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center)).Label(allLabel)
-		if v.stack.overviewMode {
-			allBtn.Style(s.Background(p.SelectedRow))
-		} else {
-			allBtn.Style(s.Hover(s.Background(p.Pill)))
-		}
-		allBtn.Children(func() {
-			ui.Text(allLabel).Style(s.FontSize(11), s.FontWeight(600), s.SingleLine(true))
-		})
-		allBtn.OnClick(func() { a.switchStackToOverview(v) })
-
-		for _, pr := range v.stack.path {
-			pr := pr
-			active := !v.stack.overviewMode && v.review != nil && v.review.Number == pr.Number
-			label := fmt.Sprintf("#%d", pr.Number)
-			if pr.IsDraft {
-				label += " Draft"
-			} else if badge, _ := prReviewDecisionBadge(pr.ReviewDecision, a); badge != "" {
-				label += " " + badge
-			}
-			btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center)).Label(label).Tooltip(pr.Title)
-			if active {
-				btn.Style(s.Background(p.SelectedRow))
-			} else {
-				btn.Style(s.Hover(s.Background(p.Pill)))
-			}
-			btn.Children(func() {
-				col := p.Muted
-				if active {
-					col = p.Text
+		ui.ScrollView().Key("stack-bar-scroll").Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(26)).Scrollbars(false).Children(func() {
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				allLabel := fmt.Sprintf("%s (%d)", prText("prStackAllTab"), len(v.stack.path))
+				allBtn := ui.ButtonBase().Key("stack-tab-all").Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center), s.NoShrink(true)).Label(allLabel)
+				if v.stack.overviewMode {
+					allBtn.Style(s.Background(p.SelectedRow))
+				} else {
+					allBtn.Style(s.Hover(s.Background(p.Pill)))
 				}
-				ui.Text(label).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
-			})
-			btn.OnClick(func() { a.switchStackToPR(v, pr.Number) })
-		}
+				allBtn.Children(func() {
+					ui.Text(allLabel).Style(s.FontSize(11), s.FontWeight(600), s.SingleLine(true))
+				})
+				allBtn.OnClick(func() { a.switchStackToOverview(v) })
 
-		ui.Box().Style(s.Grow(1))
-		// Previous / Next layer stepping buttons.
-		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.stack.overviewMode || idx <= 0).OnClick(func() {
+				for _, pr := range v.stack.path {
+					pr := pr
+					active := !v.stack.overviewMode && v.review != nil && v.review.Number == pr.Number
+					label := fmt.Sprintf("#%d", pr.Number)
+					if pr.IsDraft {
+						label += " Draft"
+					} else if badge, _ := prReviewDecisionBadge(pr.ReviewDecision, a); badge != "" {
+						label += " " + badge
+					}
+					btn := ui.ButtonBase().Key(fmt.Sprintf("stack-tab-%d", pr.Number)).Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.Align(s.Center), s.NoShrink(true)).Label(label).Tooltip(pr.Title)
+					if active {
+						btn.Style(s.Background(p.SelectedRow))
+					} else {
+						btn.Style(s.Hover(s.Background(p.Pill)))
+					}
+					btn.Children(func() {
+						col := p.Muted
+						if active {
+							col = p.Text
+						}
+						ui.Text(label).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(col), s.SingleLine(true))
+					})
+					btn.OnClick(func() { a.switchStackToPR(v, pr.Number) })
+				}
+			})
+		})
+
+		// Previous / Next layer stepping buttons stay pinned outside the scroll strip.
+		glyphButton(icons.Back, locales.MsgPreviousCommit(), locales.MsgPreviousCommit(), false, v.mutating || v.stack.overviewMode || idx <= 0).OnClick(func() {
 			if idx > 0 {
 				a.switchStackToPR(v, v.stack.path[idx-1].Number)
 			}
 		})
-		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, !v.stack.overviewMode && idx >= len(v.stack.path)-1).OnClick(func() {
+		glyphButton(icons.Forward, locales.MsgNextCommit(), locales.MsgNextCommit(), false, v.mutating || (!v.stack.overviewMode && idx >= len(v.stack.path)-1)).OnClick(func() {
 			if v.stack.overviewMode {
 				a.switchStackToPR(v, v.stack.path[0].Number)
 				return
@@ -586,12 +696,14 @@ func (a *App) prApproveStackPanel(v *pullRequestReview) {
 		prCaption(prText("prStackApproveConfirm"))
 		for _, pr := range v.stack.path {
 			pr := pr
-			eligible := strings.EqualFold(pr.State, "OPEN") && !pr.IsDraft && pr.HeadSHA != ""
+			alreadyApproved := v.isPRAlreadyApprovedInBatch(pr.Number)
+			eligible := strings.EqualFold(pr.State, "OPEN") && !pr.IsDraft && pr.HeadSHA != "" && !alreadyApproved
+			stale := v.isPRStaleInStack(pr.Number)
 			short := pr.HeadSHA
 			if len(short) > 7 {
 				short = short[:7]
 			}
-			checked := ui.NewSignal(v.stack.approveSelected[pr.Number])
+			checked := ui.NewSignal(v.stack.approveSelected[pr.Number] && !alreadyApproved)
 			ui.Row().Key(fmt.Sprintf("approve-pr-%d", pr.Number)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Checkbox(checked, fmt.Sprintf("#%d", pr.Number)).Disabled(!eligible).OnChange(func() {
 					v.stack.approveSelected[pr.Number] = checked.Peek()
@@ -600,8 +712,14 @@ func (a *App) prApproveStackPanel(v *pullRequestReview) {
 				if short != "" {
 					ui.Text(short).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted))
 				}
+				if stale {
+					ui.Text("Stale").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(a.gitStatusColor('M')))
+				}
 				if pr.IsDraft {
 					ui.Text("Draft").Style(s.FontSize(10), s.TextColor(p.Muted))
+				}
+				if alreadyApproved {
+					ui.Text("Approved").Style(s.FontSize(10), s.TextColor(a.gitStatusColor('A')))
 				}
 			})
 		}

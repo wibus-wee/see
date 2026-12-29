@@ -111,11 +111,6 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 			a.setRightNavigator(navNone)
 		}
 		a.clearGitHubClient()
-		bumpGitView(a.rightNavigatorRevision())
-	} else if (!prev.RemoteEnabled() || !prev.GitEnabled()) && a.root != "" && a.wsCtx != nil && a.workspaceTrusted() {
-		a.refreshPullRequestsIfStale(false)
-	}
-	if !mods.RemoteEnabled() {
 		for _, g := range a.groups() {
 			for p, d := range g.diffs {
 				if d != nil && d.review != nil {
@@ -127,6 +122,9 @@ func (a *App) applyModuleTogglesDiff(prev config.ModulesConfig) {
 			}
 		}
 		bumpGitView(a.gitViewRevision())
+		bumpGitView(a.rightNavigatorRevision())
+	} else if (!prev.RemoteEnabled() || !prev.GitEnabled()) && a.root != "" && a.wsCtx != nil && a.workspaceTrusted() {
+		a.refreshPullRequestsIfStale(false)
 	}
 
 	bumpGitView(a.rightNavigatorRevision())
@@ -307,7 +305,7 @@ func (a *App) commandModuleEnabled(id string) bool {
 	}
 	mods := a.cfg.Modules
 	switch {
-	case id == "git.reviewPullRequest":
+	case id == "git.reviewPullRequest" || strings.HasPrefix(id, "github."):
 		return mods.GitEnabled() && mods.RemoteEnabled()
 	case strings.HasPrefix(id, "git."):
 		return mods.GitEnabled()

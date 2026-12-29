@@ -118,7 +118,7 @@ func BuildStacks(repoFullName, defaultBranch string, prs []PullRequestSummary) S
 		if !strings.EqualFold(pr.State, "OPEN") || pr.HeadRefName == "" {
 			continue
 		}
-		if repoFullName != "" && pr.HeadRepoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, repoFullName) {
+		if repoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, repoFullName) {
 			continue
 		}
 		prev, exists := byHead[pr.HeadRefName]
@@ -136,7 +136,7 @@ func BuildStacks(repoFullName, defaultBranch string, prs []PullRequestSummary) S
 		if defaultBranch != "" && pr.BaseRefName == defaultBranch {
 			continue
 		}
-		if repoFullName != "" && pr.HeadRepoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, repoFullName) {
+		if repoFullName != "" && !strings.EqualFold(pr.HeadRepoFullName, repoFullName) {
 			continue
 		}
 		p, ok := byHead[pr.BaseRefName]

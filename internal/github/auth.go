@@ -1,7 +1,6 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,9 +8,12 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"see/internal/proc"
 )
+
+const tokenFetchTimeout = 20 * time.Second
 
 // ErrGHNotFound reports that the gh executable could not be found on PATH.
 var ErrGHNotFound = errors.New("GitHub CLI (gh) is not installed or not on PATH")
@@ -59,28 +61,63 @@ type tokenCall struct {
 // GHTokenProvider reads GitHub tokens on demand from `gh auth token --hostname <host>`
 // and keeps them strictly in memory per host.
 type GHTokenProvider struct {
-	workspaceDir string
-	lookPath     func(file string) (string, error)
-	validateExec func(workspaceDir, execPath string) error
-	baseEnv      func() []string
+	workspaceDir  string
+	rootsFn       func() []string
+	lookPath      func(file string) (string, error)
+	validateRoots func(roots []string, execPath string) error
+	baseEnv       func() []string
 
 	mu       sync.Mutex
+	gen      uint64
 	tokens   map[string][]byte
 	inflight map[string]*tokenCall
 }
 
 // NewGHTokenProvider returns a zero-persistence TokenProvider backed by the local gh CLI.
-// workspaceDir is used for Policy A executable containment checks so a workspace-planted
-// gh binary can never be executed.
+// workspaceDir (or roots supplied via SetWorkspaceRootsFunc) is used for Policy A executable
+// containment checks so a workspace-planted gh binary can never be executed.
 func NewGHTokenProvider(workspaceDir string) *GHTokenProvider {
 	return &GHTokenProvider{
-		workspaceDir: workspaceDir,
-		lookPath:     exec.LookPath,
-		validateExec: proc.ValidateExecutable,
-		baseEnv:      os.Environ,
-		tokens:       make(map[string][]byte),
-		inflight:     make(map[string]*tokenCall),
+		workspaceDir:  workspaceDir,
+		lookPath:      exec.LookPath,
+		validateRoots: proc.ValidateExecutableRoots,
+		baseEnv:       os.Environ,
+		tokens:        make(map[string][]byte),
+		inflight:      make(map[string]*tokenCall),
 	}
+}
+
+// SetWorkspaceRootsFunc installs a dynamic resolver for all open workspace roots
+// checked by Policy A before invoking gh.
+func (p *GHTokenProvider) SetWorkspaceRootsFunc(fn func() []string) {
+	p.mu.Lock()
+	p.rootsFn = fn
+	p.mu.Unlock()
+}
+
+func (p *GHTokenProvider) currentRoots() []string {
+	p.mu.Lock()
+	fn := p.rootsFn
+	dir := p.workspaceDir
+	p.mu.Unlock()
+
+	var roots []string
+	if fn != nil {
+		roots = fn()
+	}
+	if dir != "" {
+		found := false
+		for _, r := range roots {
+			if r == dir {
+				found = true
+				break
+			}
+		}
+		if !found {
+			roots = append(roots, dir)
+		}
+	}
+	return roots
 }
 
 // Token returns the cached in-memory token for host, fetching it via `gh auth token`
@@ -106,14 +143,19 @@ func (p *GHTokenProvider) Token(ctx context.Context, host string) (string, error
 			return "", ctx.Err()
 		}
 	}
+	startGen := p.gen
 	call := &tokenCall{done: make(chan struct{})}
 	p.inflight[normHost] = call
 	p.mu.Unlock()
 
-	tok, err := p.fetchToken(ctx, normHost)
+	// Decouple the shared fetch context from the first waiter's ctx so cancelling
+	// one caller does not poison unrelated concurrent callers waiting on call.done.
+	fetchCtx, cancel := context.WithTimeout(context.Background(), tokenFetchTimeout)
+	tok, err := p.fetchToken(fetchCtx, normHost)
+	cancel()
 
 	p.mu.Lock()
-	if err == nil && tok != "" {
+	if err == nil && tok != "" && p.gen == startGen {
 		buf := []byte(tok)
 		if prev, ok := p.tokens[normHost]; ok {
 			clear(prev)
@@ -126,6 +168,9 @@ func (p *GHTokenProvider) Token(ctx context.Context, host string) (string, error
 	close(call.done)
 	p.mu.Unlock()
 
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	return tok, err
 }
 
@@ -136,6 +181,7 @@ func (p *GHTokenProvider) Invalidate(host string) {
 		return
 	}
 	p.mu.Lock()
+	p.gen++
 	if prev, ok := p.tokens[normHost]; ok {
 		clear(prev)
 		delete(p.tokens, normHost)
@@ -146,6 +192,7 @@ func (p *GHTokenProvider) Invalidate(host string) {
 // Clear removes and zeroes all cached tokens in memory.
 func (p *GHTokenProvider) Clear() {
 	p.mu.Lock()
+	p.gen++
 	for k, v := range p.tokens {
 		clear(v)
 		delete(p.tokens, k)
@@ -154,9 +201,10 @@ func (p *GHTokenProvider) Clear() {
 }
 
 // sanitizedGHEnv builds the environment for `gh auth token --hostname <host>`.
-// For non-github.com hosts, ambient GH_TOKEN/GITHUB_TOKEN variables are stripped
-// unless GH_HOST explicitly matches host, preventing an untrusted .git/config
-// remote or pasted URL from exfiltrating the user's github.com token.
+// For non-github.com hosts, ambient GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN,
+// and GITHUB_ENTERPRISE_TOKEN variables are stripped unless GH_HOST explicitly
+// matches host, preventing an untrusted .git/config remote or pasted PR URL from
+// exfiltrating the user's github.com or enterprise token to an arbitrary host.
 func sanitizedGHEnv(base []string, normHost string) []string {
 	ghHost := ""
 	for _, kv := range base {
@@ -166,7 +214,10 @@ func sanitizedGHEnv(base []string, normHost string) []string {
 			break
 		}
 	}
-	allowAmbientDotCom := normHost == "github.com" || (ghHost != "" && ghHost == normHost)
+	exactGHHost := ghHost != "" && ghHost == normHost
+	allowDotComTokens := normHost == "github.com" || exactGHHost
+	allowEnterpriseTokens := exactGHHost
+
 	env := make([]string, 0, len(base)+1)
 	for _, kv := range base {
 		k, _, ok := strings.Cut(kv, "=")
@@ -176,7 +227,10 @@ func sanitizedGHEnv(base []string, normHost string) []string {
 		if k == "GH_PROMPT_DISABLED" {
 			continue
 		}
-		if !allowAmbientDotCom && (k == "GH_TOKEN" || k == "GITHUB_TOKEN") {
+		if !allowDotComTokens && (k == "GH_TOKEN" || k == "GITHUB_TOKEN") {
+			continue
+		}
+		if !allowEnterpriseTokens && (k == "GH_ENTERPRISE_TOKEN" || k == "GITHUB_ENTERPRISE_TOKEN") {
 			continue
 		}
 		env = append(env, kv)
@@ -197,11 +251,11 @@ func (p *GHTokenProvider) fetchToken(ctx context.Context, normHost string) (stri
 		}
 		return "", fmt.Errorf("locate gh: %w", err)
 	}
-	validateExec := p.validateExec
-	if validateExec == nil {
-		validateExec = proc.ValidateExecutable
+	validateRoots := p.validateRoots
+	if validateRoots == nil {
+		validateRoots = proc.ValidateExecutableRoots
 	}
-	if err := validateExec(p.workspaceDir, ghPath); err != nil {
+	if err := validateRoots(p.currentRoots(), ghPath); err != nil {
 		return "", err
 	}
 
@@ -267,6 +321,3 @@ func scrubToken(s, token string) string {
 	}
 	return proc.RedactText(s, nil)
 }
-
-// Ensure bytes is referenced cleanly if needed in future helpers.
-var _ = bytes.NewReader
