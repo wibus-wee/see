@@ -176,7 +176,11 @@ func (a *App) groupView(g *group) {
 	}
 	col.Children(func() {
 		ui.Watch(func() editor.DiffLayout {
-			return a.resolveDiffLayout(paneSize.Get().Width)
+			w := paneSize.Get().Width
+			if g == a.focus && w > 0 {
+				a.setActiveDiffPaneWidth(w)
+			}
+			return a.resolveDiffLayout(w)
 		}, func(layout, _ editor.DiffLayout) {
 			if a.cfg != nil && a.cfg.DiffLayout == "auto" {
 				a.syncGroupDiffLayout(g, layout)

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -199,6 +200,7 @@ type App struct {
 	deleteConfirm    *ui.Signal[*confirmation]
 	reviewHelpOpen   *ui.Signal[bool]
 	reviewStateSaves int
+	activeDiffPaneW  atomic.Uint32
 	createEntry      *entryPrompt
 	renameEntry      *renamePrompt
 	allowDirty       bool

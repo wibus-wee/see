@@ -160,6 +160,11 @@ func (a *App) observeFocusedGroup(g *group) {
 			a.focus.focusSeq++
 		}
 		a.focus = g
+		if g != nil {
+			if w := g.focusHandle.Bounds().W; w > 0 {
+				a.setActiveDiffPaneWidth(w)
+			}
+		}
 		a.bumpFocus()
 		if a.scopeEdit.pendingState != nil || a.scopeEdit.modeState != nil {
 			bumpGitView(a.scopeEdit.revision)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"path/filepath"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -11,13 +12,14 @@ import (
 
 const diffAutoSplitWidth float32 = 720
 
-func (a *App) activeDiffPaneWidth() float32 {
-	if a.focus != nil {
-		if w := a.focus.focusHandle.Bounds().W; w > 0 {
-			return w
-		}
+func (a *App) setActiveDiffPaneWidth(w float32) {
+	if w > 0 {
+		a.activeDiffPaneW.Store(math.Float32bits(w))
 	}
-	return 0
+}
+
+func (a *App) activeDiffPaneWidth() float32 {
+	return math.Float32frombits(a.activeDiffPaneW.Load())
 }
 
 func (a *App) resolveDiffLayout(paneWidth float32) editor.DiffLayout {
