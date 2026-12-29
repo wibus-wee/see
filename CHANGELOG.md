@@ -4,6 +4,33 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.7
+
+### Added
+
+- Give the project tree a keyboard and context menu model: row menus are grouped into new, open, copies, edit, and Git sections with each action's shortcut shown, and the tree's actions become commands you can bind in Settings → Shortcuts (focus project navigator, copy path, copy relative path, copy file name, reveal in Finder, open with default app, new file, new folder, rename, move to Trash, collapse all, refresh) alongside navigator shortcuts for Git, Outline, and Bookmarks; in the tree, F2 renames, Space Quick Looks, Cmd+Backspace moves to Trash, Cmd+Shift+C opens the row's folder in the external terminal, and Escape returns the keyboard to the document. — by [@wibus-wee](https://github.com/wibus-wee) in [#410](https://github.com/wibus-wee/see/pull/410)
+- Add **Git: Review Uncommitted Changes**, a workbench with an All-in-One view and a single-file focus mode in one tab; working-tree diffs bind live buffers, so you can edit and save in place and discard a hunk or the selected lines as one undo step next to staging. — by [@wibus-wee](https://github.com/wibus-wee) in [#417](https://github.com/wibus-wee/see/pull/417)
+- Track review progress with `Viewed X / Y` counters, unviewed-only filtering, and advancing to the next unviewed file across uncommitted changes, branch diffs, and PR review; add review keyboard navigation (modifier shortcuts everywhere, plus single-key `j`/`k`/`n`/`p`/`v`/`c`/`o`/`s`/`w`/`?` on read-only diff tabs with a `?` shortcut sheet) and local review notes you can copy as Markdown or JSON or paste into a terminal. — by [@wibus-wee](https://github.com/wibus-wee) in [#417](https://github.com/wibus-wee/see/pull/417)
+- Select several commits in Git Log to diff them together, step through a branch diff or a paginated PR review commit by commit, swap comparison sides, compare a file with its previous version, show the selection's history, hover blame cards, and reply to PR threads inline with multi-line range drafts. — by [@wibus-wee](https://github.com/wibus-wee) in [#417](https://github.com/wibus-wee/see/pull/417)
+- Read indentation from \`.editorconfig\` files and the file's own text before falling back to the language default or a new **Default Indentation** and **Tab Size** in Settings → Editor; the status bar shows the current indent and where it came from, and its menu switches between spaces and tabs and 2/4/8 widths. — by [@wibus-wee](https://github.com/wibus-wee) in [#423](https://github.com/wibus-wee/see/pull/423)
+- Show a multi-cursor status chip (\`N cursors\` / \`N selections\`) with Escape to fold back to a single cursor, add the multi-cursor actions to the command palette and Selection menu with a one-line description each, and rename **Select All Occurrences** to **Select All Occurrences in File** and **Split into Lines** to **Split Selection into Lines**. — by [@wibus-wee](https://github.com/wibus-wee) in [#424](https://github.com/wibus-wee/see/pull/424)
+- Put editor actions in the command table: multi-cursor, find, folding, line editing, indentation, comment toggle, and case transforms now appear in the command palette and in Settings → Shortcuts, where each command can be recorded to a key, cleared, or reset, imported from a VS Code keymap, and checked for conflicts with other commands, window shortcuts, system keys, and editor built-ins. — by [@wibus-wee](https://github.com/wibus-wee) in [#425](https://github.com/wibus-wee/see/pull/425)
+
+### Changed
+
+- Move PR Review onto the native diff view, with inline annotations, a gutter comment button, split and inline switching, whitespace filtering, and in-view search. — by [@wibus-wee](https://github.com/wibus-wee) in [#417](https://github.com/wibus-wee/see/pull/417)
+- Draw split diffs with connecting bands instead of filler rows by default (toggleable), size diff layout per pane, and jump from a diff line to its source. — by [@wibus-wee](https://github.com/wibus-wee) in [#417](https://github.com/wibus-wee/see/pull/417)
+- Resolve shortcuts that used to collide silently: See Default keeps Cmd+D for splitting the editor, Cmd+Shift+L for **Git: Show Log**, and Alt+Shift+Up/Down for expanding and shrinking the selection, while the VS Code preset hands those keys back to Select Next Occurrence, Select All Occurrences, and Duplicate Lines Up/Down; menus, tooltips, and open editors follow the shortcut you set as soon as you set it. — by [@wibus-wee](https://github.com/wibus-wee) in [#425](https://github.com/wibus-wee/see/pull/425)
+
+### Fixed
+
+- Disclose that removing a locked worktree also deletes its modified and untracked files, instead of only noting that the branch is kept. — by [@wibus-wee](https://github.com/wibus-wee) in [#406](https://github.com/wibus-wee/see/pull/406)
+- Show the code action lightbulb when the language server becomes ready after the editor mounts, and keep a waiting CLI session open when its handshake context is cancelled right after it opens. — by [@wibus-wee](https://github.com/wibus-wee) in [#408](https://github.com/wibus-wee/see/pull/408)
+- Refresh the all-branches history toggle, its tooltip, and the loading spinner as soon as you click it instead of after the history walk finishes. — by [@wibus-wee](https://github.com/wibus-wee) in [#414](https://github.com/wibus-wee/see/pull/414)
+- Offer Markdown preview and the hex viewer for untitled drafts whose language is Markdown or was set from the language menu, detect a draft's language while you edit it, and restore untitled preview tabs from the session. — by [@wibus-wee](https://github.com/wibus-wee) in [#415](https://github.com/wibus-wee/see/pull/415)
+- Show the restored editor layout when a workspace opens, instead of leaving the editor area on the empty group it mounted with. — by [@LZhenHong](https://github.com/LZhenHong) in [#416](https://github.com/wibus-wee/see/pull/416)
+- Treat an empty `diffLayout` as auto, so default and legacy configs that show Auto in Settings follow the pane width and keep updating when it is resized. — by [@wibus-wee](https://github.com/wibus-wee) in [#418](https://github.com/wibus-wee/see/pull/418)
+- Open **What's New…** in an in-app overlay that renders the sanitized release notes in a scrollable panel, give the post-update notice a **View What's New** action, and offer **Open Releases Page** when no local notes exist. — by [@wibus-wee](https://github.com/wibus-wee) in [#421](https://github.com/wibus-wee/see/pull/421)
 ## 0.4.6
 
 ### Added
