@@ -190,14 +190,23 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 			c.reapMu.Unlock()
 		})
 	}
+	var (
+		selfExited   atomic.Bool
+		initializing atomic.Bool
+	)
+	initializing.Store(true)
 	safego.Go("lsp/monitor", func() {
 		var err error
 		select {
 		case err = <-waited:
+			selfExited.Store(true)
 			// Process already exited and was reaped; never signal a reaped/reused PID.
 		case <-c.conn.Done():
-			killSafe()
-			err = <-waited
+			var natural bool
+			err, natural = reapOnConnClosed(initializing.Load(), waited, c.abort, killSafe)
+			if natural {
+				selfExited.Store(true)
+			}
 		case <-c.abort:
 			killSafe()
 			err = <-waited
@@ -217,10 +226,19 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 		c.finish(withStderr(err, stderr))
 	})
 	if err := c.initialize(ctx); err != nil {
+		protocolOrCtx := isProtocolOrContextInitError(ctx, err)
+		if !protocolOrCtx {
+			waitNaturalExit(ctx, c.exited)
+		}
 		c.Kill()
 		<-c.exited
-		return nil, withStderr(err, stderr)
+		err = withStderr(err, stderr)
+		if !protocolOrCtx && selfExited.Load() && ctx.Err() == nil {
+			err = &startupExitError{err: err}
+		}
+		return nil, err
 	}
+	initializing.Store(false)
 	c.markReady()
 	return c, nil
 }
