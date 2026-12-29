@@ -180,7 +180,7 @@ func (a *App) groupView(g *group) {
 			}
 			return a.resolveDiffLayout(w)
 		}, func(layout, _ editor.DiffLayout) {
-			if a.cfg != nil && a.cfg.DiffLayout == "auto" {
+			if a.cfg != nil && a.diffLayoutMode() == "auto" {
 				a.syncGroupDiffLayout(g, layout)
 			}
 		})
