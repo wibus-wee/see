@@ -58,6 +58,7 @@ var allowedInternalDeps = map[string][]string{
 	"see/internal/config":       {"see/internal/atomicfile", "see/internal/datadir", "see/internal/proc"},
 	"see/internal/formatter":    {"see/internal/proc"},
 	"see/internal/git":          {"see/internal/proc"},
+	"see/internal/github":       {"see/internal/proc"},
 	"see/internal/hexview":      {"see/internal/rangeio"},
 	"see/internal/ipc":          {"see/internal/atomicfile", "see/internal/datadir", "see/internal/safego"},
 	"see/internal/largedoc":     {"see/internal/atomicfile", "see/internal/encoding", "see/internal/rangeio", "see/internal/safego"},
