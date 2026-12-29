@@ -1494,5 +1494,10 @@
   "commandJumpToSource": "跳转到源码",
   "msgDiffConnectors": "差异连接带",
   "msgDiffConnectorsDescription": "分栏对比时用连接带对齐两侧改动，替代空白填充行",
-  "msgSourceFileMissing": "工作区中找不到对应源文件"
+  "msgSourceFileMissing": "工作区中找不到对应源文件",
+  "commandReviewUncommittedChanges": "Git：审查未提交改动",
+  "msgSingleFileMode": "切换为单文件视图",
+  "msgAllFilesMode": "切换为全部改动视图",
+  "msgPreviousFile": "上一个文件",
+  "msgNextFile": "下一个文件"
 }

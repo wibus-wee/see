@@ -142,6 +142,7 @@ type gitDiffTab struct {
 	log                  *gitLogView // the log, which shows in place of a diff
 	review               *pullRequestReview
 	branch               *branchDiffView
+	uncommitted          *uncommittedReviewView
 	localHistory         *localHistoryView
 	conflict             *gitConflictView
 	revision             *revisionView
@@ -180,7 +181,7 @@ func (v *gitDiffTab) label() string {
 // page reports whether the tab shows a commit or the log, not a file's
 // diff.
 func (v *gitDiffTab) page() bool {
-	return v.commit != nil || v.log != nil || v.branch != nil || v.search != nil || v.review != nil
+	return v.commit != nil || v.log != nil || v.branch != nil || v.uncommitted != nil || v.search != nil || v.review != nil
 }
 
 func (v *gitDiffTab) bumpView() {
@@ -199,6 +200,9 @@ func (v *gitDiffTab) bumpView() {
 	}
 	if v.branch != nil {
 		bumpGitView(v.branch.viewRevision)
+	}
+	if v.uncommitted != nil {
+		bumpGitView(v.uncommitted.viewRevision)
 	}
 	if v.revision != nil {
 		bumpGitView(v.revision.viewRevision)
@@ -236,6 +240,14 @@ func (v *gitDiffTab) diffStates() []*editor.DiffState {
 	case v.branch != nil:
 		var out []*editor.DiffState
 		for _, f := range v.branch.files {
+			if f.diff != nil {
+				out = append(out, f.diff)
+			}
+		}
+		return out
+	case v.uncommitted != nil:
+		var out []*editor.DiffState
+		for _, f := range v.uncommitted.files {
 			if f.diff != nil {
 				out = append(out, f.diff)
 			}
@@ -1821,7 +1833,7 @@ func (a *App) gitRowIn(root string, workingCopy *gitWorkingCopy, selectedCheckou
 				}
 				checkout.selectChange(changeKey, mods)
 				if mods&(ui.Cmd|ui.Ctrl|ui.Shift) == 0 {
-					a.showGitDiffInRepository(root, ch, staged, a.focus, sideNone, len(a.focus.order), workingCopy)
+					a.selectGitChangeFromSidebar(root, ch, staged, workingCopy)
 				}
 			})
 			ui.Show(hovered, func() {

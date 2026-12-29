@@ -1494,5 +1494,10 @@
   "commandJumpToSource": "Jump to Source",
   "msgDiffConnectors": "Diff Connectors",
   "msgDiffConnectorsDescription": "Draw connecting bands between split diff sides instead of blank filler rows",
-  "msgSourceFileMissing": "Source file is not present in the workspace"
+  "msgSourceFileMissing": "Source file is not present in the workspace",
+  "commandReviewUncommittedChanges": "Git: Review Uncommitted Changes",
+  "msgSingleFileMode": "Switch to Single File View",
+  "msgAllFilesMode": "Switch to All Changes View",
+  "msgPreviousFile": "Previous File",
+  "msgNextFile": "Next File"
 }

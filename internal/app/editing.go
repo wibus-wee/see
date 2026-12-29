@@ -377,10 +377,16 @@ func (a *App) discardDocs(docs []*doc) {
 }
 
 func (a *App) saveActive() {
-	if a.focus != nil && a.focus.diffs[a.focus.active] != nil && a.focus.diffs[a.focus.active].search != nil {
-		v := a.focus.diffs[a.focus.active]
-		a.saveSearchEdit(v.search)
-		return
+	if a.focus != nil {
+		if v := a.focus.diffs[a.focus.active]; v != nil {
+			if v.search != nil {
+				a.saveSearchEdit(v.search)
+				return
+			}
+			if a.saveEditableDiffTab(v) {
+				return
+			}
+		}
 	}
 	if a.focus != nil {
 		if d := a.docs[tabPath(a.focus.active)]; d != nil {

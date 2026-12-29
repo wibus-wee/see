@@ -203,6 +203,9 @@ func (a *App) setGitChangeViewState(v *gitDiffTab, view gitChangeView, d *editor
 	v.state.LineSelection = v.partial != nil
 	v.state.OnLineSelection = func(editor.DiffLineRange) { bumpGitView(v.partRevision) }
 	v.state.SetSelectedLines(editor.DiffLineRange{}, false)
+	if v.change && !v.staged && !view.file.Binary {
+		a.bindEditableWorkingDiff(v.state, a.gitDiffRoot(v), v.name, view.file.Binary)
+	}
 	bumpGitView(v.partRevision)
 }
 

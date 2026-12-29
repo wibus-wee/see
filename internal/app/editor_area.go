@@ -423,6 +423,8 @@ func (a *App) groupContent(g *group) {
 		a.searchEditContent(g, v.search)
 	case tabModeBranchDiff:
 		a.branchDiffContent(g, v.branch)
+	case tabModeUncommittedReview:
+		a.uncommittedReviewContent(g, v.uncommitted)
 	case tabModePRReview:
 		a.pullRequestReviewContent(g, v.review)
 	case tabModeGitLog:

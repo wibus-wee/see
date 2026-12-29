@@ -83,6 +83,7 @@ var commandMessages = map[string]string{
 	"git.show":                         "commandShowGit",
 	"git.showHistory":                  "commandGitShowHistory",
 	"git.reviewPullRequest":            "commandGitReviewPullRequest",
+	"git.reviewUncommitted":            "commandReviewUncommittedChanges",
 	"git.showLog":                      "commandGitShowLog",
 	"git.stash":                        "commandGitStashChanges",
 	"search.editResults":               "commandEditSearchResults",

@@ -137,17 +137,20 @@ func (a *App) diffSourceTarget(v *gitDiffTab) (root, rel string, line int, ok bo
 		if len(b.files) == 0 {
 			return "", "", 0, false
 		}
-		idx := 0
-		if b.selectedPath != "" {
-			for i, f := range b.files {
-				if f.Path == b.selectedPath {
-					idx = i
-					break
-				}
-			}
-		}
+		idx := b.activeFileIndex()
 		f := b.files[idx]
 		return root, f.Path, diffTargetLine(f.diff), true
+	case v.uncommitted != nil:
+		u := v.uncommitted
+		if u.root != "" {
+			root = u.root
+		}
+		idx := u.activeFileIndex()
+		if idx < 0 {
+			return "", "", 0, false
+		}
+		f := u.files[idx]
+		return root, f.change.Path, diffTargetLine(f.diff), true
 	case v.commit != nil:
 		return a.commitSourceTarget(root, v.commit)
 	case v.log != nil && v.log.detail != nil:
@@ -241,6 +244,8 @@ func (a *App) stepMultiFileChange(v *gitDiffTab, dir int) bool {
 	switch {
 	case v.branch != nil:
 		return a.stepBranchDiffChange(v.branch, dir)
+	case v.uncommitted != nil:
+		return a.stepUncommittedReviewChange(v.uncommitted, dir)
 	case v.commit != nil:
 		return a.stepCommitDiffChange(v.commit, dir)
 	case v.log != nil && v.log.detail != nil:
@@ -303,6 +308,31 @@ func (a *App) stepCommitDiffChange(cv *commitView, dir int) bool {
 		}
 	}
 	bumpGitView(cv.viewRevision)
+	return true
+}
+
+func (a *App) stepUncommittedReviewChange(u *uncommittedReviewView, dir int) bool {
+	if u == nil || len(u.files) == 0 {
+		return false
+	}
+	entries := make([]multiFileDiffEntry, 0, len(u.files))
+	for _, f := range u.files {
+		if f.diff != nil && len(f.diff.Hunks()) > 0 {
+			entries = append(entries, multiFileDiffEntry{path: f.key, diff: f.diff})
+		}
+	}
+	key, hunk, ok := nextMultiFileHunk(entries, u.selectedKey, dir)
+	if !ok {
+		return false
+	}
+	u.selectFile(key, "")
+	for _, e := range entries {
+		if e.path == key {
+			e.diff.GoToHunk(hunk)
+			break
+		}
+	}
+	bumpGitView(u.viewRevision)
 	return true
 }
 

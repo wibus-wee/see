@@ -10,6 +10,7 @@ const (
 	tabModeCommit
 	tabModeSearchEdit
 	tabModeBranchDiff
+	tabModeUncommittedReview
 	tabModePRReview
 	tabModeGitLog
 	tabModeRevision
@@ -33,6 +34,8 @@ func (a *App) resolveTabMode(g *group) (tabMode, *gitDiffTab, *doc) {
 			return tabModeSearchEdit, v, nil
 		case v.branch != nil:
 			return tabModeBranchDiff, v, nil
+		case v.uncommitted != nil:
+			return tabModeUncommittedReview, v, nil
 		case v.review != nil:
 			return tabModePRReview, v, nil
 		case v.log != nil:

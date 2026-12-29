@@ -278,6 +278,10 @@ func (a *App) diffJumpBar(g *group) {
 			symbolIcon(icons.Git, 12, colors().Muted)
 			ui.Text(branchDiffText("gitSince")+" "+v.branch.baseName).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			label = ""
+		} else if v.uncommitted != nil {
+			symbolIcon(icons.Git, 12, colors().Muted)
+			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			label = ""
 		} else if v.log != nil {
 			symbolIcon(icons.Git, 12, colors().Muted)
 			ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
@@ -304,7 +308,26 @@ func (a *App) diffJumpBar(g *group) {
 				a.toggleDiffWhitespace()
 			})
 		}
-		hasDiff := v.state != nil || v.branch != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+		hasDiff := v.state != nil || v.branch != nil || v.uncommitted != nil || v.commit != nil || (v.log != nil && v.log.detail != nil)
+		if v.uncommitted != nil {
+			single := v.uncommitted.singleFile
+			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+			if single {
+				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+			}
+			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+				v.uncommitted.setSingleFile(!single)
+			})
+		} else if v.branch != nil {
+			single := v.branch.singleFile
+			modeIcon, modeTip := icons.Page, locales.MsgSingleFileMode()
+			if single {
+				modeIcon, modeTip = icons.List, locales.MsgAllFilesMode()
+			}
+			glyphToggle(modeIcon, modeTip, modeTip, single, false).OnClick(func() {
+				v.branch.setSingleFile(!single)
+			})
+		}
 		if hasDiff {
 			unchangedTip := locales.MsgShowUnchangedDiffLines()
 			if a.cfg.DiffShowUnchanged {

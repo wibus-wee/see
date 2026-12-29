@@ -104,6 +104,7 @@ func commandsFor(goos string) []command {
 		}},
 		{"search.editResults", "Edit Search Results", "", "", 0, 0, func(a *App) { a.openSearchEdit() }},
 		{"git.reviewPullRequest", "Git: Review Pull Request", "", "", 0, 0, (*App).openPullRequestReview},
+		{"git.reviewUncommitted", "Git: Review Uncommitted Changes", "", "", 0, 0, func(a *App) { a.openUncommittedReview(a.focus, "") }},
 		{"git.showLog", "Git: Show Log", "Cmd+Shift+", "L", ui.Cmd | ui.Shift, ui.KeyL, func(a *App) { a.openGitLog() }},
 		{"git.stash", "Git: Stash Changes…", "", "", 0, 0, func(a *App) { a.beginStash() }},
 		{"history.file", "Show File History", "", "", 0, 0, func(a *App) { a.showActiveFileHistory() }},

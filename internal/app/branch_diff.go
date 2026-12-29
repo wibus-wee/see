@@ -45,9 +45,30 @@ type branchDiffView struct {
 	shown             int
 	collapsed         map[string]bool
 	viewed            map[string]bool
+	singleFile        bool
 	selectedPath      string
 	jumpPath          string
 	scroll            ui.ScrollState
+}
+
+func (v *branchDiffView) setSingleFile(on bool) {
+	v.singleFile = on
+	if on && v.selectedPath == "" && len(v.files) > 0 {
+		v.selectedPath = v.files[0].Path
+	}
+	bumpGitView(v.revisionSignal())
+}
+
+func (v *branchDiffView) activeFileIndex() int {
+	if len(v.files) == 0 {
+		return -1
+	}
+	for i, f := range v.files {
+		if f.Path == v.selectedPath {
+			return i
+		}
+	}
+	return 0
 }
 
 func (v *branchDiffView) revisionSignal() *ui.Signal[uint64] {
@@ -389,6 +410,11 @@ func (a *App) acceptBranchDiff(v *branchDiffView, seq uint64, gen int, baseRef, 
 		v.viewed = map[string]bool{}
 	}
 	v.result, v.files, v.patch, v.fingerprint = &result, files, bytes.Clone(result.Patch), fingerprint
+	for i := range v.files {
+		if v.files[i].diff != nil && !v.files[i].binary {
+			a.bindEditableWorkingDiff(v.files[i].diff, v.root, v.files[i].Path, v.files[i].binary)
+		}
+	}
 	if v.shown == 0 {
 		v.shown = branchDiffFilesAtOnce
 	}
@@ -413,6 +439,51 @@ func (a *App) branchDiffDocument(g *group, v *branchDiffView) {
 	case len(v.files) == 0:
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text(branchDiffText("gitNoBranchChanges")).Style(s.FontSize(14), s.TextColor(mutedColor))
+		})
+	case v.singleFile:
+		idx := v.activeFileIndex()
+		if idx < 0 {
+			return
+		}
+		f := v.files[idx]
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			p := colors()
+			ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Background(p.Card), s.BorderColor(p.Separator), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				glyphButton(icons.Back, locales.MsgPreviousFile(), locales.MsgPreviousFile(), false, len(v.files) <= 1).OnClick(func() {
+					prev := (idx - 1 + len(v.files)) % len(v.files)
+					v.selectedPath = v.files[prev].Path
+					bumpGitView(v.revisionSignal())
+				})
+				ui.Textf("%d / %d", idx+1, len(v.files)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+				glyphButton(icons.Forward, locales.MsgNextFile(), locales.MsgNextFile(), false, len(v.files) <= 1).OnClick(func() {
+					next := (idx + 1) % len(v.files)
+					v.selectedPath = v.files[next].Path
+					bumpGitView(v.revisionSignal())
+				})
+				fileIcon(filepath.Base(f.Path), 14)
+				ui.Text(filepath.ToSlash(f.Path)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+				ui.Box().Style(s.Grow(1))
+				glyphButton(icons.GitOpen, locales.CommandJumpToSource(), locales.CommandJumpToSource(), false, false).OnClick(func() {
+					a.jumpToSourcePath(g, v.root, f.Path, diffTargetLine(f.diff))
+				})
+				viewed := ui.NewSignal(v.viewed[f.Path])
+				ui.Checkbox(viewed, branchDiffText("gitViewed")).Key("b-single-viewed:"+f.Path).Style(s.FontSize(11), s.NoShrink(true)).OnChange(func() {
+					v.viewed[f.Path] = viewed.Get()
+					bumpGitView(v.revisionSignal())
+				})
+			})
+			if f.diff != nil {
+				f.diff.FitContent = false
+				if a.diffChangesHidden(f.diff) {
+					a.hiddenWhitespaceDiff()
+				} else {
+					editor.DiffView(f.diff).Key("branch-single:" + f.Path).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+				}
+			} else if f.binary {
+				ui.Text(branchDiffText("gitBinaryNotShown")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
+			} else {
+				ui.Text(branchDiffText("gitNoTextDiff")).Style(s.FontSize(12), s.TextColor(mutedColor), s.Padding(12))
+			}
 		})
 	default:
 		ui.ScrollView().Key(v.baseRef).Style(s.Grow(1), s.Width(s.Fill)).TrackScroll(&v.scroll).Label(branchDiffText("gitCompareAgainstBase")).Children(func() {

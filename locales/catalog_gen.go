@@ -17901,3 +17901,63 @@ func MsgSourceFileMissing() string {
 func (msgs Messages) MsgSourceFileMissing() string {
 	return Catalog.Format(msgs.locale, "msgSourceFileMissing", nil)
 }
+
+// CommandReviewUncommittedChanges says "Git: Review Uncommitted Changes"
+// in the language the app shows.
+func CommandReviewUncommittedChanges() string {
+	return Catalog.Say("commandReviewUncommittedChanges", nil)
+}
+
+// CommandReviewUncommittedChanges says "Git: Review Uncommitted Changes"
+// in the language of msgs.
+func (msgs Messages) CommandReviewUncommittedChanges() string {
+	return Catalog.Format(msgs.locale, "commandReviewUncommittedChanges", nil)
+}
+
+// MsgSingleFileMode says "Switch to Single File View"
+// in the language the app shows.
+func MsgSingleFileMode() string {
+	return Catalog.Say("msgSingleFileMode", nil)
+}
+
+// MsgSingleFileMode says "Switch to Single File View"
+// in the language of msgs.
+func (msgs Messages) MsgSingleFileMode() string {
+	return Catalog.Format(msgs.locale, "msgSingleFileMode", nil)
+}
+
+// MsgAllFilesMode says "Switch to All Changes View"
+// in the language the app shows.
+func MsgAllFilesMode() string {
+	return Catalog.Say("msgAllFilesMode", nil)
+}
+
+// MsgAllFilesMode says "Switch to All Changes View"
+// in the language of msgs.
+func (msgs Messages) MsgAllFilesMode() string {
+	return Catalog.Format(msgs.locale, "msgAllFilesMode", nil)
+}
+
+// MsgPreviousFile says "Previous File"
+// in the language the app shows.
+func MsgPreviousFile() string {
+	return Catalog.Say("msgPreviousFile", nil)
+}
+
+// MsgPreviousFile says "Previous File"
+// in the language of msgs.
+func (msgs Messages) MsgPreviousFile() string {
+	return Catalog.Format(msgs.locale, "msgPreviousFile", nil)
+}
+
+// MsgNextFile says "Next File"
+// in the language the app shows.
+func MsgNextFile() string {
+	return Catalog.Say("msgNextFile", nil)
+}
+
+// MsgNextFile says "Next File"
+// in the language of msgs.
+func (msgs Messages) MsgNextFile() string {
+	return Catalog.Format(msgs.locale, "msgNextFile", nil)
+}
