@@ -8,6 +8,7 @@ import (
 
 	"see/internal/config"
 	"see/internal/github"
+	"see/locales"
 )
 
 func stubPRNavigator(
@@ -275,5 +276,127 @@ func TestTrustRevocationClearsGitHubClientAndDropsInFlightFetch(t *testing.T) {
 	}
 	if h.a.currentPRList() != nil {
 		t.Fatalf("in-flight GitHub response populated state after trust revocation: %+v", h.a.currentPRList())
+	}
+}
+
+func TestPRNavigatorRendersInlinePRListAndOptionalFullWidthTab(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.git.root = root
+	h.a.git.branch = "feat/standalone"
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "wibus-wee", Name: "see"}
+	now := time.Now()
+	prs := []github.PullRequestSummary{
+		{
+			Number: 101, Title: "Stack base PR", State: "OPEN", Author: "wibus",
+			BaseRefName: "main", HeadRefName: "feat/base", BaseSHA: "b0", HeadSHA: "s101",
+			HeadRepoFullName: repo.FullName(), UpdatedAt: now.Add(-2 * time.Hour),
+		},
+		{
+			Number: 102, Title: "Stack child PR", State: "OPEN", IsDraft: true, Author: "wibus",
+			BaseRefName: "feat/base", HeadRefName: "feat/child", BaseSHA: "s101", HeadSHA: "s102",
+			HeadRepoFullName: repo.FullName(), UpdatedAt: now.Add(-1 * time.Hour),
+		},
+		{
+			Number: 205, Title: "Standalone bug fix", State: "OPEN", Author: "alice",
+			BaseRefName: "main", HeadRefName: "feat/standalone", BaseSHA: "b0", HeadSHA: "s205",
+			HeadRepoFullName: repo.FullName(), ReviewRequested: true, UpdatedAt: now.Add(-10 * time.Minute),
+		},
+	}
+
+	origByRepo := prReviewLoadByRepo
+	t.Cleanup(func() { prReviewLoadByRepo = origByRepo })
+	var loadedPR atomic.Int32
+	prReviewLoadByRepo = func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, number int) (*github.Review, error) {
+		loadedPR.Store(int32(number))
+		return &github.Review{
+			Repo:        gotRepo,
+			Number:      number,
+			Title:       "Standalone bug fix",
+			URL:         "https://github.com/wibus-wee/see/pull/205",
+			State:       "OPEN",
+			HeadSHA:     "s205",
+			BaseRefName: "main",
+			HeadRefName: "feat/standalone",
+			Diff:        samplePRPatch,
+		}, nil
+	}
+
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{{Name: "origin", Repo: repo}}
+		},
+		func(context.Context, *github.Client, github.RepoRef, github.ListOptions) (*github.PullRequestList, error) {
+			return &github.PullRequestList{
+				Repo:                 repo,
+				DefaultBranch:        "main",
+				ViewerLogin:          "wibus",
+				Open:                 prs,
+				BranchPR:             &prs[2],
+				ReviewRequestedCount: 1,
+				Forest:               github.BuildStacks(repo.FullName(), "main", prs),
+				FetchedAt:            now,
+			}, nil
+		},
+	)
+
+	// Opening the PR navigator renders PRs directly in the sidebar without auto-opening the full-width tab.
+	h.a.showPullRequestsNavigator()
+	h.settle(func() bool { return !h.a.github.nav.loading && h.a.currentPRList() != nil })
+	h.tt.Frame()
+
+	if h.a.isPRListTabActive() {
+		t.Fatal("opening PR navigator must not auto-open the optional full-width Pull Requests tab")
+	}
+	for _, want := range []string{"#101 Stack base PR", "#102 Stack child PR", "#205 Standalone bug fix"} {
+		if _, ok := h.tt.Find(want); !ok {
+			t.Fatalf("expected PR row %q to be rendered directly in sidebar", want)
+		}
+	}
+
+	// Collapsing a stack hides its child rows; re-expanding restores them.
+	if err := h.tt.Click("Toggle stack #101"); err != nil {
+		t.Fatalf("failed to click stack disclosure toggle: %v", err)
+	}
+	h.tt.Frame()
+	if _, ok := h.tt.Find("#101 Stack base PR"); ok {
+		t.Fatal("expected collapsed stack to hide child PR #101")
+	}
+	if err := h.tt.Click("Toggle stack #101"); err != nil {
+		t.Fatalf("failed to re-expand stack disclosure toggle: %v", err)
+	}
+	h.tt.Frame()
+	if _, ok := h.tt.Find("#101 Stack base PR"); !ok {
+		t.Fatal("expected re-expanded stack to show child PR #101")
+	}
+
+	// Switching preset filters the inline sidebar list directly.
+	h.a.setPRNavPreset(prPresetDraft)
+	h.tt.Frame()
+	if _, ok := h.tt.Find("#102 Stack child PR"); !ok {
+		t.Fatal("expected Draft preset to keep #102 in sidebar")
+	}
+	if _, ok := h.tt.Find("#205 Standalone bug fix"); ok {
+		t.Fatal("expected Draft preset to hide non-draft #205 in sidebar")
+	}
+	h.a.setPRNavPreset(prPresetOpen)
+	h.tt.Frame()
+
+	// Clicking a standalone PR row in the sidebar opens its review tab.
+	if err := h.tt.Click("#205 Standalone bug fix"); err != nil {
+		t.Fatalf("failed to click standalone PR #205 in sidebar: %v", err)
+	}
+	h.settle(func() bool { return loadedPR.Load() == 205 })
+
+	// Expanding into the optional full-width Pull Requests tab works via header button.
+	if err := h.tt.Click(locales.MsgOpenInTab()); err != nil {
+		t.Fatalf("failed to click optional full-width Pull Requests tab button: %v", err)
+	}
+	h.tt.Frame()
+	if !h.a.isPRListTabActive() {
+		t.Fatal("expected clicking OpenInTab button to activate optional full-width Pull Requests tab")
 	}
 }

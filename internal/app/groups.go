@@ -496,6 +496,9 @@ func (a *App) activateIn(g *group, path string) {
 	a.setFocusedGroup(g)
 	g.active = path
 	a.onTabVisibilityChanged()
+	if (a.navigator != nil && a.navigator.Peek() == navPullRequests) || a.rightNavigator == navPullRequests {
+		a.bumpPRNav()
+	}
 	if v := g.diffs[path]; v != nil && v.commit != nil && !v.commit.loading && v.commit.err == "" {
 		a.loadCommitFilesView(v.commit)
 	}
