@@ -219,6 +219,305 @@ func (a *App) pullRequestReviewContent(g *group, v *pullRequestReview) {
 	ui.DynamicOn(v.revisionSignal().Get, func(uint64) { a.pullRequestReviewPage(g, v) })
 }
 
+func (v *pullRequestReview) hasLoadedContent() bool {
+	if v == nil {
+		return false
+	}
+	if v.stack.overviewMode {
+		return v.stack.overview != nil
+	}
+	return v.review != nil
+}
+
+func (a *App) prCancelAction(v *pullRequestReview) {
+	if v.mutating {
+		a.cancelPullRequestReviewMutation(v)
+		return
+	}
+	a.cancelPullRequestReviewLoad(v)
+}
+
+func (a *App) prProgressBar() {
+	p := colors()
+	ui.ProgressBar(-1.0).Key("pr-progress-bar").Style(
+		s.Width(s.Fill), s.Height(2), s.Radius(0),
+		s.Background(p.Hairline), s.TextColor(s.Palette.Accent), s.NoShrink(true),
+	)
+}
+
+func (a *App) prSummaryForNumber(repo github.RepoRef, number int) (github.PullRequestSummary, bool) {
+	if number < 1 {
+		return github.PullRequestSummary{}, false
+	}
+	list := a.currentPRList()
+	if list == nil || (repo.Valid() && list.Repo.Valid() && list.Repo != repo) {
+		return github.PullRequestSummary{}, false
+	}
+	for _, pr := range list.Open {
+		if pr.Number == number {
+			return pr, true
+		}
+	}
+	for _, pr := range list.Closed {
+		if pr.Number == number {
+			return pr, true
+		}
+	}
+	return github.PullRequestSummary{}, false
+}
+
+func (a *App) prLoadingContext(v *pullRequestReview) (*ui.SVG, string, string) {
+	repoLabel := ""
+	if v.repo.Valid() {
+		repoLabel = v.repo.FullName()
+	} else if v.review != nil && v.review.Repo.Valid() {
+		repoLabel = v.review.Repo.FullName()
+	}
+	joinMeta := func(branch string) string {
+		switch {
+		case repoLabel != "" && branch != "":
+			return repoLabel + " · " + branch
+		case repoLabel != "":
+			return repoLabel
+		default:
+			return branch
+		}
+	}
+	if v.stack.overviewMode && v.stack.hasStack() {
+		rootPR := v.stack.path[0]
+		tipPR := v.stack.path[len(v.stack.path)-1]
+		title := fmt.Sprintf("Stack #%d (%d)", rootPR.Number, len(v.stack.path))
+		branch := ""
+		if tipPR.HeadRefName != "" && rootPR.BaseRefName != "" {
+			branch = tipPR.HeadRefName + " → " + rootPR.BaseRefName
+		}
+		return icons.Worktree, title, joinMeta(branch)
+	}
+
+	num := 0
+	if v.review != nil && v.review.Number > 0 {
+		num = v.review.Number
+	} else if raw := strings.TrimPrefix(strings.TrimSpace(v.numberText), "#"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			num = parsed
+		}
+	}
+	if v.stack.hasStack() && num > 0 {
+		for _, pr := range v.stack.path {
+			if pr.Number == num {
+				title := fmt.Sprintf("#%d · %s", pr.Number, pr.Title)
+				branch := ""
+				if pr.HeadRefName != "" && pr.BaseRefName != "" {
+					branch = pr.HeadRefName + " → " + pr.BaseRefName
+				}
+				return icons.ReviewPR, title, joinMeta(branch)
+			}
+		}
+	}
+	if v.review != nil {
+		title := fmt.Sprintf("#%d · %s", v.review.Number, v.review.Title)
+		branch := ""
+		if v.review.HeadRefName != "" && v.review.BaseRefName != "" {
+			branch = v.review.HeadRefName + " → " + v.review.BaseRefName
+		}
+		return icons.ReviewPR, title, joinMeta(branch)
+	}
+	if num > 0 {
+		if summary, ok := a.prSummaryForNumber(v.repo, num); ok {
+			title := fmt.Sprintf("#%d · %s", summary.Number, summary.Title)
+			branch := ""
+			if summary.HeadRefName != "" && summary.BaseRefName != "" {
+				branch = summary.HeadRefName + " → " + summary.BaseRefName
+			}
+			return icons.ReviewPR, title, joinMeta(branch)
+		}
+		return icons.ReviewPR, fmt.Sprintf("PR #%d", num), joinMeta("")
+	}
+	return icons.ReviewPR, locales.PrTabTitle(), joinMeta("")
+}
+
+func (a *App) prLoadingView(v *pullRequestReview) {
+	p := colors()
+	icon, title, meta := a.prLoadingContext(v)
+	a.prProgressBar()
+	ui.Column().Key("pr-loading-state").Style(
+		s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.Padding(0, 24, 64, 24), s.Gap(8),
+	).Children(func() {
+		symbolIcon(icon, 28, p.Dim)
+		ui.Text(title).Style(
+			s.FontSize(14), s.FontWeight(600), s.TextColor(p.Text),
+			s.TextAlign(s.Center), s.MaxWidth(480), s.SingleLine(true), s.Ellipsis("…"),
+		)
+		ui.Row().Style(s.Gap(7), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Spinner().Style(s.FontSize(10))
+			ui.Text(prText("prWorking")).Style(s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true))
+		})
+		if meta != "" {
+			ui.Text(meta).Style(
+				s.Font("monospace"), s.FontSize(11), s.TextColor(p.Dim),
+				s.TextAlign(s.Center), s.MaxWidth(520), s.SingleLine(true), s.Ellipsis("…"),
+			)
+		}
+		ui.Row().Style(s.Padding(8, 0, 0, 0), s.Justify(s.Center)).Children(func() {
+			ui.Button(locales.Cancel()).Style(
+				s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6),
+			).OnClick(func() { a.prCancelAction(v) })
+		})
+	})
+}
+
+func (a *App) prInlineBusyChip(v *pullRequestReview) {
+	p := colors()
+	ui.Row().Key("pr-busy-chip").Style(
+		s.Height(26), s.Padding(0, 4, 0, 9), s.Radius(6),
+		s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Hairline),
+		s.Gap(6), s.Align(s.Center), s.NoShrink(true),
+	).Children(func() {
+		ui.Spinner().Style(s.FontSize(9.5))
+		ui.Text(prText("prWorking")).Style(s.FontSize(11.5), s.TextColor(p.Muted), s.SingleLine(true))
+		ui.Box().Style(s.Width(1), s.Height(11), s.Background(p.Hairline))
+		cancelBtn := ui.ButtonBase().Key("pr-busy-cancel").Style(
+			s.Direction(s.Horizontal), s.Height(20), s.Padding(0, 6), s.Radius(4),
+			s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(p.Pill)),
+		).Label(locales.Cancel())
+		cancelBtn.Children(func() {
+			ui.Text(locales.Cancel()).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.Text), s.SingleLine(true))
+		})
+		cancelBtn.OnClick(func() { a.prCancelAction(v) })
+	})
+}
+
+func (a *App) prUnavailableView(v *pullRequestReview) {
+	p := colors()
+	icon, title, meta := a.prLoadingContext(v)
+	hasErr := strings.TrimSpace(v.msg) != ""
+	emblem, emblemTint := icon, p.Dim
+	if hasErr {
+		emblem, emblemTint = icons.Warning, prWarningColor()
+	}
+	ui.Column().Key("pr-unavailable-state").Style(
+		s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.Padding(0, 24, 64, 24), s.Gap(8),
+	).Children(func() {
+		symbolIcon(emblem, 28, emblemTint)
+		ui.Text(title).Style(
+			s.FontSize(14), s.FontWeight(600), s.TextColor(p.Text),
+			s.TextAlign(s.Center), s.MaxWidth(480), s.SingleLine(true), s.Ellipsis("…"),
+		)
+		if hasErr {
+			ui.Text(v.msg).Style(
+				s.FontSize(12), s.TextColor(p.Muted),
+				s.TextAlign(s.Center), s.Width(s.Fill), s.MaxWidth(380),
+			)
+		} else if meta != "" {
+			ui.Text(meta).Style(
+				s.Font("monospace"), s.FontSize(11), s.TextColor(p.Dim),
+				s.TextAlign(s.Center), s.MaxWidth(480), s.SingleLine(true), s.Ellipsis("…"),
+			)
+		}
+
+		if v.stack.overviewMode && v.stack.hasStack() {
+			ui.Row().Style(s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.PrimaryButton(locales.Retry()).Style(
+					s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6),
+				).OnClick(func() { a.loadStackOverview(v) })
+				ui.Button(prText("prStackStaleAction")).Style(
+					s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6),
+				).OnClick(func() { a.switchStackToPR(v, v.stack.path[0].Number) })
+			})
+			return
+		}
+
+		if v.stack.hasStack() && !v.stack.overviewMode {
+			ui.Row().Style(s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.PrimaryButton(locales.Retry()).Style(
+					s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6),
+				).OnClick(func() { a.loadPullRequestReview(v) })
+				ui.Button(prText("prStackAllTab")).Style(
+					s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6),
+				).OnClick(func() { a.switchStackToOverview(v) })
+			})
+			return
+		}
+
+		ui.Column().Style(s.Padding(8, 0, 0, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
+			if hasErr && (strings.TrimSpace(v.numberText) != "" || v.repo.Valid()) {
+				ui.PrimaryButton(locales.Retry()).Style(
+					s.Height(26), s.FontSize(12), s.Padding(0, 16), s.Radius(6),
+				).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
+			}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				number := ui.NewSignal(v.numberText)
+				ui.TextInput(number).Key("pr-empty-number").OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(
+					s.Width(180), s.Height(28), s.FontSize(12), s.Radius(6),
+				)
+				if hasErr {
+					ui.Button(prText("prOpen")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(func() {
+						v.choosing = false
+						a.loadPullRequestReview(v)
+					})
+				} else {
+					ui.PrimaryButton(prText("prOpen")).Style(s.Height(28), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(func() {
+						v.choosing = false
+						a.loadPullRequestReview(v)
+					})
+				}
+			})
+		})
+	})
+}
+
+func (a *App) prWorkspaceNotice(v *pullRequestReview, inset float32) {
+	p := colors()
+	lower := strings.ToLower(v.msg)
+	isWarn := strings.Contains(lower, "timed out") || strings.Contains(lower, "fail") || strings.Contains(lower, "error") || strings.Contains(lower, "interrupted")
+	bg, tint, icon := p.InfoBg, s.Palette.Accent, icons.Warning
+	if isWarn {
+		bg, tint = p.WarnBg, prWarningColor()
+	}
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Padding(8, inset, 0, inset)).Children(func() {
+		ui.Row().Key("pr-workspace-notice").Style(
+			s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Padding(7, 10), s.Radius(7),
+			s.Background(bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Gap(8), s.Align(s.Center),
+		).Children(func() {
+			symbolIcon(icon, 13, tint)
+			ui.Text(v.msg).Style(s.FontSize(12), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+			glyphButton(icons.Close, locales.Close(), locales.Close(), false, false).OnClick(func() {
+				v.setMessage("")
+			})
+		})
+	})
+}
+
+func (a *App) prChooserBar(v *pullRequestReview, inset float32) {
+	p := colors()
+	r := v.review
+	ui.Row().Style(
+		s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+		s.Padding(8, inset), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline), s.Background(p.Sidebar),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(8), s.Align(s.Center)).Children(func() {
+			number := ui.NewSignal(v.numberText)
+			ui.TextInput(number).Key("pr-choose-number").OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(
+				s.Width(180), s.Height(26), s.FontSize(12), s.Radius(6),
+			)
+			ui.PrimaryButton(prText("prOpen")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).OnClick(func() {
+				v.choosing = false
+				a.loadPullRequestReview(v)
+			})
+			if r != nil {
+				ui.Button(locales.Cancel()).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).OnClick(func() {
+					v.mutate(func() {
+						v.choosing = false
+						v.numberText = strconv.Itoa(r.Number)
+					})
+				})
+			}
+		})
+	})
+}
+
 func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 	p := colors()
 	r := v.review
@@ -230,42 +529,12 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 		a.bindReadOnlyReviewShortcuts(page, g, tab)
 	}
 	page.Children(func() {
-		if v.msg != "" && !v.busy {
-			ui.Text(v.msg).Style(s.Padding(7, 12), s.FontSize(12), s.Background(p.InfoBg), s.Width(s.Fill))
-		}
-		if v.busy {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Spinner()
-				ui.Text(prText("prWorking"))
-				ui.Button(locales.Cancel()).OnClick(func() {
-					if v.mutating {
-						a.cancelPullRequestReviewMutation(v)
-						return
-					}
-					a.cancelPullRequestReviewLoad(v)
-				})
-			})
-			return
-		}
-		if !v.stack.overviewMode && (r == nil || v.choosing) {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(12), s.Align(s.Center)).Children(func() {
-				number := ui.NewSignal(v.numberText)
-				ui.TextInput(number).OnChange(func() { v.numberText = number.Get() }).Placeholder(prText("prNumber")).Style(s.Width(165))
-				ui.Button(prText("prOpen")).OnClick(func() { v.choosing = false; a.loadPullRequestReview(v) })
-				if r != nil {
-					ui.Button(locales.Cancel()).OnClick(func() {
-						v.mutate(func() {
-							v.choosing = false
-							v.numberText = strconv.Itoa(r.Number)
-						})
-					})
-				}
-			})
-			if r == nil {
-				return
+		if !v.hasLoadedContent() {
+			if v.busy {
+				a.prLoadingView(v)
+			} else {
+				a.prUnavailableView(v)
 			}
-		}
-		if v.stack.overviewMode && v.stack.overview == nil {
 			return
 		}
 		if v.expanded == nil {
@@ -286,11 +555,11 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 				a.prNavigation(v, rail, compact)
 			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-				ui.Column().Style(
-					s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
-					s.Padding(14, inset, 12, inset),
-					s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
-				).Children(func() {
+				headerStyle := s.Of(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(14, inset, 12, inset))
+				if !v.busy {
+					headerStyle = s.Of(headerStyle, s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
+				}
+				ui.Column().Style(headerStyle).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth)).Children(func() {
 						if v.stack.overviewMode {
 							a.prStackOverviewHeading(v, compact)
@@ -299,12 +568,25 @@ func (a *App) pullRequestReviewPage(g *group, v *pullRequestReview) {
 						}
 					})
 				})
+				if v.busy {
+					a.prProgressBar()
+				}
+				if !v.busy && v.msg != "" {
+					a.prWorkspaceNotice(v, inset)
+				}
+				if !v.busy && !v.stack.overviewMode && v.choosing && r != nil {
+					a.prChooserBar(v, inset)
+				}
+				readerStyle := s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill))
+				if v.busy && !v.mutating {
+					readerStyle = s.Of(readerStyle, s.Opacity(0.65))
+				}
 				if v.singleFile {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(readerStyle).Children(func() {
 						a.prFiles(g, v)
 					})
 				} else {
-					ui.ScrollView().Key("pr-reader").Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill)).TrackScroll(v.readerScroll).Children(func() {
+					ui.ScrollView().Key("pr-reader").Style(readerStyle).TrackScroll(v.readerScroll).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, inset, inset, inset)).Children(func() {
 							ui.Column().Style(s.Width(s.Fill), s.MaxWidth(prReadingWidth), s.Gap(16)).Children(func() { a.prFiles(g, v) })
 						})
@@ -348,9 +630,12 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 				ui.Box().Style(s.Grow(1))
 			}
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if v.busy {
+					a.prInlineBusyChip(v)
+				}
 				a.prThreadPicker(v)
 				if len(v.state.Drafts) > 0 {
-					ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(26), s.FontSize(12), s.Radius(6)).OnClick(func() {
+					ui.Button(fmt.Sprintf("%s · %d", prText("prDrafts"), len(v.state.Drafts))).Style(s.Height(26), s.FontSize(12), s.Radius(6)).Disabled(v.busy).OnClick(func() {
 						v.mutate(func() {
 							v.draftsOpen = !v.draftsOpen
 							v.submitting = false
@@ -358,11 +643,11 @@ func (a *App) prHeading(v *pullRequestReview, compact bool) {
 						})
 					})
 				}
-				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, v.busy).OnClick(func() {
 					v.numberText = strconv.Itoa(r.Number)
 					a.loadPullRequestReview(v)
 				})
-				ui.PrimaryButton(prText("prFinish")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(r.State != "OPEN" || v.note != "").OnClick(func() {
+				ui.PrimaryButton(prText("prFinish")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(v.busy || r.State != "OPEN" || v.note != "").OnClick(func() {
 					v.mutate(func() { v.submitting = true; v.event = "COMMENT" })
 				})
 			})
@@ -715,9 +1000,13 @@ func (a *App) prSubmitPanel(v *pullRequestReview) {
 		ui.TextArea(body).OnChange(func() { v.body = body.Get() }).Placeholder(prText("prSummary")).Style(s.Width(s.Fill), s.Height(58))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(6)).Children(func() {
 			ui.Button(locales.Cancel()).OnClick(func() {
+				if v.mutating {
+					a.cancelPullRequestReviewMutation(v)
+					return
+				}
 				v.mutate(func() { v.submitting = false; v.event = "" })
 			})
-			ui.Button(prText("prPublish")).OnClick(func() {
+			ui.Button(prText("prPublish")).Disabled(v.busy).OnClick(func() {
 				a.submitPullRequestReview(v)
 			})
 		})

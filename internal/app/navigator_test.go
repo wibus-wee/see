@@ -673,3 +673,21 @@ func TestNavigatorSwitchingShortcuts(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectNavigatorFilterBarStaysAtFooterWhenEmpty(t *testing.T) {
+	h := newHarness(t, t.TempDir())
+	h.tt.Resize(900, 600)
+	h.tt.Frame()
+
+	if !h.tt.HasText(locales.MsgThisFolderIsEmpty()) {
+		t.Fatalf("expected empty folder state, got %v", h.tt.Texts())
+	}
+	bounds, ok := h.tt.Find(commandLabel("files.filter"))
+	if !ok {
+		t.Fatalf("project filter search field not found: %v", h.tt.AccessAll())
+	}
+	bottom := bounds.Y + bounds.H
+	if bottom < 560 {
+		t.Fatalf("project filter bar floated away from footer when folder is empty: bounds=%+v (window height 600)", bounds)
+	}
+}
