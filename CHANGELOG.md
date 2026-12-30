@@ -4,6 +4,19 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.8
+
+### Added
+
+- Add a dedicated **Pull Requests** navigator and full-width **Pull Requests** tab for trusted workspaces, backed by the GitHub CLI (`gh`) sign-in: smart filter views (Open, Review requested, Mine, Draft, Closed), a current-branch quick jump, repository and author avatars, and grouped stacked-PR cards with branch ranges and status, diff, and discussion metadata; untrusted workspaces and hosts without `gh auth login` get an explanatory empty state instead of a failed load. — by [@wibus-wee](https://github.com/wibus-wee) in [#427](https://github.com/wibus-wee/see/pull/427)
+- Group stacked pull requests automatically and preview a stack as a whole: **All Stack** shows the net combined diff with per-file PR attribution, a layer filter and instant layer switching keep per-PR drafts and viewed state separate, a stale-stack callout warns when heads have moved, and **Approve Stack** approves the exact head SHAs with partial-failure reporting. — by [@wibus-wee](https://github.com/wibus-wee) in [#427](https://github.com/wibus-wee/see/pull/427)
+- Pin the creator's handwritten signature and a `© 2026 wibus-wee · MIT License · Built with MyGo` attribution to the bottom of **Settings → About**, adapting to light and dark themes. — by [@wibus-wee](https://github.com/wibus-wee) in [#428](https://github.com/wibus-wee/see/pull/428)
+
+### Fixed
+
+- Keep the working-tree diff scrollable when WakaTime activity tracking wraps the diff view, instead of the diff losing its scroll handling under the activity wrapper. — by [@wibus-wee](https://github.com/wibus-wee) in [#427](https://github.com/wibus-wee/see/pull/427)
+- Preserve language-server startup failure diagnostics: when a server exits during startup, the status surface and log now show the redacted server-stderr reason instead of only a bare initialize error, while structured errors such as permission, missing-server, and timeout keep their existing form. — by [@tsukisic](https://github.com/tsukisic) in [#429](https://github.com/wibus-wee/see/pull/429)
+- Fix two escaped backticks in the 0.4.7 release notes embedded in the app, so `.editorconfig` and `N cursors` / `N selections` render as code spans instead of showing literal backslashes. — by [@wibus-wee](https://github.com/wibus-wee) in [#426](https://github.com/wibus-wee/see/pull/426)
 ## 0.4.7
 
 ### Added
