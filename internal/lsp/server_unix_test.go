@@ -236,3 +236,67 @@ func TestStartInitializeCrashReportsRedactedStderrWithoutOnExit(t *testing.T) {
 	default:
 	}
 }
+
+func TestStartMarksEarlyExitButNotTimeoutOrRPCError(t *testing.T) {
+	t.Run("early process exit", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Start(ctx, "/bin/sh", []string{"-c", `echo "missing tool" >&2; exit 1`}, Options{})
+		if !errors.Is(err, ErrExitedBeforeReady) {
+			t.Fatalf("early exit err = %v, want ErrExitedBeforeReady", err)
+		}
+		if !strings.Contains(err.Error(), "missing tool") {
+			t.Fatalf("early exit lost stderr: %v", err)
+		}
+		if !strings.Contains(ServerStderr(err), "missing tool") {
+			t.Fatalf("early exit lost ServerStderr digest: %q", ServerStderr(err))
+		}
+	})
+
+	t.Run("stdout error then exit is early exit", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Start(ctx, "/bin/sh", []string{"-c", `echo "gopls not installed"; exit 1`}, Options{})
+		if !errors.Is(err, ErrExitedBeforeReady) {
+			t.Fatalf("stdout error exit err = %v, want ErrExitedBeforeReady", err)
+		}
+	})
+
+	t.Run("stdout garbage then hang is not early exit", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Start(ctx, "/bin/sh", []string{"-c", `echo "not json-rpc"; sleep 20`}, Options{})
+		if err == nil {
+			t.Fatal("expected error for malformed stdout")
+		}
+		if errors.Is(err, ErrExitedBeforeReady) {
+			t.Fatalf("hanging malformed stdout misclassified as ErrExitedBeforeReady: %v", err)
+		}
+	})
+
+	t.Run("timeout is not early exit", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+		defer cancel()
+		_, err := Start(ctx, "/bin/sh", []string{"-c", `sleep 20`}, Options{})
+		if err == nil {
+			t.Fatal("expected timeout error")
+		}
+		if errors.Is(err, ErrExitedBeforeReady) {
+			t.Fatalf("timeout misclassified as ErrExitedBeforeReady: %v", err)
+		}
+	})
+
+	t.Run("jsonrpc error then exit is not early exit", func(t *testing.T) {
+		const resp = `{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"bad init"}}`
+		script := readInitialize + fmt.Sprintf(`printf 'Content-Length: %d\r\n\r\n%%s' '%s'; exit 1`, len(resp), resp)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Start(ctx, "/bin/sh", []string{"-c", script}, Options{})
+		if err == nil {
+			t.Fatal("expected RPC error")
+		}
+		if errors.Is(err, ErrExitedBeforeReady) {
+			t.Fatalf("RPC error misclassified as ErrExitedBeforeReady: %v", err)
+		}
+	})
+}

@@ -2,11 +2,14 @@ package languages
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"see/internal/langserver"
 	"see/internal/lsp"
 	"see/internal/proc"
+	"see/internal/uri"
 )
 
 func startWithFakeLSP(t *testing.T, starter langserver.Starter, root string) langserver.Client {
@@ -438,6 +442,424 @@ func TestServerRecoverHooks(t *testing.T) {
 		t.Setenv("SEE_SOURCEKIT_LSP", installFakeBinary(t, binDir, "sourcekit-lsp"))
 		if _, err := s.Get(ctx); !errors.Is(err, proc.ErrUntrustedExecutable) {
 			t.Fatalf("second Get = %v, want ErrUntrustedExecutable", err)
+		}
+	})
+}
+
+func TestStartGoplsStartupFallback(t *testing.T) {
+	setupEnv := func(t *testing.T, behaviors map[string]string) (launchLog string) {
+		t.Helper()
+		launchLog = filepath.Join(t.TempDir(), "launches.log")
+		raw, err := json.Marshal(behaviors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := t.TempDir()
+		t.Setenv(envHelperMode, "lsp")
+		t.Setenv(envLSPBehaviors, string(raw))
+		t.Setenv(envLSPLaunchLog, launchLog)
+		t.Setenv("SEE_GOPLS", "")
+		t.Setenv("GOBIN", "")
+		t.Setenv("GOPATH", "")
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		return launchLog
+	}
+
+	t.Run("primary succeeds without spawning fallback", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "pathbin")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		primary := installFakeBinary(t, pathDir, "gopls")
+		installFakeBinary(t, goBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"pathbin": "ok",
+			"gobin":   "ok",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		c := startWithFakeLSP(t, StartGopls(t.Logf), root)
+		if c == nil {
+			t.Fatal("expected client")
+		}
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 1 || launches[0] != primary {
+			t.Fatalf("launches = %v, want single launch of %q", launches, primary)
+		}
+	})
+
+	t.Run("broken shim falls back to GOBIN, logs diagnostic, and isolates onExit", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		shim := installFakeBinary(t, pathDir, "gopls")
+		fallback := installFakeBinary(t, goBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+			"gobin":   "ok",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		var logMu sync.Mutex
+		var logs []string
+		logf := func(format string, args ...any) {
+			logMu.Lock()
+			logs = append(logs, fmt.Sprintf(format, args...))
+			logMu.Unlock()
+		}
+
+		exitCh := make(chan error, 4)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		c, err := StartGopls(logf)(ctx, root, nil, func(exitErr error) {
+			exitCh <- exitErr
+		})
+		if err != nil {
+			t.Fatalf("StartGopls failed despite working fallback: %v", err)
+		}
+		t.Cleanup(func() { c.Shutdown(5 * time.Second) })
+
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 2 || launches[0] != shim || launches[1] != fallback {
+			t.Fatalf("launches = %v, want [%q %q]", launches, shim, fallback)
+		}
+		select {
+		case exitErr := <-exitCh:
+			t.Fatalf("failed shim candidate polluted outer onExit: %v", exitErr)
+		default:
+		}
+		logMu.Lock()
+		joined := strings.Join(logs, "\n")
+		logMu.Unlock()
+		if !strings.Contains(joined, "shim error: gopls is not active for toolchain") || !strings.Contains(joined, fallback) {
+			t.Fatalf("fallback log missing original diagnostic or selected path: %q", joined)
+		}
+	})
+
+	t.Run("explicit SEE_GOPLS does not fall back", func(t *testing.T) {
+		root := t.TempDir()
+		explicitDir := filepath.Join(t.TempDir(), "explicit")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(explicitDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		explicitBin := installFakeBinary(t, explicitDir, "gopls")
+		installFakeBinary(t, goBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"explicit": "exit-init",
+			"gobin":    "ok",
+		})
+		t.Setenv("SEE_GOPLS", explicitBin)
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("GOBIN", goBinDir)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := StartGopls(t.Logf)(ctx, root, nil, func(error) {})
+		if err == nil {
+			t.Fatal("expected explicit SEE_GOPLS failure without fallback")
+		}
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 1 || launches[0] != explicitBin {
+			t.Fatalf("launches = %v, want only explicit candidate %q", launches, explicitBin)
+		}
+	})
+
+	t.Run("workspace fallback candidate is skipped under Policy A", func(t *testing.T) {
+		root := t.TempDir()
+		secondRoot := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		wsBinDir := filepath.Join(secondRoot, "wsbin")
+		safeGoPath := t.TempDir()
+		safeBinDir := filepath.Join(safeGoPath, "bin")
+		for _, dir := range []string{pathDir, wsBinDir, safeBinDir} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		shim := installFakeBinary(t, pathDir, "gopls")
+		wsBin := installFakeBinary(t, wsBinDir, "gopls")
+		safeBin := installFakeBinary(t, safeBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+			"wsbin":   "ok",
+			"bin":     "ok",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", wsBinDir)
+		t.Setenv("GOPATH", safeGoPath)
+
+		folders := []lsp.WorkspaceFolder{
+			{URI: uri.FromPath(root), Name: "primary"},
+			{URI: uri.FromPath(secondRoot), Name: "secondary"},
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		c, err := StartGopls(t.Logf)(ctx, root, folders, func(error) {})
+		if err != nil {
+			t.Fatalf("StartGopls failed to skip workspace candidate and use GOPATH/bin: %v", err)
+		}
+		t.Cleanup(func() { c.Shutdown(5 * time.Second) })
+
+		launches := readLaunchLog(t, launchLog)
+		for _, l := range launches {
+			if l == wsBin {
+				t.Fatalf("Policy A violated: executed workspace candidate %q (launches=%v)", wsBin, launches)
+			}
+		}
+		if len(launches) != 2 || launches[0] != shim || launches[1] != safeBin {
+			t.Fatalf("launches = %v, want [%q %q]", launches, shim, safeBin)
+		}
+	})
+
+	t.Run("timeout and protocol errors do not retry", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			behavior string
+			timeout  time.Duration
+			wantErr  error
+		}{
+			{name: "timeout", behavior: "hang", timeout: 1 * time.Second, wantErr: context.DeadlineExceeded},
+			{name: "rpc-error", behavior: "rpc-error", timeout: 5 * time.Second},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				pathDir := filepath.Join(t.TempDir(), "primary")
+				goBinDir := filepath.Join(t.TempDir(), "gobin")
+				if err := os.MkdirAll(pathDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				primary := installFakeBinary(t, pathDir, "gopls")
+				installFakeBinary(t, goBinDir, "gopls")
+				launchLog := setupEnv(t, map[string]string{
+					"primary": tc.behavior,
+					"gobin":   "ok",
+				})
+				t.Setenv("PATH", pathDir)
+				t.Setenv("GOBIN", goBinDir)
+
+				ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
+				defer cancel()
+				_, err := StartGopls(t.Logf)(ctx, root, nil, func(error) {})
+				if err == nil {
+					t.Fatalf("expected %s failure", tc.name)
+				}
+				if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+					t.Fatalf("%s error = %v, want %v", tc.name, err, tc.wantErr)
+				}
+				if tc.name == "rpc-error" {
+					var rpcErr *lsp.Error
+					if !errors.As(err, &rpcErr) || rpcErr.Code != -32603 {
+						t.Fatalf("rpc-error = %v, want *lsp.Error with code -32603", err)
+					}
+				}
+				launches := readLaunchLog(t, launchLog)
+				if len(launches) != 1 || launches[0] != primary {
+					t.Fatalf("launches = %v, want no retry past %q", launches, primary)
+				}
+			})
+		}
+	})
+
+	t.Run("all candidates fail keeps primary diagnostic", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		shim := installFakeBinary(t, pathDir, "gopls")
+		fallback := installFakeBinary(t, goBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+			"gobin":   "exit-init-fallback",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		var logs []string
+		logf := func(format string, args ...any) {
+			logs = append(logs, fmt.Sprintf(format, args...))
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := StartGopls(logf)(ctx, root, nil, func(error) {})
+		if err == nil {
+			t.Fatal("expected failure when all candidates exit")
+		}
+		if !strings.Contains(err.Error(), "shim error: gopls is not active for toolchain") {
+			t.Fatalf("error lost primary failure diagnostic: %v", err)
+		}
+		joined := strings.Join(logs, "\n")
+		if !strings.Contains(joined, fallback) || !strings.Contains(joined, "fallback error: secondary binary crashed") {
+			t.Fatalf("logs missing fallback failure diagnostic: %v", logs)
+		}
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 2 || launches[0] != shim || launches[1] != fallback {
+			t.Fatalf("launches = %v, want [%q %q]", launches, shim, fallback)
+		}
+	})
+
+	t.Run("broken shim followed by rpc error returns rpc error", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		shim := installFakeBinary(t, pathDir, "gopls")
+		fallback := installFakeBinary(t, goBinDir, "gopls")
+		launchLog := setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+			"gobin":   "rpc-error",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		var logs []string
+		logf := func(format string, args ...any) {
+			logs = append(logs, fmt.Sprintf(format, args...))
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := StartGopls(logf)(ctx, root, nil, func(error) {})
+		if err == nil {
+			t.Fatal("expected fallback RPC error")
+		}
+		var rpcErr *lsp.Error
+		if !errors.As(err, &rpcErr) || rpcErr.Code != -32603 {
+			t.Fatalf("error = %v, want *lsp.Error with code -32603", err)
+		}
+		if errors.Is(err, lsp.ErrExitedBeforeReady) {
+			t.Fatalf("fallback RPC error should not be masked as ErrExitedBeforeReady: %v", err)
+		}
+		joined := strings.Join(logs, "\n")
+		if !strings.Contains(joined, shim) || !strings.Contains(joined, fallback) {
+			t.Fatalf("logs missing initial shim or fallback path: %v", logs)
+		}
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 2 || launches[0] != shim || launches[1] != fallback {
+			t.Fatalf("launches = %v, want [%q %q]", launches, shim, fallback)
+		}
+	})
+
+	t.Run("symlink to same broken binary is deduplicated", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		shim := installFakeBinary(t, pathDir, "gopls")
+		linkName := filepath.Join(goBinDir, filepath.Base(shim))
+		if err := os.Symlink(shim, linkName); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		launchLog := setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := StartGopls(t.Logf)(ctx, root, nil, func(error) {})
+		if err == nil {
+			t.Fatal("expected failure")
+		}
+		launches := readLaunchLog(t, launchLog)
+		if len(launches) != 1 || launches[0] != shim {
+			t.Fatalf("launches = %v, want single launch of [%q]", launches, shim)
+		}
+	})
+
+	t.Run("accepted fallback crashing right after init delivers onExit", func(t *testing.T) {
+		root := t.TempDir()
+		pathDir := filepath.Join(t.TempDir(), "shimdir")
+		goBinDir := filepath.Join(t.TempDir(), "gobin")
+		if err := os.MkdirAll(pathDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(goBinDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installFakeBinary(t, pathDir, "gopls")
+		installFakeBinary(t, goBinDir, "gopls")
+		setupEnv(t, map[string]string{
+			"shimdir": "exit-init",
+			"gobin":   "crash-after-init",
+		})
+		t.Setenv("PATH", pathDir)
+		t.Setenv("GOBIN", goBinDir)
+
+		exitCh := make(chan error, 2)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		c, err := StartGopls(t.Logf)(ctx, root, nil, func(exitErr error) {
+			exitCh <- exitErr
+		})
+		if err != nil {
+			t.Fatalf("StartGopls = %v", err)
+		}
+		t.Cleanup(func() { c.Shutdown(5 * time.Second) })
+		select {
+		case exitErr := <-exitCh:
+			if exitErr == nil || !strings.Contains(exitErr.Error(), "post-init crash") {
+				t.Fatalf("unexpected onExit error: %v", exitErr)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("accepted fallback post-init exit was lost")
+		}
+	})
+
+	t.Run("attemptExitGate suppresses rejected attempts and flushes handoff exits", func(t *testing.T) {
+		var delivered []error
+		outer := func(err error) { delivered = append(delivered, err) }
+
+		rejected := &attemptExitGate{forward: outer}
+		rejected.onExit(errors.New("late rejected exit"))
+		if len(delivered) != 0 {
+			t.Fatalf("rejected gate forwarded exit: %v", delivered)
+		}
+
+		accepted := &attemptExitGate{forward: outer}
+		handoffErr := errors.New("exited during handoff")
+		accepted.onExit(handoffErr)
+		if len(delivered) != 0 {
+			t.Fatalf("unaccepted gate forwarded exit prematurely: %v", delivered)
+		}
+		accepted.accept()
+		if len(delivered) != 1 || delivered[0] != handoffErr {
+			t.Fatalf("accepted gate delivered %v, want [%v]", delivered, handoffErr)
 		}
 	})
 }

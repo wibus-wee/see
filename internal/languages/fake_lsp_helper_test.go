@@ -18,6 +18,8 @@ const (
 	envHelperMode   = "SEE_TEST_HELPER_MODE"
 	envHelperRecord = "SEE_TEST_HELPER_RECORD"
 	envPkgBehavior  = "SEE_TEST_PKG_BEHAVIOR"
+	envLSPBehaviors = "SEE_TEST_LSP_BEHAVIORS"
+	envLSPLaunchLog = "SEE_TEST_LSP_LAUNCH_LOG"
 )
 
 type helperRecord struct {
@@ -38,6 +40,26 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeLSPHelper() int {
+	if logPath := os.Getenv(envLSPLaunchLog); logPath != "" {
+		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			_, _ = fmt.Fprintln(f, os.Args[0])
+			_ = f.Close()
+		}
+	}
+	behavior := lookupLSPBehavior(os.Args[0])
+	switch behavior {
+	case "exit-init":
+		fmt.Fprintln(os.Stderr, "shim error: gopls is not active for toolchain")
+		return 1
+	case "exit-init-fallback":
+		fmt.Fprintln(os.Stderr, "fallback error: secondary binary crashed")
+		return 1
+	case "hang":
+		// Block until killed by the client; reading stdin blocks without burning CPU.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return 0
+	}
+
 	rec := helperRecord{
 		Args: append([]string(nil), os.Args...),
 		Env:  map[string]string{},
@@ -65,6 +87,13 @@ func runFakeLSPHelper() int {
 		}
 		switch msg.Method {
 		case "initialize":
+			if behavior == "rpc-error" {
+				reply := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"invalid configuration"}}`, string(msg.ID))
+				if err := lsp.WriteMessage(os.Stdout, []byte(reply)); err != nil {
+					return 1
+				}
+				continue
+			}
 			var initParams struct {
 				InitializationOptions any `json:"initializationOptions"`
 			}
@@ -73,6 +102,11 @@ func runFakeLSPHelper() int {
 			writeHelperRecord(rec)
 			reply := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{"positionEncoding":"utf-8","textDocumentSync":1}}}`, string(msg.ID))
 			if err := lsp.WriteMessage(os.Stdout, []byte(reply)); err != nil {
+				return 1
+			}
+		case "initialized":
+			if behavior == "crash-after-init" {
+				fmt.Fprintln(os.Stderr, "post-init crash")
 				return 1
 			}
 		case "shutdown":
@@ -117,6 +151,44 @@ func runFakePkgHelper() int {
 		}
 		return 0
 	}
+}
+
+func lookupLSPBehavior(arg0 string) string {
+	raw := os.Getenv(envLSPBehaviors)
+	if raw == "" {
+		return ""
+	}
+	var m map[string]string
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return ""
+	}
+	if b, ok := m[arg0]; ok {
+		return b
+	}
+	if resolved, err := filepath.EvalSymlinks(arg0); err == nil {
+		if b, ok := m[resolved]; ok {
+			return b
+		}
+	}
+	return m[filepath.Base(filepath.Dir(arg0))]
+}
+
+func readLaunchLog(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		t.Fatalf("read launch log %q: %v", path, err)
+	}
+	var lines []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return lines
 }
 
 func writeHelperRecord(rec helperRecord) {
