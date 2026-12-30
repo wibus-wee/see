@@ -291,6 +291,7 @@ func (a *App) openPullRequestByRef(repo github.RepoRef, number int) {
 	for _, owner := range a.groups() {
 		if owner.diffs[key] != nil {
 			a.activateIn(owner, key)
+			a.bumpPRNavList()
 			return
 		}
 	}
@@ -306,6 +307,7 @@ func (a *App) openPullRequestByRef(repo github.RepoRef, number int) {
 	g.diffs[key] = &gitDiffTab{name: fmt.Sprintf("PR #%d", number), review: v}
 	g.addTab(key, len(g.order))
 	a.activateIn(g, key)
+	a.bumpPRNavList()
 	a.loadPullRequestReview(v)
 }
 

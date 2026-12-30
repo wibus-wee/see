@@ -161,9 +161,6 @@ func (a *App) showPullRequestsNavigator() {
 	} else {
 		a.navigator.Set(navPullRequests)
 	}
-	if a.workspaceTrusted() && a.focus != nil && len(a.focus.order) == 0 {
-		a.openPullRequestsListTab()
-	}
 	a.refreshPullRequestsIfStale(false)
 }
 
