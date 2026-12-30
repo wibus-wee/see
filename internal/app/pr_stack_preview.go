@@ -613,11 +613,14 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
 			)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if v.busy {
+					a.prInlineBusyChip(v)
+				}
 				a.prStackThreadPicker(v)
-				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, false).OnClick(func() {
+				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, v.busy).OnClick(func() {
 					a.loadStackOverview(v)
 				})
-				ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).OnClick(func() {
+				ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(v.busy).OnClick(func() {
 					a.openApproveStackModal(v)
 				})
 			})
@@ -884,8 +887,20 @@ func (a *App) prApproveStackSheet(v *pullRequestReview) {
 
 				// Standard macOS right-aligned modal footer
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Padding(2, 0, 0, 0)).Children(func() {
-					ui.Button(locales.Cancel()).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(closeSheet)
-					ui.PrimaryButton(prText("prApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(func() {
+					if v.mutating {
+						ui.Row().Style(s.Grow(1), s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Spinner().Style(s.FontSize(10))
+							ui.Text(prText("prWorking")).Style(s.FontSize(11.5), s.TextColor(p.Muted), s.SingleLine(true))
+						})
+					}
+					ui.Button(locales.Cancel()).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).OnClick(func() {
+						if v.mutating {
+							a.cancelPullRequestReviewMutation(v)
+							return
+						}
+						closeSheet()
+					})
+					ui.PrimaryButton(prText("prApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 14), s.Radius(6)).Disabled(v.busy).OnClick(func() {
 						a.executeApproveStack(v)
 					})
 				})

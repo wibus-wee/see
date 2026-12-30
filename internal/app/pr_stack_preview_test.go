@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"see/internal/github"
+	"see/locales"
 )
 
 func stubStackPreview(
@@ -295,6 +296,124 @@ func TestStackLayerSwitchPreservesPerPRStateAndGuardsMutation(t *testing.T) {
 	}
 }
 
+func TestPRStackLoadingRefreshAndErrorStates(t *testing.T) {
+	isolatePRStateHome(t)
+	root := t.TempDir()
+	h := newHarness(t, root)
+	h.a.trust()
+
+	repo := github.RepoRef{Host: "github.com", Owner: "wibus-wee", Name: "see"}
+	path := []github.PullRequestSummary{
+		{Number: 2410, Title: "Auth types", State: "OPEN", BaseRefName: "main", HeadRefName: "feat/types", BaseSHA: "b0", HeadSHA: "s1"},
+		{Number: 2411, Title: "Auth client", State: "OPEN", BaseRefName: "feat/types", HeadRefName: "feat/client", BaseSHA: "s1", HeadSHA: "s2"},
+	}
+
+	// 1. Initial load shows centered context (title + repo/branch + working + cancel),
+	// and cancelling transitions to a recoverable Retry/Inspect view instead of a blank screen.
+	firstStarted := make(chan struct{})
+	firstCancelled := make(chan struct{})
+	attempt := atomic.Int32{}
+	var refreshStarted, refreshCancelled chan struct{}
+
+	stubStackPreview(t,
+		func(ctx context.Context, _ *github.Client, gotRepo github.RepoRef, p []github.PullRequestSummary) (*github.StackOverview, error) {
+			switch attempt.Add(1) {
+			case 1:
+				close(firstStarted)
+				<-ctx.Done()
+				close(firstCancelled)
+				return nil, ctx.Err()
+			case 2:
+				return nil, errors.New("connection timed out")
+			case 3:
+				return &github.StackOverview{
+					Repo:    gotRepo,
+					Path:    p,
+					Diff:    sampleStackDiff,
+					FilePRs: map[string][]int{"shared.go": {2410, 2411}, "ui.go": {2411}},
+				}, nil
+			default:
+				close(refreshStarted)
+				<-ctx.Done()
+				close(refreshCancelled)
+				return nil, ctx.Err()
+			}
+		},
+		nil,
+	)
+
+	h.a.openStackPreview(repo, path)
+	key := prStackTabKey(repo, 2410)
+	v := h.a.focus.diffs[key].review
+	<-firstStarted
+	h.tt.Frame()
+
+	if !h.tt.HasText("wibus-wee/see · feat/client → main") {
+		t.Fatalf("initial stack loading view missing repo/branch context: %v", h.tt.Texts())
+	}
+	if !h.tt.HasText(prText("prWorking")) {
+		t.Fatalf("initial stack loading view missing working text: %v", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.Cancel()); err != nil {
+		t.Fatalf("click Cancel during initial load: %v", err)
+	}
+	select {
+	case <-firstCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Cancel did not cancel initial stack overview load")
+	}
+	h.tt.Frame()
+
+	// 2. Cancelled state offers Retry; retry fails -> error state shows error + Retry + Inspect layer by layer;
+	// second Retry succeeds and loads the stack overview.
+	if !h.tt.HasText(locales.Retry()) || !h.tt.HasText(prText("prStackStaleAction")) {
+		t.Fatalf("cancelled stack view missing Retry / Inspect actions: %v", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.Retry()); err != nil {
+		t.Fatalf("click Retry after cancel: %v", err)
+	}
+	h.settle(func() bool { return !v.busy })
+	h.tt.Frame()
+	if !h.tt.HasText("connection timed out") || !h.tt.HasText(locales.Retry()) {
+		t.Fatalf("error stack view missing error detail or Retry button: %v", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.Retry()); err != nil {
+		t.Fatalf("click Retry after error: %v", err)
+	}
+	h.settle(func() bool { return !v.busy && v.stack.overview != nil })
+	h.tt.Frame()
+
+	// 3. Non-destructive refresh keeps loaded heading & file rail visible while busy,
+	// and inline Cancel aborts the refresh without clearing overview content.
+	refreshStarted = make(chan struct{})
+	refreshCancelled = make(chan struct{})
+	h.a.loadStackOverview(v)
+	<-refreshStarted
+	h.tt.Frame()
+
+	if !h.tt.HasText("#2410–#2411 · Auth client") {
+		t.Fatalf("refresh wiped out loaded stack heading: %v", h.tt.Texts())
+	}
+	if !h.tt.HasText("shared.go") {
+		t.Fatalf("refresh wiped out loaded changed files rail: %v", h.tt.Texts())
+	}
+	if !h.tt.HasText(prText("prWorking")) {
+		t.Fatalf("refresh missing inline busy indicator: %v", h.tt.Texts())
+	}
+	if err := h.tt.Click(locales.Cancel()); err != nil {
+		t.Fatalf("click inline Cancel during refresh: %v", err)
+	}
+	select {
+	case <-refreshCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("inline Cancel did not abort active refresh")
+	}
+	h.tt.Frame()
+	if v.stack.overview == nil || !h.tt.HasText("shared.go") {
+		t.Fatal("cancelling refresh lost previously loaded stack overview")
+	}
+}
+
 // TestRenderGitHubIntegrationShots captures real native See screenshots of the
 // Pull Requests navigator, Stacked PR grouping, Combined Stack Preview, Approve
 // Stack confirmation panel, and auth-required fallback when SEE_GH_PREVIEW_SHOTS is set.
@@ -497,7 +616,47 @@ func TestRenderGitHubIntegrationShots(t *testing.T) {
 	h.a.openApproveStackModal(v)
 	save(h, "stack-approve-dark.png")
 
-	// 3. Light: Untrusted workspace CTA & gh Auth-Required state.
+	// 4. Dark + Light: Initial Stack loading, non-destructive refresh, and centered error states.
+	hLoad := newHarness(t, t.TempDir())
+	hLoad.tt.Resize(1120, 680)
+	hLoad.a.git.root = hLoad.a.root
+	hLoad.a.git.branch = "feat/github-client"
+	hLoad.a.trust()
+	loadBlock := make(chan struct{})
+	stubStackPreview(t,
+		func(ctx context.Context, _ *github.Client, _ github.RepoRef, _ []github.PullRequestSummary) (*github.StackOverview, error) {
+			select {
+			case <-loadBlock:
+			case <-ctx.Done():
+			}
+			return nil, ctx.Err()
+		},
+		nil,
+	)
+	hLoad.a.openStackPreview(repo, prs[:3])
+	hLoad.tt.SetDark(true)
+	save(hLoad, "stack-loading-dark.png")
+	hLoad.tt.SetDark(false)
+	save(hLoad, "stack-loading-light.png")
+
+	vLoad := hLoad.a.focus.diffs[prStackTabKey(repo, 420)].review
+	hLoad.a.cancelPullRequestReviewLoad(vLoad)
+	vLoad.setMessage("Timed out loading stack preview.")
+	hLoad.tt.SetDark(true)
+	save(hLoad, "stack-error-dark.png")
+	close(loadBlock)
+
+	// Non-destructive refresh over already-loaded stack preview.
+	v.mutate(func() {
+		v.stack.approving = false
+		v.busy = true
+		v.mutating = false
+	})
+	h.tt.SetDark(true)
+	save(h, "stack-refreshing-dark.png")
+	v.mutate(func() { v.busy = false })
+
+	// 5. Light: Untrusted workspace CTA & gh Auth-Required state.
 	h2 := newHarness(t, t.TempDir())
 	h2.tt.Resize(900, 620)
 	h2.a.showPullRequestsNavigator()
