@@ -334,7 +334,7 @@ func (a *App) navigatorBar() {
 
 func (a *App) projectNavigator() {
 	// The tree's folder rows take drops before this root target.
-	container := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
+	container := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 
 	container.OnFileDrop(func(paths []string) { a.copyInto(a.root, paths) })
 	container.OnDrop(func(v *tabDrag, _ ui.Point) {
@@ -344,10 +344,12 @@ func (a *App) projectNavigator() {
 	})
 	container.Children(func() {
 		a.filter.initView()
-		ui.Dynamic(func() {
-			a.filter.input.Get()
-			a.filter.revision.Get()
-			a.projectNavigatorContent()
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+			ui.Dynamic(func() {
+				a.filter.input.Get()
+				a.filter.revision.Get()
+				a.projectNavigatorContent()
+			})
 		})
 		a.filterBar()
 	})
