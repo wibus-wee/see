@@ -421,13 +421,13 @@ func (a *App) prListTabStackCard(list *github.PullRequestList, group github.Stac
 		s.BorderWidth(1), s.BorderColor(p.Hairline), s.Overflow(s.Clip),
 	).Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Align(s.Center),
+			s.Width(s.Fill), s.Padding(5, 14), s.Gap(8), s.Align(s.Center),
 			s.Background(p.TabHover), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
 		).Children(func() {
-			symbolIcon(icons.Worktree, 14, s.Palette.Accent)
-			ui.Text(prText("prStackBadge")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true))
+			symbolIcon(icons.Worktree, 13, s.Palette.Accent)
+			ui.Text(prText("prStackBadge")).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.Text), s.SingleLine(true))
 			gitSidebarCount(len(group.Nodes))
-			ui.Text(title).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			ui.Text(title).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 			ui.Box().Style(s.Grow(1))
 			if totalAdds > 0 || totalDels > 0 {
 				ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -436,7 +436,7 @@ func (a *App) prListTabStackCard(list *github.PullRequestList, group github.Stac
 				})
 			}
 			ui.Button(prText("prStackPreview")).Key(fmt.Sprintf("tab-preview-stack-%d", group.RootNumber)).Style(
-				s.Height(24), s.FontSize(11.5), s.Padding(0, 10), s.Radius(6), s.NoShrink(true),
+				s.Height(22), s.FontSize(11), s.Padding(0, 9), s.Radius(5), s.NoShrink(true),
 			).OnClick(func() {
 				a.openStackPreview(list.Repo, primaryPath)
 			})
@@ -465,10 +465,10 @@ func (a *App) prListTabGroupCard(title string, count int, trailing func(), body 
 	).Children(func() {
 		if title != "" {
 			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Align(s.Center),
+				s.Width(s.Fill), s.Padding(6, 14), s.Gap(8), s.Align(s.Center),
 				s.Background(p.TabHover), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
 			).Children(func() {
-				ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.Text))
+				ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.Text))
 				gitSidebarCount(count)
 				ui.Box().Style(s.Grow(1))
 				if trailing != nil {
