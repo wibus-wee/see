@@ -108,8 +108,10 @@ type Client struct {
 	killOnce sync.Once
 
 	mu       sync.Mutex
+	ready    bool
 	stopping bool
 	exited   chan struct{}
+	exitErr  error
 }
 
 // Start runs the server command with stdin and stdout for the protocol
@@ -217,28 +219,10 @@ func Start(ctx context.Context, command string, args []string, opts Options) (*C
 	if err := c.initialize(ctx); err != nil {
 		c.Kill()
 		<-c.exited
-		if digest := stderr.String(); digest != "" {
-			err = fmt.Errorf("%w (server stderr: %s)", err, digest)
-		}
-		return nil, err
+		return nil, withStderr(err, stderr)
 	}
+	c.markReady()
 	return c, nil
-}
-
-// stderrDigestMax bounds the server stderr kept for error reporting.
-const stderrDigestMax = 4 << 10
-
-// withStderr appends the redacted stderr tail to a non-nil exit error, so
-// a crash report shows why the server died. The digest is bounded and
-// secret-free, but it is still server-controlled text.
-func withStderr(err error, stderr *proc.Tail) error {
-	if err == nil {
-		return nil
-	}
-	if digest := stderr.String(); digest != "" {
-		return fmt.Errorf("%w (server stderr: %s)", err, digest)
-	}
-	return err
 }
 
 // mergeEnv returns base with each "NAME=value" of extra applied: a NAME
@@ -287,6 +271,7 @@ func Connect(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) (
 		c.Kill()
 		return nil, err
 	}
+	c.markReady()
 	return c, nil
 }
 
@@ -313,13 +298,32 @@ func (c *Client) finish(err error) {
 		return
 	default:
 	}
+	if err == nil {
+		err = errors.New("language server exited")
+	}
+	c.exitErr = err
 	stopping := c.stopping
+	ready := c.ready
 	close(c.exited)
 	c.mu.Unlock()
-	if !stopping && c.opts.OnExit != nil {
-		if err == nil {
-			err = errors.New("language server exited")
-		}
+	if ready && !stopping && c.opts.OnExit != nil {
+		c.opts.OnExit(err)
+	}
+}
+
+func (c *Client) markReady() {
+	c.mu.Lock()
+	c.ready = true
+	exited := false
+	select {
+	case <-c.exited:
+		exited = true
+	default:
+	}
+	stopping := c.stopping
+	err := c.exitErr
+	c.mu.Unlock()
+	if exited && !stopping && c.opts.OnExit != nil {
 		c.opts.OnExit(err)
 	}
 }

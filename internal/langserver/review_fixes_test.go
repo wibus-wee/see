@@ -131,3 +131,43 @@ func TestDegradedRecoversOnTheNextSuccessfulSync(t *testing.T) {
 	}
 	waitFor(t, func() bool { st, _ := s.Status(); return st == Ready })
 }
+
+// If a starter reports an early process exit via onExit before returning an
+// initialize error, Server.run must preserve the earlier failure rather than
+// overwriting it and emitting a duplicate Failed transition.
+func TestStartFailureDoesNotOverwriteEarlyExit(t *testing.T) {
+	var mu sync.Mutex
+	var failedErrs []error
+	earlyExit := errors.New("exit status 1 (server stderr: missing tool)")
+	initErr := errors.New("initialize: unexpected (temporary)")
+
+	s := New(Options{
+		Name: "fake",
+		Start: func(_ context.Context, _ string, _ []lsp.WorkspaceFolder, onExit func(error)) (Client, error) {
+			onExit(earlyExit)
+			return nil, initErr
+		},
+		OnState: func(st State, err error) {
+			if st == Failed {
+				mu.Lock()
+				failedErrs = append(failedErrs, err)
+				mu.Unlock()
+			}
+		},
+	})
+	defer s.StopWait(time.Second)
+
+	_, err := s.Get(context.Background())
+	if !errors.Is(err, earlyExit) {
+		t.Fatalf("Get error = %v, want wrapped %v", err, earlyExit)
+	}
+	st, statusErr := s.Status()
+	if st != Failed || !errors.Is(statusErr, earlyExit) {
+		t.Fatalf("Status = (%v, %v), want (Failed, %v)", st, statusErr, earlyExit)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(failedErrs) != 1 {
+		t.Fatalf("got %d Failed transitions (%v), want 1", len(failedErrs), failedErrs)
+	}
+}

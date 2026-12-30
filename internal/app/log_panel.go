@@ -18,6 +18,7 @@ import (
 	"see/internal/datadir"
 	"see/internal/langserver"
 	"see/internal/logs"
+	"see/internal/lsp"
 	"see/internal/operr"
 )
 
@@ -153,7 +154,11 @@ func (a *App) serverLog(source string) func(string, ...any) {
 func formatLogError(err error) string {
 	var oe *operr.Error
 	if errors.As(err, &oe) {
-		return oe.DiagnosticString()
+		msg := oe.DiagnosticString()
+		if digest := lsp.ServerStderr(err); digest != "" {
+			msg += " (server stderr: " + digest + ")"
+		}
+		return msg
 	}
 	return err.Error()
 }

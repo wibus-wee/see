@@ -334,7 +334,9 @@ func (s *Server) run(ctx context.Context, cancel context.CancelFunc, done chan s
 		return
 	}
 	if err != nil {
-		s.setState(Failed, err)
+		if s.state == Starting {
+			s.setState(Failed, err)
+		}
 		return
 	}
 	if s.state != Starting {
