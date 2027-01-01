@@ -988,10 +988,12 @@ func TestJumpBarCompressesUnicodeBeforeFoldingSecondaryRoot(t *testing.T) {
 			t.Fatalf("missing segment %q after compression", name)
 		}
 	}
+	// Reload the folder so the menu opens while its entries are still in
+	// flight; the menu must survive the redraw before the read lands and
+	// then list the row once it does.
+	h.a.refreshDir(secondary)
 	h.tt.ClickAt(ui.Point{X: narrow.Bounds.X + narrow.Bounds.W/2, Y: narrow.Bounds.Y + narrow.Bounds.H/2})
-	// The menu opens on the folder's loading placeholder and lists its
-	// entries as they land: wait for the row, not only the read, so the
-	// assertion reads a frame that drew it.
+	h.tt.Frame()
 	h.settleFrames(func() bool { return slices.Contains(drawnMenuItems(h.tt), "secondary.go") })
 	if got := drawnMenuItems(h.tt); !slices.Contains(got, "secondary.go") {
 		t.Fatalf("compressed directory menu = %q, want secondary.go (roots: %q)", got, h.a.workspaceFolderPaths())
