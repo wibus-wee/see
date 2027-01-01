@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,9 +113,17 @@ func TestFoldingRangesErrorKeepsFallback(t *testing.T) {
 }
 
 func TestFoldingRangesStaleReplyDropped(t *testing.T) {
+	// Until armed, requests fail without retry: the opening request and
+	// the server reaching Ready each ask for ranges, and the stale reply
+	// under test needs a quiet epoch where no queued server-state callback
+	// can start a fresh request for the edited text.
+	var armed atomic.Bool
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	h, d := foldHarness(t, func(ctx context.Context, _ string) ([]lsp.FoldingRange, error) {
+		if !armed.Load() {
+			return nil, &lsp.Error{Code: lsp.CodeMethodNotFound, Message: "not armed"}
+		}
 		once.Do(func() { close(started) })
 		select {
 		case <-release:
@@ -123,6 +132,15 @@ func TestFoldingRangesStaleReplyDropped(t *testing.T) {
 		}
 		return []lsp.FoldingRange{{StartLine: 7, EndLine: 12}}, nil
 	})
+	h.settle(func() bool {
+		return d.foldSeq > 0 && h.a.lsp.Current() != nil && d.foldCancel == nil &&
+			d.foldEpoch == h.a.serverEpochPeek(h.a.lsp)
+	})
+	if len(d.foldRanges) != 0 || d.foldFolder != nil {
+		t.Fatalf("failed requests applied ranges: %+v", d.foldRanges)
+	}
+	armed.Store(true)
+	d.buf.Edit(editor.Edit{Text: "\n"})
 	h.tt.Frame()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
