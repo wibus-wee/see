@@ -209,7 +209,11 @@ type App struct {
 	// recoveryWrites counts recovery caches in flight. Each write's completion
 	// post on the UI thread counts it down, so tests can wait for a record to be
 	// published and its old spelling removed before reading the drafts directory.
-	recoveryWrites  int
+	recoveryWrites int
+	// gitWorkers counts background Git mutations that write a checkout. Each
+	// worker's completion post on the UI thread counts it down, so tests can
+	// wait for git restore to finish before TempDir cleanup removes the repo.
+	gitWorkers      int
 	activeDiffPaneW atomic.Uint32
 	createEntry     *entryPrompt
 	renameEntry     *renamePrompt
