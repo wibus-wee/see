@@ -4,6 +4,19 @@ User-facing changes are grouped by release. Earlier releases are documented on t
 
 ## Unreleased
 
+## 0.4.9
+
+### Changed
+
+- Refine loading, refresh, and error states across Pull Requests and Stack previews: an in-progress load shows a titled progress bar, spinner, and **Cancel** action, a failed load explains what went wrong and offers **Retry**, the stack approve sheet reports progress and can be cancelled while approving, and **Refresh** and **Approve Stack** disable while their request is running. — by [@wibus-wee](https://github.com/wibus-wee) in [#433](https://github.com/wibus-wee/see/pull/433)
+- Keep the project navigator's filter bar pinned to the sidebar footer when the tree has no matching rows. — by [@wibus-wee](https://github.com/wibus-wee) in [#433](https://github.com/wibus-wee/see/pull/433)
+
+### Fixed
+
+- Fall back to the next valid `gopls` candidate when an auto-discovered one exits during startup (for example an inactive version-manager shim), so Go language features start instead of failing; an explicit `$SEE_GOPLS` or installed copy that exits still reports its own failure. — by [@tsukisic](https://github.com/tsukisic) in [#430](https://github.com/wibus-wee/see/pull/430)
+- Restore the inline Pull Requests list in the Pull Requests sidebar, grouping stacked PRs under collapsible headers with their own counts and actions, tracking the selected row and current branch, and offering **Load More** for paginated results. — by [@wibus-wee](https://github.com/wibus-wee) in [#432](https://github.com/wibus-wee/see/pull/432)
+- Keep the jump bar's folder menu open while its folder rows load and across redraws, instead of closing it and leaving the menu empty. — by [@wibus-wee](https://github.com/wibus-wee) in [#435](https://github.com/wibus-wee/see/pull/435)
+
 ## 0.4.8
 
 ### Added
