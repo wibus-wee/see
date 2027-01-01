@@ -293,24 +293,31 @@ func TestSearchSpecTimeSlicedBoundedWindowInFileFind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Initial time-slice stays bounded well under block threshold
-	start := time.Now()
+	// A fake clock charges 1ms per line, so the 4ms initial slice must stop
+	// after a few lines instead of racing the wall clock on a loaded runner.
+	var clock time.Time
+	finder.now = func() time.Time {
+		clock = clock.Add(time.Millisecond)
+		return clock
+	}
 	added, done := finder.Step(InFileInitialBudget)
-	elapsed := time.Since(start)
 	if added == 0 {
 		t.Fatal("expected initial slice to produce matches")
 	}
 	if done {
 		t.Fatal("expected 1,000,000-line file not to finish in a 4ms initial slice")
 	}
-	if elapsed > 250*time.Millisecond {
-		t.Fatalf("initial slice took too long: %v", elapsed)
+	if added > 100 {
+		t.Fatalf("initial slice produced %d matches past its 4ms budget", added)
 	}
 	if len(finder.Window()) > InFileMaxWindowMatches {
 		t.Fatalf("window exceeded hard cap %d: %d", InFileMaxWindowMatches, len(finder.Window()))
 	}
 
-	// Complete indexing under sparse checkpoints; resident window MUST stay bounded
+	// Complete indexing under sparse checkpoints; resident window MUST stay bounded.
+	// A frozen clock lets the scan run to completion without a wall-clock cutoff.
+	frozen := clock
+	finder.now = func() time.Time { return frozen }
 	finder.ScanToCompletion(15 * time.Second)
 	if !finder.Done() {
 		t.Fatal("expected ScanToCompletion to finish")

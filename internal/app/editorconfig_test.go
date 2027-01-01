@@ -154,3 +154,22 @@ func TestEditorConfigLimitsSkipLargeFilesAndTimeOut(t *testing.T) {
 		t.Fatalf("timed out lookup = %+v, want empty limited result", got)
 	}
 }
+
+// A slow filesystem or a descheduled worker stretches a lookup well past a
+// short wall-clock instant. The default budget must still return the file's
+// properties rather than silently dropping them as a timeout.
+func TestEditorConfigDefaultTimeoutToleratesSlowFileLookup(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		".editorconfig": "[*]\nindent_style = space\nindent_size = 2\n",
+	})
+	calls := 0
+	slow := func() time.Time {
+		calls++
+		return time.Unix(0, 0).Add(time.Duration(calls) * 150 * time.Millisecond)
+	}
+	got := lookupEditorConfig(filepath.Join(root, "a.go"), root, editorConfigOptions{Now: slow})
+	want := editorConfigProps{indentStyle: "space", indentSize: 2}
+	if got.props != want || got.limited {
+		t.Fatalf("slow lookup = %+v, want %+v without hitting a limit", got, want)
+	}
+}

@@ -1019,6 +1019,12 @@ func TestDiscardGitChangesRechecksModifiedDocsOnConfirm(t *testing.T) {
 }
 
 func TestDiscardGitChangesGuardsStaleGenerationCallbacks(t *testing.T) {
+	// File events from the discard would interleave their own UI callbacks with
+	// the three Git callbacks this test counts on, so run without a watcher.
+	oldWatch := watchFiles
+	watchFiles = nil
+	t.Cleanup(func() { watchFiles = oldWatch })
+
 	root := gitRepo(t, map[string]string{"a.txt": "base a\n", "b.txt": "base b\n"})
 	writeFile(t, root, "a.txt", "dirty a\n")
 	writeFile(t, root, "b.txt", "dirty b\n")
@@ -1028,6 +1034,8 @@ func TestDiscardGitChangesGuardsStaleGenerationCallbacks(t *testing.T) {
 	pathA := filepath.Join(h.a.root, "a.txt")
 	h.a.userOpen(pathA)
 	h.settle(func() bool { return h.a.docs[pathA] != nil && h.a.docs[pathA].buf != nil })
+	h.settle(func() bool { return h.a.docs[pathA].gitBase != nil })
+	h.drain()
 
 	h.a.discardGitChanges(h.a.git.root, nil, []git.Change{
 		{Path: "a.txt", Index: ' ', Work: 'M'},
@@ -1044,6 +1052,9 @@ func TestDiscardGitChangesGuardsStaleGenerationCallbacks(t *testing.T) {
 		queuedGitResult(t, h),
 		queuedGitResult(t, h),
 		queuedGitResult(t, h),
+	}
+	if len(h.q) != 0 {
+		t.Fatalf("unexpected background work queued beside the 3 discard results: %d callbacks", len(h.q))
 	}
 
 	// Simulate workspace switch before the posted callbacks run.

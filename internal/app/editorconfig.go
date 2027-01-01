@@ -23,7 +23,11 @@ const (
 	editorConfigMaxSections     = 512
 	editorConfigMaxPatternBytes = 4096
 	editorConfigMaxDepth        = 64
-	editorConfigTimeout         = 100 * time.Millisecond
+	// The timeout includes filesystem reads and is wall-clock, so it must leave
+	// room for a slow or loaded disk: a 100ms budget dropped valid .editorconfig
+	// files on CI runners. Parsing is already bounded by the byte, section and
+	// depth caps above; this only stops pathological regex work.
+	editorConfigTimeout = 2 * time.Second
 )
 
 // editorConfigProps is the subset of EditorConfig properties See applies.

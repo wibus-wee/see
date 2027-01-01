@@ -158,6 +158,14 @@ type InFileFinder struct {
 	cursor      int // global match index currently selected, -1 if none
 	done        bool
 	cappedHit   bool
+	now         func() time.Time // nil uses time.Now; tests inject a clock
+}
+
+func (f *InFileFinder) timeNow() time.Time {
+	if f.now != nil {
+		return f.now()
+	}
+	return time.Now()
 }
 
 // NewInFileFinder starts a bounded search session against src.
@@ -289,7 +297,7 @@ func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished boo
 		budget = InFileContinuationBudget
 	}
 	seq := f.seq.Load()
-	deadline := time.Now().Add(budget)
+	deadline := f.timeNow().Add(budget)
 	for f.nextLine < f.totalLines {
 		if f.seq.Load() != seq || f.IsStale() || f.canceled() {
 			f.done = true
@@ -320,7 +328,7 @@ func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished boo
 			}
 		}
 		f.nextLine++
-		if time.Now().After(deadline) {
+		if f.timeNow().After(deadline) {
 			break
 		}
 	}
@@ -332,8 +340,8 @@ func (f *InFileFinder) stepLocked(budget time.Duration) (added int, finished boo
 
 // ScanToCompletion finishes scanning (used by tests or synchronous jumps).
 func (f *InFileFinder) ScanToCompletion(maxDuration time.Duration) {
-	deadline := time.Now().Add(maxDuration)
-	for !f.Done() && time.Now().Before(deadline) {
+	deadline := f.timeNow().Add(maxDuration)
+	for !f.Done() && f.timeNow().Before(deadline) {
 		f.Step(InFileContinuationBudget)
 	}
 }
@@ -428,8 +436,8 @@ func (f *InFileFinder) Prev() (InFileMatch, bool) {
 	target := f.cursor - 1
 	if target < 0 {
 		if !f.done {
-			deadline := time.Now().Add(500 * time.Millisecond)
-			for !f.done && time.Now().Before(deadline) {
+			deadline := f.timeNow().Add(500 * time.Millisecond)
+			for !f.done && f.timeNow().Before(deadline) {
 				f.stepLocked(InFileContinuationBudget)
 			}
 		}
