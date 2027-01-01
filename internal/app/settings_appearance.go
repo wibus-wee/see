@@ -72,7 +72,11 @@ func appearanceSettingsText(key string) string {
 }
 
 func appearanceSearchTerms(platform string) []string {
-	terms := []string{locales.System(), locales.Light(), locales.Dark(), "light mode dark mode"}
+	terms := []string{locales.System(), locales.Light(), locales.Dark(), "light mode dark mode",
+		locales.SidebarVibrancy(), locales.SidebarVibrancyDescription(),
+		locales.VibrancyMaterial(), locales.VibrancyMaterialDescription(),
+		locales.VibrancyMaterialSidebar(), locales.VibrancyMaterialWindow(), locales.VibrancyMaterialGlass(),
+		"vibrancy material glass sidebar 边栏 毛玻璃 材质"}
 	for _, key := range []string{"sidebarDensity", "sidebarDensityXcode", "sidebarDensityVSCode", "sidebarDensityCustom", "sidebarDensityFontSize", "sidebarDensityRowHeight"} {
 		terms = append(terms, appearanceSettingsText(key))
 	}
@@ -121,6 +125,49 @@ func (a *App) appearancePaneForPlatform(platform string) {
 	})
 	a.iconThemeSettings(platform)
 	a.sidebarDensitySettings()
+	a.vibrancySettings()
+}
+
+func (a *App) vibrancySettings() {
+	choices := []struct{ value, label string }{
+		{config.VibrancySidebar, locales.VibrancyMaterialSidebar()},
+		{config.VibrancyWindow, locales.VibrancyMaterialWindow()},
+		{config.VibrancyGlass, locales.VibrancyMaterialGlass()},
+	}
+	card(func() {
+		label := locales.SidebarVibrancy()
+		labeled(label, locales.SidebarVibrancyDescription())
+		on := ui.NewSignal(a.cfg.SidebarVibrancy)
+		settingsSwitch(on, label).OnChange(func() {
+			if a.cfg.SidebarVibrancy == on.Get() {
+				return
+			}
+			a.cfg.SidebarVibrancy = on.Get()
+			a.vibrancySettingChanged()
+		})
+	}, func() {
+		label := locales.VibrancyMaterial()
+		labeled(label, locales.VibrancyMaterialDescription())
+		index := 0
+		for i, choice := range choices {
+			if choice.value == a.cfg.EffectiveVibrancyMaterial() {
+				index = i
+			}
+		}
+		labels := make([]string, len(choices))
+		for i, choice := range choices {
+			labels[i] = choice.label
+		}
+		selection := ui.NewSignal(index)
+		ui.Segmented(selection, labels...).Label(label).OnChange(func() {
+			value := choices[selection.Get()].value
+			if a.cfg.EffectiveVibrancyMaterial() == value {
+				return
+			}
+			a.cfg.VibrancyMaterial = value
+			a.vibrancySettingChanged()
+		})
+	})
 }
 
 func (a *App) iconThemeSettings(platform string) {

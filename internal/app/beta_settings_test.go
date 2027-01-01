@@ -16,21 +16,17 @@ func clickAccess(t *testing.T, tt *ui.Tester, access ui.AccessInfo) {
 	tt.Frame()
 }
 
-func TestBetaSettingsPaneControlsVibrancyFeature(t *testing.T) {
+func TestAppearancePaneControlsVibrancySettings(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	path := filepath.Join(t.TempDir(), "config.json")
 	h.a.cfg = config.Load(path)
 	applied := 0
 	h.a.vibrancyChanged = func() { applied++ }
-	h.a.settings.pane = "beta"
-	settings := ui.NewTester(h.a.settingsView, 900, 680)
+	settings := ui.NewTester(func() { h.a.appearancePaneForPlatform("darwin") }, 900, 680)
 	settings.Frame()
 
-	if !settings.HasText(locales.BetaFeatures()) || !settings.HasText(locales.BetaFeaturesDescription()) || !settings.HasText(locales.SidebarVibrancy()) || !settings.HasText(locales.BetaMultiRootWorkspaces()) {
-		t.Fatalf("beta pane missing feature copy: %v", settings.AccessAll())
-	}
-	if settings.HasText(locales.BetaVibrancyMaterial()) {
-		t.Fatal("beta parameter visible before opting in")
+	if !settings.HasText(locales.SidebarVibrancy()) || !settings.HasText(locales.SidebarVibrancyDescription()) || !settings.HasText(locales.VibrancyMaterial()) {
+		t.Fatalf("appearance pane missing vibrancy copy: %v", settings.AccessAll())
 	}
 
 	control, ok := settings.AccessByRole(ui.RoleSwitch, locales.SidebarVibrancy())
@@ -41,22 +37,22 @@ func TestBetaSettingsPaneControlsVibrancyFeature(t *testing.T) {
 	if applied == 0 {
 		t.Fatal("vibrancy change was not applied")
 	}
-	if !h.a.cfg.BetaEnabled(config.BetaSidebarVibrancy) || !settings.HasText(locales.BetaVibrancyMaterial()) {
-		t.Fatalf("beta feature did not opt in: %+v", h.a.cfg.Beta)
+	if !h.a.cfg.SidebarVibrancy {
+		t.Fatalf("vibrancy switch did not enable: %+v", h.a.cfg)
 	}
 
-	glass, ok := settings.AccessByRole(ui.RoleRadio, locales.BetaVibrancyMaterialGlass())
+	glass, ok := settings.AccessByRole(ui.RoleRadio, locales.VibrancyMaterialGlass())
 	if !ok {
 		t.Fatalf("no glass material choice: %v", settings.AccessAll())
 	}
 	clickAccess(t, settings, glass)
-	if got := h.a.cfg.BetaString(config.BetaSidebarVibrancy, "material"); got != "glass" {
+	if got := h.a.cfg.VibrancyMaterial; got != "glass" {
 		t.Fatalf("material = %q, want glass", got)
 	}
 
 	loaded := config.Load(path)
-	if !loaded.BetaEnabled(config.BetaSidebarVibrancy) || loaded.BetaString(config.BetaSidebarVibrancy, "material") != "glass" {
-		t.Fatalf("beta settings did not persist: %+v", loaded.Beta)
+	if !loaded.SidebarVibrancy || loaded.VibrancyMaterial != "glass" {
+		t.Fatalf("vibrancy settings did not persist: %+v", loaded)
 	}
 }
 
@@ -70,6 +66,9 @@ func TestBetaSettingsPaneControlsTerminalPanelFeature(t *testing.T) {
 
 	if !settings.HasText(locales.BetaTerminalPanel()) || !settings.HasText(locales.BetaTerminalPanelDescription()) {
 		t.Fatalf("beta pane missing terminal panel copy: %v", settings.AccessAll())
+	}
+	if settings.HasText(locales.SidebarVibrancy()) || settings.HasText(locales.VibrancyMaterial()) {
+		t.Fatal("beta pane should not list the stable vibrancy settings")
 	}
 	control, ok := settings.AccessByRole(ui.RoleSwitch, locales.BetaTerminalPanel())
 	if !ok {

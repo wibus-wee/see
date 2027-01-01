@@ -518,10 +518,8 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 		h.a.settings.termWheelRows = 5
 		h.a.settings.termTrackpadScale = 2.0
 		untouched := "keep-me"
-		changed := "sidebar"
 		h.a.settings.betaDrafts = map[string]*string{
 			"other\x00key": &untouched,
-			config.BetaSidebarVibrancy + "\x00material": &changed,
 		}
 	}
 
@@ -537,12 +535,8 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
   "editorFontSize": 17,
   "terminalFontFeatures": ["zero"],
   "terminalScrollPrecision": 3.5,
-  "betaFeatures": {
-    "sidebar-vibrancy": {
-      "enabled": true,
-      "settings": { "material": "glass" }
-    }
-  }
+  "sidebarVibrancy": true,
+  "vibrancyMaterial": "glass"
 }`
 	if err := os.WriteFile(cfgPath, []byte(updatedJSON), 0o600); err != nil {
 		t.Fatal(err)
@@ -588,9 +582,6 @@ func TestExternalConfigEditBroadcastsAcrossWindowsAndPreservesUntouchedDrafts(t 
 		}
 		if _, ok := h.a.settings.betaDrafts["other\x00key"]; !ok {
 			t.Fatalf("window %d: untouched beta draft cleared", i)
-		}
-		if _, ok := h.a.settings.betaDrafts[config.BetaSidebarVibrancy+"\x00material"]; ok {
-			t.Fatalf("window %d: changed beta draft not cleared", i)
 		}
 	}
 
@@ -771,7 +762,7 @@ func TestConfigWatchVibrancyReloadDoesNotRewriteConfig(t *testing.T) {
 
 	// Write compact, non-canonical JSON externally so any ping-pong Save()
 	// would rewrite config.json with indented JSON and update its mtime.
-	external := []byte(`{"editorFontSize":14,"betaFeatures":{"sidebar-vibrancy":{"enabled":true,"settings":{"material":"glass"}}}}`)
+	external := []byte(`{"editorFontSize":14,"sidebarVibrancy":true,"vibrancyMaterial":"glass"}`)
 	if err := os.WriteFile(cfgPath, external, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -786,9 +777,9 @@ func TestConfigWatchVibrancyReloadDoesNotRewriteConfig(t *testing.T) {
 	if vibrancyCalls != 1 {
 		t.Fatalf("vibrancyChanged calls = %d, want 1", vibrancyCalls)
 	}
-	if !cfg.BetaEnabled(config.BetaSidebarVibrancy) || cfg.BetaString(config.BetaSidebarVibrancy, "material") != "glass" {
+	if !cfg.SidebarVibrancy || cfg.EffectiveVibrancyMaterial() != "glass" {
 		t.Fatalf("vibrancy setting did not apply: enabled=%v material=%q",
-			cfg.BetaEnabled(config.BetaSidebarVibrancy), cfg.BetaString(config.BetaSidebarVibrancy, "material"))
+			cfg.SidebarVibrancy, cfg.EffectiveVibrancyMaterial())
 	}
 	gotBytes, err := os.ReadFile(cfgPath)
 	if err != nil {

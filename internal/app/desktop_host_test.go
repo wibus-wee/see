@@ -722,9 +722,7 @@ func TestDesktopHostHandleWillQuit(t *testing.T) {
 
 func TestDesktopHostBroadcastsRevealAndLocale(t *testing.T) {
 	standaloneDir := t.TempDir()
-	cfg := &config.Config{}
-	cfg.SetBetaEnabled(config.BetaSidebarVibrancy, true)
-	cfg.SetBetaSetting(config.BetaSidebarVibrancy, "material", string(mygo.VibrancySidebar))
+	cfg := &config.Config{SidebarVibrancy: true, VibrancyMaterial: string(mygo.VibrancySidebar)}
 	th := newTestDesktopHost(t, cfg)
 	child := th.dh.openProject("")
 	childWin := child.win.(*fakeDesktopWindow)

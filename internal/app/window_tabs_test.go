@@ -202,15 +202,15 @@ func TestApplyVibrancyToProjectsUpdatesEveryOpenWindow(t *testing.T) {
 	projects := []*projectWindow{{app: &App{}, win: first}, {app: &App{}, win: second}, {app: &App{}, win: destroyed}}
 
 	cfg := config.Load("")
-	cfg.SetBetaEnabled(config.BetaSidebarVibrancy, true)
+	cfg.SidebarVibrancy = true
 	if got := projectWindowVibrancy(cfg); got != mygo.VibrancySidebar {
-		t.Fatalf("default beta material = %q", got)
+		t.Fatalf("default material = %q", got)
 	}
-	cfg.SetBetaSetting(config.BetaSidebarVibrancy, "material", "glass")
+	cfg.VibrancyMaterial = "glass"
 	if got := projectWindowVibrancy(cfg); got != mygo.VibrancyGlass {
-		t.Fatalf("configured beta material = %q", got)
+		t.Fatalf("configured material = %q", got)
 	}
-	cfg.SetBetaSetting(config.BetaSidebarVibrancy, "material", "sidebar")
+	cfg.VibrancyMaterial = "sidebar"
 	applyVibrancyToProjects(projects, cfg)
 	for i, window := range []*fakeProjectTabWindow{first, second} {
 		if len(window.vibrancy) != 1 || window.vibrancy[0] != mygo.VibrancySidebar || window.updates != 1 {
@@ -221,7 +221,7 @@ func TestApplyVibrancyToProjectsUpdatesEveryOpenWindow(t *testing.T) {
 		t.Fatalf("destroyed window vibrancy=%v updates=%d", destroyed.vibrancy, destroyed.updates)
 	}
 
-	cfg.SetBetaEnabled(config.BetaSidebarVibrancy, false)
+	cfg.SidebarVibrancy = false
 	applyVibrancyToProjects(projects, cfg)
 	if got := first.vibrancy[1]; got != mygo.VibrancyNone {
 		t.Fatalf("disabled material = %q, want none", got)

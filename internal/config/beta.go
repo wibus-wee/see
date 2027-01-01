@@ -57,9 +57,9 @@ type betaFeatureSpec struct {
 	retired bool
 }
 
-// BetaSidebarVibrancy gates the experimental window material behind the
-// project window. Its material parameter stays beta-only until the visual
-// behavior is settled enough to become a stable appearance setting.
+// BetaSidebarVibrancy is the retired beta id of the sidebar vibrancy
+// appearance setting. Its state graduates into SidebarVibrancy and
+// VibrancyMaterial.
 const BetaSidebarVibrancy = "sidebar-vibrancy"
 
 // BetaMultiRootWorkspaces gates opening and editing VS Code workspaces with multiple folders.
@@ -78,13 +78,23 @@ var betaFeatures = map[string]betaFeatureSpec{
 	BetaMultiRootWorkspaces: {},
 	BetaTerminalPanel:       {},
 	"mermaid-preview":       {retired: true},
-	BetaSidebarVibrancy: {settings: map[string]betaSettingSpec{
-		"material": {
-			kind:         BetaChoiceSetting,
-			defaultValue: "sidebar",
-			choices:      []string{"sidebar", "window", "glass"},
+	BetaSidebarVibrancy: {
+		settings: map[string]betaSettingSpec{
+			"material": {
+				kind:         BetaChoiceSetting,
+				defaultValue: VibrancySidebar,
+				choices:      []string{VibrancySidebar, VibrancyWindow, VibrancyGlass},
+			},
 		},
-	}},
+		graduate: func(c *Config, feature BetaFeature) {
+			if !c.hadStableKey("sidebarVibrancy") {
+				c.SidebarVibrancy = feature.Enabled
+			}
+			if material, ok := feature.Settings["material"].(string); ok && !c.hadStableKey("vibrancyMaterial") {
+				c.VibrancyMaterial = material
+			}
+		},
+	},
 }
 
 // BetaSettingInfo is the public schema of one beta parameter, used by the

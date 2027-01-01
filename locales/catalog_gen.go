@@ -6286,13 +6286,13 @@ func (msgs Messages) SidebarVibrancy() string {
 	return Catalog.Format(msgs.locale, "sidebarVibrancy", nil)
 }
 
-// SidebarVibrancyDescription says "Show the system material behind the sidebar."
+// SidebarVibrancyDescription says "Show the system's translucent material behind the sidebar."
 // in the language the app shows.
 func SidebarVibrancyDescription() string {
 	return Catalog.Say("sidebarVibrancyDescription", nil)
 }
 
-// SidebarVibrancyDescription says "Show the system material behind the sidebar."
+// SidebarVibrancyDescription says "Show the system's translucent material behind the sidebar."
 // in the language of msgs.
 func (msgs Messages) SidebarVibrancyDescription() string {
 	return Catalog.Format(msgs.locale, "sidebarVibrancyDescription", nil)
@@ -17290,64 +17290,64 @@ func (msgs Messages) BetaTerminalPanelDescription() string {
 	return Catalog.Format(msgs.locale, "betaTerminalPanelDescription", nil)
 }
 
-// BetaVibrancyMaterial says "Material"
+// VibrancyMaterial says "Material"
 // in the language the app shows.
-func BetaVibrancyMaterial() string {
-	return Catalog.Say("betaVibrancyMaterial", nil)
+func VibrancyMaterial() string {
+	return Catalog.Say("vibrancyMaterial", nil)
 }
 
-// BetaVibrancyMaterial says "Material"
+// VibrancyMaterial says "Material"
 // in the language of msgs.
-func (msgs Messages) BetaVibrancyMaterial() string {
-	return Catalog.Format(msgs.locale, "betaVibrancyMaterial", nil)
+func (msgs Messages) VibrancyMaterial() string {
+	return Catalog.Format(msgs.locale, "vibrancyMaterial", nil)
 }
 
-// BetaVibrancyMaterialDescription says "Choose the experimental system material behind project windows."
+// VibrancyMaterialDescription says "Choose the system material behind project windows."
 // in the language the app shows.
-func BetaVibrancyMaterialDescription() string {
-	return Catalog.Say("betaVibrancyMaterialDescription", nil)
+func VibrancyMaterialDescription() string {
+	return Catalog.Say("vibrancyMaterialDescription", nil)
 }
 
-// BetaVibrancyMaterialDescription says "Choose the experimental system material behind project windows."
+// VibrancyMaterialDescription says "Choose the system material behind project windows."
 // in the language of msgs.
-func (msgs Messages) BetaVibrancyMaterialDescription() string {
-	return Catalog.Format(msgs.locale, "betaVibrancyMaterialDescription", nil)
+func (msgs Messages) VibrancyMaterialDescription() string {
+	return Catalog.Format(msgs.locale, "vibrancyMaterialDescription", nil)
 }
 
-// BetaVibrancyMaterialSidebar says "Sidebar"
+// VibrancyMaterialSidebar says "Sidebar"
 // in the language the app shows.
-func BetaVibrancyMaterialSidebar() string {
-	return Catalog.Say("betaVibrancyMaterialSidebar", nil)
+func VibrancyMaterialSidebar() string {
+	return Catalog.Say("vibrancyMaterialSidebar", nil)
 }
 
-// BetaVibrancyMaterialSidebar says "Sidebar"
+// VibrancyMaterialSidebar says "Sidebar"
 // in the language of msgs.
-func (msgs Messages) BetaVibrancyMaterialSidebar() string {
-	return Catalog.Format(msgs.locale, "betaVibrancyMaterialSidebar", nil)
+func (msgs Messages) VibrancyMaterialSidebar() string {
+	return Catalog.Format(msgs.locale, "vibrancyMaterialSidebar", nil)
 }
 
-// BetaVibrancyMaterialWindow says "Window"
+// VibrancyMaterialWindow says "Window"
 // in the language the app shows.
-func BetaVibrancyMaterialWindow() string {
-	return Catalog.Say("betaVibrancyMaterialWindow", nil)
+func VibrancyMaterialWindow() string {
+	return Catalog.Say("vibrancyMaterialWindow", nil)
 }
 
-// BetaVibrancyMaterialWindow says "Window"
+// VibrancyMaterialWindow says "Window"
 // in the language of msgs.
-func (msgs Messages) BetaVibrancyMaterialWindow() string {
-	return Catalog.Format(msgs.locale, "betaVibrancyMaterialWindow", nil)
+func (msgs Messages) VibrancyMaterialWindow() string {
+	return Catalog.Format(msgs.locale, "vibrancyMaterialWindow", nil)
 }
 
-// BetaVibrancyMaterialGlass says "Glass"
+// VibrancyMaterialGlass says "Glass"
 // in the language the app shows.
-func BetaVibrancyMaterialGlass() string {
-	return Catalog.Say("betaVibrancyMaterialGlass", nil)
+func VibrancyMaterialGlass() string {
+	return Catalog.Say("vibrancyMaterialGlass", nil)
 }
 
-// BetaVibrancyMaterialGlass says "Glass"
+// VibrancyMaterialGlass says "Glass"
 // in the language of msgs.
-func (msgs Messages) BetaVibrancyMaterialGlass() string {
-	return Catalog.Format(msgs.locale, "betaVibrancyMaterialGlass", nil)
+func (msgs Messages) VibrancyMaterialGlass() string {
+	return Catalog.Format(msgs.locale, "vibrancyMaterialGlass", nil)
 }
 
 // Denied says "Denied"
