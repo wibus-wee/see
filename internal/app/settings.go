@@ -77,7 +77,7 @@ func settingsSections() []settingsSection {
 			{"wakatime", func() string { return "WakaTime" }, icons.Clock, style.RGB(0x46, 0x57, 0x68), "api key time tracking heartbeat 密钥 时间统计"},
 		}},
 		{locales.SettingsMaintenance, []settingsPane{
-			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished vibrancy material glass sidebar multi-root workspace folders terminal panel 测试 实验 边栏 毛玻璃 材质 多根 工作区 文件夹 终端 面板"},
+			{"beta", locales.BetaFeatures, icons.Flask, style.RGB(0xff, 0x2d, 0x92), "beta experimental unfinished multi-root workspace folders terminal panel 测试 实验 多根 工作区 文件夹 终端 面板"},
 			{"modules", locales.SettingsModules, icons.Grid, style.RGB(0x34, 0xc7, 0x59), "modules subsystems git terminal remote lsp 模块 子系统"},
 			{"advanced", locales.Advanced, icons.Gear, style.RGB(0x8e, 0x8e, 0x93), "config reset data folder"},
 			{"about", locales.About, nil, style.Transparent, "see version about wibus"},
@@ -1853,9 +1853,6 @@ func betaFeatureTitle(id string) string {
 	if id == config.BetaTerminalPanel {
 		return locales.BetaTerminalPanel()
 	}
-	if id == config.BetaSidebarVibrancy {
-		return locales.SidebarVibrancy()
-	}
 	return id
 }
 
@@ -1866,45 +1863,10 @@ func betaFeatureDescription(id string) string {
 	if id == config.BetaTerminalPanel {
 		return locales.BetaTerminalPanelDescription()
 	}
-	if id == config.BetaSidebarVibrancy {
-		return locales.SidebarVibrancyDescription()
-	}
 	return ""
-}
-
-func betaSettingTitle(feature, key string) string {
-	if feature == config.BetaSidebarVibrancy && key == "material" {
-		return locales.BetaVibrancyMaterial()
-	}
-	return key
-}
-
-func betaSettingDescription(feature, key string) string {
-	if feature == config.BetaSidebarVibrancy && key == "material" {
-		return locales.BetaVibrancyMaterialDescription()
-	}
-	return ""
-}
-
-func betaChoiceTitle(feature, key, choice string) string {
-	if feature == config.BetaSidebarVibrancy && key == "material" {
-		switch choice {
-		case "sidebar":
-			return locales.BetaVibrancyMaterialSidebar()
-		case "window":
-			return locales.BetaVibrancyMaterialWindow()
-		case "glass":
-			return locales.BetaVibrancyMaterialGlass()
-		}
-	}
-	return choice
 }
 
 func (a *App) betaSettingChanged(feature string) {
-	if feature == config.BetaSidebarVibrancy {
-		a.vibrancySettingChanged()
-		return
-	}
 	if feature == config.BetaMultiRootWorkspaces {
 		a.filter.refreshView()
 	}
@@ -1926,8 +1888,8 @@ func (a *App) betaDraft(feature, key, value string) *string {
 }
 
 func (a *App) betaSettingControl(feature string, setting config.BetaSettingInfo) {
-	label := betaSettingTitle(feature, setting.Key)
-	labeled(label, betaSettingDescription(feature, setting.Key))
+	label := setting.Key
+	labeled(label, "")
 	switch setting.Kind {
 	case config.BetaBoolSetting:
 		value := a.cfg.BetaBool(feature, setting.Key)
@@ -1944,10 +1906,7 @@ func (a *App) betaSettingControl(feature string, setting config.BetaSettingInfo)
 		if index < 0 {
 			index = 0
 		}
-		labels := make([]string, len(setting.Choices))
-		for i, choice := range setting.Choices {
-			labels[i] = betaChoiceTitle(feature, setting.Key, choice)
-		}
+		labels := slices.Clone(setting.Choices)
 		selection := ui.NewSignal(index)
 		ui.Segmented(selection, labels...).Label(label).OnChange(func() {
 			index = selection.Get()

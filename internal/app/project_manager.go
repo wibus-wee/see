@@ -21,10 +21,10 @@ type projectWindow struct {
 }
 
 func projectWindowVibrancy(cfg *config.Config) mygo.Vibrancy {
-	if !cfg.BetaEnabled(config.BetaSidebarVibrancy) {
+	if !cfg.SidebarVibrancy {
 		return mygo.VibrancyNone
 	}
-	return mygo.Vibrancy(cfg.BetaString(config.BetaSidebarVibrancy, "material"))
+	return mygo.Vibrancy(cfg.EffectiveVibrancyMaterial())
 }
 
 func applyVibrancyToProjects(projects []*projectWindow, cfg *config.Config) {

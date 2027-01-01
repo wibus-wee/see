@@ -38,6 +38,9 @@ type Config struct {
 	SidebarFontSize  int    `json:"sidebarFontSize,omitempty"`
 	SidebarRowHeight int    `json:"sidebarRowHeight,omitempty"`
 
+	SidebarVibrancy  bool   `json:"sidebarVibrancy,omitempty"`
+	VibrancyMaterial string `json:"vibrancyMaterial,omitempty"` // "sidebar" (default), "window", or "glass"
+
 	HideWhitespaceChanges bool `json:"hideWhitespaceChanges,omitempty"`
 
 	LastWorkspace        string          `json:"lastWorkspace,omitempty"`
@@ -431,26 +434,21 @@ func (c *Config) decodeWithMigration(data []byte) (betaChanged bool, legacyState
 			betaChanged = true
 		}
 	}
-	// The pre-beta vibrancy key adopts into its beta feature: the key
-	// never shipped as stable configuration, so nothing the file says is
-	// lost, but the namespace it means moved.
+	// The pre-beta vibrancy key adopts into the stable vibrancy setting: the
+	// key never shipped as stable configuration, so nothing the file says is
+	// lost, but the name it means moved.
 	legacyVibrancy, hasLegacyVibrancy := raw["vibrancy"]
 	legacyVibrancyKey := "vibrancy"
 	if !hasLegacyVibrancy {
 		legacyVibrancy, hasLegacyVibrancy = raw["Vibrancy"]
 		legacyVibrancyKey = "Vibrancy"
 	}
-	if adoptVibrancy := hasLegacyVibrancy && betaFeatures[BetaSidebarVibrancy].active(); adoptVibrancy {
+	if hasLegacyVibrancy {
 		delete(raw, legacyVibrancyKey)
 		betaChanged = true
 		var enabled bool
-		if err := json.Unmarshal(legacyVibrancy, &enabled); err == nil && enabled {
-			if _, exists := c.Beta[BetaSidebarVibrancy]; !exists {
-				if c.Beta == nil {
-					c.Beta = map[string]BetaFeature{}
-				}
-				c.Beta[BetaSidebarVibrancy] = BetaFeature{Enabled: true}
-			}
+		if err := json.Unmarshal(legacyVibrancy, &enabled); err == nil && enabled && !c.hadStableKey("sidebarVibrancy") {
+			c.SidebarVibrancy = true
 		}
 	}
 
@@ -615,6 +613,8 @@ func validate(key string, v reflect.Value) string {
 		return in("pierre", "xcode")
 	case "sidebarDensity":
 		return in(SidebarXcode, SidebarVSCode, SidebarCustom)
+	case "vibrancyMaterial":
+		return in(VibrancySidebar, VibrancyWindow, VibrancyGlass)
 	case "sidebarFontSize":
 		return inIntRange(MinSidebarFontSize, MaxSidebarFontSize)
 	case "sidebarRowHeight":

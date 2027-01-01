@@ -72,33 +72,71 @@ func TestMermaidPreviewBetaFeatureIsRetired(t *testing.T) {
 	}
 }
 
-func TestSidebarVibrancyBetaFeatureIsRegistered(t *testing.T) {
-	var feature BetaFeatureInfo
+func TestSidebarVibrancyIsGraduatedOutOfBeta(t *testing.T) {
 	for _, f := range ActiveBetaFeatures() {
 		if f.ID == BetaSidebarVibrancy {
-			feature = f
+			t.Fatalf("sidebar vibrancy is still an active beta feature: %+v", ActiveBetaFeatures())
 		}
 	}
-	if feature.ID != BetaSidebarVibrancy {
-		t.Fatalf("sidebar vibrancy is not an active beta feature: %+v", ActiveBetaFeatures())
-	}
-	if len(feature.Settings) != 1 || feature.Settings[0].Key != "material" || feature.Settings[0].Kind != BetaChoiceSetting {
-		t.Fatalf("sidebar vibrancy settings: %+v", feature.Settings)
-	}
 	c := Load("")
-	if c.BetaEnabled(BetaSidebarVibrancy) {
-		t.Fatal("sidebar vibrancy beta should default disabled")
+	if c.SidebarVibrancy {
+		t.Fatal("sidebar vibrancy should default disabled")
 	}
-	if got := c.BetaString(BetaSidebarVibrancy, "material"); got != "sidebar" {
+	if got := c.EffectiveVibrancyMaterial(); got != VibrancySidebar {
 		t.Fatalf("default material = %q", got)
 	}
 }
 
-func TestUnreleasedStableVibrancyMovesIntoBeta(t *testing.T) {
+func TestSidebarVibrancyBetaStateGraduatesIntoStableSettings(t *testing.T) {
+	p := writeConfig(t, `{
+		"betaFeatures": {
+			"sidebar-vibrancy": {
+				"enabled": true,
+				"settings": {"material": "glass"}
+			}
+		}
+	}`)
+	c := Load(p)
+	if !c.SidebarVibrancy || c.VibrancyMaterial != VibrancyGlass {
+		t.Fatalf("beta vibrancy did not graduate: enabled=%v material=%q", c.SidebarVibrancy, c.VibrancyMaterial)
+	}
+	if _, found := c.Beta[BetaSidebarVibrancy]; found {
+		t.Fatalf("graduated beta feature remains: %+v", c.Beta)
+	}
+	raw := readConfigJSON(t, p)
+	if _, found := raw["betaFeatures"]; found {
+		t.Fatalf("graduated beta namespace remains in saved config: %+v", raw)
+	}
+	if raw["sidebarVibrancy"] != true || raw["vibrancyMaterial"] != VibrancyGlass {
+		t.Fatalf("graduated values missing from saved config: %+v", raw)
+	}
+}
+
+func TestStableVibrancyOutranksBetaStateDuringMigration(t *testing.T) {
+	p := writeConfig(t, `{
+		"sidebarVibrancy": false,
+		"vibrancyMaterial": "window",
+		"betaFeatures": {
+			"sidebar-vibrancy": {
+				"enabled": true,
+				"settings": {"material": "glass"}
+			}
+		}
+	}`)
+	c := Load(p)
+	if c.SidebarVibrancy || c.VibrancyMaterial != VibrancyWindow {
+		t.Fatalf("stable vibrancy lost to beta migration: enabled=%v material=%q", c.SidebarVibrancy, c.VibrancyMaterial)
+	}
+	if _, found := c.Beta[BetaSidebarVibrancy]; found {
+		t.Fatalf("graduated beta feature remains: %+v", c.Beta)
+	}
+}
+
+func TestUnreleasedStableVibrancyAdoptsIntoStableSetting(t *testing.T) {
 	p := writeConfig(t, `{"vibrancy": true}`)
 	c := Load(p)
-	if !c.BetaEnabled(BetaSidebarVibrancy) {
-		t.Fatalf("unreleased vibrancy setting did not move into beta: %+v", c.Beta)
+	if !c.SidebarVibrancy {
+		t.Fatalf("unreleased vibrancy setting did not adopt: %+v", c)
 	}
 	raw := readConfigJSON(t, p)
 	if _, found := raw["vibrancy"]; found {
@@ -106,10 +144,10 @@ func TestUnreleasedStableVibrancyMovesIntoBeta(t *testing.T) {
 	}
 }
 
-func TestCapitalizedUnreleasedStableVibrancyMovesIntoBeta(t *testing.T) {
+func TestCapitalizedUnreleasedStableVibrancyAdoptsIntoStableSetting(t *testing.T) {
 	p := writeConfig(t, `{"Vibrancy": true}`)
-	if !Load(p).BetaEnabled(BetaSidebarVibrancy) {
-		t.Fatal("capitalized legacy vibrancy setting did not move into beta")
+	if !Load(p).SidebarVibrancy {
+		t.Fatal("capitalized legacy vibrancy setting did not adopt")
 	}
 }
 

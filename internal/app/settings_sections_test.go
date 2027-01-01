@@ -26,6 +26,8 @@ func TestSettingsSearchFindsMovedRowsInTheirNewPanes(t *testing.T) {
 	a := &App{}
 	for _, tc := range []struct{ query, want string }{
 		{locales.Appearance(), "appearance"},
+		{locales.SidebarVibrancy(), "appearance"},
+		{locales.VibrancyMaterial(), "appearance"},
 		{appearanceSettingsText("productIconTheme"), "appearance"},
 		{appearanceSettingsText("fileIconTheme"), "appearance"},
 		{sourceControlSettingsTitle(), "source-control"},
@@ -58,6 +60,7 @@ func TestSettingsSidebarOpensAppearanceAndSourceControl(t *testing.T) {
 	}{
 		{locales.Appearance(), "appearance", []string{
 			locales.System(), locales.Light(), locales.Dark(),
+			locales.SidebarVibrancy(), locales.VibrancyMaterial(),
 			appearanceSettingsText("productIconTheme"), appearanceSettingsText("fileIconTheme"),
 		}},
 		{sourceControlSettingsTitle(), "source-control", []string{
@@ -99,6 +102,17 @@ func TestSettingsSearchFindsFileNesting(t *testing.T) {
 		a.settingsStep(query, false)
 		if a.settings.pane != "general" {
 			t.Errorf("search %q navigated to %q", query, a.settings.pane)
+		}
+	}
+}
+
+func TestBetaPaneDoesNotAdvertiseVibrancy(t *testing.T) {
+	a := &App{}
+	for _, query := range []string{"vibrancy", "毛玻璃", "边栏毛玻璃"} {
+		for _, pane := range a.visibleSettings(query) {
+			if pane.id == "beta" {
+				t.Errorf("search %q matched the beta pane", query)
+			}
 		}
 	}
 }
