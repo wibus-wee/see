@@ -350,6 +350,26 @@ func jumpBarCrumb(s jumpSegment, width float32, open *ui.Signal[bool], modified,
 	return crumb
 }
 
+// jumpMenuKey names one jump bar menu button: a crumb, or the overflow pill.
+type jumpMenuKey struct {
+	overflow bool
+	id       jumpSegmentID
+}
+
+// jumpMenuSignal returns the menu-open signal for key, kept for the group so
+// a redraw while the menu is open does not close it or forget its contents.
+func (g *group) jumpMenuSignal(key jumpMenuKey) *ui.Signal[bool] {
+	if g.jumpMenuSignals == nil {
+		g.jumpMenuSignals = map[jumpMenuKey]*ui.Signal[bool]{}
+	}
+	if s := g.jumpMenuSignals[key]; s != nil {
+		return s
+	}
+	s := ui.NewSignal(false)
+	g.jumpMenuSignals[key] = s
+	return s
+}
+
 func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot, tab string, modified bool) {
 	p := tabPath(tab)
 	if g.jumpFilesMenu == nil {
@@ -380,6 +400,7 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 		}
 	}
 	pathMenus := make([]*ui.Signal[bool], 0, len(layout))
+	usedMenus := map[jumpMenuKey]bool{}
 	if file < 0 || len(layout) == 0 {
 		g.jumpFiles = false
 	}
@@ -406,9 +427,13 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 				hidden := segments[slot.start:slot.end]
 				anchor = ui.ButtonBase().Key(struct{ overflow jumpSegmentID }{s.id}).Label("Jump Bar overflow").Style(style.Width(slot.width), style.Height(jumpBarHitSize), style.Radius(jumpBarHitSize/2), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(colors().Pill))
 				anchor.Children(func() { symbolIcon(icons.Ellipsis, 14, colors().Muted) })
-				open := ui.NewSignal(false)
+				var open *ui.Signal[bool]
 				if hasFile {
 					open = g.jumpFilesMenu
+				} else {
+					key := jumpMenuKey{overflow: true, id: s.id}
+					open = g.jumpMenuSignal(key)
+					usedMenus[key] = true
 				}
 				anchor.PopoverMenuButton(func(m *ui.Menu) {
 					if hasFile && g.jumpFilesDirect {
@@ -449,7 +474,9 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 					})
 				} else if s.id.kind != jumpFile || hasFile {
 					if open == nil {
-						open = ui.NewSignal(false)
+						key := jumpMenuKey{id: s.id}
+						open = g.jumpMenuSignal(key)
+						usedMenus[key] = true
 					}
 					anchor.PopoverMenuButton(func(m *ui.Menu) {
 						a.jumpSegmentMenu(m, g, s, p, true)
@@ -487,6 +514,11 @@ func (a *App) jumpBarPath(g *group, segments []jumpSegment, layout []jumpBarSlot
 			}
 		}
 	})
+	for key := range g.jumpMenuSignals {
+		if !usedMenus[key] {
+			delete(g.jumpMenuSignals, key)
+		}
+	}
 	ui.Effect(func() {
 		open := false
 		for _, signal := range pathMenus {

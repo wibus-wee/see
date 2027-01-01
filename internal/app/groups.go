@@ -66,6 +66,9 @@ type group struct {
 	jumpFilesDirect bool
 	jumpPathMenu    bool
 	jumpSymbolPath  []jumpSegment
+	// jumpMenuSignals keeps the open state of each jump bar crumb menu across
+	// redraws, keyed by the crumb or overflow it belongs to.
+	jumpMenuSignals map[jumpMenuKey]*ui.Signal[bool]
 	closing         bool // its tabs are going away with the group
 	pointerAnchor   ui.Point
 	pointerInEditor bool
