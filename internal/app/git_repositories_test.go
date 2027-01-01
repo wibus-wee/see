@@ -1047,24 +1047,15 @@ func TestDiscardGitChangesGuardsStaleGenerationCallbacks(t *testing.T) {
 	}
 	q.actions[0].fn()
 
-	// Collect all 3 posted callbacks (2 per-file + 1 completion) without running them yet.
-	callbacks := []func(){
-		queuedGitResult(t, h),
-		queuedGitResult(t, h),
-		queuedGitResult(t, h),
-	}
-	if len(h.q) != 0 {
-		t.Fatalf("unexpected background work queued beside the 3 discard results: %d callbacks", len(h.q))
-	}
-
-	// Simulate workspace switch before the posted callbacks run.
+	// Simulate a workspace switch before any posted callback runs, then drain
+	// the 3 discard callbacks (2 per-file + 1 completion). Waiting for the
+	// worker's completion count also keeps git restore from racing TempDir
+	// cleanup at the end of the test.
 	h.a.gen++
 	h.a.git.busy = true
 	docA := h.a.docs[pathA]
 	beforeSeq := docA.gitBaseSeq
-	for _, fn := range callbacks {
-		fn()
-	}
+	h.settle(func() bool { return h.a.gitWorkers == 0 })
 	if !h.a.git.busy {
 		t.Fatal("stale discard completion cleared busy on newer workspace generation")
 	}

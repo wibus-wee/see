@@ -1169,7 +1169,11 @@ func (a *App) discardGitChanges(root string, workingCopy *gitWorkingCopy, change
 				return
 			}
 			ctx, trash := a.gitCtx(), a.host.TrashItem
+			a.gitWorkers++
 			a.safeGo("app/git/discardGitChanges", func() {
+				defer func() {
+					a.post.Post(func() { a.gitWorkers-- })
+				}()
 				var firstErr error
 				for _, item := range revalidated {
 					ch, path := item.change, item.docPath
