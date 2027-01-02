@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 RELEASE_DIR = Path(__file__).resolve().parent
-ATTEST_ACTION_RE = re.compile(r"uses:\s+actions/attest-build-provenance@[0-9a-f]{40}\s+#\s+v2(?:\.\d+)*\b")
+ATTEST_ACTION_RE = re.compile(r"uses:\s+actions/attest-build-provenance@[0-9a-f]{40}\s+#\s+v4(?:\.\d+)*\b")
 
 
 def make_full_matrix(root: Path, version: str = "0.4.3", *, prefix: str = "See", deb_prefix: str = "see", deb_version: str | None = None) -> None:
@@ -412,7 +412,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         workflow = self.workflow()
         self.assertEqual(workflow.count("environment: release"), 2)
         attest_match = ATTEST_ACTION_RE.search(workflow)
-        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v2 step")
+        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v4 step")
         self.assertIn("--draft=false", workflow)
         self.assertNotIn("--draft=true", workflow)
         self.assertIn('if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi', workflow)
@@ -475,7 +475,7 @@ class CanaryWorkflowTest(unittest.TestCase):
         self.assertIn("attestations: write", workflow)
         self.assertIn('./scripts/release/verify-assets.sh artifacts "$canary_version" --out-sums artifacts/SHA256SUMS', workflow)
         attest_match = ATTEST_ACTION_RE.search(workflow)
-        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v2 step")
+        self.assertIsNotNone(attest_match, "missing SHA-pinned actions/attest-build-provenance v4 step")
         self.assertIn("subject-path: 'artifacts/**/*'", workflow)
         verify_pos = workflow.index("./scripts/release/verify-assets.sh artifacts")
         attest_pos = attest_match.start()
