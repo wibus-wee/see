@@ -82,14 +82,12 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(2), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(3, 12, 4)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.RegexDiagramTitle()).Style(s.FontSize(11), s.FontWeight(600))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if p.diagramValid && p.diagram.Abbreviated {
+			ui.Show(func() bool { return p.diagramValid && p.diagram.Abbreviated }, func() {
 				ui.Text(locales.RegexDiagramAbbreviated()).Style(s.FontSize(9), s.TextColor(mutedColor), s.SingleLine(true))
-			}
+			})
 			ui.Box().Style(s.Grow(1))
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !p.diagramValid {
+		ui.Show(func() bool { return !p.diagramValid }, func() {
 			message := locales.RegexDiagramUnavailable()
 			if p.pattern == "" {
 				message = locales.RegexEnterPattern()
@@ -97,15 +95,14 @@ func (a *App) regexPlaygroundDiagram(p *regexPlayground, availableWidth, maxHeig
 			ui.Box().Style(s.Width(s.Fill), s.Height(viewportHeight), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(message).Style(s.FontSize(11), s.TextColor(mutedColor))
 			})
-		} else {
+		}, func() {
 			startLabel, endLabel := locales.RegexDiagramStart(), locales.RegexDiagramEnd()
 			ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Height(viewportHeight), s.NoShrink(true)).Key("regex-playground-diagram").Children(func() {
-				// TODO(mygo 1.0): .Size(contentWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Width(contentWidth), s.Height(contentHeight), s.NoShrink(true)).Draw(func(paint *ui.Painter, r ui.Rect) {
+				ui.Box().Style(s.Width(func() float32 { return contentWidth }), s.Height(func() float32 { return contentHeight }), s.NoShrink(true)).Draw(func(paint *ui.Painter, r ui.Rect) {
 					drawRegexRailDiagram(paint, r, layout, startLabel, endLabel, lineColor, textColor, mutedColor, surfaceColor)
 				})
 			})
-		}
+		})
 		ui.Text(locales.RegexDiagramNote()).Style(s.FontSize(9), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }

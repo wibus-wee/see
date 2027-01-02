@@ -32,6 +32,7 @@ type regexPlayground struct {
 	dotAllSig                 *ui.Signal[bool]
 	sample                    *editor.State
 	selected                  int
+	selectedSig               *ui.Signal[int]
 	cachePatternVersion       uint64
 	cacheSampleVersion        uint64
 	cacheSample               string
@@ -228,6 +229,7 @@ func (a *App) openRegexPlaygroundFor(g *group, d *doc, st *editor.State) {
 		},
 	}
 	playground.patternSig = ui.NewSignal(playground.pattern)
+	playground.selectedSig = ui.NewSignal(0)
 	playground.ignoreCaseSig = ui.NewSignal(playground.flags.IgnoreCase)
 	playground.multilineSig = ui.NewSignal(playground.flags.Multiline)
 	playground.dotAllSig = ui.NewSignal(playground.flags.DotAll)
@@ -290,6 +292,86 @@ func (a *App) currentValidEditor() *editor.State {
 		}
 	}
 	return nil
+}
+
+type regexPlaygroundResultKey struct {
+	pattern  string
+	sample   uint64
+	flags    regexplayground.Flags
+	selected int
+	dark     bool
+}
+
+// resultKey reads the playground's inputs as signals, for a Watch to
+// follow: the pattern field, the sample's buffer, the flag checkboxes, the
+// chosen match and the window's appearance.
+func (p *regexPlayground) resultKey(c *ui.Context) regexPlaygroundResultKey {
+	pattern := p.pattern
+	if p.patternSig != nil {
+		pattern = p.patternSig.Get()
+	}
+	flags := p.flags
+	if p.ignoreCaseSig != nil {
+		flags.IgnoreCase = p.ignoreCaseSig.Get()
+	}
+	if p.multilineSig != nil {
+		flags.Multiline = p.multilineSig.Get()
+	}
+	if p.dotAllSig != nil {
+		flags.DotAll = p.dotAllSig.Get()
+	}
+	selected := p.selected
+	if p.selectedSig != nil {
+		selected = p.selectedSig.Get()
+	}
+	return regexPlaygroundResultKey{
+		pattern:  pattern,
+		sample:   p.sample.Version(),
+		flags:    flags,
+		selected: selected,
+		dark:     c.Theme().Dark,
+	}
+}
+
+// applyResultKey moves what resultKey read into the playground's fields
+// and evaluates the pattern again, returning the key the view settled on.
+func (p *regexPlayground) applyResultKey(key regexPlaygroundResultKey) regexPlaygroundResultKey {
+	if p.pattern != key.pattern {
+		p.pattern = key.pattern
+		p.patternVersion++
+		p.unsupportedFlags = nil
+	}
+	p.flags = key.flags
+	p.selected = key.selected
+	p.refresh()
+	if p.selected != key.selected && p.selectedSig != nil {
+		p.selectedSig.Set(p.selected)
+	}
+	key.pattern = p.pattern
+	key.flags = p.flags
+	key.selected = p.selected
+	return key
+}
+
+func (p *regexPlayground) setPattern(pattern string) {
+	if p.patternSig != nil {
+		p.patternSig.Set(pattern)
+		return
+	}
+	if p.pattern == pattern {
+		return
+	}
+	p.pattern = pattern
+	p.patternVersion++
+	p.unsupportedFlags = nil
+}
+
+func (p *regexPlayground) selectMatch(index int) {
+	if p.selectedSig != nil {
+		p.selectedSig.Set(index)
+		return
+	}
+	p.selected = index
 }
 
 func (p *regexPlayground) refresh() {
@@ -375,42 +457,42 @@ func (a *App) regexPlaygroundResults(p *regexPlayground) {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.RegexMatches()).Style(s.FontSize(12), s.FontWeight(600))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(p.result.Matches) > 0 && p.pattern != "" {
+			ui.Show(func() bool { return len(p.result.Matches) > 0 && p.pattern != "" }, func() {
 				ui.Textf(locales.RegexMatchCount(), len(p.result.Matches)).Style(s.FontSize(10), s.TextColor(colors().Muted))
-			}
+			})
 			ui.Box().Style(s.Grow(1))
 		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case len(p.unsupportedFlags) > 0:
-			ui.Textf(locales.RegexUnsupportedFlags(), strings.Join(p.unsupportedFlags, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
-		case len(p.activeUnsupportedFeatures) > 0:
-			ui.Textf(locales.RegexUnsupportedFeatures(), strings.Join(p.activeUnsupportedFeatures, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
-		case p.pattern == "":
-			ui.Text(locales.RegexEnterPattern()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
-		case len(p.pattern) > regexplayground.MaxPatternBytes:
-			ui.Textf(locales.RegexPatternTooLarge(), regexplayground.MaxPatternBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
-		case len(p.cacheSample) > regexplayground.MaxSampleBytes:
-			ui.Textf(locales.RegexSampleTooLarge(), regexplayground.MaxSampleBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
-		case p.result.Error != "":
-			ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
-				ui.Text(locales.RegexInvalidPattern()).Style(s.FontSize(12), s.TextColor(colors().Err))
-				ui.Text(p.result.Error).Style(s.FontSize(11), s.TextColor(colors().Muted))
-			})
-		case p.cacheSample == "" && len(p.result.Matches) == 0:
-			ui.Text(locales.RegexEmptySample()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
-		case len(p.result.Matches) == 0:
-			ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
-				ui.Text(locales.RegexNoMatches()).Style(s.FontSize(12))
-				ui.Text(locales.RegexNoMatchesDetail()).Style(s.FontSize(11), s.TextColor(colors().Muted))
-			})
-		default:
-			if p.result.Truncated {
-				ui.Textf(locales.RegexMatchesLimited(), regexplayground.MaxMatches).Style(s.FontSize(10), s.TextColor(colors().Muted))
+		ui.Dynamic(func() {
+			switch {
+			case len(p.unsupportedFlags) > 0:
+				ui.Textf(locales.RegexUnsupportedFlags(), strings.Join(p.unsupportedFlags, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
+			case len(p.activeUnsupportedFeatures) > 0:
+				ui.Textf(locales.RegexUnsupportedFeatures(), strings.Join(p.activeUnsupportedFeatures, ", ")).Style(s.FontSize(12), s.TextColor(colors().Err))
+			case p.pattern == "":
+				ui.Text(locales.RegexEnterPattern()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
+			case len(p.pattern) > regexplayground.MaxPatternBytes:
+				ui.Textf(locales.RegexPatternTooLarge(), regexplayground.MaxPatternBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
+			case len(p.cacheSample) > regexplayground.MaxSampleBytes:
+				ui.Textf(locales.RegexSampleTooLarge(), regexplayground.MaxSampleBytes).Style(s.FontSize(12), s.TextColor(colors().Err))
+			case p.result.Error != "":
+				ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
+					ui.Text(locales.RegexInvalidPattern()).Style(s.FontSize(12), s.TextColor(colors().Err))
+					ui.Text(p.result.Error).Style(s.FontSize(11), s.TextColor(colors().Muted))
+				})
+			case p.cacheSample == "" && len(p.result.Matches) == 0:
+				ui.Text(locales.RegexEmptySample()).Style(s.FontSize(12), s.TextColor(colors().Muted), s.Padding(5, 0))
+			case len(p.result.Matches) == 0:
+				ui.Column().Style(s.Gap(4), s.Padding(5, 0)).Children(func() {
+					ui.Text(locales.RegexNoMatches()).Style(s.FontSize(12))
+					ui.Text(locales.RegexNoMatchesDetail()).Style(s.FontSize(11), s.TextColor(colors().Muted))
+				})
+			default:
+				if p.result.Truncated {
+					ui.Textf(locales.RegexMatchesLimited(), regexplayground.MaxMatches).Style(s.FontSize(10), s.TextColor(colors().Muted))
+				}
+				a.regexMatchDetails(p)
 			}
-			a.regexMatchDetails(p)
-		}
+		})
 		ui.Column().Style(s.NoShrink(true), s.Gap(1), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0), s.Padding(4, 0, 0)).Children(func() {
 			ui.Text(locales.RegexRangeNote()).Style(s.FontSize(8), s.TextColor(colors().Muted))
 			ui.Text(locales.RegexEngineNote()).Style(s.FontSize(8), s.TextColor(colors().Muted))
@@ -422,39 +504,40 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 	c := ui.Current()
 	ui.ScrollView().Style(s.MaxHeight(92), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i, match := range p.result.Matches {
-				index := i
-				label := locales.Catalog.Format(i18n.Locale(), "msgMatchNInSample", map[string]any{
-					"n":     i + 1,
-					"text":  regexMatchPreview(match),
-					"range": regexCharacterRange(p.cacheSample, match.Start, match.End),
-				})
-				button := ui.ButtonBase().Key(struct {
-					Playground *regexPlayground
-					Match      int
-				}{p, i}).
-					Style(s.Width(s.Fill), s.MinHeight(31), s.NoShrink(true), s.Padding(3, 5), s.Radius(6)).Label(label).AccessSelected(i == p.selected)
-				if index == p.selected {
-					button.Style(s.Background(func() s.Color { return colors().SelectedRow }), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.28)))
-				} else {
-					button.Style(hoverBackground(pillColor))
-				}
-				button.Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
-						bar := colors().Separator
-						if index == p.selected {
-							bar = s.Palette.Accent
-						}
-						ui.Box().Style(s.Width(3), s.Height(18), s.NoShrink(true), s.Radius(2), s.Background(bar))
-						ui.Textf("%d", index+1).Style(s.FontSize(9), s.TextColor(colors().Muted), s.Width(14), s.NoShrink(true))
-						ui.Text(regexMatchPreview(match)).Style(s.FontSize(11), s.Font("monospace"), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
-						ui.Box().Style(s.Grow(1))
-						ui.Text(regexCharacterRange(p.cacheSample, match.Start, match.End)).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
+			ui.Dynamic(func() {
+				for i, match := range p.result.Matches {
+					index := i
+					label := locales.Catalog.Format(i18n.Locale(), "msgMatchNInSample", map[string]any{
+						"n":     i + 1,
+						"text":  regexMatchPreview(match),
+						"range": regexCharacterRange(p.cacheSample, match.Start, match.End),
 					})
-				})
-				button.OnClick(func() { p.selected = index })
-			}
+					button := ui.ButtonBase().Key(struct {
+						Playground *regexPlayground
+						Match      int
+					}{p, i}).
+						Style(s.Width(s.Fill), s.MinHeight(31), s.NoShrink(true), s.Padding(3, 5), s.Radius(6)).Label(label).AccessSelected(i == p.selected)
+					if index == p.selected {
+						button.Style(s.Background(func() s.Color { return colors().SelectedRow }), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.28)))
+					} else {
+						button.Style(hoverBackground(pillColor))
+					}
+					button.Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+							bar := colors().Separator
+							if index == p.selected {
+								bar = s.Palette.Accent
+							}
+							ui.Box().Style(s.Width(3), s.Height(18), s.NoShrink(true), s.Radius(2), s.Background(bar))
+							ui.Textf("%d", index+1).Style(s.FontSize(9), s.TextColor(colors().Muted), s.Width(14), s.NoShrink(true))
+							ui.Text(regexMatchPreview(match)).Style(s.FontSize(11), s.Font("monospace"), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
+							ui.Box().Style(s.Grow(1))
+							ui.Text(regexCharacterRange(p.cacheSample, match.Start, match.End)).Style(s.FontSize(9), s.TextColor(colors().Muted), s.SingleLine(true))
+						})
+					})
+					button.OnClick(func() { p.selectMatch(index) })
+				}
+			})
 		})
 	})
 	if p.selected < 0 || p.selected >= len(p.result.Matches) {
@@ -480,47 +563,48 @@ func (a *App) regexMatchDetails(p *regexPlayground) {
 		ui.Text(locales.RegexCaptures()).Style(s.FontSize(9), s.TextColor(colors().Muted))
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-				foundCapture := false
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, capture := range match.Captures {
-					if capture.Number == 0 {
-						continue
-					}
-					foundCapture = true
-					capture := capture
-					palette := regexCapturePalette(capture.Number)
-					value := capturePreview(capture.Value)
-					valueColor := colors().Text
-					if !capture.Matched {
-						value, valueColor = locales.RegexNoCapture(), colors().Muted
-					} else if capture.Start == capture.End {
-						value = locales.RegexEmptyCapture()
-					}
-					ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.NoShrink(true), s.Gap(7), s.Align(s.Center), s.Padding(3, 6), s.Radius(6), s.Background(palette.fill.Alpha(0.09)), s.BorderWidth(1), s.BorderColor(palette.stroke.Alpha(0.28))).Children(func() {
-						ui.Box().Style(s.Width(3), s.Height(26), s.NoShrink(true), s.Radius(2), s.Background(palette.stroke))
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.NoShrink(true), s.Gap(2)).Children(func() {
-							ui.Text(value).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(valueColor), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
-							name := fmt.Sprintf("%d", capture.Number)
-							if capture.Name != "" {
-								name += " · " + capture.Name
-							}
-							if capture.Matched {
-								name += " · " + regexCharacterRange(p.cacheSample, capture.Start, capture.End)
-							}
-							ui.Text(name).Style(s.FontSize(10), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
-						})
-						if capture.Matched && utf8.RuneCountInString(capture.Value) > maxCapturePreviewRunes {
-							copy := ui.Button(locales.Copy()).Key(struct {
-								Playground *regexPlayground
-								Capture    int
-							}{p, capture.Number}).Style(s.FontSize(9), s.Padding(1, 5), s.NoShrink(true)).Label(fmt.Sprintf(locales.RegexCopyCapture(), capture.Number))
-							copy.OnClick(func() { c.WriteClipboard(capture.Value) })
+				ui.Dynamic(func() {
+					foundCapture := false
+					for _, capture := range match.Captures {
+						if capture.Number == 0 {
+							continue
 						}
-					})
-				}
-				if !foundCapture {
-					ui.Text(locales.RegexNoCapture()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, 0))
-				}
+						foundCapture = true
+						capture := capture
+						palette := regexCapturePalette(capture.Number)
+						value := capturePreview(capture.Value)
+						valueColor := colors().Text
+						if !capture.Matched {
+							value, valueColor = locales.RegexNoCapture(), colors().Muted
+						} else if capture.Start == capture.End {
+							value = locales.RegexEmptyCapture()
+						}
+						ui.Row().Style(s.Width(s.Fill), s.MinHeight(32), s.NoShrink(true), s.Gap(7), s.Align(s.Center), s.Padding(3, 6), s.Radius(6), s.Background(palette.fill.Alpha(0.09)), s.BorderWidth(1), s.BorderColor(palette.stroke.Alpha(0.28))).Children(func() {
+							ui.Box().Style(s.Width(3), s.Height(26), s.NoShrink(true), s.Radius(2), s.Background(palette.stroke))
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.NoShrink(true), s.Gap(2)).Children(func() {
+								ui.Text(value).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(valueColor), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
+								name := fmt.Sprintf("%d", capture.Number)
+								if capture.Name != "" {
+									name += " · " + capture.Name
+								}
+								if capture.Matched {
+									name += " · " + regexCharacterRange(p.cacheSample, capture.Start, capture.End)
+								}
+								ui.Text(name).Style(s.FontSize(10), s.TextColor(colors().Muted), s.SingleLine(true), s.Ellipsis("…"))
+							})
+							if capture.Matched && utf8.RuneCountInString(capture.Value) > maxCapturePreviewRunes {
+								copy := ui.Button(locales.Copy()).Key(struct {
+									Playground *regexPlayground
+									Capture    int
+								}{p, capture.Number}).Style(s.FontSize(9), s.Padding(1, 5), s.NoShrink(true)).Label(fmt.Sprintf(locales.RegexCopyCapture(), capture.Number))
+								copy.OnClick(func() { c.WriteClipboard(capture.Value) })
+							}
+						})
+					}
+					if !foundCapture {
+						ui.Text(locales.RegexNoCapture()).Style(s.FontSize(11), s.TextColor(colors().Muted), s.Padding(4, 0))
+					}
+				})
 			})
 		})
 	})
