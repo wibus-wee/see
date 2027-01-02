@@ -233,7 +233,6 @@ func (a *App) gitWorktreesNavigator() {
 	}
 	a.syncGitWorktrees()
 	w := &a.git.worktrees
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case w.err != "":
 		ui.Text(w.err).Style(s.FontSize(11), s.TextColor(errColor), s.Padding(2, gitLeafInset(1)), s.SingleLine(true), s.Ellipsis("…"))

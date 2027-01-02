@@ -126,11 +126,9 @@ func (a *App) commitFilesBlock(g *group, v *commitView) {
 	if v.shown <= 0 {
 		v.shown = commitFilesAtOnce
 	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, f := range files {
 		if i >= v.shown {
 			rest := len(files) - v.shown
-			// TODO(mygo 1.0): this handler changes v.shown, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(locales.MsgShowDMoreFileS(rest)).Style(s.FontSize(12)).OnClick(func() {
 				v.shown += commitFilesAtOnce
 				bumpGitView(v.viewRevision)

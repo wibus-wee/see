@@ -22,7 +22,6 @@ const (
 func (a *App) commitDetailsBlock(v *commitView, openInTab bool) {
 	a.commitMessageHeader(v, openInTab)
 	a.commitMeta(v)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.message.Body != "" {
 		ui.Text(v.message.Body).Style(s.FontSize(commitMessageBodySize), s.Width(s.Fill)).Selectable()
 	}
@@ -33,7 +32,6 @@ func (a *App) commitDetailsBlock(v *commitView, openInTab bool) {
 func (a *App) commitDetailContent(g *group, v *commitView, openInTab bool) {
 	a.commitDetailsBlock(v, openInTab)
 	ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(separatorColor))
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading:
 		ui.Row().Style(s.Gap(8)).Children(func() {

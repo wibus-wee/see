@@ -149,6 +149,18 @@ func TestSignatureHelpEscapeDismisses(t *testing.T) {
 	}
 }
 
+func TestSignatureHelpHidesWhenCaretMovesWithinCall(t *testing.T) {
+	h, d := signatureHarness(t, signatureHelpResult())
+	st := h.a.activeEditor()
+	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 1))
+	waitForSignatureText(t, h, "greet(n int, s string) int")
+	st.GoTo(d.buf.Pos(strings.Index(d.buf.String(), "1, 2") + 2))
+	h.tt.Frame()
+	if h.tt.HasText("greet(n int, s string) int") {
+		t.Fatal("signature strip stayed at the old caret after moving inside the call")
+	}
+}
+
 func TestSignatureHelpStaleReplyIsDropped(t *testing.T) {
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})

@@ -121,10 +121,8 @@ func (a *App) jumpToDateOverlay() {
 						Style(s.FontSize(16), s.Grow(1), s.Background(s.Transparent), s.BorderWidth(0)).AutoFocus()
 					in.OnSubmit(a.jumpLogToDate)
 					in.OnShortcut(0, ui.KeyEscape, closeOverlay)
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					ui.Show(func() bool { j.status.Get(); return j.loading }, func() { ui.Spinner().Style(s.FontSize(12)) })
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(func() bool { j.status.Get(); return j.err != "" }, func() {
 					ui.Text(func() string { j.status.Get(); return j.err }).Style(s.TextColor(errColor), s.FontSize(12), s.Padding(8))
 				})

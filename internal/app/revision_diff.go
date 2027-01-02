@@ -202,13 +202,11 @@ func (a *App) revisionDocument(g *group, v *gitDiffTab) {
 			ui.Text(localHistoryText("revisionTitle")).Style(s.FontSize(12), s.FontWeight(s.Bold))
 			ui.Text("· "+filepath.Base(r.path)).Style(s.FontSize(12), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 			ui.Box().Style(s.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if r.selected >= 0 && r.selected < len(r.commits) {
 				cm := r.commits[r.selected]
 				ui.Text(cm.Short+" · "+cm.Author+" · "+cm.Date.Format("2006-01-02")).Style(s.FontSize(11), s.TextColor(p.Muted), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
 			}
 		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case r.loading:
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner() })
@@ -270,7 +268,6 @@ func (a *App) revisionDocument(g *group, v *gitDiffTab) {
 				a.selectRevision(v, r.selected-1)
 			})
 			ui.Box().Style(s.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v.state != nil {
 				add, del := v.state.Stats()
 				ui.Textf("+%d −%d", add, del).Style(s.FontSize(11), s.TextColor(p.Muted))
@@ -288,7 +285,6 @@ func (a *App) revisionTimeline(v *gitDiffTab) {
 	ui.Box().Style(s.Width(s.Fill), s.Height(32)).Children(func() {
 		ui.Box().Style(s.Position(s.Absolute), s.Left(10), s.Right(78), s.Top(16), s.Height(1), s.Background(palette.Dim))
 		ui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Top(0), s.Bottom(0), s.Gap(0)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := len(r.commits) - 1; i >= 0; i-- {
 				cm, index := r.commits[i], i
 				b := ui.ButtonBase().Key(struct {

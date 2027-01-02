@@ -502,21 +502,18 @@ func (a *App) gitWorkingCopyGroup(root string, workingCopy *gitWorkingCopy, leve
 			}
 		}
 		a.gitCommitBar(root, workingCopy, staged, conflicts > 0, level)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if workingCopy.err != "" {
 			ui.Text(workingCopy.err).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset, 0, gitFoldInset(level)))
 		}
 		if selectedCheckout && a.git.stashing {
 			a.stashBar(level)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if workingCopy.loading && len(workingCopy.changes) == 0 {
 			ui.Row().Style(s.Height(a.sidebarRowHeight), s.Padding(0, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.Gap(5)).Children(func() {
 				ui.Spinner().Style(s.FontSize(10))
 				ui.Text(locales.GitRefreshingChanges()).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor))
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(workingCopy.changes) == 0 && !workingCopy.loading && workingCopy.err == "" {
 			ui.Text(locales.MsgNoChanges()).Style(s.FontSize(a.sidebarFontSize), s.TextColor(mutedColor), s.Padding(gitSidebarEmptyInset, sidebarInset, 0, gitFoldInset(level)+gitSidebarTreeIndent), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}

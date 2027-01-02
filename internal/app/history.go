@@ -183,7 +183,6 @@ func (a *App) gitChangesHeader() {
 				}
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.git.syncing != "" {
 			ui.Spinner().Style(style.FontSize(10)).Tooltip(a.git.syncing)
 		}
@@ -331,7 +330,6 @@ func (a *App) gitFoldRow(o gitFoldRowOptions) {
 func (a *App) historyNavigator() {
 	h := &a.git.history
 	a.syncHistory()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case h.err != "":
 		ui.Text(h.err).Style(style.FontSize(12), style.TextColor(errColor), style.Padding(10, 14))
@@ -415,11 +413,9 @@ func (a *App) historyRow(cm git.Commit) {
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(1)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 				commitSubject(cm.Subject, commitSubjectRow)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if unpushed {
 					ui.Text("↑").Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.NoShrink(true)).Tooltip(locales.MsgNotPushedYet())
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if incoming {
 					ui.Text("↓").Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.NoShrink(true)).Tooltip(logText("gitIncomingCommit"))
 				}
@@ -717,12 +713,10 @@ func (a *App) commitFileBar(v *gitDiffTab) {
 	p := colors()
 	ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.BorderColor(p.Separator), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Text(v.rev).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.oldPath != "" {
 			ui.Text(filepath.ToSlash(v.oldPath)+" → "+filepath.ToSlash(v.name)).Style(style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 		}
 		ui.Box().Style(style.Grow(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.state != nil {
 			add, del := v.state.Stats()
 			ui.Textf("+%d −%d", add, del).Style(style.FontSize(11), style.TextColor(p.Muted))

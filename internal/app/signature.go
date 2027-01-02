@@ -450,16 +450,11 @@ func (a *App) signatureStrip(bounds ui.Rect, st *editor.State, g *group, d *doc,
 		if ui.Untrack(c.Theme).Dark {
 			near, far = style.RGBA(0, 0, 0, 0.28), style.RGBA(0, 0, 0, 0.42)
 		}
-		// TODO(mygo 1.0): .Left(strip.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(strip.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(strip.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(strip.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		col := ui.Column().Style(style.Position(style.Absolute), style.Left(strip.X), style.Top(strip.Y), style.Width(strip.W), style.Height(strip.H), style.Padding(0, 10), style.Radius(8), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(pal.PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: near}, style.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: far})).Material(popoverGlass()).
 			Label(locales.SignatureHelp())
 		col.Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Height(stripH), style.Align(style.Center)).Children(func() {
 				ui.Spans(spans).Style(style.SingleLine(true), style.Shrink(1))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(help.Signatures) > 1 {
 					ui.Textf("%d/%d", s.active+1, len(help.Signatures)).Style(style.FontSize(11), style.TextColor(muted), style.SingleLine(true), style.Padding(0, 0, 0, 8))
 				}

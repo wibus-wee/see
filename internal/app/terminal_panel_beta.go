@@ -20,7 +20,6 @@ func (a *App) terminalPanelBeta() {
 			a.termTabsBar()
 		}
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case tp.view == panelTasks:
 				a.taskView()
