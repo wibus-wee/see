@@ -86,10 +86,23 @@ func (a *App) rightSidebarOpen() bool { return a.rightSidebar.layout.Open }
 
 // toggleRightSidebar opens and closes the pane from its command or toolbar.
 func (a *App) toggleRightSidebar() {
+	if pr := a.activePRReview(); pr != nil {
+		pr.inspectorHidden = !pr.inspectorHidden
+		bumpGitView(a.rightSidebarLayoutSignal())
+		pr.refreshView()
+		return
+	}
 	a.setRightSidebarOpen(!a.rightSidebarOpen())
 }
 
 func (a *App) setRightSidebarOpen(open bool) {
+	if open {
+		if pr := a.activePRReview(); pr != nil && pr.inspectorHidden {
+			pr.inspectorHidden = false
+			bumpGitView(a.rightSidebarLayoutSignal())
+			pr.refreshView()
+		}
+	}
 	in := &a.rightSidebar
 	if in.layout.Open == open {
 		return
@@ -379,31 +392,51 @@ func (a *App) rightSidebarView() {
 	pane.OnDragOver(func(_ *navigatorDrag, in bool) { over.Set(in) })
 	pane.OnDrop(func(drag *navigatorDrag, _ ui.Point) { a.queueNavigatorDrop(drag) })
 	pane.Children(func() {
-		ui.DynamicOn(func() int {
-			a.rightSidebarLayoutRev.Get()
-			return a.rightNavigator
-		}, func(int) { a.rightSidebarTabs() })
-		ui.DynamicOn(func() string {
-			a.rightSidebarLayoutRev.Get()
-			return a.rightSidebarTab()
-		}, func(tab string) {
-			switch tab {
-			case rightSidebarNavigatorTab:
-				a.navigatorContent(a.rightNavigator)
-			case "file":
-				a.inspectorFilePage()
-			case "history":
-				a.inspectorHistoryPage()
-			default:
-				ui.Dynamic(func() {
-					in.contentRev.Get()
-					a.inspectorHeader()
-					if in.loading {
-						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Accent), style.NoShrink(true))
+		ui.DynamicOn(func() *pullRequestReview {
+			a.rightSidebarLayoutSignal().Get()
+			a.workspace.Get()
+			a.focusSignal().Get()
+			a.layoutRevisionSignal().Get()
+			if a.focus != nil {
+				a.focus.revisionSignal().Get()
+				if isDiffTab(a.focus.active) {
+					if tab := a.focus.diffs[a.focus.active]; tab != nil && tab.review != nil {
+						tab.review.revisionSignal().Get()
 					}
-					a.inspectorBody()
-				})
+				}
 			}
+			return a.activePRReview()
+		}, func(pr *pullRequestReview) {
+			if pr != nil {
+				a.prRightSidebarContent(pr)
+				return
+			}
+			ui.DynamicOn(func() int {
+				a.rightSidebarLayoutSignal().Get()
+				return a.rightNavigator
+			}, func(int) { a.rightSidebarTabs() })
+			ui.DynamicOn(func() string {
+				a.rightSidebarLayoutSignal().Get()
+				return a.rightSidebarTab()
+			}, func(tab string) {
+				switch tab {
+				case rightSidebarNavigatorTab:
+					a.navigatorContent(a.rightNavigator)
+				case "file":
+					a.inspectorFilePage()
+				case "history":
+					a.inspectorHistoryPage()
+				default:
+					ui.Dynamic(func() {
+						in.contentRev.Get()
+						a.inspectorHeader()
+						if in.loading {
+							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Accent), style.NoShrink(true))
+						}
+						a.inspectorBody()
+					})
+				}
+			})
 		})
 		ui.Show(over, func() {
 			ui.Box().Style(

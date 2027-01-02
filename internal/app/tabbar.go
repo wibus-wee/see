@@ -301,12 +301,59 @@ func (a *App) diffJumpBar(g *group) {
 				ui.Text(v.name).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				label = ""
 			} else if v.review != nil {
+				rv := v.review
 				symbolIcon(icons.ReviewPR, 12, colors().Muted)
-				title := v.name
-				if v.review.review != nil {
-					title = fmt.Sprintf("#%d %s", v.review.review.Number, v.review.review.Title)
+				repoLabel := ""
+				if rv.repo.Valid() {
+					repoLabel = rv.repo.FullName()
+				} else if rv.review != nil && rv.review.Repo.Valid() {
+					repoLabel = rv.review.Repo.FullName()
 				}
-				ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				if repoLabel != "" {
+					ui.Text(repoLabel).Style(s.FontSize(12), s.TextColor(colors().Muted), s.SingleLine(true), s.NoShrink(true))
+					symbolIcon(icons.Chevron, 8.5, colors().Dim)
+				}
+				prCrumb := v.name
+				if rv.stack.overviewMode && rv.stack.hasStack() {
+					prCrumb = fmt.Sprintf("Stack #%d (%d)", rv.stack.path[0].Number, len(rv.stack.path))
+				} else if rv.review != nil {
+					prCrumb = fmt.Sprintf("#%d", rv.review.Number)
+				}
+				ui.Text(prCrumb).Style(s.FontSize(12), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(colors().Text), s.SingleLine(true), s.NoShrink(true))
+
+				files := rv.activeFiles()
+				if idx := rv.activeFileIndex(); idx >= 0 && idx < len(files) {
+					symbolIcon(icons.Chevron, 8.5, colors().Dim)
+					activePath := filepath.ToSlash(files[idx].path)
+					if rv.breadcrumbOpen == nil {
+						rv.breadcrumbOpen = ui.NewSignal(false)
+					}
+					filePicker := ui.ButtonBase().Key("pr-breadcrumb-file").
+						Label(activePath).Tooltip(activePath).
+						Style(
+							s.Direction(s.Horizontal), s.Height(20), s.Padding(0, 6), s.Radius(4),
+							s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1),
+							s.Hover(s.Background(colors().Pill)),
+						)
+					filePicker.Children(func() {
+						fileIcon(filepath.Base(activePath), 12)
+						ui.Text(activePath).Style(s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+						symbolIcon(icons.Chevron, 8, colors().Muted).Style(s.Rotate(90))
+					})
+					filePicker.PopoverMenuButton(func(m *ui.Menu) {
+						for _, f := range files {
+							f := f
+							itemPath := filepath.ToSlash(f.path)
+							trail := fmt.Sprintf("+%d −%d", f.adds, f.dels)
+							if rv.isFileViewed(f) {
+								trail = "✓  " + trail
+							}
+							m.Item(itemPath).Trailing(trail).Checked(f.path == files[idx].path).OnClick(func() {
+								a.jumpToPRFile(rv, f.path)
+							})
+						}
+					}, ui.PopoverMenuButtonOptions{Open: rv.breadcrumbOpen, Panel: popoverMenuPanel()})
+				}
 				label = ""
 			} else if v.log != nil {
 				symbolIcon(icons.Git, 12, colors().Muted)

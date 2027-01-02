@@ -81,8 +81,7 @@ func (a *App) editorArea() {
 			})
 		})
 		ui.Show(func() bool {
-			a.rightSidebarLayoutRev.Get()
-			return a.rightSidebarOpen()
+			return a.reactiveRightSidebarShown()
 		}, func() {
 			ui.Column().Style(style.Width(a.reactiveRightSidebarW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
 				a.rightSidebarDivider()
@@ -889,10 +888,7 @@ func (a *App) trustBanner() {
 		if !a.sidebarOff.Get() && a.workspace.Get() != "" {
 			w -= a.sidebarW.Get() + 1
 		}
-		if a.rightSidebarLayoutRev != nil {
-			a.rightSidebarLayoutRev.Get()
-		}
-		if a.rightSidebarOpen() {
+		if a.reactiveRightSidebarShown() {
 			w -= a.rightSidebarW()
 		}
 		return w < 640

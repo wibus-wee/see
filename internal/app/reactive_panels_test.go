@@ -255,7 +255,7 @@ func TestReactivePRReviewControls(t *testing.T) {
 	h.tt.Frame()
 
 	// 1. PR switcher opens immediately and Cancel closes it.
-	if err := h.tt.Click(fmt.Sprintf("%s / #42 ▾", filepath.Base(root))); err != nil {
+	if err := h.tt.Click(prText("prChoose")); err != nil {
 		t.Fatalf("clicking PR switcher: %v", err)
 	}
 	h.tt.Frame()

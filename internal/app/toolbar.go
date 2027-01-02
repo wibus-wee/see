@@ -205,7 +205,7 @@ func (a *App) toolbarItems(l toolbarLayout, quickLeft func() float32) {
 				a.toggleTerminal()
 			})
 		}
-		a.takesNavigatorDrop(glassToolbarButton(icons.RightSidebar, rightSidebarText("rightSidebarPane"), rightSidebarText("rightSidebarShowTip"), a.rightSidebarOpen)).OnClick(func() {
+		a.takesNavigatorDrop(glassToolbarButton(icons.RightSidebar, rightSidebarText("rightSidebarPane"), rightSidebarText("rightSidebarShowTip"), a.reactiveRightSidebarShown)).OnClick(func() {
 			a.toggleRightSidebar()
 		})
 	}
@@ -299,7 +299,7 @@ func (a *App) toolbarMore(directToggles, projectIcon bool) {
 					a.toggleTerminal()
 				})
 			}
-			m.Item(rightSidebarText("rightSidebarPane")).Checked(a.rightSidebarOpen()).OnClick(func() {
+			m.Item(rightSidebarText("rightSidebarPane")).Checked(a.rightSidebarShown()).OnClick(func() {
 				a.toggleRightSidebar()
 			})
 		}

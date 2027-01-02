@@ -1366,6 +1366,354 @@ func (msgs Messages) PrStackLayerFilterAll() string {
 	return Catalog.Format(msgs.locale, "prStackLayerFilterAll", nil)
 }
 
+// PrInspectorFiles says "Changed files"
+// in the language the app shows.
+func PrInspectorFiles() string {
+	return Catalog.Say("prInspectorFiles", nil)
+}
+
+// PrInspectorFiles says "Changed files"
+// in the language of msgs.
+func (msgs Messages) PrInspectorFiles() string {
+	return Catalog.Format(msgs.locale, "prInspectorFiles", nil)
+}
+
+// PrInspectorDiscussions says "Discussions"
+// in the language the app shows.
+func PrInspectorDiscussions() string {
+	return Catalog.Say("prInspectorDiscussions", nil)
+}
+
+// PrInspectorDiscussions says "Discussions"
+// in the language of msgs.
+func (msgs Messages) PrInspectorDiscussions() string {
+	return Catalog.Format(msgs.locale, "prInspectorDiscussions", nil)
+}
+
+// PrInspectorOverview says "Overview"
+// in the language the app shows.
+func PrInspectorOverview() string {
+	return Catalog.Say("prInspectorOverview", nil)
+}
+
+// PrInspectorOverview says "Overview"
+// in the language of msgs.
+func (msgs Messages) PrInspectorOverview() string {
+	return Catalog.Format(msgs.locale, "prInspectorOverview", nil)
+}
+
+// PrDescription says "Description"
+// in the language the app shows.
+func PrDescription() string {
+	return Catalog.Say("prDescription", nil)
+}
+
+// PrDescription says "Description"
+// in the language of msgs.
+func (msgs Messages) PrDescription() string {
+	return Catalog.Format(msgs.locale, "prDescription", nil)
+}
+
+// PrNoDescription says "No description provided."
+// in the language the app shows.
+func PrNoDescription() string {
+	return Catalog.Say("prNoDescription", nil)
+}
+
+// PrNoDescription says "No description provided."
+// in the language of msgs.
+func (msgs Messages) PrNoDescription() string {
+	return Catalog.Format(msgs.locale, "prNoDescription", nil)
+}
+
+// PrCommits says "Commits"
+// in the language the app shows.
+func PrCommits() string {
+	return Catalog.Say("prCommits", nil)
+}
+
+// PrCommits says "Commits"
+// in the language of msgs.
+func (msgs Messages) PrCommits() string {
+	return Catalog.Format(msgs.locale, "prCommits", nil)
+}
+
+// PrMetadata says "Details"
+// in the language the app shows.
+func PrMetadata() string {
+	return Catalog.Say("prMetadata", nil)
+}
+
+// PrMetadata says "Details"
+// in the language of msgs.
+func (msgs Messages) PrMetadata() string {
+	return Catalog.Format(msgs.locale, "prMetadata", nil)
+}
+
+// PrOpenInGitHub says "Open on GitHub"
+// in the language the app shows.
+func PrOpenInGitHub() string {
+	return Catalog.Say("prOpenInGitHub", nil)
+}
+
+// PrOpenInGitHub says "Open on GitHub"
+// in the language of msgs.
+func (msgs Messages) PrOpenInGitHub() string {
+	return Catalog.Format(msgs.locale, "prOpenInGitHub", nil)
+}
+
+// PrCopyURL says "Copy PR link"
+// in the language the app shows.
+func PrCopyURL() string {
+	return Catalog.Say("prCopyURL", nil)
+}
+
+// PrCopyURL says "Copy PR link"
+// in the language of msgs.
+func (msgs Messages) PrCopyURL() string {
+	return Catalog.Format(msgs.locale, "prCopyURL", nil)
+}
+
+// PrCopyPath says "Copy file path"
+// in the language the app shows.
+func PrCopyPath() string {
+	return Catalog.Say("prCopyPath", nil)
+}
+
+// PrCopyPath says "Copy file path"
+// in the language of msgs.
+func (msgs Messages) PrCopyPath() string {
+	return Catalog.Format(msgs.locale, "prCopyPath", nil)
+}
+
+// PrCopyBranch says "Copy branch name"
+// in the language the app shows.
+func PrCopyBranch() string {
+	return Catalog.Say("prCopyBranch", nil)
+}
+
+// PrCopyBranch says "Copy branch name"
+// in the language of msgs.
+func (msgs Messages) PrCopyBranch() string {
+	return Catalog.Format(msgs.locale, "prCopyBranch", nil)
+}
+
+// PrStateOpen says "Open"
+// in the language the app shows.
+func PrStateOpen() string {
+	return Catalog.Say("prStateOpen", nil)
+}
+
+// PrStateOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) PrStateOpen() string {
+	return Catalog.Format(msgs.locale, "prStateOpen", nil)
+}
+
+// PrStateDraft says "Draft"
+// in the language the app shows.
+func PrStateDraft() string {
+	return Catalog.Say("prStateDraft", nil)
+}
+
+// PrStateDraft says "Draft"
+// in the language of msgs.
+func (msgs Messages) PrStateDraft() string {
+	return Catalog.Format(msgs.locale, "prStateDraft", nil)
+}
+
+// PrStateMerged says "Merged"
+// in the language the app shows.
+func PrStateMerged() string {
+	return Catalog.Say("prStateMerged", nil)
+}
+
+// PrStateMerged says "Merged"
+// in the language of msgs.
+func (msgs Messages) PrStateMerged() string {
+	return Catalog.Format(msgs.locale, "prStateMerged", nil)
+}
+
+// PrStateClosed says "Closed"
+// in the language the app shows.
+func PrStateClosed() string {
+	return Catalog.Say("prStateClosed", nil)
+}
+
+// PrStateClosed says "Closed"
+// in the language of msgs.
+func (msgs Messages) PrStateClosed() string {
+	return Catalog.Format(msgs.locale, "prStateClosed", nil)
+}
+
+// PrDecisionApproved says "Approved"
+// in the language the app shows.
+func PrDecisionApproved() string {
+	return Catalog.Say("prDecisionApproved", nil)
+}
+
+// PrDecisionApproved says "Approved"
+// in the language of msgs.
+func (msgs Messages) PrDecisionApproved() string {
+	return Catalog.Format(msgs.locale, "prDecisionApproved", nil)
+}
+
+// PrDecisionChanges says "Changes requested"
+// in the language the app shows.
+func PrDecisionChanges() string {
+	return Catalog.Say("prDecisionChanges", nil)
+}
+
+// PrDecisionChanges says "Changes requested"
+// in the language of msgs.
+func (msgs Messages) PrDecisionChanges() string {
+	return Catalog.Format(msgs.locale, "prDecisionChanges", nil)
+}
+
+// PrDecisionRequired says "Review required"
+// in the language the app shows.
+func PrDecisionRequired() string {
+	return Catalog.Say("prDecisionRequired", nil)
+}
+
+// PrDecisionRequired says "Review required"
+// in the language of msgs.
+func (msgs Messages) PrDecisionRequired() string {
+	return Catalog.Format(msgs.locale, "prDecisionRequired", nil)
+}
+
+// PrChecksSuccess says "Checks passing"
+// in the language the app shows.
+func PrChecksSuccess() string {
+	return Catalog.Say("prChecksSuccess", nil)
+}
+
+// PrChecksSuccess says "Checks passing"
+// in the language of msgs.
+func (msgs Messages) PrChecksSuccess() string {
+	return Catalog.Format(msgs.locale, "prChecksSuccess", nil)
+}
+
+// PrChecksPending says "Checks running"
+// in the language the app shows.
+func PrChecksPending() string {
+	return Catalog.Say("prChecksPending", nil)
+}
+
+// PrChecksPending says "Checks running"
+// in the language of msgs.
+func (msgs Messages) PrChecksPending() string {
+	return Catalog.Format(msgs.locale, "prChecksPending", nil)
+}
+
+// PrChecksFailure says "Checks failing"
+// in the language the app shows.
+func PrChecksFailure() string {
+	return Catalog.Say("prChecksFailure", nil)
+}
+
+// PrChecksFailure says "Checks failing"
+// in the language of msgs.
+func (msgs Messages) PrChecksFailure() string {
+	return Catalog.Format(msgs.locale, "prChecksFailure", nil)
+}
+
+// PrDiscussionsEmpty says "No discussions or local drafts yet."
+// in the language the app shows.
+func PrDiscussionsEmpty() string {
+	return Catalog.Say("prDiscussionsEmpty", nil)
+}
+
+// PrDiscussionsEmpty says "No discussions or local drafts yet."
+// in the language of msgs.
+func (msgs Messages) PrDiscussionsEmpty() string {
+	return Catalog.Format(msgs.locale, "prDiscussionsEmpty", nil)
+}
+
+// PrDiscussionsHint says "Select a diff line to write a private review draft."
+// in the language the app shows.
+func PrDiscussionsHint() string {
+	return Catalog.Say("prDiscussionsHint", nil)
+}
+
+// PrDiscussionsHint says "Select a diff line to write a private review draft."
+// in the language of msgs.
+func (msgs Messages) PrDiscussionsHint() string {
+	return Catalog.Format(msgs.locale, "prDiscussionsHint", nil)
+}
+
+// PrOldSide says "Base"
+// in the language the app shows.
+func PrOldSide() string {
+	return Catalog.Say("prOldSide", nil)
+}
+
+// PrOldSide says "Base"
+// in the language of msgs.
+func (msgs Messages) PrOldSide() string {
+	return Catalog.Format(msgs.locale, "prOldSide", nil)
+}
+
+// PrEditDraft says "Edit draft"
+// in the language the app shows.
+func PrEditDraft() string {
+	return Catalog.Say("prEditDraft", nil)
+}
+
+// PrEditDraft says "Edit draft"
+// in the language of msgs.
+func (msgs Messages) PrEditDraft() string {
+	return Catalog.Format(msgs.locale, "prEditDraft", nil)
+}
+
+// PrAuthor says "Author"
+// in the language the app shows.
+func PrAuthor() string {
+	return Catalog.Say("prAuthor", nil)
+}
+
+// PrAuthor says "Author"
+// in the language of msgs.
+func (msgs Messages) PrAuthor() string {
+	return Catalog.Format(msgs.locale, "prAuthor", nil)
+}
+
+// PrBranch says "Branch"
+// in the language the app shows.
+func PrBranch() string {
+	return Catalog.Say("prBranch", nil)
+}
+
+// PrBranch says "Branch"
+// in the language of msgs.
+func (msgs Messages) PrBranch() string {
+	return Catalog.Format(msgs.locale, "prBranch", nil)
+}
+
+// PrRepository says "Repository"
+// in the language the app shows.
+func PrRepository() string {
+	return Catalog.Say("prRepository", nil)
+}
+
+// PrRepository says "Repository"
+// in the language of msgs.
+func (msgs Messages) PrRepository() string {
+	return Catalog.Format(msgs.locale, "prRepository", nil)
+}
+
+// PrChecks says "Checks"
+// in the language the app shows.
+func PrChecks() string {
+	return Catalog.Say("prChecks", nil)
+}
+
+// PrChecks says "Checks"
+// in the language of msgs.
+func (msgs Messages) PrChecks() string {
+	return Catalog.Format(msgs.locale, "prChecks", nil)
+}
+
 // CommandGitReviewPullRequest says "Git: Review Pull Request"
 // in the language the app shows.
 func CommandGitReviewPullRequest() string {

@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"see/internal/github"
+	"see/internal/reviewstate"
 	"see/locales"
+
+	"github.com/egoist/mygo/i18n"
 )
 
 func stubStackPreview(
@@ -679,4 +682,176 @@ func TestRenderGitHubIntegrationShots(t *testing.T) {
 	h3.settle(func() bool { return !h3.a.github.nav.loading })
 	h3.tt.SetDark(true)
 	save(h3, "pr-nav-auth-ghe-dark.png")
+
+	// 6. Single-PR Details (Chinese zh-Hans, reproducing deep monorepo paths, right-sidebar PR inspector,
+	// flat/tree views, Discussions tab, Overview tab, Submit Review sheet, and Switch PR sheet in Light & Dark).
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+
+	hSingle := newHarness(t, t.TempDir())
+	hSingle.tt.Resize(1380, 880)
+	hSingle.a.git.root = hSingle.a.root
+	hSingle.a.git.branch = "main"
+	hSingle.a.trust()
+
+	lodyRepo := github.RepoRef{Host: "github.com", Owner: "LodyAI", Name: "Lody"}
+	lodyPRs := []github.PullRequestSummary{
+		{
+			Number: 3044, Title: "chore: release main", State: "OPEN", Author: "github-actions",
+			BaseRefName: "main", HeadRefName: "release/main", UpdatedAt: now.Add(-10 * time.Minute),
+		},
+		{
+			Number: 5592, Title: "feat(plugins): add feedback-triage internal workflow", State: "OPEN", IsDraft: true, Author: "Leeeon233",
+			BaseRefName: "main", HeadRefName: "feat/triage", UpdatedAt: now.Add(-34 * time.Minute),
+		},
+		{
+			Number: 5647, Title: "feat(harness,cli,cli-rs): add multi-account profile switcher", State: "OPEN", Author: "wibus-wee",
+			ReviewDecision: github.ReviewDecisionApproved, CheckState: github.CheckStateSuccess,
+			BaseRefName: "main", HeadRefName: "feat/multi-account", UpdatedAt: now.Add(-12 * time.Hour),
+		},
+		{
+			Number: 5619, Title: "fix(components): keep Mermaid flowchart labels readable on custom fills", State: "OPEN", Author: "ytsu-ki",
+			ReviewDecision: github.ReviewDecisionApproved, CheckState: github.CheckStateSuccess,
+			BaseRefName: "main", HeadRefName: "fix/mermaid-node-contrast", UpdatedAt: now.Add(-13 * time.Hour),
+		},
+	}
+	mermaidDiff := strings.Join([]string{
+		"diff --git a/packages/components/src/components/ai-gui/markdown-mermaid.ts b/packages/components/src/components/ai-gui/markdown-mermaid.ts",
+		"--- a/packages/components/src/components/ai-gui/markdown-mermaid.ts",
+		"+++ b/packages/components/src/components/ai-gui/markdown-mermaid.ts",
+		"@@ -1,5 +1,6 @@",
+		" import type { RenderOptions } from 'pele';",
+		" import DOMPurify from 'dompurify';",
+		"+import { contrastRatio } from '../../lib/vscode-theme/vscode-theme-color';",
+		" ",
+		" const MERMAID_FONT_FAMILY =",
+		"   'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif';",
+		"@@ -14,4 +15,4 @@",
+		"   images: false,",
+		" } satisfies RenderOptions;",
+		" ",
+		"-// Pele colors every diagram through these custom properties.",
+		"+// Pele's default colors use these custom properties on the block.",
+		"diff --git a/packages/components/src/components/ai-gui/mermaid-rendering.md b/packages/components/src/components/ai-gui/mermaid-rendering.md",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/packages/components/src/components/ai-gui/mermaid-rendering.md",
+		"@@ -0,0 +1,4 @@",
+		"+# Mermaid Contrast Rules",
+		"+",
+		"+Custom `style` node fills are checked against WCAG 4.5:1 text contrast",
+		"+so flowchart labels remain legible in both light and dark appearances.",
+		"diff --git a/packages/components/src/lib/vscode-theme/vscode-theme-color.ts b/packages/components/src/lib/vscode-theme/vscode-theme-color.ts",
+		"--- a/packages/components/src/lib/vscode-theme/vscode-theme-color.ts",
+		"+++ b/packages/components/src/lib/vscode-theme/vscode-theme-color.ts",
+		"@@ -10,3 +10,7 @@",
+		" export function parseHexColor(hex: string): [number, number, number] {",
+		"   return [0, 0, 0];",
+		"+}",
+		"+",
+		"+export function contrastRatio(fg: string, bg: string): number {",
+		"+  return 7.2;",
+		" }",
+		"diff --git a/packages/components/src/lib/vscode-theme/vscode-theme-css.ts b/packages/components/src/lib/vscode-theme/vscode-theme-css.ts",
+		"--- a/packages/components/src/lib/vscode-theme/vscode-theme-css.ts",
+		"+++ b/packages/components/src/lib/vscode-theme/vscode-theme-css.ts",
+		"@@ -4,1 +4,2 @@",
+		" export const THEME_VAR_PREFIX = '--vscode';",
+		"+export const MERMAID_LABEL_CONTRAST_MIN = 4.5;",
+		"diff --git a/packages/components/tests/markdown-mermaid.test.ts b/packages/components/tests/markdown-mermaid.test.ts",
+		"--- a/packages/components/tests/markdown-mermaid.test.ts",
+		"+++ b/packages/components/tests/markdown-mermaid.test.ts",
+		"@@ -18,2 +18,3 @@",
+		"   expect(svg).toContain('<svg');",
+		"+  expect(svg).toContain('fill=\"#1d1d1f\"');",
+		" });",
+		"",
+	}, "\n")
+
+	stubPRNavigator(t,
+		func(context.Context, string, string) []prRemoteChoice {
+			return []prRemoteChoice{{Name: "origin", Repo: lodyRepo}}
+		},
+		func(context.Context, *github.Client, github.RepoRef, github.ListOptions) (*github.PullRequestList, error) {
+			return &github.PullRequestList{
+				Repo:          lodyRepo,
+				DefaultBranch: "main",
+				ViewerLogin:   "wibus-wee",
+				Open:          lodyPRs,
+				Forest:        github.BuildStacks(lodyRepo.FullName(), "main", lodyPRs),
+				FetchedAt:     now,
+			}, nil
+		},
+	)
+	origByRepo := prReviewLoadByRepo
+	t.Cleanup(func() { prReviewLoadByRepo = origByRepo })
+	prReviewLoadByRepo = func(_ context.Context, _ *github.Client, gotRepo github.RepoRef, number int) (*github.Review, error) {
+		return &github.Review{
+			Repo:           gotRepo,
+			Number:         number,
+			Title:          "fix(components): keep Mermaid flowchart labels readable on custom fills",
+			Body:           "## 背景\n\n当 Mermaid 流程图节点使用自定义深浅背景色（`style A fill:#fef08a`）时，暗色主题下的默认白色文字对比度不足。\n\n## 改动\n\n- 引入 `contrastRatio` 计算节点填充与文字对比度\n- 低于 `4.5:1` 时自动回退到高对比度标签颜色",
+			URL:            "https://github.com/LodyAI/Lody/pull/5619",
+			State:          "OPEN",
+			Author:         "ytsu-ki",
+			BaseRefName:    "main",
+			HeadRefName:    "fix/mermaid-node-contrast",
+			BaseSHA:        "1111111",
+			HeadSHA:        "8f4e2c1",
+			ReviewDecision: github.ReviewDecisionApproved,
+			CheckState:     github.CheckStateSuccess,
+			Diff:           mermaidDiff,
+			Commits: []github.PRCommit{
+				{SHA: "3a91c04", Subject: "feat(vscode-theme): expose WCAG contrastRatio helper", Author: "ytsu-ki"},
+				{SHA: "8f4e2c1", Subject: "fix(components): pick readable Mermaid label fill", Author: "ytsu-ki"},
+			},
+			Threads: []github.Thread{
+				{
+					ID: "t-mermaid-1", Path: "packages/components/src/components/ai-gui/markdown-mermaid.ts", Line: 3, DiffSide: "RIGHT",
+					Comments: []github.Comment{
+						{Author: struct{ Login string }{Login: "wibus-wee"}, Body: "这里遇到带透明度的 `rgba()` 填充色时会先和卡片背景混合再算对比度吗？"},
+						{Author: struct{ Login string }{Login: "ytsu-ki"}, Body: "已处理，在 `contrastRatio` 内部会按当前主题底色先做 alpha 合成。"},
+					},
+				},
+			},
+		}, nil
+	}
+
+	hSingle.a.showPullRequestsNavigator()
+	hSingle.settle(func() bool { return !hSingle.a.github.nav.loading && hSingle.a.currentPRList() != nil })
+	hSingle.a.openPullRequestByRef(lodyRepo, 5619)
+	singleKey := prTabKeyForRef(lodyRepo, 5619)
+	vSingle := hSingle.a.focus.diffs[singleKey].review
+	hSingle.settle(func() bool { return !vSingle.busy && vSingle.review != nil })
+	vSingle.expanded["t-mermaid-1"] = true
+	vSingle.state.Drafts = []reviewstate.Draft{
+		{ID: "d-zh-1", HeadSHA: "8f4e2c1", Path: "packages/components/src/components/ai-gui/markdown-mermaid.ts", Line: 18, Side: "RIGHT", Body: "建议补一条半透明 fill 的单测用例。"},
+	}
+	vSingle.refreshView()
+
+	hSingle.tt.SetDark(false)
+	save(hSingle, "single-pr-zh-light.png")
+
+	hSingle.tt.SetDark(true)
+	save(hSingle, "single-pr-zh-dark.png")
+
+	// Flat file list mode in right sidebar
+	hSingle.tt.SetDark(false)
+	vSingle.mutateNav(func() { vSingle.flatFiles = true })
+	save(hSingle, "single-pr-zh-flat-light.png")
+	vSingle.mutateNav(func() { vSingle.flatFiles = false })
+
+	// Right sidebar Discussions & Overview tabs
+	hSingle.a.setPRInspectorTab(vSingle, prInspectorTabDiscussions)
+	save(hSingle, "single-pr-zh-discussions-light.png")
+
+	hSingle.a.setPRInspectorTab(vSingle, prInspectorTabOverview)
+	save(hSingle, "single-pr-zh-overview-light.png")
+	hSingle.a.setPRInspectorTab(vSingle, prInspectorTabFiles)
+
+	// Switch PR modal sheet (replaces broken Screenshot #2 bar) & Submit Review modal sheet
+	vSingle.mutate(func() { vSingle.choosing = true; vSingle.numberText = "" })
+	save(hSingle, "single-pr-zh-chooser-light.png")
+	vSingle.mutate(func() { vSingle.choosing = false; vSingle.submitting = true; vSingle.event = "APPROVE" })
+	save(hSingle, "single-pr-zh-submit-light.png")
 }
