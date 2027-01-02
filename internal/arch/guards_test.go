@@ -290,8 +290,6 @@ func TestNoRawConfigOrStateWritesAndPrefixNormalization(t *testing.T) {
 }
 
 var legacyFileLineCaps = map[string]int{
-	"internal/app/app.go":        3160,
-	"internal/app/git.go":        2000,
 	"internal/modal/modal.go":    1860,
 	"internal/app/git_test.go":   1830,
 	"internal/search/matcher.go": 1260,
@@ -486,9 +484,9 @@ var legacyMyGoReactivityTODOCaps = map[string]int{
 	"internal/app/branches.go":              4,
 	"internal/app/commit_files.go":          2,
 	"internal/app/commit_message.go":        2,
-	"internal/app/git.go":                   3,
 	"internal/app/git_conflict.go":          5,
 	"internal/app/git_repositories.go":      4,
+	"internal/app/git_view.go":              3,
 	"internal/app/git_working_copies.go":    3,
 	"internal/app/git_worktrees.go":         1,
 	"internal/app/gitlog.go":                8,
