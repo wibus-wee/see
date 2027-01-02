@@ -291,7 +291,6 @@ func TestNoRawConfigOrStateWritesAndPrefixNormalization(t *testing.T) {
 
 var legacyFileLineCaps = map[string]int{
 	"internal/app/app.go":        3160,
-	"internal/app/settings.go":   2590,
 	"internal/app/git.go":        2000,
 	"internal/modal/modal.go":    1860,
 	"internal/app/git_test.go":   1830,
