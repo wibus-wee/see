@@ -204,6 +204,9 @@ func (a *App) rebindPath(oldPath, newPath string, exact, applyPrefs bool) {
 		if rebindMap(g.markdownPreview, mapPath, nil) {
 			touched = true
 		}
+		if rebindMap(g.splits, mapPath, nil) {
+			touched = true
+		}
 		if rebindMap(g.hexPreview, mapPath, nil) {
 			touched = true
 		}

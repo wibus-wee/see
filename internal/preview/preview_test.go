@@ -130,6 +130,28 @@ func TestParsersEnforceHardDoSBudgetsAndZipBombCap(t *testing.T) {
 	}
 }
 
+func TestSourceMapAnchorsAndLineFraction(t *testing.T) {
+	m := NewSourceMap([]SourceSpan{
+		{ID: "block-0", Kind: "heading", StartByte: 0, EndByte: 8, StartLine: 0, EndLine: 0},
+		{ID: "block-1", Kind: "paragraph", StartByte: 10, EndByte: 40, StartLine: 2, EndLine: 4},
+	}, 10)
+	if got := m.AnchorForLine(3); got != "block-1" {
+		t.Fatalf("AnchorForLine(3) = %q, want block-1", got)
+	}
+	if got := m.AnchorForLine(8); got != "block-1" {
+		t.Fatalf("AnchorForLine(8) = %q, want nearest preceding block-1", got)
+	}
+	if got := m.FractionForLine(9); got != 1 {
+		t.Fatalf("FractionForLine(9) = %v, want 1", got)
+	}
+	if got := m.LineForFraction(0.5); got != 5 {
+		t.Fatalf("LineForFraction(0.5) = %d, want 5", got)
+	}
+	if got := m.LineForFraction(2); got != 9 {
+		t.Fatalf("LineForFraction clamps to 9, got %d", got)
+	}
+}
+
 func TestTableModelAndOffsetDriftTable(t *testing.T) {
 	csvData := "name,score\nalice,10\nbob,30\ncharlie,20\n"
 	tbl, err := ParseTable(strings.NewReader(csvData), ',', DefaultBudgets())

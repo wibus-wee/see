@@ -546,6 +546,16 @@ func (a *App) document(g *group, d *doc) {
 		a.markdownView(g, d, st)
 		return
 	}
+	if sp := g.splits[d.path]; sp != nil && splitPreviewDocument(d) {
+		a.splitPreviewDocumentView(c, g, d, st, sp)
+		return
+	}
+	a.documentEditorPanel(c, g, d, st)
+}
+
+// documentEditorPanel builds the editable source pane of a document, shared by
+// a full-tab editor and the left half of a side-by-side preview.
+func (a *App) documentEditorPanel(c *ui.Context, g *group, d *doc, st *editor.State) {
 	a.setupDocumentDecorations(g, d, st)
 	replacements := a.watchDocumentColorReplacements(g, d, st)
 	ed, edViewRev, syncView := a.documentEditorRow(c, g, d, st)

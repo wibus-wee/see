@@ -568,6 +568,7 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 	showClose := !a.showsTabBar(g)
 	showBytes := !isMarkdownTab(tab) && a.canViewBytes(p)
 	showPreview := markdownDocument(d) || isMarkdownTab(tab)
+	showSplit := !isMarkdownTab(tab) && splitPreviewDocument(d)
 	segments := a.jumpBarSegments(g, p)
 	windowWidth := c.Size().Get().Width
 	if pane := g.focusHandle.Bounds(); pane.W > 0 {
@@ -577,7 +578,7 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 		paneWidth = min(windowWidth, 640)
 	}
 	bodyWidth := paneWidth - 12 - 22 - 4
-	for _, shown := range []bool{showClose, showBytes, showPreview} {
+	for _, shown := range []bool{showClose, showBytes, showPreview, showSplit} {
 		if shown {
 			bodyWidth -= 19 + 2
 		}
@@ -672,6 +673,13 @@ func (a *App) jumpBar(g *group, paneWidth float32) {
 				} else {
 					a.openMarkdownTab(g)
 				}
+			})
+		}
+		if showSplit {
+			label, tip := locales.MsgSideBySidePreview(), locales.MsgToggleSideBySidePreview()
+			glyphToggle(icons.DiffSplit, label, tip, a.splitPreviewEnabled(g, p), false).OnClick(func() {
+				a.setFocusedGroup(g)
+				a.toggleSplitPreview(g, p)
 			})
 		}
 	})

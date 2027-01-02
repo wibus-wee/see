@@ -11230,6 +11230,102 @@ func (msgs Messages) MsgPreview() string {
 	return Catalog.Format(msgs.locale, "msgPreview", nil)
 }
 
+// MsgPreviewScrollSync says "Synchronize Preview Scrolling"
+// in the language the app shows.
+func MsgPreviewScrollSync() string {
+	return Catalog.Say("msgPreviewScrollSync", nil)
+}
+
+// MsgPreviewScrollSync says "Synchronize Preview Scrolling"
+// in the language of msgs.
+func (msgs Messages) MsgPreviewScrollSync() string {
+	return Catalog.Format(msgs.locale, "msgPreviewScrollSync", nil)
+}
+
+// MsgTogglePreviewScrollSync says "Synchronize scrolling between the source editor and preview"
+// in the language the app shows.
+func MsgTogglePreviewScrollSync() string {
+	return Catalog.Say("msgTogglePreviewScrollSync", nil)
+}
+
+// MsgTogglePreviewScrollSync says "Synchronize scrolling between the source editor and preview"
+// in the language of msgs.
+func (msgs Messages) MsgTogglePreviewScrollSync() string {
+	return Catalog.Format(msgs.locale, "msgTogglePreviewScrollSync", nil)
+}
+
+// MsgClosePreview says "Close Preview"
+// in the language the app shows.
+func MsgClosePreview() string {
+	return Catalog.Say("msgClosePreview", nil)
+}
+
+// MsgClosePreview says "Close Preview"
+// in the language of msgs.
+func (msgs Messages) MsgClosePreview() string {
+	return Catalog.Format(msgs.locale, "msgClosePreview", nil)
+}
+
+// MsgSideBySidePreview says "Side-by-Side Preview"
+// in the language the app shows.
+func MsgSideBySidePreview() string {
+	return Catalog.Say("msgSideBySidePreview", nil)
+}
+
+// MsgSideBySidePreview says "Side-by-Side Preview"
+// in the language of msgs.
+func (msgs Messages) MsgSideBySidePreview() string {
+	return Catalog.Format(msgs.locale, "msgSideBySidePreview", nil)
+}
+
+// MsgToggleSideBySidePreview says "Toggle side-by-side source and preview"
+// in the language the app shows.
+func MsgToggleSideBySidePreview() string {
+	return Catalog.Say("msgToggleSideBySidePreview", nil)
+}
+
+// MsgToggleSideBySidePreview says "Toggle side-by-side source and preview"
+// in the language of msgs.
+func (msgs Messages) MsgToggleSideBySidePreview() string {
+	return Catalog.Format(msgs.locale, "msgToggleSideBySidePreview", nil)
+}
+
+// MsgFilterTableRows says "Filter rows"
+// in the language the app shows.
+func MsgFilterTableRows() string {
+	return Catalog.Say("msgFilterTableRows", nil)
+}
+
+// MsgFilterTableRows says "Filter rows"
+// in the language of msgs.
+func (msgs Messages) MsgFilterTableRows() string {
+	return Catalog.Format(msgs.locale, "msgFilterTableRows", nil)
+}
+
+// MsgTableFilterColumn says "Filter column"
+// in the language the app shows.
+func MsgTableFilterColumn() string {
+	return Catalog.Say("msgTableFilterColumn", nil)
+}
+
+// MsgTableFilterColumn says "Filter column"
+// in the language of msgs.
+func (msgs Messages) MsgTableFilterColumn() string {
+	return Catalog.Format(msgs.locale, "msgTableFilterColumn", nil)
+}
+
+// MsgTablePreviewEmpty says "No table rows"
+// in the language the app shows.
+func MsgTablePreviewEmpty() string {
+	return Catalog.Say("msgTablePreviewEmpty", nil)
+}
+
+// MsgTablePreviewEmpty says "No table rows"
+// in the language of msgs.
+func (msgs Messages) MsgTablePreviewEmpty() string {
+	return Catalog.Format(msgs.locale, "msgTablePreviewEmpty", nil)
+}
+
 // MsgOn says "On"
 // in the language the app shows.
 func MsgOn() string {
@@ -12848,6 +12944,18 @@ func CommandOpenMarkdownPreview() string {
 // in the language of msgs.
 func (msgs Messages) CommandOpenMarkdownPreview() string {
 	return Catalog.Format(msgs.locale, "commandOpenMarkdownPreview", nil)
+}
+
+// CommandToggleSideBySidePreview says "Toggle Side-by-Side Preview"
+// in the language the app shows.
+func CommandToggleSideBySidePreview() string {
+	return Catalog.Say("commandToggleSideBySidePreview", nil)
+}
+
+// CommandToggleSideBySidePreview says "Toggle Side-by-Side Preview"
+// in the language of msgs.
+func (msgs Messages) CommandToggleSideBySidePreview() string {
+	return Catalog.Format(msgs.locale, "commandToggleSideBySidePreview", nil)
 }
 
 // CommandFindInWorkspace says "Find in Workspace"

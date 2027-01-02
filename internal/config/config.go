@@ -42,6 +42,9 @@ type Config struct {
 	VibrancyMaterial string `json:"vibrancyMaterial,omitempty"` // "sidebar" (default), "window", or "glass"
 
 	HideWhitespaceChanges bool `json:"hideWhitespaceChanges,omitempty"`
+	// DisablePreviewScrollSync turns off source <-> side-by-side preview
+	// scroll synchronization; scrolling works independently when set.
+	DisablePreviewScrollSync bool `json:"disablePreviewScrollSync,omitempty"`
 
 	LastWorkspace        string          `json:"lastWorkspace,omitempty"`
 	Recent               []string        `json:"recentWorkspaces,omitempty"`    // newest first

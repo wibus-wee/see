@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"see/internal/mdhtml"
 	"see/internal/preview"
@@ -86,11 +87,12 @@ func (d *doc) notifyBufVersion(v uint64) {
 // and the nested views its HTML blocks make share one image loader and
 // one link handler, so both follow the same files and appearance.
 type markdownPreview struct {
-	images   *markdownImageLoader
-	onLink   func(string)
-	options  *markdown.Options
-	renderer *mdhtml.Renderer
-	view     *markdown.ViewElement
+	images      *markdownImageLoader
+	onLink      func(string)
+	options     *markdown.Options
+	renderer    *mdhtml.Renderer
+	view        *markdown.ViewElement
+	anchorBlock func(*parser.Document, string) int
 }
 
 func markdownLinkHandler(fn func(string)) func(string) bool {
@@ -141,7 +143,20 @@ func (p *markdownPreview) resetOptions() {
 	if p == nil || p.images == nil {
 		return
 	}
-	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: markdownLinkHandler(p.onLink)}
+	p.options = &markdown.Options{LoadImage: p.images.Load, OnLink: markdownLinkHandler(p.onLink), AnchorBlock: p.anchorBlock}
+}
+
+// setAnchorBlock lets a side-by-side preview resolve its source-map anchors.
+func (p *markdownPreview) setAnchorBlock(fn func(*parser.Document, string) int) {
+	if p == nil {
+		return
+	}
+	p.anchorBlock = fn
+	if p.options == nil {
+		p.resetOptions()
+		return
+	}
+	p.options.AnchorBlock = fn
 }
 
 func (p *markdownPreview) syncTrust(trusted bool) int {
@@ -251,6 +266,37 @@ func (p *markdownPreview) make(raw string) *markdown.ViewElement {
 	return p.view
 }
 
+// updateMarkdownLivePreview reparses the buffer when its version changes,
+// keeping the last valid rendered frame alongside a non-blocking error banner
+// when the current text is over budget or malformed (`REQ-VIEW-070`).
+func (d *doc) updateMarkdownLivePreview() {
+	if d == nil || d.buf == nil {
+		return
+	}
+	if d.livePreview == nil {
+		d.livePreview = &preview.LivePreviewState{}
+	}
+	if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
+		d.markdownVersion, d.markdownCached = v, true
+		if d.buf.Len() > maxMarkdownPreviewBytes {
+			d.livePreview.Update(v, func() (any, error) {
+				return nil, fmt.Errorf("%w: markdown exceeds %d bytes", preview.ErrBudgetExceeded, maxMarkdownPreviewBytes)
+			})
+		} else {
+			raw := d.buf.String()
+			d.livePreview.Update(v, func() (any, error) {
+				if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
+					return nil, err
+				}
+				return raw, nil
+			})
+		}
+		if valid, ok := d.livePreview.LastValidFrame.(string); ok {
+			d.markdownText = valid
+		}
+	}
+}
+
 func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 	md := a.newMarkdownPreview(d)
 	d.addMarkdownPreview(md)
@@ -278,27 +324,7 @@ func (a *App) markdownView(g *group, d *doc, st *editor.State) {
 			}
 			d.bufVersionSignal().Get()
 			a.trustGenSignal().Get()
-			if d.buf != nil {
-				if v := d.buf.Version(); !d.markdownCached || v != d.markdownVersion {
-					d.markdownVersion, d.markdownCached = v, true
-					if d.buf.Len() > maxMarkdownPreviewBytes {
-						d.livePreview.Update(v, func() (any, error) {
-							return nil, fmt.Errorf("%w: markdown exceeds %d bytes", preview.ErrBudgetExceeded, maxMarkdownPreviewBytes)
-						})
-					} else {
-						raw := d.buf.String()
-						d.livePreview.Update(v, func() (any, error) {
-							if err := preview.CheckMarkdown([]byte(raw), preview.DefaultBudgets()); err != nil {
-								return nil, err
-							}
-							return raw, nil
-						})
-					}
-					if valid, ok := d.livePreview.LastValidFrame.(string); ok {
-						d.markdownText = valid
-					}
-				}
-			}
+			d.updateMarkdownLivePreview()
 			if d.livePreview.ErrorBanner != "" && d.livePreview.LastValidFrame == nil {
 				a.message("Preview budget exceeded", d.livePreview.ErrorBanner, "", nil)
 				return
