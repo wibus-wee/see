@@ -592,6 +592,7 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 	path := v.stack.path
 	rootPR := path[0]
 	tipPR := path[len(path)-1]
+	files := v.activeFiles()
 
 	var adds, dels int
 	for _, f := range v.stack.overviewFiles {
@@ -599,18 +600,23 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 		dels += f.dels
 	}
 
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		// Row 1: Title first on the left + primary actions on the right.
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-			if compact {
-				glyphButton(icons.Sidebar, locales.MsgNavigator(), locales.MsgNavigator(), false, false).OnClick(func() {
-					v.mutate(func() { v.showNavigation = !v.showNavigation })
-				})
-			}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+		// Row 1: Stack badge + Title on the left + primary actions on the right.
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(
+				s.Height(22), s.Padding(0, 8, 0, 7), s.Radius(6), s.Gap(4),
+				s.Align(s.Center), s.NoShrink(true),
+				s.Background(s.Palette.Accent.Alpha(0.14)),
+			).Children(func() {
+				symbolIcon(icons.Worktree, 11, s.Palette.Accent)
+				ui.Textf("%s · %d", prText("prStackBadge"), len(path)).Style(
+					s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.Palette.Accent), s.SingleLine(true),
+				)
+			})
 			title := fmt.Sprintf("#%d–#%d · %s", rootPR.Number, tipPR.Number, tipPR.Title)
-			ui.Text(title).Style(
-				s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text),
-				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0),
+			ui.Text(title).Tooltip(title).Style(
+				s.FontSize(15.5), s.FontWeight(600), s.TextColor(p.Text),
+				s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0),
 			)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				if v.busy {
@@ -620,7 +626,24 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 				glyphButton(icons.Refresh, locales.MsgRefresh(), locales.MsgRefresh(), false, v.busy).OnClick(func() {
 					a.loadStackOverview(v)
 				})
-				ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(26), s.FontSize(12), s.Padding(0, 12), s.Radius(6)).Disabled(v.busy).OnClick(func() {
+				if v.inspectorHidden {
+					filesBtn := ui.ButtonBase().Key("pr-stack-reopen-inspector").
+						Label(prText("prChangedFiles")).Tooltip(rightSidebarText("rightSidebarShowTip")).
+						Style(
+							s.Direction(s.Horizontal), s.Height(25), s.Padding(0, 8), s.Radius(6),
+							s.Gap(5), s.Align(s.Center), s.NoShrink(true),
+							s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Hairline),
+							s.Hover(s.Background(p.Pill)),
+						)
+					filesBtn.Children(func() {
+						symbolIcon(icons.RightSidebar, 12, p.Muted)
+						ui.Text(strconv.Itoa(len(files))).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.Text), s.SingleLine(true))
+					})
+					filesBtn.OnClick(func() {
+						a.setPRInspectorTab(v, prInspectorTabFiles)
+					})
+				}
+				ui.PrimaryButton(prText("prStackApprove")).Style(s.Height(27), s.FontSize(12), s.Padding(0, 13), s.Radius(6)).Disabled(v.busy).OnClick(func() {
 					a.openApproveStackModal(v)
 				})
 			})
@@ -630,16 +653,26 @@ func (a *App) prStackOverviewHeading(v *pullRequestReview, compact bool) {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 			a.prStackBar(v)
 			ui.Box().Style(s.Grow(1))
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Text(tipPR.HeadRefName+" → "+rootPR.BaseRefName).Style(
-					s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted),
-					s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(240),
-				)
-				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					ui.Textf("+%d", adds).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
-					ui.Textf("−%d", dels).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
+			if !compact {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					if tipPR.HeadRefName != "" && rootPR.BaseRefName != "" {
+						ui.Row().Style(
+							s.Height(22), s.Padding(0, 8), s.Radius(5), s.Gap(5),
+							s.Align(s.Center), s.Background(p.Card),
+						).Children(func() {
+							symbolIcon(icons.Branches, 11, p.Muted)
+							ui.Text(tipPR.HeadRefName+" → "+rootPR.BaseRefName).Style(
+								s.Font("monospace"), s.FontSize(11), s.TextColor(p.Muted),
+								s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(240),
+							)
+						})
+					}
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						ui.Textf("+%d", adds).Style(s.FontSize(11.5), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
+						ui.Textf("−%d", dels).Style(s.FontSize(11.5), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(a.gitStatusColor('D')), s.SingleLine(true))
+					})
 				})
-			})
+			}
 		})
 
 		// Row 3: Subtle Apple HIG warning callout when stack links are stale.
@@ -670,13 +703,20 @@ func (a *App) prStackThreadPicker(v *pullRequestReview) {
 	if v.stack.overview == nil || len(v.stack.overview.Threads) == 0 {
 		return
 	}
+	p := colors()
 	threads := v.stack.overview.Threads
 	title := prText("prUnresolved")
-	b := ui.ButtonBase().Key("pr-stack-discussions").Style(s.Direction(s.Horizontal), s.Height(24), s.Align(s.Center), s.Gap(4), s.Radius(5), s.Padding(0, 6)).Label(title).Tooltip(title)
-	b.Style(hoverBackground(pillColor))
+	b := ui.ButtonBase().Key("pr-stack-discussions").
+		Style(
+			s.Direction(s.Horizontal), s.Height(25), s.Align(s.Center), s.Gap(5),
+			s.Radius(6), s.Padding(0, 8), s.NoShrink(true),
+			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Hairline),
+			s.Hover(s.Background(p.Pill)),
+		).
+		Label(title).Tooltip(title)
 	b.Children(func() {
-		symbolIcon(icons.ReviewDiscussion, 13, colors().Muted)
-		ui.Text(strconv.Itoa(len(threads))).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mutedColor))
+		symbolIcon(icons.ReviewDiscussion, 12.5, s.Palette.Accent)
+		ui.Text(strconv.Itoa(len(threads))).Style(s.FontSize(11.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(p.Text), s.SingleLine(true))
 	})
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		for _, st := range threads {

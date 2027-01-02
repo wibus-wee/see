@@ -62,6 +62,7 @@ type Review struct {
 	IntervalError  string
 	Number         int
 	Title          string
+	Body           string
 	URL            string
 	BaseSHA        string
 	HeadSHA        string
@@ -599,7 +600,7 @@ const loadPRQuery = `query($owner:String!,$name:String!,$number:Int!,$threadCurs
   viewer { login }
   repository(owner:$owner,name:$name) {
     pullRequest(number:$number) {
-      number title url state isDraft
+      number title body url state isDraft
       baseRefName headRefName baseRefOid headRefOid reviewDecision
       author { login }
       commits(first:100) {
@@ -713,6 +714,7 @@ func (c *Client) LoadPullRequest(ctx context.Context, repo RepoRef, number int) 
 				PullRequest *struct {
 					Number         int    `json:"number"`
 					Title          string `json:"title"`
+					Body           string `json:"body"`
 					URL            string `json:"url"`
 					State          string `json:"state"`
 					IsDraft        bool   `json:"isDraft"`
@@ -787,6 +789,7 @@ func (c *Client) LoadPullRequest(ctx context.Context, repo RepoRef, number int) 
 			Repo:           repo,
 			Number:         pr.Number,
 			Title:          pr.Title,
+			Body:           pr.Body,
 			URL:            pr.URL,
 			State:          pr.State,
 			IsDraft:        pr.IsDraft,

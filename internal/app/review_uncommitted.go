@@ -258,7 +258,7 @@ func (a *App) diffViewedControls(v *gitDiffTab) {
 			b.unviewedOnly = !b.unviewedOnly
 			bumpGitView(b.revisionSignal())
 		}
-	case v.review != nil && v.review.review != nil:
+	case v.review != nil && v.review.hasLoadedContent():
 		r := v.review
 		viewed, total = r.viewedCount()
 		unviewedOnly = r.unviewedOnly
@@ -274,7 +274,7 @@ func (a *App) diffViewedControls(v *gitDiffTab) {
 	if total == 0 {
 		return
 	}
-	ui.Textf("%s %d / %d", branchDiffText("gitViewed"), viewed, total).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
+	ui.Textf("%s %d / %d", branchDiffText("gitViewed"), viewed, total).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mutedColor), s.SingleLine(true), s.NoShrink(true))
 	glyphToggle(icons.Check, locales.MsgUnviewedOnly(), locales.MsgUnviewedOnly(), unviewedOnly, false).OnClick(toggle)
 	switch {
 	case v.uncommitted != nil:

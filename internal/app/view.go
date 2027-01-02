@@ -150,10 +150,7 @@ func (a *App) workspaceView(vibrant ui.Reader[bool]) {
 	limit := func() float32 {
 		w := size.Get().Width
 		l := max(0, w-bar.Get().Right-toolbarLeftPad-toolbarRightPad-toolbarMinRoom-1)
-		if a.rightSidebarLayoutRev != nil {
-			a.rightSidebarLayoutRev.Get()
-		}
-		if a.rightSidebarOpen() {
+		if a.reactiveRightSidebarShown() {
 			l = min(l, max(0, w-a.rightSidebarW()-1))
 		}
 		return l

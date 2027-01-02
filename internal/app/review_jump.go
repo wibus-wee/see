@@ -67,6 +67,39 @@ func (a *App) effectiveDiffUnifiedFor(g *group) bool {
 	return a.resolveDiffLayout(w) == editor.DiffUnified
 }
 
+func (a *App) syncPRReviewDiffLayouts(r *pullRequestReview, autoLayout editor.DiffLayout) bool {
+	if r == nil {
+		return false
+	}
+	isAuto := a.diffLayoutMode() == "auto"
+	changed := false
+	applySlice := func(files []reviewFile) {
+		for i := range files {
+			d := files[i].diff
+			if d == nil {
+				continue
+			}
+			want := autoLayout
+			if isAuto && isOneSidedPatch(files[i].FilePatch) {
+				want = editor.DiffUnified
+			}
+			if d.Layout != want {
+				d.Layout = want
+				d.Refresh()
+				changed = true
+			}
+		}
+	}
+	for s := range r.scopes {
+		applySlice(r.scopes[s])
+	}
+	for _, cf := range r.commitFiles {
+		applySlice(cf)
+	}
+	applySlice(r.stack.overviewFiles)
+	return changed
+}
+
 func (a *App) syncGroupDiffLayout(g *group, layout editor.DiffLayout) {
 	if g == nil {
 		return
@@ -74,6 +107,10 @@ func (a *App) syncGroupDiffLayout(g *group, layout editor.DiffLayout) {
 	changed := false
 	for _, v := range g.diffs {
 		if v == nil {
+			continue
+		}
+		if v.review != nil {
+			a.syncPRReviewDiffLayouts(v.review, layout)
 			continue
 		}
 		tabChanged := false
@@ -117,6 +154,28 @@ func (a *App) toggleDiffConnectors() {
 func (a *App) refreshAllDiffPrefs() {
 	for _, g := range a.groups() {
 		for _, v := range g.diffs {
+			if v == nil {
+				continue
+			}
+			if v.review != nil {
+				r := v.review
+				applySlice := func(files []reviewFile) {
+					for i := range files {
+						if files[i].diff != nil {
+							a.applyPRFileDiffLayout(files[i].diff, files[i].FilePatch)
+						}
+					}
+				}
+				for s := range r.scopes {
+					applySlice(r.scopes[s])
+				}
+				for _, cf := range r.commitFiles {
+					applySlice(cf)
+				}
+				applySlice(r.stack.overviewFiles)
+				v.bumpView()
+				continue
+			}
 			for _, d := range v.diffStates() {
 				a.applyDiffPrefs(d)
 			}
@@ -202,6 +261,29 @@ func (a *App) diffSourceTarget(v *gitDiffTab) (root, rel string, line int, ok bo
 		}
 		f := u.files[idx]
 		return root, f.change.Path, diffTargetLine(f.diff), true
+	case v.review != nil:
+		r := v.review
+		if r.externalRepo || !a.workspaceTrusted() {
+			return "", "", 0, false
+		}
+		if r.root != "" {
+			root = r.root
+		}
+		files := r.activeFiles()
+		idx := r.activeFileIndex()
+		if idx < 0 || idx >= len(files) || filepath.IsAbs(files[idx].path) {
+			return "", "", 0, false
+		}
+		f := files[idx]
+		line0 := 0
+		if f.diff != nil {
+			if fl, ok2 := patchBufLineToFileLine(f.FilePatch, editor.DiffNew, diffTargetLine(f.diff)); ok2 {
+				line0 = max(0, fl-1)
+			}
+		} else if len(f.Hunks) > 0 {
+			line0 = max(0, f.Hunks[0].NewStart-1)
+		}
+		return root, f.path, line0, root != "" && f.path != ""
 	case v.commit != nil:
 		return a.commitSourceTarget(root, v.commit)
 	case v.log != nil && v.log.detail != nil:
@@ -412,7 +494,7 @@ func (a *App) stepPRReviewChange(v *pullRequestReview, dir int) bool {
 	}
 	entries := make([]multiFileDiffEntry, 0, len(files))
 	for i := range files {
-		if v.unviewedOnly && v.state.Viewed[v.viewKey(files[i].path)] == files[i].fingerprint {
+		if v.unviewedOnly && v.isFileViewed(files[i]) {
 			continue
 		}
 		d, _ := a.ensurePRFileDiff(v, &files[i])
@@ -425,9 +507,13 @@ func (a *App) stepPRReviewChange(v *pullRequestReview, dir int) bool {
 		return false
 	}
 	v.revealPath(path)
+	v.jump = ""
+	v.jumpHunkFile = path
+	v.jumpHunkIdx = hunk
 	for _, e := range entries {
 		if e.path == path {
 			e.diff.GoToHunk(hunk)
+			e.diff.Focus()
 			break
 		}
 	}

@@ -1020,4 +1020,7 @@ func TestOpenPullRequestByURLMultiTabAndExternalRepoSourceGuard(t *testing.T) {
 	if v12.msg != reviewSourceMessage(reviewSourceUnavailable) {
 		t.Fatalf("external PR inspectPRCallers msg = %q, want unavailable", v12.msg)
 	}
+	if h.a.jumpToDiffSource() {
+		t.Fatal("external PR must not jump to local workspace source")
+	}
 }
