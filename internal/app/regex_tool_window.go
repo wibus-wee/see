@@ -96,10 +96,10 @@ func (a *App) regexToolWindowView(p *regexPlayground, workspace ui.Element) {
 		rect.Set(a.ensureRegexToolRect(b, source))
 	}
 	update()
-	ui.OnFrame(func(ui.Frame) bool {
-		update()
-		return true
-	})
+	// The window sits over the workspace and the editor it follows; both
+	// are placed by the frame, so read them once it presented and let the
+	// rect signal wake the next frame only when the place changed.
+	ui.AfterFrame(update)
 	ui.Overlay(func() {
 		window := ui.Column().Key("regex-tool-window").Ref(&a.regexToolWindow.handle).Style(
 			mygostyle.Position(mygostyle.Absolute),
@@ -313,37 +313,20 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 	if height < 0 {
 		height = 0
 	}
-	type resultKey struct {
-		pattern, sample uint64
-		flags           uint8
-		selected        int
-		dark            bool
-	}
 	c := ui.Current()
-	key := func() resultKey {
-		var flags uint8
-		if p.flags.IgnoreCase {
-			flags |= 1
-		}
-		if p.flags.Multiline {
-			flags |= 2
-		}
-		if p.flags.DotAll {
-			flags |= 4
-		}
-		return resultKey{p.patternVersion, p.sample.Buffer.Version(), flags, p.selected, c.Theme().Dark}
+	key := func() regexPlaygroundResultKey {
+		return p.resultKey(c)
 	}
 	p.refresh()
-	results := ui.NewSignal(key())
-	ui.OnFrame(func(ui.Frame) bool {
-		if key() != results.Peek() {
-			p.refresh()
-			results.Set(key())
+	results := ui.NewSignal(ui.Untrack(func() regexPlaygroundResultKey { return key() }))
+	ui.WatchFunc(key, func(next, _ regexPlaygroundResultKey) {
+		settled := p.applyResultKey(next)
+		if results.Peek() != settled {
+			results.Set(settled)
 		}
-		return true
-	})
+	}, func(a, b regexPlaygroundResultKey) bool { return a == b })
 	showResults := func() {
-		ui.DynamicOn(results.Get, func(resultKey) { a.regexPlaygroundResults(p) })
+		ui.DynamicOn(results.Get, func(regexPlaygroundResultKey) { a.regexPlaygroundResults(p) })
 	}
 	ui.ScrollView().Key("regex-tool-body-scroll").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
 		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(height)).Children(func() {
@@ -365,10 +348,10 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 				})
 				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.Padding(1, 10, 5)).Children(func() { a.regexPlaygroundFlags(p) })
 			}
-			ui.DynamicOn(func() resultKey {
+			ui.DynamicOn(func() regexPlaygroundResultKey {
 				k := results.Get()
-				return resultKey{pattern: k.pattern, flags: k.flags, dark: k.dark}
-			}, func(resultKey) {
+				return regexPlaygroundResultKey{pattern: k.pattern, flags: k.flags, dark: k.dark}
+			}, func(regexPlaygroundResultKey) {
 				if p.pattern != "" {
 					a.regexPlaygroundDiagram(p, width-20, regexPlaygroundDiagramMaxHeight(height))
 				}
@@ -410,27 +393,17 @@ func (a *App) regexPlaygroundBody(p *regexPlayground, width, height float32) {
 }
 
 func (a *App) regexPatternInput(p *regexPlayground, full bool) {
-	onChange := func() {
-		p.pattern = p.patternSig.Peek()
-		p.patternVersion++
-		p.unsupportedFlags = nil
-	}
 	if full {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-			ui.TextInput(p.patternSig).OnChange(onChange).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
+			ui.TextInput(p.patternSig).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
 			ui.Text(locales.RegexEngineBadge()).Style(mygostyle.FontSize(10), mygostyle.TextColor(mygostyle.Palette.Accent), mygostyle.SingleLine(true))
 		})
 		return
 	}
-	ui.TextInput(p.patternSig).OnChange(onChange).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
+	ui.TextInput(p.patternSig).Label(locales.RegexPattern()).Style(mygostyle.Font("monospace"), mygostyle.FontSize(13), mygostyle.Grow(1), mygostyle.MinWidth(80))
 }
 
 func (a *App) regexPlaygroundFlags(p *regexPlayground) {
-	ui.Effect(func() {
-		p.flags.IgnoreCase = p.ignoreCaseSig.Get()
-		p.flags.Multiline = p.multilineSig.Get()
-		p.flags.DotAll = p.dotAllSig.Get()
-	})
 	ui.Checkbox(p.ignoreCaseSig, locales.RegexIgnoreCase())
 	ui.Checkbox(p.multilineSig, locales.RegexMultiline())
 	ui.Checkbox(p.dotAllSig, locales.RegexDotAll())

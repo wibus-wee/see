@@ -70,6 +70,40 @@ func regexToolPixelsDiffer(before, after []uint8, stride, width, height int, bou
 	return false
 }
 
+func TestRegexToolDoesNotPollFramesWhenIdle(t *testing.T) {
+	h, _, _ := openRegexToolHarness(t)
+	h.tt.Advance(2 * time.Second)
+	for range 5 {
+		h.drain()
+		h.tt.Frame()
+	}
+	if h.tt.Animating() || h.tt.FrameRequested() {
+		t.Fatalf("idle regex tool still requested frames: animating=%v frameRequested=%v", h.tt.Animating(), h.tt.FrameRequested())
+	}
+}
+
+func TestRegexPlaygroundFollowsFlagsAndSampleWithoutOnFramePolling(t *testing.T) {
+	h, _, p := openRegexToolHarness(t)
+	h.tt.Type("WORD word")
+	h.tt.Frame()
+	if len(p.result.Matches) != 1 || p.result.Matches[0].Start != len("WORD ") {
+		t.Fatalf("case-sensitive matches = %+v", p.result.Matches)
+	}
+	p.ignoreCaseSig.Set(true)
+	h.tt.Frame()
+	if !p.flags.IgnoreCase || len(p.result.Matches) != 2 {
+		t.Fatalf("ignore-case toggle did not re-evaluate: flags=%+v matches=%+v", p.flags, p.result.Matches)
+	}
+	if want := fmt.Sprintf(locales.RegexMatchCount(), 2); !h.tt.HasText(want) {
+		t.Fatalf("match count %q not shown after flag change: %v", want, h.tt.Texts())
+	}
+	p.sample.Buffer.Set("word")
+	h.tt.Frame()
+	if len(p.result.Matches) != 1 {
+		t.Fatalf("sample edit did not re-evaluate: %+v", p.result.Matches)
+	}
+}
+
 func TestRegexToolWindowTitleAndAllResizeHandles(t *testing.T) {
 	h, _, _ := openRegexToolHarness(t)
 	original := h.a.regexToolWindow.rect
@@ -377,12 +411,11 @@ func TestRegexToolWindowClampsToSmallEditor(t *testing.T) {
 
 func TestRegexToolCompactCaptureRowsAreReachableByScrolling(t *testing.T) {
 	h, _, p := openRegexToolHarness(t)
-	p.pattern = `(?P<one>a)(?P<two>b)(?P<three>c)(?P<four>d)(?P<five>e)(?P<six>f)(?P<seven>g)(?P<eight>h)`
-	p.patternSig.Set(p.pattern)
-	p.patternVersion++
+	p.setPattern(`(?P<one>a)(?P<two>b)(?P<three>c)(?P<four>d)(?P<five>e)(?P<six>f)(?P<seven>g)(?P<eight>h)`)
 	p.sample.Buffer.Set(strings.Repeat("abcdefgh ", 8))
 	h.a.regexToolWindow.rect = ui.Rect{X: 36, Y: 36, W: 500, H: 320}
 	h.a.regexToolWindow.initialized = true
+	h.tt.Frame()
 	h.tt.Frame()
 	if len(p.result.Matches) != 8 || len(p.result.Matches[0].Captures) != 9 {
 		t.Fatalf("compact fixture has %d matches and %d captures, want 8 and 9", len(p.result.Matches), len(p.result.Matches[0].Captures))
@@ -521,6 +554,7 @@ func TestRegexToolWindowClampsRestoredGeometryToSmallViewport(t *testing.T) {
 
 	const viewportWidth, viewportHeight = 590, 450
 	h.tt.Resize(viewportWidth, viewportHeight)
+	h.tt.Frame()
 	_, windowFound := h.tt.Find(locales.RegexToolWindow())
 	if !windowFound {
 		t.Fatal("restored regex tool disappeared after shrinking the window")

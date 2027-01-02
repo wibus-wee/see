@@ -138,8 +138,7 @@ func TestRegexPlaygroundHighlightsOnFirstSettledPaste(t *testing.T) {
 	}
 	firstFrame := regexPlaygroundSamplePixels(t, h)
 
-	p.pattern = "("
-	p.patternVersion++
+	p.setPattern("(")
 	h.tt.Frame()
 	h.tt.Frame()
 	if p.result.Error == "" || p.diagramValid || !h.tt.HasText(locales.RegexDiagramUnavailable()) {
