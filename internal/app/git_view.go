@@ -45,7 +45,6 @@ func (a *App) gitNavigatorContent() {
 		}
 	}
 	repositories := func() { a.gitRepositoriesSection() }
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.git.root == "" {
 		msg := locales.GitLookingForRepository()
 		switch {
@@ -166,7 +165,6 @@ func (a *App) layoutGitSections(split *float32, changes, history, repositories f
 	if !a.git.historyClosed && *split <= 0 {
 		*split = 40
 	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	size := ui.NewSignal(*split)
 	ui.Watch(size.Get, func(value, _ float32) { *split = value })
 	switch {
@@ -353,7 +351,6 @@ func (a *App) gitChangesViewButton() {
 	if a.git.changesFlat {
 		icon, label = icons.Outline, locales.MsgTreeView()
 	}
-	// TODO(mygo 1.0): this handler changes a.git.changesFlat, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	glyphButton(icon, label, label, false, false).OnClick(func() {
 		a.git.changesFlat = !a.git.changesFlat
 		bumpGitView(a.git.viewRevision)

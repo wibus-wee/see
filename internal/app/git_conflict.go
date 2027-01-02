@@ -261,7 +261,6 @@ func (a *App) gitConflictDocument(g *group, v *gitDiffTab) {
 			a.setFocusedGroup(g)
 			a.openGitFileIn(a.gitDiffRoot(v), git.Change{Path: v.name})
 		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case m.loading:
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
@@ -314,7 +313,6 @@ func (a *App) gitConflictToolbar(v *gitDiffTab, openFile func()) {
 		busy = workingCopy.busy || a.isSelectedGitRoot(root) && a.git.busy
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 8), s.Gap(5), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(m.choices) > 0 {
 			prev, next := gitConflictText("gitConflictPrevious"), gitConflictText("gitConflictNext")
 			glyphButton(icons.ChangeUp, prev, prev, false, m.saving || m.at == 0).
@@ -325,7 +323,6 @@ func (a *App) gitConflictToolbar(v *gitDiffTab, openFile func()) {
 			ui.Textf(gitConflictText("gitConflictLine"), m.file.Hunks[m.at].Line).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		}
 		ui.Box().Style(s.Grow(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(m.choices) > 0 {
 			ui.Textf(gitConflictText("gitConflictProgress"), m.resolved, len(m.choices)).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		}
@@ -345,7 +342,6 @@ func (a *App) gitConflictToolbar(v *gitDiffTab, openFile func()) {
 func (a *App) gitConflictChoices(v *gitDiffTab) {
 	m := v.conflict
 	ui.Row().Style(s.Width(s.Fill), s.Height(37), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 6), s.Gap(5), s.Background(pillColor), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 1, 0)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, option := range []struct {
 			choice git.ConflictChoice
 			label  string
@@ -379,7 +375,6 @@ func (a *App) gitConflictPane(title, label string, st *editor.State, empty strin
 				ui.Text(label).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st != nil {
 			st.Theme = a.edTheme
 			a.applyEditorPrefs(st)

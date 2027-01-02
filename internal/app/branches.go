@@ -461,7 +461,6 @@ func (a *App) branchButton() {
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			symbolIcon(icons.Git, 11, colors().Muted).Style(style.NoShrink(true))
 			ui.Text(a.git.branch).Style(style.FontSize(11), style.TextColor(mutedColor), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s := aheadBehind(a.git.ahead, a.git.behind); s != "" {
 				ui.Text(s).Style(style.FontSize(10), style.TextColor(dimColor), style.SingleLine(true), style.NoShrink(true))
 			}
@@ -567,7 +566,6 @@ func (a *App) branchPickerOverlay() {
 				}
 				listMax := min(float32(360), max(80, height-54-noticeReserve))
 				a.branchPickerList(a.branchItems(), listMax).Style(style.MaxHeight(listMax), style.Width(style.Fill))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if showNotice {
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(separatorColor))
 					a.branchPickerNotice(unsaved)
@@ -579,7 +577,6 @@ func (a *App) branchPickerOverlay() {
 
 func (a *App) branchPickerList(items []branchItem, maxHeight float32) ui.Element {
 	p := &a.git.picker
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case p.loading:
 		return ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
@@ -640,7 +637,6 @@ func (a *App) branchPickerNotice(unsaved []branchPreviewFile) {
 	p := &a.git.picker
 	ui.ScrollView().Key("branch-preview-notice").Style(style.MaxHeight(84), style.Width(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 8), style.Gap(4)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.previewErr != "" {
 				ui.Text(branchPreviewText("gitBranchPreviewError")).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(errColor))
 				ui.Text(p.previewErr).Style(style.FontSize(11), style.TextColor(mutedColor))

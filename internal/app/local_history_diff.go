@@ -442,7 +442,6 @@ func (a *App) localHistoryDocument(g *group, v *gitDiffTab) {
 			ui.Box().Style(s.Grow(1))
 			ui.Text(localHistoryText("localHistoryLocalOnly")).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 		})
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case lh.loading:
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
@@ -531,7 +530,6 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 		}
 		ui.Text(target).Style(s.FontSize(11), s.TextColor(palette.Text), s.SingleLine(true))
 		ui.Box().Style(s.Grow(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if lh.state != nil {
 			added, deleted := lh.state.Stats()
 			ui.Textf("+%d", added).Style(s.FontSize(11), s.TextColor(a.gitStatusColor('A')), s.SingleLine(true))
@@ -560,7 +558,6 @@ func (a *App) localHistoryStatusBar(g *group, v *gitDiffTab) {
 			Tooltip(localHistoryText("localHistorySelectChangedLines")).Disabled(func() bool { return !canRestore() }).OnClick(func() {
 			a.restoreLocalHistorySelected(g, g.active, v)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if lh.restored {
 			ui.Button(localHistoryText("localHistoryOpenFile")).OnClick(func() {
 				if g.has(lh.path) {

@@ -467,7 +467,6 @@ func (a *App) inspectorHeader() {
 		}
 		// The kind badge only means something once it colors a real
 		// symbol's kind; a bare "v" next to "No Symbol" read as noise.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if has {
 			kind := inspectorSymbolKind(a)
 			letter, color := symbolKind(kind)
@@ -477,12 +476,10 @@ func (a *App) inspectorHeader() {
 		}
 		ui.Column().Style(style.Shrink(1), style.Gap(1)).Children(func() {
 			ui.Text(name).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if has {
 				ui.Text(outlineKindName(inspectorSymbolKind(a))).Style(style.FontSize(10), style.TextColor(colors().Muted), style.SingleLine(true))
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.hasResult && in.subject.doc != nil && in.subject.doc.buf != nil && in.subject.doc.buf.Version() != in.subject.version {
 			ui.Text(rightSidebarText("inspectorStale")).Style(style.FontSize(11), style.TextColor(colors().Muted), style.SingleLine(true))
 		}
@@ -519,7 +516,6 @@ func inspectorSymbolKind(a *App) int {
 // reasons they are empty, then the source row and the actions.
 func (a *App) inspectorBody() {
 	in := &a.rightSidebar
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case !a.workspaceTrusted():
 		// Symbol help needs the servers; the editor's banner already
@@ -574,7 +570,6 @@ func (a *App) inspectorContent() {
 				})
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(in.markdown) == "" && in.declared == nil {
 			msg := rightSidebarText("inspectorNoDoc")
 			if in.err != nil {
@@ -582,12 +577,10 @@ func (a *App) inspectorContent() {
 			}
 			ui.Text(msg).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if in.err != nil && strings.TrimSpace(in.markdown) != "" {
 			ui.Text(in.err.Error()).Style(style.FontSize(12), style.TextColor(colors().Muted), style.Padding(0, 10), style.Width(style.Fill))
 		}
 		render("quickHelpSummary", sections.summary)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if sections.declaration != "" {
 			inspectorSection(quickHelpText("quickHelpDeclaration"), func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(2, 10)).Children(func() {
@@ -692,7 +685,6 @@ func (a *App) inspectorActions() {
 		{icons.Layers, rightSidebarText("inspectorImplementations"), "implementation"},
 	}
 	inspectorSection(locales.MsgRelatedItems(), func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, act := range acts {
 			act := act
 			if i > 0 {

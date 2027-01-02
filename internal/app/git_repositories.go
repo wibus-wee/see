@@ -67,7 +67,6 @@ func (a *App) gitRepositories() {
 	v, repo := &a.git.repositoryView, a.git.repository
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, 6, 0)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.gitRepositorySelectionEnabled() {
 				if !a.git.repositoriesLoaded {
 					ui.Text(locales.GitScanningRepositories()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
@@ -85,7 +84,6 @@ func (a *App) gitRepositories() {
 					return
 				}
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.git.root == "" {
 				ui.Text(locales.GitNoRepositoryFound()).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, sidebarInset+8, 0, sidebarInset))
 				return
@@ -376,7 +374,22 @@ func (a *App) setGitTagDialog(q *gitTagDialog) {
 }
 
 func (a *App) createTagDialog() {
-	ui.DynamicOn(func() *gitTagDialog { return a.gitTagView().Get() }, a.gitTagOverlay)
+	// The dialog's own struct is changed in place while it saves and fails,
+	// so its key carries the fields the overlay shows: a wake from the
+	// signal redraws it when saving or the error changed, and stays quiet
+	// otherwise.
+	type dialogKey struct {
+		q      *gitTagDialog
+		saving bool
+		err    string
+	}
+	ui.DynamicOn(func() dialogKey {
+		q := a.gitTagView().Get()
+		if q == nil {
+			return dialogKey{}
+		}
+		return dialogKey{q: q, saving: q.saving, err: q.err}
+	}, func(k dialogKey) { a.gitTagOverlay(k.q) })
 }
 
 func (a *App) gitTagOverlay(q *gitTagDialog) {
@@ -410,12 +423,10 @@ func (a *App) gitTagOverlay(q *gitTagDialog) {
 				ui.Text(message).Style(s.FontSize(12), s.Padding(4, 0, 0, 0))
 				messageValue := ui.NewSignal(q.message)
 				ui.TextArea(messageValue).OnChange(func() { q.message = messageValue.Get() }).Label(message).Style(s.Width(s.Fill), s.Height(68), s.FontSize(13), s.Padding(5, 8)).ReadOnly(q.saving)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if q.err != "" {
 					ui.Text(q.err).Style(s.FontSize(12), s.TextColor(errColor))
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(4, 0, 0, 0), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if q.saving {
 						ui.Spinner().Style(s.FontSize(12))
 					}
@@ -439,6 +450,9 @@ func (a *App) submitTag(q *gitTagDialog) {
 	}
 	q.saving, q.err = true, ""
 	a.setGitBusy(true)
+	// The dialog follows its own struct, whose pointer does not change as
+	// it saves or fails: wake its view with the write.
+	a.gitTagView().Notify()
 	ctx, root, gen, scopeSeq, hash, message := a.gitCtx(), a.git.root, a.gen, a.git.scopeSeq, q.hash, q.message
 	a.safeGo("app/git_repositories/submitTag", func() {
 		err := git.CreateTag(ctx, root, name, message, hash)
@@ -450,6 +464,7 @@ func (a *App) submitTag(q *gitTagDialog) {
 			a.setGitBusy(false)
 			if err != nil {
 				q.err = gitErrLine(err)
+				a.gitTagView().Notify()
 			} else {
 				a.setGitTagDialog(nil)
 				a.flash(locales.GitTagCreated(name))

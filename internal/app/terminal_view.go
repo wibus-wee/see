@@ -87,7 +87,6 @@ func (a *App) termViewTab(view panelView, key, label string, icon *ui.SVG) {
 func (a *App) termPanes() {
 	tp := &a.term
 	tab := tp.active
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if tab == nil || tab.root == nil {
 		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Button(commandLabel("terminal.new")).OnClick(func() {

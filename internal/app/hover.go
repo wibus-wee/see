@@ -599,14 +599,12 @@ func popoverDocContent(md string, declared *target, open func(), root string, on
 			if sections.declaration != "" {
 				markdown.View(sections.declaration, popoverDeclarationOptions())
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if prose != "" {
 				if sections.declaration != "" {
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))
 				}
 				markdown.View(prose, popoverProseOptions(onLink))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if declared != nil {
 				if sections.declaration != "" || prose != "" {
 					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(colors().Hairline))

@@ -177,7 +177,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 	graphVisible := strings.TrimSpace(query) == ""
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.BorderColor(separatorColor), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if v.path != "" {
 				chip := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(3, 4, 3, 7), s.Radius(5), s.Background(pillColor), s.NoShrink(true)).
 					Label(logText("gitLogFileScope") + " " + v.path)
@@ -207,7 +206,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 			}
 			ui.Text(count).Style(s.FontSize(11), s.TextColor(mutedColor), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if h.loading {
 				ui.Spinner().Style(s.FontSize(10))
 			}
@@ -235,7 +233,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 				})
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !graphVisible {
 			ui.Text(logText("gitLogFilteredGraph")).Style(s.FontSize(11), s.TextColor(mutedColor), s.Padding(4, 12), s.Width(s.Fill))
 		}
@@ -250,7 +247,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(v.horizontal).Label(logText("gitLogTable")).Children(func() {
 				ui.Column().Style(s.Width(max(width, columns.minimumWidth())), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
 					logTableHeader(columns)
-					// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					switch {
 					case h.err != "":
 						ui.Text(h.err).Style(s.FontSize(12), s.TextColor(errColor), s.Padding(10, 14))
@@ -276,7 +272,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 						v.list.TrackScroll(v.scroll)
 					}
 					a.resolveLogTarget(v)
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if !h.done && !h.loading {
 						ui.Row().Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 12), s.BorderColor(separatorColor), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 							ui.Button(logText("gitLogLoadMore")).Style(s.FontSize(12)).OnClick(func() {
@@ -288,7 +283,6 @@ func (a *App) gitLogTableContent(g *group, v *gitLogView, query string) {
 			})
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if v.detail == nil {
 					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						ui.Text(locales.MsgNoCommitChosen()).Style(s.FontSize(16), s.TextColor(dimColor))
@@ -451,11 +445,9 @@ func (a *App) logRow(v *gitLogView, cm git.Commit, columns logTableColumns, grap
 			commitSubject(cm.Subject, commitSubjectRow)
 			h := &a.git.history
 			mainline := h.mainline == nil || h.mainline[cm.Hash]
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if mainline && h.unpushed[cm.Hash] {
 				ui.Text("↑").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.NoShrink(true)).Tooltip(locales.MsgNotPushedYet())
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if mainline && h.incoming[cm.Hash] {
 				ui.Text("↓").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.NoShrink(true)).Tooltip(logText("gitIncomingCommit"))
 			}

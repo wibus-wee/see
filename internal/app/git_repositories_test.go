@@ -912,6 +912,34 @@ func TestGitLogTagAndCherryPickActions(t *testing.T) {
 	})
 }
 
+func TestGitTagDialogShowsCreateError(t *testing.T) {
+	root := gitRepo(t, map[string]string{"base.txt": "base\n"})
+	gitRun(t, root, "tag", "taken")
+	h := newHarness(t, root)
+	h.readGit()
+	h.tt.Frame()
+	hash := git.Resolve(context.Background(), root, "HEAD")
+	h.a.openCreateTag(hash, "HEAD")
+	h.tt.Frame()
+	if !h.tt.HasText(locales.GitTagMessage()) {
+		t.Fatal("tag dialog did not open")
+	}
+	q := h.a.git.repositoryView.tag
+	if q == nil {
+		t.Fatal("tag dialog state was not created")
+	}
+	q.name = "taken"
+	h.a.submitTag(q)
+	h.settle(func() bool { return q.err != "" && !q.saving && !h.a.git.busy })
+	h.tt.Frame()
+	if h.a.git.repositoryView.tag != q {
+		t.Fatal("tag dialog closed on a failed create")
+	}
+	if !h.tt.HasText(q.err) {
+		t.Fatalf("tag dialog did not show the create error %q: %q", q.err, h.tt.Texts())
+	}
+}
+
 func TestSelectingDiscoveredRepositoryDoesNotRefreshUnrelatedRepositories(t *testing.T) {
 	workspace := t.TempDir()
 	frontend := nestedGitRepo(t, filepath.Join(workspace, "frontend"), "frontend.txt", "base\n", "changed\n")

@@ -228,7 +228,6 @@ func (a *App) branchDiffModePicker() {
 	})
 	selectMode.Popup(func(panel ui.Element) {
 		panel.Style(s.Padding(4), s.Radius(8), s.BorderWidth(1), s.BorderColor(func() s.Color { return colors().PopoverEdge })).Material(popoverGlass())
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, option := range []struct {
 			value branchDiffMode
 			label string
@@ -253,7 +252,6 @@ func (a *App) branchDiffModePicker() {
 
 func (a *App) branchDiffNavigator() {
 	v := a.git.branchPanel
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v == nil {
 		ui.Row().Style(s.Height(gitSidebarGroupHeaderHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent)).Children(func() {
 			button := ui.Button(branchDiffText("gitChooseBaseBranch")).Style(s.FontSize(gitSidebarGroupLabelSize), s.Height(gitSidebarGroupHeaderHeight), s.Padding(0, 4), s.MinWidth(0), s.Grow(1), s.Justify(s.Start), s.Shrink(1))
@@ -263,7 +261,6 @@ func (a *App) branchDiffNavigator() {
 		})
 		return
 	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case v.loading && v.result == nil:
 		ui.Row().Style(s.Height(gitSidebarGroupHeaderHeight), s.Padding(0, sidebarInset+gitSidebarTreeIndent), s.Gap(8)).Children(func() {

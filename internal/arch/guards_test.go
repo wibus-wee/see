@@ -476,34 +476,6 @@ func hasDirectRecoverDefer(call *ast.CallExpr) bool {
 	return false
 }
 
-// legacyMyGoReactivityTODOCaps records the post-fix baseline of remaining
-// TODO(mygo 1.0) markers per file under internal/. Counts may only decrease;
-// introducing new markers or adding markers to unlisted files fails CI.
-var legacyMyGoReactivityTODOCaps = map[string]int{
-	"internal/app/branch_diff.go":           3,
-	"internal/app/branches.go":              4,
-	"internal/app/commit_files.go":          2,
-	"internal/app/commit_message.go":        2,
-	"internal/app/git_conflict.go":          5,
-	"internal/app/git_repositories.go":      4,
-	"internal/app/git_view.go":              3,
-	"internal/app/git_working_copies.go":    3,
-	"internal/app/git_worktrees.go":         1,
-	"internal/app/gitlog.go":                8,
-	"internal/app/gitlog_actions.go":        2,
-	"internal/app/history.go":               6,
-	"internal/app/hover.go":                 2,
-	"internal/app/local_history_diff.go":    3,
-	"internal/app/quickhelp.go":             8,
-	"internal/app/revision_diff.go":         4,
-	"internal/app/signature.go":             5,
-	"internal/app/stash.go":                 1,
-	"internal/app/terminal_panel_beta.go":   1,
-	"internal/app/terminal_panel_legacy.go": 1,
-	"internal/app/terminal_tabs.go":         2,
-	"internal/app/terminal_view.go":         1,
-}
-
 func countMyGoReactivityTODOs(file *ast.File) int {
 	count := 0
 	for _, cg := range file.Comments {
@@ -516,17 +488,11 @@ func countMyGoReactivityTODOs(file *ast.File) int {
 	return count
 }
 
-// TestMyGoReactivityTODOBudget tracks and caps TODO(mygo 1.0) markers across
-// internal/ via AST comment inspection so new static-mount TODOs fail CI.
+// TestMyGoReactivityTODOBudget keeps TODO(mygo 1.0) markers out of
+// internal/: the migration's remaining static-mount hints are all resolved,
+// so a new marker fails CI until it is handled or removed.
 func TestMyGoReactivityTODOBudget(t *testing.T) {
 	fset := token.NewFileSet()
-	seen := make(map[string]int)
-	total := 0
-	maxTotal := 0
-	for _, capCount := range legacyMyGoReactivityTODOCaps {
-		maxTotal += capCount
-	}
-
 	for _, pkg := range internalPackages(t) {
 		dir := filepath.FromSlash(strings.TrimPrefix(pkg, "see/"))
 		for _, name := range goFiles(t, dir) {
@@ -545,23 +511,11 @@ func TestMyGoReactivityTODOBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			count := countMyGoReactivityTODOs(file)
-			if count == 0 {
-				continue
-			}
-			rel := filepath.ToSlash(filepath.Join(dir, name))
-			seen[rel] = count
-			total += count
-			capCount, ok := legacyMyGoReactivityTODOCaps[rel]
-			if !ok {
-				t.Errorf("%s introduces %d TODO(mygo 1.0) marker(s); wrap reactive state in ui.Dynamic/ui.DynamicOn/ui.Show/ui.For instead", rel, count)
-			} else if count > capCount {
-				t.Errorf("%s has %d TODO(mygo 1.0) markers, exceeding baseline cap %d", rel, count, capCount)
+			if count := countMyGoReactivityTODOs(file); count > 0 {
+				rel := filepath.ToSlash(filepath.Join(dir, name))
+				t.Errorf("%s has %d TODO(mygo 1.0) marker(s); drive reactive state with ui.Dynamic/ui.DynamicOn/ui.Show/ui.For instead", rel, count)
 			}
 		}
-	}
-	if total > maxTotal {
-		t.Errorf("total TODO(mygo 1.0) markers across internal/ is %d, exceeding baseline cap %d", total, maxTotal)
 	}
 }
 

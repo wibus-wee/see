@@ -189,9 +189,7 @@ func (a *App) termTabTiles(tab *termTab) {
 	}
 	const tileW, tileH, step = 18, 14, 4
 	w := float32(tileW + step*len(back) + 2)
-	// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(w), style.Height(tileH+4), style.NoShrink(true)).Children(func() {
-		// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		tiles := ui.Box().Style(style.Width(w), style.Height(tileH+4)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			y := r.Y + 2
 			for i := len(back) - 1; i >= 0; i-- {

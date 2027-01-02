@@ -130,7 +130,6 @@ func (a *App) stashRow(s git.Stash, now time.Time, level int) {
 			})
 			b.OnClick(func() { a.openStash(s) })
 			ui.Box().Style(style.Width(gitSidebarStashActionWidth), style.Height(a.sidebarRowHeight), style.NoShrink(true)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(hovered, func() {
 					ui.Row().Style(style.Width(style.Fill), style.Height(a.sidebarRowHeight), style.Gap(2), style.Align(style.Center)).Children(func() {
 						glyphButton(icons.Stash, locales.Catalog.Format(i18n.Locale(), "msgApplyStashS", map[string]any{"message": s.Message}), locales.MsgApplyStashedChanges(), false, a.git.busy).OnClick(func() {
