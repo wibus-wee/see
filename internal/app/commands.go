@@ -75,6 +75,11 @@ func commandsFor(goos string) []command {
 		{"symbols.file", "Search File Symbols", "Alt+Cmd+", "O", ui.Alt | ui.Cmd, ui.KeyO, func(a *App) { a.openQuickPanel("@") }},
 		{"symbols.workspace", "Search Workspace Symbols", "Cmd+", "T", ui.Cmd, ui.KeyT, func(a *App) { a.openQuickPanel("#") }},
 		{"markdown.preview", "Open Preview", "Cmd+Shift+", "V", ui.Cmd | ui.Shift, ui.KeyV, func(a *App) { a.openMarkdownTab(a.focus) }},
+		{"preview.split", "Toggle Side-by-Side Preview", "", "", 0, 0, func(a *App) {
+			if g := a.focus; g != nil {
+				a.toggleSplitPreview(g, g.active)
+			}
+		}},
 		{"search.workspace", "Find in Workspace", "Cmd+Shift+", "F", ui.Cmd | ui.Shift, ui.KeyF, func(a *App) {
 			a.openFindNavigator()
 		}},

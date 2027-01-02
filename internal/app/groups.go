@@ -38,6 +38,7 @@ type group struct {
 	minimaps        map[string]*minimap
 	pending         map[string]goTo // where to go once a document loads
 	markdownPreview map[string]bool
+	splits          map[string]*splitPreviewState
 	hexPreview      map[string]bool
 	hexLists        map[string]*ui.ScrollState
 	hexControls     map[string]*hexControl
@@ -811,6 +812,7 @@ func (a *App) closeTabWithForce(g *group, path string, force bool) {
 	}
 	a.detachTab(g, path)
 	delete(g.hexPreview, path)
+	delete(g.splits, docPath)
 	if !g.hasDocument(docPath) {
 		if cs := a.completions[g.id]; cs != nil && cs.path == docPath {
 			a.cancelCompletions(g, cs.editor)
@@ -959,6 +961,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	ed := from.eds[path]
 	sess := from.modalSessions[path]
 	previewMarkdown := from.markdownPreview[path]
+	splitPreview := from.splits[path]
 	previewHex := from.hexPreview[path]
 	hexList := from.hexLists[path]
 	hexCtl := from.hexControls[path]
@@ -984,6 +987,12 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 			to.markdownPreview = make(map[string]bool)
 		}
 		to.markdownPreview[path] = true
+	}
+	if !alreadyOpen && splitPreview != nil {
+		if to.splits == nil {
+			to.splits = map[string]*splitPreviewState{}
+		}
+		to.splits[path] = splitPreview
 	}
 	if !alreadyOpen && previewHex {
 		if to.hexPreview == nil {
@@ -1036,6 +1045,7 @@ func (a *App) moveTab(from *group, path string, to *group, s side, at int) {
 	}
 	delete(from.pending, path)
 	delete(from.markdownPreview, path)
+	delete(from.splits, path)
 	delete(from.hexPreview, path)
 	delete(from.hexLists, path)
 	delete(from.hexControls, path)

@@ -12,6 +12,8 @@ type SourceSpan struct {
 	Kind      string // "heading", "paragraph", "checkbox", "table_cell", "code_fence"
 	StartByte int
 	EndByte   int
+	StartLine int // 0-based inclusive source line, when the span comes from lines
+	EndLine   int // 0-based inclusive source line
 }
 
 // ByteDelta records an incremental edit in SourceMap space so downstream spans
@@ -69,6 +71,84 @@ func (t *OffsetDriftTable) SpanByID(id string) (SourceSpan, bool) {
 		}
 	}
 	return SourceSpan{}, false
+}
+
+// SourceMap maps rendered top-level Markdown blocks back to source lines so a
+// side-by-side preview can follow the editor and the editor can follow the
+// preview (`REQ-VIEW-070`). Spans are ordered by source position.
+type SourceMap struct {
+	Spans     []SourceSpan
+	LineCount int
+}
+
+// NewSourceMap builds a source map from parsed block spans and the source's
+// total line count.
+func NewSourceMap(spans []SourceSpan, lineCount int) *SourceMap {
+	lines := max(1, lineCount)
+	cp := make([]SourceSpan, len(spans))
+	copy(cp, spans)
+	for i := range cp {
+		cp[i].StartLine = max(0, cp[i].StartLine)
+		if cp[i].EndLine < cp[i].StartLine {
+			cp[i].EndLine = cp[i].StartLine
+		}
+		cp[i].EndLine = min(cp[i].EndLine, lines-1)
+	}
+	return &SourceMap{Spans: cp, LineCount: lines}
+}
+
+// AnchorForLine returns the block anchor containing line (clamped to the
+// nearest block), or "" when the map has no spans.
+func (m *SourceMap) AnchorForLine(line int) string {
+	sp, ok := m.SpanForLine(line)
+	if !ok {
+		return ""
+	}
+	return sp.ID
+}
+
+// SpanForLine returns the span covering line, or the nearest preceding span
+// (or first when before all spans).
+func (m *SourceMap) SpanForLine(line int) (SourceSpan, bool) {
+	if m == nil || len(m.Spans) == 0 {
+		return SourceSpan{}, false
+	}
+	line = max(0, min(line, m.LineCount-1))
+	best := m.Spans[0]
+	for _, sp := range m.Spans {
+		if sp.StartLine <= line {
+			best = sp
+			if line <= sp.EndLine {
+				return sp, true
+			}
+			continue
+		}
+		break
+	}
+	return best, true
+}
+
+// FractionForLine returns the preview scroll fraction (0..1) for a source line.
+func (m *SourceMap) FractionForLine(line int) float64 {
+	if m == nil || m.LineCount <= 1 {
+		return 0
+	}
+	line = max(0, min(line, m.LineCount-1))
+	return float64(line) / float64(m.LineCount-1)
+}
+
+// LineForFraction returns the source line for a preview scroll fraction (0..1).
+func (m *SourceMap) LineForFraction(f float64) int {
+	if m == nil || m.LineCount <= 1 {
+		return 0
+	}
+	if f < 0 {
+		f = 0
+	}
+	if f > 1 {
+		f = 1
+	}
+	return int(f*float64(m.LineCount-1) + 0.5)
 }
 
 // RunWithinFrameBudget executes syncWork and reports whether execution stayed

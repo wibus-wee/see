@@ -85,6 +85,7 @@ var commandMessages = map[string]string{
 	"file.openQuickly":                 "msgOpenQuickly",
 	"symbols.workspace":                "commandSearchWorkspaceSymbols",
 	"markdown.preview":                 "commandOpenMarkdownPreview",
+	"preview.split":                    "commandToggleSideBySidePreview",
 	"search.workspace":                 "commandFindInWorkspace",
 	"search.replaceWorkspace":          "commandReplaceInWorkspace",
 	"git.show":                         "commandShowGit",
