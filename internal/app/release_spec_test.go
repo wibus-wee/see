@@ -238,6 +238,11 @@ func TestWhatsNewMenuWithoutNotesShowsReleasesLink(t *testing.T) {
 	if _, ok := h.tt.Find(locales.WhatsNewOpenReleases()); !ok {
 		t.Fatalf("empty What's New overlay missing releases action: %q", h.tt.Texts())
 	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.tt.HasText(locales.WhatsNewUnavailable()) {
+		t.Fatalf("Escape did not close empty What's New overlay: %q", h.tt.Texts())
+	}
 }
 
 func TestWhatsNewOverlayCloses(t *testing.T) {
@@ -301,5 +306,8 @@ func TestPostUpdateNoticeOpensWhatsNew(t *testing.T) {
 	h.tt.Frame()
 	if !h.tt.HasText(locales.WhatsNewTitle()) || !h.tt.HasText("Render HTML previews in Markdown") {
 		t.Fatalf("upgrade notice action did not open What's New: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find(locales.WhatsNewOpenReleases()); !ok {
+		t.Fatalf("What's New reader missing releases footer action: %q", h.tt.Texts())
 	}
 }
